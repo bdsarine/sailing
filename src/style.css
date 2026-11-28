@@ -88,3 +88,46 @@ body.is-touch .touch{display:grid}body.is-touch #help{display:none}
  .gun{bottom:8px;padding:6px 8px}.ammo button{padding:0 6px;font-size:11px}
  #log{bottom:80px}#log div{font-size:13px}
 }
+/* ================= campaign chart ================= */
+#chart{position:fixed;inset:0;z-index:20;display:grid;grid-template-columns:1fr 340px;background:#2a1f12}
+#chart[hidden]{display:none}
+body.on-chart .hud,body.on-chart .top,body.on-chart #log,body.on-chart .title,body.on-chart #help,body.on-chart .touch,body.on-chart #end{display:none!important}
+#chart .sea{position:relative;overflow:hidden;display:grid;place-items:center;background:radial-gradient(circle at 50% 45%,#5b452a,#241a0e)}
+#chartSvg{width:100%;height:100%;overflow:hidden;filter:drop-shadow(0 8px 24px rgba(0,0,0,.5))}
+#chartSvg .grat line{stroke:#7a6238;stroke-width:.5;opacity:.45}
+#chartSvg .grat text{font:italic 10px 'IM Fell English',Georgia,serif;fill:#6d5530;opacity:.8}
+#chartSvg .shoal{fill:none;stroke:#b9c3a6;stroke-width:9;stroke-linejoin:round;opacity:.55}
+#chartSvg .land{fill:#cdb488;stroke:#5c4524;stroke-width:1.1;stroke-linejoin:round}
+#chartSvg .labels text{font:400 13px 'IM Fell English SC',Georgia,serif;fill:#4a361b;letter-spacing:2px;text-anchor:middle}
+#chartSvg .labels .big{font-size:17px;letter-spacing:4px}
+#chartSvg .labels .sea{font:italic 15px 'IM Fell English',Georgia,serif;fill:#6b5634;letter-spacing:1px}
+#chartSvg .labels .sea.big{font-size:22px}
+#chartSvg .labels .pass{font:italic 11px 'IM Fell English',Georgia,serif;fill:#6b5634;letter-spacing:0}
+#chartSvg .rose .r1{fill:#4a361b}#chartSvg .rose .r2{fill:#e9dcb8;stroke:#4a361b;stroke-width:.6}
+#chartSvg .rose .ring{fill:none;stroke:#4a361b;stroke-width:.8}#chartSvg .rose .n{font:16px 'IM Fell English SC',serif;fill:#4a361b;text-anchor:middle}
+#chartSvg .cart rect{fill:#efe2bf;stroke:#5c4524;stroke-width:1.2}
+#chartSvg .cart text{text-anchor:start;fill:#3f2d15}#chartSvg .cart .c1{font:italic 14px 'IM Fell English',serif}#chartSvg .cart .c2{font:20px 'IM Fell English SC',serif;letter-spacing:1px}
+#chartSvg .track{fill:none;stroke:#7a2e1c;stroke-width:1.6;stroke-dasharray:5 5;opacity:.7}
+#chartSvg .sailed{fill:none;stroke:#7a2e1c;stroke-width:2.4;opacity:.9}
+#chartSvg .port{cursor:pointer}#chartSvg .port .dot{fill:#7a2e1c;stroke:#efe2bf;stroke-width:1.5}
+#chartSvg .port .halo{fill:none;stroke:#7a2e1c;stroke-width:1;opacity:.6}
+#chartSvg .port text{font:17px 'IM Fell English SC',Georgia,serif;fill:#2e2010;paint-order:stroke;stroke:#e4d3ac;stroke-width:4px}
+#chartSvg .port:hover .halo,#chartSvg .port:focus .halo{stroke-width:2.5;opacity:1}
+#chartSvg .ship .hull{fill:#1d140a;stroke:#efe2bf;stroke-width:1}#chartSvg .ship .spar{stroke:#efe2bf;stroke-width:1.2}
+#chartSvg .ambush .zone{fill:#7a2e1c;opacity:.08;stroke:#7a2e1c;stroke-dasharray:2 4;stroke-opacity:.5}
+#chartSvg .ambush text{font:italic 11px 'IM Fell English',serif;fill:#7a2e1c;opacity:.8}
+.cpanel{position:relative;margin:14px;padding:18px 18px 14px;overflow:auto;background:rgba(17,26,34,.86);display:flex;flex-direction:column}
+.cpanel h2{margin:0;font:400 30px/1.05 'IM Fell English SC',Georgia,serif}
+.cpanel .kind{margin:2px 0 10px;color:var(--muted);font-style:italic}
+.cpanel .blurb{margin:0 0 14px;font-size:14px;line-height:1.45;color:#d9ceb6}
+.cpanel h3{margin:12px 0 4px;font:400 15px 'IM Fell English SC',serif;color:var(--muted)}
+.cstat{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:13px}.cstat dt{color:var(--muted)}.cstat dd{margin:0}
+.prizes{list-style:none;margin:0;padding:0;font-size:13px}.prizes em{display:block;color:var(--muted);font-size:12px}
+.cpanel .acts,#encounter .acts{display:grid;gap:7px;margin-top:auto;padding-top:16px}
+.cpanel button,#encounter button{min-height:38px;font-size:14px;text-align:left;padding:0 12px}
+button.primary{background:rgba(210,166,74,.28);border-color:rgba(210,166,74,.7)}button.quiet{opacity:.65}
+#encounter{position:fixed;left:calc(50% - 170px);top:50%;transform:translate(-50%,-50%);width:min(380px,90vw);padding:20px 22px;z-index:21;background:rgba(17,26,34,.92)}
+#encounter[hidden]{display:none}#encounter h2{margin:0 0 8px;font:400 28px 'IM Fell English SC',serif}#encounter p{margin:0;font-size:14px;line-height:1.45;color:#d9ceb6}
+#cnote{position:fixed;left:calc(50% - 170px);bottom:26px;transform:translateX(-50%);padding:8px 16px;border-radius:8px;background:rgba(17,26,34,.85);font:italic 16px 'IM Fell English',serif;opacity:0;transition:opacity .4s;z-index:22;pointer-events:none}
+#cnote.on{opacity:1}
+@media(max-width:760px){#chart{grid-template-columns:1fr;grid-template-rows:55% 45%}.cpanel{margin:6px}#encounter,#cnote{left:50%}}

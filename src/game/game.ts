@@ -16,9 +16,14 @@ import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
 import { ZONES, deckAt, K_FIGHT, WAVE, CROSS, WAVE_CD, SWIVEL_CD, HANDS_AT_SAILS, makeMan, MAN, barMat, board, zoneDefs, boardReady, homeIn, DECK, homeOnP, zoneMid, reserveCount, spawnMan, startBoard, endBoard, killIn, count, pois, sendWave, swivel, cutLoose, stepBoard, boardCam, updateBoardHud } from './boarding';
 import { say, pct, updateHud, helpOn, setHelp } from './hud';
+import { camp, save, makePrize } from '../campaign/state';
+import { showChart, hideChart } from '../campaign/map';
 import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './input';
 
 export let ended = false, endAt = 0;
+/** 'chart' while the campaign chart is up (the battle is paused and not drawn), 'battle' otherwise. */
+export let mode = 'battle', campaignFight = false;
+export function setMode(m) { mode = m; if (m === 'chart') showChart(); else hideChart(); }
 const seen = new Map(); // what we last announced about each ship
 const prizes = () => [E1, E2].filter(s => s.struck && !s.sinking).length;
 // news from around the battle, and keep your target on a ship that is still fighting
@@ -38,20 +43,22 @@ export function checkEnd() { if (ended) return;
   if (board && board.lost) { title = 'Your sloop is taken'; text = `The Spaniards carried your deck. ${P.crew} of your men are prisoners.`; }
   else if (P.sinking) { title = 'Your sloop is sinking'; text = 'The pumps could not keep up. Take to the boats.'; }
   else if (P.crew < 14) { title = 'Your crew is broken'; text = 'Too few hands to work the guns and sails. You strike your colours.'; P.struck = true; }
+  else if (campaignFight && foes.filter(fighting).every(s => Math.hypot(s.x - P.x, s.z - P.z) > 1400)) { title = 'You slip away'; text = 'The Spaniards fall astern and give up the chase.'; }
   else if (beaten) { const consort = P2.gone || P2.sinking ? ' The Swallow went down with all hands.' : P2.struck ? ' The Swallow struck and is retaken.' : '';
     title = n === 2 ? 'Both guarda costas are yours' : n === 1 ? 'The day is yours' : 'Both guarda costas founder';
     text = (n === 2 ? 'Both Spaniards have struck. Two prizes to take into port.' : n === 1 ? `One Spaniard has struck, the other ${sunk ? 'went down' : 'is beaten'}. One prize to take into port.` : 'Too many holes between wind and water. There will be no prize today.') + consort; }
   if (!title) return;
   if (!endAt) { endAt = t + 4; return; }
   if (t < endAt) return;
-  ended = true; $('endT').textContent = title; $('endP').textContent = text; $('end').hidden = false; }
+  ended = true; $('endT').textContent = title; $('endP').textContent = text; $('end').hidden = false;
+  $('again').textContent = campaignFight ? 'Back to the chart' : 'Sail again'; $('tochart').hidden = campaignFight; }
 export function announce() { const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom)) < Math.PI / 2;
   say(`${windSub()}. Two Spanish guarda costas are sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}. The Swallow keeps company.`); }
-function resetAll() { for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
+function resetAll() { setMode('battle'); P2.root.setEnabled(true); for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
   endBoard(); randomizeWorld(); SHIPS.forEach(resetShip); setTarget(E1); seen.clear(); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = ''; }
 // testing: skip the approach and start lashed alongside, ready to board
 export function boardTest() {
-  resetAll();
+  campaignFight = false; resetAll();
   const h = P.hdg, sx = Math.cos(h), sz = -Math.sin(h);
   E.x = P.x + sx * 8.3; E.z = P.z + sz * 8.3; E.hdg = h;
   // the others stand off, out of the fight for now
@@ -60,8 +67,32 @@ export function boardTest() {
   startBoard(); if (board) { board.phase = 'fight'; board.oz = 0; }
   say('Boarding test: lashed alongside. Pick a zone (1 2 3) and send the first wave (Space).');
 }
-export function restart() { resetAll(); announce(); }
-$('again').addEventListener('click', restart);
+export function restart() { campaignFight = false; resetAll(); announce(); }
+/* ---------- the campaign: fights on the voyage, and what they leave behind ---------- */
+// a fight on the voyage: your sloop and the Swallow as the chart left them
+export function campaignBattle() {
+  campaignFight = true; resetAll();
+  Object.assign(P, { crew: camp.crew, crew0: camp.crew, hull: camp.hull, rig: camp.rig });
+  if (camp.consort.alive) Object.assign(P2, { crew: camp.consort.crew, crew0: camp.consort.crew, hull: camp.consort.hull, rig: camp.consort.rig });
+  else { P2.gone = true; P2.root.setEnabled(false); P2.wake.stop(); P2.spray.stop(); }
+  const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom)) < Math.PI / 2;
+  say(`${windSub()}. The guarda costas bear down from the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}.${camp.consort.alive ? ' The Swallow keeps company.' : ''}`);
+}
+// the end of a campaign fight: carry crew, damage, the Swallow's fate and any prizes back to the chart
+function backToChart() {
+  const lost = (board && board.lost) || P.sinking || P.struck;
+  if (lost) { camp.over = true; camp.overText = $('endP').textContent; camp.voyage = null; }
+  else {
+    Object.assign(camp, { crew: P.crew, hull: Math.max(5, Math.round(P.hull)), rig: Math.max(10, Math.round(P.rig)) });
+    if (camp.consort.alive) { if (P2.gone || P2.sinking || P2.struck) camp.consort.alive = false;
+      else Object.assign(camp.consort, { crew: P2.crew, hull: Math.max(5, Math.round(P2.hull)), rig: Math.max(10, Math.round(P2.rig)) }); }
+    for (const s of [E1, E2]) if (s.struck && !s.sinking && !s.gone) camp.prizes.push(makePrize(s.Name.replace(/^The /, 'the ')));
+    camp.fights++; camp.day += 1; if (camp.voyage) camp.voyage.fought = true;
+  }
+  save(); campaignFight = false; $('end').hidden = true; setMode('chart');
+}
+$('again').addEventListener('click', () => campaignFight ? backToChart() : restart());
+$('tochart').addEventListener('click', () => { $('end').hidden = true; campaignFight = false; setMode('chart'); });
 export function randomizeWorld() {
   randomizeWind();
   const ph = sailable(Math.random() * Math.PI * 2, 80); P.o.x = 0; P.o.z = 0; P.o.hdg = ph / D2R;

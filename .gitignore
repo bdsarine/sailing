@@ -6,3 +6,4 @@ dist/
 tools/blender/tex/
 *.blend1
 __pycache__/
+tools/map/node_modules

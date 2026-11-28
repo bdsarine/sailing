@@ -14,9 +14,10 @@ import { thinkAI, aiMorale } from './game/ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './game/aim';
 import { ZONES, deckAt, K_FIGHT, WAVE, CROSS, WAVE_CD, SWIVEL_CD, HANDS_AT_SAILS, makeMan, MAN, barMat, board, zoneDefs, boardReady, homeIn, DECK, homeOnP, zoneMid, reserveCount, spawnMan, startBoard, endBoard, killIn, count, pois, sendWave, swivel, cutLoose, stepBoard, boardCam, updateBoardHud } from './game/boarding';
 import { say, pct, updateHud, helpOn, setHelp } from './game/hud';
-import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld } from './game/game';
+import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld, mode, setMode, campaignBattle } from './game/game';
 import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './game/input';
 import { useSloopModel } from './game/model';
+import { chartHooks } from './campaign/map';
 
 let paused = false, last = performance.now(), hud = 0;
 document.addEventListener('visibilitychange', () => { paused = document.hidden; last = performance.now(); });
@@ -28,7 +29,7 @@ let frameErrs = 0;
 scene.onBeforeRenderObservable.add(() => { try { frame(); } catch (e) { if (frameErrs++ < 3) window.__err('Frame', e); } });
 function frame() {
   const now = performance.now(), dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now;
-  if (paused) return;
+  if (paused || mode !== 'battle') return;
   tick(dt);
   if ((hud += dt) > .12) { hud = 0; const rel = wrap(wf - P.hdg); updateHud(Math.abs(rel) / D2R, rel > 0 ? -1 : 1); }
   ema = ema * .95 + engine.getDeltaTime() * .05;
@@ -55,9 +56,10 @@ addEventListener('resize', fit); fit();
 windTo.set(-Math.sin(wf), 0, -Math.cos(wf));
 randomizeWorld(); SHIPS.forEach(resetShip);
 for (const s of SHIPS) sailShip(s, 0);
-engine.runRenderLoop(() => { try { scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
+engine.runRenderLoop(() => { if (mode !== 'battle') return; try { scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
 useSloopModel(SHIPS).finally(() => scene.executeWhenReady(() => { load.classList.add('gone'); setTimeout(() => load.remove(), 900);
-  if (location.hash === '#boarding') boardTest(); else announce(); }));
+  chartHooks({ battle: campaignBattle, skirmish: restart });
+  if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else setMode('chart'); }));
 // dev-only handle for poking at the scene from the console or test scripts
 if (import.meta.env.DEV) Object.assign(window, { __game: { B, scene, cam, gunCam, camTarget, P, P2, E1, E2, SHIPS, setView, setTarget, get E() { return E; },
   get fx() { return import('./game/fx'); },
