@@ -1,0 +1,40 @@
+// @ts-nocheck
+// Materials and procedural textures: deck, canvas, spars, flags.
+import * as BABYLON from '@babylonjs/core';
+import { registerShaders } from '../render/shaders';
+import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
+import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';
+import { AMMO, RHO, G, RELOAD, cdSphere, dragK, RANGE, rangeFor, elevFor } from '../sim/ballistics';
+import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
+import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals } from './world';
+
+/* ================= materials ================= */
+export function dynTex(name, w, h, draw) { const t = new B.DynamicTexture(name, { width: w, height: h }, scene, true); draw(t.getContext(), w, h); t.update(); return t; }
+export function mat(name, r, g, b, spec = .04, two = false) { const m = new B.StandardMaterial(name, scene);
+  m.diffuseColor = new C3(r, g, b); m.specularColor = new C3(spec, spec, spec);
+  if (two) { m.backFaceCulling = false; m.twoSidedLighting = true; } return m; }
+export const deckMat = mat('deck', 1, 1, 1, .04, true);
+deckMat.diffuseTexture = dynTex('deckT', 256, 256, (g, w, h) => { g.fillStyle = '#8a6a45'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 16; i++) { g.fillStyle = i % 2 ? '#7d5f3d' : '#94734c'; g.fillRect(i * 16, 0, 15, h); g.fillStyle = '#3b2a1a'; g.fillRect(i * 16 + 15, 0, 1, h); } });
+export function canvasMat(name, base) { const m = mat(name, 1, 1, 1, .05, true);
+  const paint = (g, w, h) => { g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h); g.fillStyle = base; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 9; i++) { g.fillStyle = 'rgba(120,96,60,.28)'; g.fillRect(i * 29 + 10, 0, 2, h); }
+    g.fillStyle = 'rgba(120,96,60,.35)'; g.fillRect(0, 0, 5, h); g.fillRect(w - 5, 0, 5, h); };
+  const tx = dynTex(name + 'T', 256, 256, paint); tx.hasAlpha = true; m.diffuseTexture = tx;
+  m.redraw = () => { paint(tx.getContext(), 256, 256); tx.update(); };
+  m.hole = (big) => { const g = tx.getContext(), x = 20 + Math.random() * 216, y = 20 + Math.random() * 216, r = (big ? 9 : 4) + Math.random() * (big ? 9 : 5);
+    g.globalCompositeOperation = 'source-over'; g.fillStyle = 'rgba(70,50,30,.55)'; g.beginPath(); g.arc(x, y, r * 1.5, 0, 7); g.fill();
+    g.globalCompositeOperation = 'destination-out'; g.beginPath();
+    for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2, rr = r * (.7 + Math.random() * .6); g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+    g.fill(); g.globalCompositeOperation = 'source-over'; tx.update(); };
+  m.emissiveColor = new C3(.16, .13, .09); return m; }
+export const sparMat = mat('spar', .36, .25, .14), blackMat = mat('black', .06, .06, .07, .25);
+export const jollyTex = dynTex('jolly', 128, 96, (g, w, h) => { g.fillStyle = '#0c0c0e'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#efe9da'; g.lineWidth = 7; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(40, 64); g.lineTo(88, 84); g.moveTo(88, 64); g.lineTo(40, 84); g.stroke();
+  g.fillStyle = '#efe9da'; g.beginPath(); g.arc(64, 40, 18, 0, Math.PI * 2); g.fill(); g.fillRect(55, 50, 18, 12);
+  g.fillStyle = '#0c0c0e'; g.beginPath(); g.arc(57, 39, 5, 0, 7); g.arc(71, 39, 5, 0, 7); g.fill(); });
+export const burgundyTex = dynTex('burg', 128, 96, (g, w, h) => { g.fillStyle = '#f1ede2'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#b3242c'; g.lineWidth = 11; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(18, 12); g.lineTo(110, 84); g.moveTo(110, 12); g.lineTo(18, 84); g.stroke();
+  g.fillStyle = '#b3242c'; for (const [x, y] of [[40, 29], [86, 29], [40, 67], [86, 67]]) { g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); } });
