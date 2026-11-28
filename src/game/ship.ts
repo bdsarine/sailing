@@ -25,6 +25,7 @@ export const topY = s => 1.75 + .5 * s * s + .35 * Math.pow(Math.max(s, 0), 3);
 export const keel = s => 1.5 - .6 * s;
 export const sAt = z => ((z - Z0) / (Z1 - Z0)) * 2 - 1;
 export const SEC = [[-1, 'top'], [-.99, .35], [-.93, -.3], [-.8, -.6], [-.55, -.86], [-.28, -.97], [0, -1], [.28, -.97], [.55, -.86], [.8, -.6], [.93, -.3], [.99, .35], [1, 'top']];
+export const DECK_DROP = .72; // deck below the rail top (matches tools/blender/build_sloop.py)
 export const MAST_Z = 3.6, GUN_Z = [3.0, .4, -2.2, -4.8]; // bow to stern
 export const HULL_BOX = [new V3(-3.2, -1.9, -8.3), new V3(3.2, 2.7, 9.6)];
 export const CREW_BOX = [new V3(-3, 1.6, -8), new V3(3, 3.8, 8.6)];
@@ -57,28 +58,28 @@ export function makeShip(o) {
   for (let i = 0; i <= ST; i++) { const t = i / ST, z = Z0 + t * (Z1 - Z0), s = t * 2 - 1, w = halfW(s), ty = topY(s), d = keel(s), path = [];
     for (const [fx_, fy] of SEC) { const y = fy === 'top' ? ty : fy > 0 ? fy * ty : fy * d; path.push(new V3(fx_ * w, y, z));
       cols.push(y < -.08 ? new B.Color4(.8, .77, .68, 1) : y < .32 ? new B.Color4(.07, .06, .05, 1) : new B.Color4(...o.side, 1)); }
-    paths.push(path); portTop.push(new V3(-w * .96, ty - .42, z)); stbTop.push(new V3(w * .96, ty - .42, z)); }
+    paths.push(path); portTop.push(new V3(-w * .96, ty - DECK_DROP, z)); stbTop.push(new V3(w * .96, ty - DECK_DROP, z)); }
   const hull = B.MeshBuilder.CreateRibbon(o.id + 'h', { pathArray: paths, colors: cols }, scene); hull.material = hullMat; hull.parent = root;
   const st0 = paths[0], transom = B.MeshBuilder.CreateRibbon(o.id + 'tr', { pathArray: [st0, st0.map(p => new V3(0, p.y, p.z))] }, scene);
   transom.material = mat(o.id + 'trm', ...o.side, .04, true); transom.parent = root;
   const deck = B.MeshBuilder.CreateRibbon(o.id + 'dk', { pathArray: [portTop, stbTop] }, scene); deck.material = deckMat; deck.parent = root;
   const waleMat = mat(o.id + 'wale', ...o.wale, .1, true);
-  const guns = [];
+  const guns = [], proc = [hull, transom, deck]; // proc: placeholder parts replaced by the Blender model
   for (const side of [-1, 1]) { const a = [], b = [];
     paths.forEach(p => { const w = Math.abs(p[0].x) * 1.012 + .03; a.push(new V3(side * w, p[0].y - .32, p[0].z)); b.push(new V3(side * w, p[0].y - .58, p[0].z)); });
-    const wale = B.MeshBuilder.CreateRibbon(o.id + 'w', { pathArray: [a, b] }, scene); wale.material = waleMat; wale.parent = root;
+    const wale = B.MeshBuilder.CreateRibbon(o.id + 'w', { pathArray: [a, b] }, scene); wale.material = waleMat; wale.parent = root; proc.push(wale);
     GUN_Z.forEach((z, gi) => { const s = sAt(z), m = B.MeshBuilder.CreateCylinder(o.id + 'g', { height: 1.6, diameterTop: .22, diameterBottom: .32, tessellation: 10 }, scene);
-      m.rotation.z = Math.PI / 2; const bx = halfW(s) + .35; m.position.set(side * bx, topY(s) - .2, z); m.material = blackMat; m.parent = root;
+      m.rotation.z = Math.PI / 2; const bx = halfW(s) + .35; m.position.set(side * bx, topY(s) - .2, z); m.material = blackMat; m.parent = root; proc.push(m);
       guns.push({ side, z, bx, mesh: m, muzzle: new V3(side * (bx + .85), topY(s) - .2, z) }); }); }
-  spar(o.id + 'mast', new V3(0, .9, MAST_Z), new V3(0, 24.5, MAST_Z), .5, .22, root);
-  spar(o.id + 'bs', new V3(0, 2.3, 7.6), new V3(0, 3.7, 17.5), .38, .18, root);
+  proc.push(spar(o.id + 'mast', new V3(0, .9, MAST_Z), new V3(0, 24.5, MAST_Z), .5, .22, root));
+  proc.push(spar(o.id + 'bs', new V3(0, 2.3, 7.6), new V3(0, 3.7, 17.5), .38, .18, root));
   const cabin = B.MeshBuilder.CreateBox(o.id + 'cab', { width: 3, height: .7, depth: 2.6 }, scene);
-  cabin.position.set(0, 1.6, -4.6); cabin.material = mat(o.id + 'cabm', .3, .2, .12); cabin.parent = root;
+  cabin.position.set(0, 1.6, -4.6); cabin.material = mat(o.id + 'cabm', .3, .2, .12); cabin.parent = root; proc.push(cabin);
   const mainPivot = new B.TransformNode(o.id + 'mp', scene); mainPivot.parent = root; mainPivot.position.set(0, 0, MAST_Z);
   const topPivot = new B.TransformNode(o.id + 'tp', scene); topPivot.parent = root; topPivot.position.set(0, 0, MAST_Z);
-  spar(o.id + 'boom', new V3(0, 4.1, -.3), new V3(0, 4.1, -15.2), .34, .26, mainPivot);
+  const boom = spar(o.id + 'boom', new V3(0, 4.1, -.3), new V3(0, 4.1, -15.2), .34, .26, mainPivot);
   const gaff = spar(o.id + 'gaff', new V3(0, 14.6, -.3), new V3(0, 18.6, -10.2), .3, .2, mainPivot);
-  spar(o.id + 'yard', new V3(-5.4, 21.4, .45), new V3(5.4, 21.4, .45), .22, .22, topPivot);
+  const yard = spar(o.id + 'yard', new V3(-5.4, 21.4, .45), new V3(5.4, 21.4, .45), .22, .22, topPivot);
   const sm = canvasMat(o.id + 'cv', o.canvas);
   const fm = mat(o.id + 'flag', 1, 1, 1, 0, true); fm.diffuseTexture = o.flag;
   const RIG = [[[0, 23.8, MAST_Z], [0, 3.7, 17.4]], [[0, 18, MAST_Z], [0, 3.2, 13]], [[0, 20, MAST_Z], [-2.9, 1.9, 1.2]], [[0, 20, MAST_Z], [2.9, 1.9, 1.2]],
@@ -94,7 +95,8 @@ export function makeShip(o) {
   Object.assign(dmg, { minSize: 3, maxSize: 6, minLifeTime: 5, maxLifeTime: 9, minEmitPower: .8, maxEmitPower: 1.6, emitRate: 0,
     color1: new B.Color4(.13, .12, .11, .7), color2: new B.Color4(.2, .19, .18, .6), colorDead: new B.Color4(.35, .34, .33, 0) });
   dmg.addSizeGradient(0, 2); dmg.addSizeGradient(1, 11);
-  const s = { o, root, guns, mainPivot, topPivot, gaff, wake, spray, wakeEm, bowEm, dmg, dmgEm, sm, holesM: [],
+  proc.push(boom, gaff, yard);
+  const s = { o, root, guns, proc, mainPivot, topPivot, gaff, wake, spray, wakeEm, bowEm, dmg, dmgEm, sm, holesM: [],
     main: makeSail(o.id + 'ms', mainPivot, sm), top: makeSail(o.id + 'ts', topPivot, sm), jib: makeSail(o.id + 'jb', root, sm),
     flag: makeSail(o.id + 'fl', root, fm, 6, true), pending: [], inv: B.Matrix.Identity(), vel: V3.Zero() };
   resetShip(s); return s;

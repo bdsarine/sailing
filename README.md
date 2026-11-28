@@ -51,6 +51,7 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | `src/game/materials.ts` | Materials and procedural textures |
 | `src/game/fx.ts` | Particles (smoke, splashes, splinters, trails) and sound |
 | `src/game/ship.ts` | Hull, sails and rigging, building a ship, sailing, buoyancy and flooding |
+| `src/game/model.ts` | Loads `public/models/sloop.glb` and swaps it in for the placeholder hull, spars and guns |
 | `src/game/gunnery.ts` | Firing, shot flight, hits, damage, raking, volley reports |
 | `src/game/ai.ts` | The enemy captain |
 | `src/game/aim.ts` | The aim guide |
@@ -60,7 +61,8 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | `src/game/input.ts` | Keyboard, touch and buttons |
 | `src/sim/*` | Pure simulation: swell, sailing speeds, ballistics |
 | `src/render/shaders.ts` | Sky and sea shaders |
-| `docs/` | Roadmap and guides (including the Blender guide for the sloop) |
+| `docs/` | Roadmap and guides (including how the sloop model is built) |
+| `tools/blender/` | Python scripts that build the sloop in Blender and export `sloop.glb` |
 
 The game modules import from each other freely. Each module-level variable is only ever assigned inside the module
 that declares it; other modules read it, or call a function from its owner to change it (for example

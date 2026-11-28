@@ -63,7 +63,7 @@ export function updateCamera(dt) {
     cam.beta += (1.4 - cam.beta) * Math.min(1, dt * .5);
   } else if (view === 1) { // gunner: standing on our deck behind the guns, eyes on her
     const wm = P.root.getWorldMatrix(), side = E.gone ? 1 : (wrap(Math.atan2(E.x - P.x, E.z - P.z) - P.hdg) > 0 ? 1 : -1);
-    const eye = V3.TransformCoordinates(new V3(-side * .6, 3.1, .9), wm); gunCam.position.copyFrom(eye);
+    const eye = V3.TransformCoordinates(new V3(-side * .6, 2.8, .9), wm); gunCam.position.copyFrom(eye);
     const look = E.gone ? V3.TransformNormal(new V3(side, 0, 0), wm) : new V3(E.x, E.y + 3, E.z).subtract(eye);
     look.y = Math.max(-.2, Math.min(.2, look.y / Math.max(1, Math.hypot(look.x, look.z)))) * Math.hypot(look.x, look.z); look.normalize();
     gunDir = gunDir ? V3.Lerp(gunDir, look, Math.min(1, dt * 3)).normalize() : look;

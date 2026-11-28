@@ -13,7 +13,7 @@ Gameplay first, with placeholder art ("greyboxing"); real art once a system has 
 ## Next
 - [x] Split `src/main.ts` into modules (`src/game/*`)
 - [ ] Add types to the game modules, one at a time (they start with `// @ts-nocheck`)
-- [ ] First real model: the Bermuda sloop in Blender (see `docs/BLENDER_SLOOP.md`)
+- [x] First real model: the Bermuda sloop, built by a Blender script (see `docs/BLENDER_SLOOP.md`)
 - [ ] A tiny campaign loop: sail between 2–3 ports, sell a prize, pay shares, recruit
 - [ ] Boarding: recall men to defend our deck; quarter or no quarter
 - [ ] Load only the Babylon.js modules the game uses (the build is currently ~8 MB, ~1.8 MB gzipped)

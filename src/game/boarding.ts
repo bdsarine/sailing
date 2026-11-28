@@ -10,7 +10,7 @@ import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, 
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
 import { dot, stream, fx, rnd, burst, smoke, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
-import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, E, SHIPS, sailShip } from './ship';
+import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, DECK_DROP, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, E, SHIPS, sailShip } from './ship';
 import { gunLay, rollOf, ballMat, ballBase, trail, shots, pool, hurtFlash, gauss, fire, discharge, segBox, killShot, hitShip, stepShots, noteSplash, report, watchRoll } from './gunnery';
 import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
@@ -22,7 +22,7 @@ import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './input';
 // Her deck in three zones. The forecastle and quarterdeck have "close quarters" barricades facing the waist,
 // so boarders who land in the waist are shot at from both ends until they storm one.
 export const ZONES = [{ name: 'forecastle', z0: 4.6, z1: 8.2, barrZ: 4.6 }, { name: 'waist', z0: -2.4, z1: 4.6 }, { name: 'quarterdeck', z0: -7.4, z1: -2.4, barrZ: -2.4 }];
-export const deckAt = z => topY(sAt(z)) - .42;
+export const deckAt = z => topY(sAt(z)) - DECK_DROP;
 export const K_FIGHT = .06, WAVE = 12, CROSS = 2.2, WAVE_CD = 4, SWIVEL_CD = 10, HANDS_AT_SAILS = 8;
 export function makeMan(name, r, g, b) {
   const body = B.MeshBuilder.CreateCylinder(name + 'b', { height: 1.15, diameterTop: .36, diameterBottom: .46, tessellation: 8 }, scene);
