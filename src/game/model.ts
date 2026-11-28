@@ -25,7 +25,7 @@ const PIVOT = { boom: 'mainPivot', gaff: 'mainPivot', topsail_yard: 'topPivot' }
 let parts = null; // name -> { origin: V3, meshes: Mesh[] } in game space
 
 async function loadParts(url) {
-  const c = await B.LoadAssetContainerAsync(url, scene);
+  const c = await B.LoadAssetContainerAsync(url, scene, { pluginExtension: '.glb' });
   c.addAllToScene();
   const out = {};
   for (const m of c.meshes) m.computeWorldMatrix(true);
@@ -90,7 +90,8 @@ function dress(s) {
 }
 
 /** Load the model and dress every ship. Resolves to true when the model is in use. */
-export async function useSloopModel(ships, url = './models/sloop.glb') {
+// window.SLOOP_URL lets a host page supply the model another way (e.g. a data: URL)
+export async function useSloopModel(ships, url = window.SLOOP_URL || './models/sloop.glb') {
   try {
     parts ||= await loadParts(url);
     ships.forEach(dress);
