@@ -1,0 +1,60 @@
+// @ts-nocheck
+// Keyboard, touch and button controls.
+import * as BABYLON from '@babylonjs/core';
+import { registerShaders } from '../render/shaders';
+import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
+import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';
+import { AMMO, RHO, G, RELOAD, cdSphere, dragK, RANGE, rangeFor, elevFor } from '../sim/ballistics';
+import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
+import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals } from './world';
+import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
+import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
+import { dot, stream, fx, rnd, burst, smoke, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
+import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, E, SHIPS, sailShip } from './ship';
+import { gunLay, rollOf, ballMat, ballBase, trail, shots, pool, hurtFlash, gauss, fire, discharge, segBox, killShot, hitShip, stepShots, noteSplash, report, watchRoll } from './gunnery';
+import { thinkAI, aiMorale } from './ai';
+import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
+import { ZONES, deckAt, K_FIGHT, WAVE, CROSS, WAVE_CD, SWIVEL_CD, HANDS_AT_SAILS, makeMan, MAN, barMat, board, zoneDefs, boardReady, homeIn, DECK, homeOnP, zoneMid, reserveCount, spawnMan, startBoard, endBoard, killIn, count, pois, sendWave, swivel, cutLoose, stepBoard, boardCam, updateBoardHud } from './boarding';
+import { say, pct, updateHud, helpOn, setHelp } from './hud';
+import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld } from './game';
+
+/* ================= input ================= */
+export const keys = {};
+export const ammoKeys = { Digit1: 'round', Digit2: 'chain', Digit3: 'grape' };
+export function setAmmo(k) { if (!AMMO[k]) return; P.ammo = k; document.querySelectorAll('.ammo button[data-a]').forEach(b => b.setAttribute('aria-pressed', b.dataset.a === k)); }
+export function tryFire(side) { if (ended) return; const si = side < 0 ? 0 : 1;
+  if (P.load[si] < 1 || P.sinking || P.struck) { say(P.load[si] < 1 ? `${side < 0 ? 'Port' : 'Starboard'} guns are still loading.` : 'The guns cannot fire.'); return; }
+  fire(P, side); }
+addEventListener('keydown', e => { audio();
+  if (e.code === 'KeyB' && !e.repeat) { startBoard(); return; }
+  if (board) { const k = e.code;
+    if (k === 'Digit1' || k === 'Digit2' || k === 'Digit3') { board.sel = +k.slice(-1) - 1; return; }
+    if (k === 'Space') { e.preventDefault(); if (!e.repeat) sendWave(); return; }
+    if (k === 'KeyQ') { swivel(); return; } if (k === 'KeyX') { cutLoose(); return; } }
+  if (e.code === 'KeyA' || e.code === 'ArrowLeft') { keys.left = true; e.preventDefault(); }
+  if (e.code === 'KeyD' || e.code === 'ArrowRight') { keys.right = true; e.preventDefault(); }
+  if (e.repeat) return;
+  if (e.code === 'KeyW' || e.code === 'ArrowUp') { P.sail = Math.min(2, P.sail + 1); e.preventDefault(); }
+  if (e.code === 'KeyS' || e.code === 'ArrowDown') { P.sail = Math.max(0, P.sail - 1); e.preventDefault(); }
+  if (e.code === 'KeyJ') tryFire(-1); if (e.code === 'KeyL') tryFire(1);
+  if (e.code === 'KeyV') setView((view + 1) % 4); if (e.code === 'KeyG') setAim(!aimOn); if (e.code === 'KeyH') setHelp(!helpOn);
+  if (e.code === 'KeyR') P.elev = Math.min(9, P.elev + .5); if (e.code === 'KeyF') P.elev = Math.max(-3, P.elev - .5);
+  if (ammoKeys[e.code]) setAmmo(ammoKeys[e.code]); });
+addEventListener('keyup', e => { if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false; if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false; });
+addEventListener('blur', () => { keys.left = keys.right = false; });
+document.querySelectorAll('.ammo button[data-a]').forEach(b => b.addEventListener('click', () => setAmmo(b.dataset.a)));
+export const ORDER = ['round', 'chain', 'grape'];
+document.querySelectorAll('.touch button').forEach(b => { const k = b.dataset.k;
+  b.addEventListener('pointerdown', e => { e.preventDefault(); audio(); try { b.setPointerCapture(e.pointerId); } catch (_) {}
+    if (k === 'left' || k === 'right') keys[k] = true; else if (k === 'fireP') tryFire(-1); else if (k === 'fireS') tryFire(1);
+    else if (k === 'eUp') P.elev = Math.min(9, P.elev + .5); else if (k === 'eDn') P.elev = Math.max(-3, P.elev - .5);
+    else if (k === 'sail') P.sail = Math.min(2, P.sail + 1); else if (k === 'furl') P.sail = Math.max(0, P.sail - 1);
+    else if (k === 'ammo') setAmmo(ORDER[(ORDER.indexOf(P.ammo) + 1) % 3]); else if (k === 'board') { if (board) sendWave(); else startBoard(); } });
+  const up = () => { if (k === 'left' || k === 'right') keys[k] = false; };
+  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up); });
+addEventListener('pointerdown', e => { audio(); if (e.pointerType === 'touch') document.body.classList.add('is-touch'); }, { capture: true });
+if (matchMedia('(pointer:coarse)').matches) document.body.classList.add('is-touch');
+$('boardb').addEventListener('click', startBoard); $('btest').addEventListener('click', boardTest); $('wave').addEventListener('click', sendWave); $('swiv').addEventListener('click', swivel); $('cut').addEventListener('click', cutLoose);
+document.querySelectorAll('.zone').forEach(z => z.addEventListener('click', () => { if (board) board.sel = +z.dataset.z; }));
+$('wind').addEventListener('click', cycleWind);
+$('snd').addEventListener('click', toggleSound);

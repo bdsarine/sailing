@@ -1,0 +1,148 @@
+// @ts-nocheck
+// Broadsides: firing, shot flight with drag and ricochet, hit detection, damage, raking and volley reports.
+import * as BABYLON from '@babylonjs/core';
+import { registerShaders } from '../render/shaders';
+import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
+import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';
+import { AMMO, RHO, G, RELOAD, cdSphere, dragK, RANGE, rangeFor, elevFor } from '../sim/ballistics';
+import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
+import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals } from './world';
+import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
+import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
+import { dot, stream, fx, rnd, burst, smoke, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
+import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, E, SHIPS, sailShip } from './ship';
+import { thinkAI, aiMorale } from './ai';
+import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
+import { ZONES, deckAt, K_FIGHT, WAVE, CROSS, WAVE_CD, SWIVEL_CD, HANDS_AT_SAILS, makeMan, MAN, barMat, board, zoneDefs, boardReady, homeIn, DECK, homeOnP, zoneMid, reserveCount, spawnMan, startBoard, endBoard, killIn, count, pois, sendWave, swivel, cutLoose, stepBoard, boardCam, updateBoardHud } from './boarding';
+import { say, pct, updateHud, helpOn, setHelp } from './hud';
+import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld } from './game';
+import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './input';
+
+/* ================= gunnery: real round-shot ballistics ================= */
+// our gun captains lay the guns for the ship's heel and take out most of the rolling as they fire
+export const gunLay = (s, side) => { if (s !== P || !P.tiltInit) return 0; const si = side < 0 ? 0 : 1;
+  return -(P.tiltAvg[si] + .7 * (P.tilt[si] - P.tiltAvg[si])); };
+export const rollOf = (s, side) => Math.asin(Math.max(-1, Math.min(1, V3.TransformNormal(new V3(side, 0, 0), s.root.getWorldMatrix()).y))) / D2R;
+
+// balls are drawn about twice true size and leave a faint powder trail, so the eye can follow them
+export const ballMat = mat('ballM', .05, .05, .05, .3); ballMat.emissiveColor = new C3(.1, .08, .06);
+export const ballBase = B.MeshBuilder.CreateSphere('ball', { diameter: .55, segments: 8 }, scene); ballBase.material = ballMat; ballBase.position.y = -2000;
+export const trail = fx('trail', 5000, { minSize: .5, maxSize: .9, minLifeTime: .5, maxLifeTime: 1,
+  color1: new B.Color4(.96, .94, .9, .6), color2: new B.Color4(.9, .9, .88, .45), colorDead: new B.Color4(.9, .9, .9, 0) });
+trail.addSizeGradient(0, .5); trail.addSizeGradient(1, 1.8);
+export const shots = [], pool = [];
+export function hurtFlash() { const f = $('hitfx'); f.classList.add('on'); setTimeout(() => f.classList.remove('on'), 70); }
+export const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / .5;
+export function fire(s, side) {
+  const si = side < 0 ? 0 : 1;
+  if (s.load[si] < 1 || s.sinking || s.struck || board) return false;
+  const kind = s.loaded[si], volley = { s, side, kind, live: 0, left: 4, hull: 0, rig: 0, crew: 0, short: 0, over: 0, target: s === P ? E : P };
+  s.load[si] = 0; s.loaded[si] = s.ammo;
+  s.guns.filter(g => g.side === side).forEach((g, i) => s.pending.push({ at: t + i * (s === P ? .13 : .24) + Math.random() * (s === P ? .05 : .1), g, volley }));
+  return true;
+}
+export function discharge(s, g, volley) {
+  const a = AMMO[volley.kind], wm = s.root.getWorldMatrix(), mz = V3.TransformCoordinates(g.muzzle, wm);
+  const crewHand = s === P ? .18 : .24; // drilled Spanish gunners, a shade rougher than yours
+  for (let b = 0; b < a.balls; b++) {
+    const e = (s.elev + gunLay(s, g.side) + gauss() * (a.spread + crewHand) * .5) * D2R, az = s.train + gauss() * (a.spread + crewHand) * .6 * D2R;
+    const local = new V3(g.side * Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az));
+    const dir = V3.TransformNormal(local, wm).normalize();
+    const m = pool.pop() || ballBase.createInstance('b'); m.setEnabled(true); m.scaling.setAll(volley.kind === 'grape' ? .45 : volley.kind === 'chain' ? 1.3 : 1);
+    m.position.copyFrom(mz);
+    shots.push({ p: mz.clone(), v: dir.scale(a.v0).add(s.vel), a, kind: volley.kind, owner: s, volley, mesh: m, age: 0, rigDone: false });
+    volley.live++;
+  }
+  const out = V3.TransformNormal(new V3(g.side, 0, 0), wm).normalize();
+  burst(flash, mz.add(out.scale(.8)), 4, () => out.scale(6).add(new V3(rnd(1), rnd(1), rnd(1))));
+  const wv = windTo.scale(WINDS[windIdx].ms);
+  burst(smoke, mz.add(out.scale(1.5)), 30, () => out.scale(7 + Math.random() * 9).add(wv).add(new V3(rnd(1.5), Math.random() * 1.5, rnd(1.5))));
+  sound('boom', mz);
+  if (s === P) kick(view === 1 ? .22 : .12); else kick(.12 * Math.max(0, 1 - V3.Distance(mz, scene.activeCamera.position) / 500));
+}
+export function segBox(a, b, mn, mx) { let t0 = 0, t1 = 1;
+  for (const ax of ['x', 'y', 'z']) { const d = b[ax] - a[ax];
+    if (Math.abs(d) < 1e-9) { if (a[ax] < mn[ax] || a[ax] > mx[ax]) return -1; }
+    else { let u = (mn[ax] - a[ax]) / d, v = (mx[ax] - a[ax]) / d; if (u > v) [u, v] = [v, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, v); if (t0 > t1) return -1; } }
+  return t0; }
+export function killShot(sh, i) { shots.splice(i, 1); sh.mesh.setEnabled(false); pool.push(sh.mesh); sh.volley.live--; if (sh.volley.live <= 0 && sh.volley.left <= 0) report(sh.volley); }
+export function hitShip(sh, tgt, hp, lp) {
+  const a = sh.a, rv = sh.v.subtract(tgt.vel).length(), E_ = .5 * a.m * rv * rv, dcm = a.d * 100;
+  const pen = E_ / (dcm * dcm * 46); // cm of oak penetrated (calibrated to period trials)
+  const vol = sh.volley, mine = sh.owner === P;
+  // raking: a ball travelling along her length rather than across it
+  const dl = V3.TransformNormal(sh.v, tgt.inv); const along = Math.abs(dl.z) / Math.max(1e-6, Math.hypot(dl.x, dl.z));
+  const rake = along > .8 && pen > 14, fromStern = dl.z > 0;
+  if (tgt === P) { kick(rake ? .9 : .55); hurtFlash();
+    if (view === 1) burst(splinter, gunCam.position.add(gunCam.getForwardRay(3).direction.scale(3)), 14, () => new V3(rnd(5), 2 + Math.random() * 4, rnd(5))); }
+  if (rake) { vol.rake = (vol.rake || 0) + 1;
+    tgt.hull -= 4; const extra = 2 + Math.round(Math.random() * 4); tgt.crew = Math.max(0, tgt.crew - extra); vol.crew += extra;
+    if (fromStern) tgt.steerF = Math.max(.35, tgt.steerF - .2); else tgt.rig = Math.max(0, tgt.rig - 8);
+    if (!vol.rakeSaid) { vol.rakeSaid = true;
+      say(mine ? `Raked her from ${fromStern ? 'astern' : 'ahead'}! ${fromStern ? 'Her steering is hurt.' : 'Shot tears down her length.'}`
+               : `She rakes us from ${fromStern ? 'astern' : 'ahead'}! ${fromStern ? 'The tiller is damaged.' : 'Shot tears down our length.'}`, !mine); } }
+  if (pen > 14 && Math.abs(lp.x) > 1 && tgt.holesM.length < 40) { const sideX = Math.sign(lp.x), zz = Math.max(Z0 + .5, Math.min(Z1 - 1, lp.z));
+    const hole = B.MeshBuilder.CreateDisc('hole', { radius: .14 + Math.random() * .1, tessellation: 9, sideOrientation: B.Mesh.DOUBLESIDE }, scene);
+    hole.material = blackMat; hole.parent = tgt.root; hole.rotation.y = Math.PI / 2;
+    hole.position.set(sideX * (halfW(sAt(zz)) + .04), Math.max(.15, Math.min(topY(sAt(zz)) - .2, lp.y)), zz); tgt.holesM.push(hole); }
+  burst(splinter, hp, 18, () => sh.v.normalize().scale(-4 + Math.random() * 8).add(new V3(rnd(4), 2 + Math.random() * 5, rnd(4))));
+  burst(smoke, hp, 4, () => new V3(rnd(1), 1 + Math.random(), rnd(1)));
+  sound('crack', hp);
+  if (pen > 14) { // through the planking: splinters fly across the deck
+    tgt.hull -= 2 + E_ / 25000; vol.hull++;
+    const hurt = Math.round(Math.random() * Math.min(4, E_ / 50000 + .6)); tgt.crew = Math.max(0, tgt.crew - hurt); vol.crew += hurt;
+    if (lp.y < .45 && !tgt.sinking) { tgt.holes++; say(mine ? 'A shot holes her between wind and water.' : 'We are holed below the waterline! Man the pumps.', !mine); }
+  } else { tgt.hull -= .4; vol.hull++; }
+  tgt.hull = Math.max(0, tgt.hull);
+}
+export function stepShots(dt) {
+  const N = 4, h = dt / N, wv = windTo.scale(WINDS[windIdx].ms);
+  for (let i = shots.length - 1; i >= 0; i--) { const sh = shots[i]; let dead = false; const prev = sh.p.clone();
+    for (let n = 0; n < N && !dead; n++) {
+      const rel = sh.v.subtract(wv), v = rel.length(), kk = dragK(sh.a, v);
+      sh.v.addInPlace(rel.scale(-kk * v * h)); sh.v.y -= G * h;
+      const np = sh.p.add(sh.v.scale(h));
+      for (const tgt of SHIPS) { if (tgt === sh.owner || tgt.gone) continue;
+        const a = V3.TransformCoordinates(sh.p, tgt.inv), b = V3.TransformCoordinates(np, tgt.inv);
+        if (!sh.rigDone && segBox(a, b, RIG_BOX[0], RIG_BOX[1]) >= 0) { sh.rigDone = true;
+          if (Math.random() < sh.a.rigP) { tgt.rig = Math.max(0, tgt.rig - sh.a.rigD); sh.volley.rig++; sound('crack', np, .4); tgt.sm.hole(sh.kind !== 'grape'); if (sh.kind === 'chain') tgt.sm.hole(true); } }
+        if (segBox(a, b, CREW_BOX[0], CREW_BOX[1]) >= 0 && !sh.crewDone) { sh.crewDone = true;
+          const pc = sh.kind === 'grape' ? .45 : .2; if (Math.random() < pc) { const hurt = 1 + (Math.random() < .3 ? 1 : 0); tgt.crew = Math.max(0, tgt.crew - hurt); sh.volley.crew += hurt; } }
+        const th = segBox(a, b, HULL_BOX[0], HULL_BOX[1]);
+        if (th >= 0) { const lp = V3.Lerp(a, b, th); hitShip(sh, tgt, V3.Lerp(sh.p, np, th), lp); dead = true; break; } }
+      if (dead) break;
+      if (np.y < 2.5 && sh.age > .04) { const surf = waveHeight(np.x, np.z, t);
+        if (np.y <= surf) { const hv = Math.hypot(sh.v.x, sh.v.z), graze = Math.atan2(-sh.v.y, hv) / D2R;
+          if (graze < 8 && hv > 100 && sh.kind !== 'grape') { // shallow angle: the ball skips off the sea
+            sh.v.y = Math.abs(sh.v.y) * .4; sh.v.x *= .72; sh.v.z *= .72; np.y = surf + .05;
+            burst(splash, np, 10, () => new V3(rnd(2), 4 + Math.random() * 5, rnd(2))); sound('splash', np, .5);
+          } else { noteSplash(sh, np); burst(splash, np, sh.kind === 'grape' ? 5 : 44, () => new V3(rnd(1.8), (sh.kind === 'grape' ? 3 : 9) + Math.random() * 9, rnd(1.8)));
+            if (sh.kind !== 'grape') sound('splash', np); dead = true; } } }
+      sh.p.copyFrom(np);
+    }
+    sh.age += dt; sh.mesh.position.copyFrom(sh.p);
+    const puffs = sh.kind === 'grape' ? 1 : 4, eyeAt = scene.activeCamera.position;
+    for (let k = 1; k <= puffs; k++) { const q = V3.Lerp(prev, sh.p, k / puffs); if (V3.DistanceSquared(q, eyeAt) > 900) burst(trail, q, 1, () => V3.Zero()); }
+    if (dead || sh.age > 12) killShot(sh, i);
+  }
+  for (const s of SHIPS) for (let i = s.pending.length - 1; i >= 0; i--) { const pd = s.pending[i];
+    if (t >= pd.at) { s.pending.splice(i, 1); pd.volley.left--; if (!s.gone) discharge(s, pd.g, pd.volley); else if (pd.volley.live <= 0 && pd.volley.left <= 0) report(pd.volley); } }
+}
+export function noteSplash(sh, p) { const tg = sh.volley.target, o = sh.owner;
+  if (Math.hypot(p.x - o.x, p.z - o.z) < Math.hypot(tg.x - o.x, tg.z - o.z)) sh.volley.short++; else sh.volley.over++; }
+export function report(v) { if (v.done) return; v.done = true; const mine = v.s === P;
+  const bits = [];
+  if (v.hull) bits.push(`${v.hull} into ${mine ? 'her' : 'our'} hull`);
+  if (v.rig) bits.push(`${v.rig} through ${mine ? 'her' : 'our'} rigging`);
+  if (v.rake) bits.push(`${v.rake} raking`);
+  if (v.crew) bits.push(`${v.crew} ${mine ? 'of her men' : 'of ours'} down`);
+  if (v.short) bits.push(`${v.short} short`); if (v.over) bits.push(`${v.over} over`);
+  const what = v.kind === 'grape' ? 'grape' : v.kind === 'chain' ? 'chain shot' : 'broadside';
+  say((mine ? `Your ${what}: ` : `Her ${what}: `) + (bits.join(', ') || 'lost in the smoke') + '.', !mine); }
+
+// track how each broadside is tilting: the heel (average) and the roll around it, for the gun captains and the roll indicator
+export function watchRoll(dt) { if (!dt) return;
+  for (const si of [0, 1]) { const side = si ? 1 : -1, tl = rollOf(P, side);
+    if (!P.tiltInit) { P.tilt[si] = P.tiltAvg[si] = tl; if (si) P.tiltInit = true; }
+    P.tiltRate[si] += ((tl - P.tilt[si]) / dt - P.tiltRate[si]) * Math.min(1, dt * 8); P.tilt[si] = tl; P.tiltAvg[si] += (tl - P.tiltAvg[si]) * dt * .4;
+  } }

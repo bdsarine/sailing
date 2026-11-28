@@ -43,18 +43,28 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 
 | Path | What it holds |
 | --- | --- |
-| `index.html` | Page markup: HUD panels, buttons |
-| `src/style.css` | All styling |
-| `src/main.ts` | Scene, ships, sailing, gunnery, enemy captain, boarding, input, HUD |
-| `src/sim/waves.ts` | Gerstner swell shared by the sea shader and ship buoyancy |
-| `src/sim/sailing.ts` | Points-of-sail speed table, sail states, compass helpers |
-| `src/sim/ballistics.ts` | 6-pounder ballistics: drag, range tables |
+| `index.html`, `src/style.css` | Page markup and styling: HUD panels, buttons |
+| `src/main.ts` | Entry point: the per-frame loop, adaptive quality, start-up |
+| `src/game/core.ts` | Engine, scene and DOM helpers |
+| `src/game/world.ts` | Clock, wind and swell, sky and sea |
+| `src/game/camera.ts` | Lights, cameras (orbit and gunner on deck), post-processing, views, camera shake |
+| `src/game/materials.ts` | Materials and procedural textures |
+| `src/game/fx.ts` | Particles (smoke, splashes, splinters, trails) and sound |
+| `src/game/ship.ts` | Hull, sails and rigging, building a ship, sailing, buoyancy and flooding |
+| `src/game/gunnery.ts` | Firing, shot flight, hits, damage, raking, volley reports |
+| `src/game/ai.ts` | The enemy captain |
+| `src/game/aim.ts` | The aim guide |
+| `src/game/boarding.ts` | Boarding: zones, waves, swivels, counter-boarding |
+| `src/game/hud.ts` | Captions and readouts |
+| `src/game/game.ts` | Battle flow: setup, end screens, restart, boarding test |
+| `src/game/input.ts` | Keyboard, touch and buttons |
+| `src/sim/*` | Pure simulation: swell, sailing speeds, ballistics |
 | `src/render/shaders.ts` | Sky and sea shaders |
-| `src/errors.ts` | On-screen error reporting |
-| `docs/` | Design notes and the roadmap |
+| `docs/` | Roadmap and guides (including the Blender guide for the sloop) |
 
-`src/main.ts` still holds most of the game. The plan is to keep splitting it into `ship`, `gunnery`, `ai`,
-`boarding` and `hud` modules as each system settles (see `docs/ROADMAP.md`).
+The game modules import from each other freely. Each module-level variable is only ever assigned inside the module
+that declares it; other modules read it, or call a function from its owner to change it (for example
+`setView`, `randomizeWind`, `kick`). Keep to that rule when adding code, since ES modules cannot assign to imports.
 
 ## Publishing
 
