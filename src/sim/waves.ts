@@ -1,0 +1,16 @@
+// Trade-wind swell: five Gerstner waves running downwind. Shared by the GPU (sea shader) and the CPU
+// (ship buoyancy, shot splashes), so what you see is what the physics uses.
+const D2R = Math.PI / 180;
+export const WAVES = [[0, 64, .075], [24, 39, .07], [-31, 24, .065], [58, 15, .06], [-12, 9, .05]]; // trade-wind swell: about 1.5-2.5 m crest to trough
+export const waveVec = new Float32Array(20);
+export function setWaves(windFrom: number, waveScale: number): void { const down = windFrom + Math.PI;
+  WAVES.forEach((w, i) => { const a = down + w[0] * D2R; waveVec.set([Math.sin(a), Math.cos(a), w[2] * waveScale, w[1]], i * 4); }); }
+export function displaced(x: number, z: number, t: number): number[] { let gx = x, gy = 0, gz = z;
+  for (let i = 0; i < 5; i++) { const dx = waveVec[i*4], dz = waveVec[i*4+1], q = waveVec[i*4+2], L = waveVec[i*4+3];
+    const k = 2 * Math.PI / L, c = Math.sqrt(9.8 / k), f = k * (dx * x + dz * z - c * t), a = q / k;
+    gx += dx * a * Math.cos(f); gy += a * Math.sin(f); gz += dz * a * Math.cos(f); }
+  return [gx, gy, gz]; }
+export function waveHeight(x: number, z: number, t: number): number { let px = x, pz = z, d;
+  for (let i = 0; i < 3; i++) { d = displaced(px, pz, t); px += x - d[0]; pz += z - d[2]; }
+  return displaced(px, pz, t)[1]; }
+

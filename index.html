@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Brethren of the Coast: Bermuda Sloop</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&family=Spectral:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<canvas id="c" aria-label="Two sloops in a sea fight"></canvas>
+<div class="title"><h1>Bermuda Sloop</h1><p id="sub">Trade wind from the east-north-east</p></div>
+<div class="top">
+  <button id="wind" type="button">Wind: Trade</button>
+  <button id="camb" type="button">View: Battle</button>
+  <button id="aimb" type="button" aria-pressed="true">Aim guide</button>
+  <button id="snd" type="button" aria-pressed="true">Sound</button>
+  <button id="helpb" type="button" aria-pressed="true">Keys</button>
+  <button id="btest" type="button" title="Start lashed alongside her, ready to board">Boarding test</button>
+</div>
+<div class="hud panel foe" aria-live="off">
+  <h2>Guarda costa <span id="frng">— m</span></h2>
+  <div class="bars">
+    <div><label>Hull</label><i class="bar"><s id="fh"></s></i><em id="fhv"></em></div>
+    <div><label>Rigging</label><i class="bar"><s id="fr"></s></i><em id="frv"></em></div>
+    <div><label>Crew</label><i class="bar"><s id="fc"></s></i><em id="fcv"></em></div>
+  </div>
+</div>
+<div id="log" aria-live="polite"></div>
+<div class="hud panel inst">
+  <svg viewBox="-62 -62 124 124" aria-hidden="true">
+    <circle r="58" fill="rgba(243,234,214,.05)" stroke="rgba(243,234,214,.3)"/>
+    <g fill="#f3ead6" font-family="IM Fell English SC,serif" font-size="15" text-anchor="middle">
+      <text y="-40">N</text><text x="44" y="5">E</text><text y="51">S</text><text x="-44" y="5">W</text></g>
+    <g id="foeDot"><circle cy="-50" r="6" fill="#d0573f"/></g>
+    <g id="windArrow"><path d="M0 -57 L0 -26" stroke="#8fc6e8" stroke-width="4"/><path d="M-7 -33 L0 -21 L7 -33z" fill="#8fc6e8"/></g>
+    <g id="shipArrow"><path d="M0 -30 C7 -18 7 10 5 22 L-5 22 C-7 10 -7 -18 0 -30z" fill="#d2a64a"/></g>
+  </svg>
+  <dl>
+    <dt>Speed</dt><dd class="big" id="spd">0 kn</dd>
+    <dt>Course</dt><dd id="hdg"></dd>
+    <dt>Sailing</dt><dd id="pos"></dd>
+    <dt>Hull</dt><dd id="mh"></dd>
+    <dt>Crew</dt><dd id="mc"></dd>
+  </dl>
+</div>
+<div class="hud panel gun" id="gunp">
+  <div class="strip">
+    <div class="side"><span>Port <em id="tp"></em></span><i class="bar"><s id="lp"></s></i></div>
+    <div class="ammo" role="group" aria-label="Shot to load next">
+      <button data-a="round" aria-pressed="true">Round</button><button data-a="chain">Chain</button><button data-a="grape">Grape</button></div>
+    <div class="side"><span>Starboard <em id="ts"></em></span><i class="bar"><s id="ls"></s></i></div>
+  </div>
+  <div class="gunline"><span id="elev"></span><span id="rollind"></span><button id="boardb" type="button" disabled>Board · B</button><span id="aimtxt"></span></div>
+  <div id="roll"></div>
+</div>
+<div class="hud panel board" id="boardp" hidden>
+  <div class="zones">
+    <button class="zone" id="zone0" data-z="0"><b>Forecastle</b><span id="zc0"></span><i class="bar"><s id="zb0"></s></i></button>
+    <button class="zone" id="zone1" data-z="1"><b>Waist</b><span id="zc1"></span><i class="bar"><s id="zb1"></s></i></button>
+    <button class="zone" id="zone2" data-z="2"><b>Quarterdeck</b><span id="zc2"></span><i class="bar"><s id="zb2"></s></i></button>
+    <div class="zone home" id="zone3"><b>Our deck</b><span id="zc3"></span><i class="bar"><s id="zb3"></s></i></div>
+  </div>
+  <div class="bline"><button id="wave" type="button">Send wave · Space</button><button id="swiv" type="button">Swivels · Q</button><button id="cut" type="button">Cut loose · X</button><span id="resv"></span></div>
+  <div class="bhelp">1 2 3 choose a zone · the forecastle and quarterdeck are barricaded against the waist</div>
+</div>
+<div class="hud panel" id="help"><kbd>A</kbd><kbd>D</kbd> helm · <kbd>W</kbd><kbd>S</kbd> sail · <kbd>J</kbd><kbd>L</kbd> fire port / starboard<br><kbd>R</kbd><kbd>F</kbd> elevation · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> shot · <kbd>V</kbd> view · <kbd>G</kbd> aim guide<br><kbd>B</kbd> board · then <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> zone, <kbd>Space</kbd> wave, <kbd>Q</kbd> swivels, <kbd>X</kbd> cut loose<br>drag to look · <kbd>H</kbd> hide these keys</div>
+<div class="touch">
+  <button data-k="left" aria-label="Steer to port">◀</button><button data-k="right" aria-label="Steer to starboard">▶</button><button data-k="ammo">Shot</button>
+  <button data-k="fireP">Fire P</button><button data-k="fireS">Fire S</button><button data-k="sail">Sail</button>
+  <button data-k="eUp" aria-label="Raise guns">Elev ▲</button><button data-k="eDn" aria-label="Lower guns">Elev ▼</button><button data-k="furl">Furl</button><button data-k="board">Board</button>
+</div>
+<div id="end" hidden><div class="panel" style="position:static"><h2 id="endT"></h2><p id="endP"></p><button id="again" type="button">Sail again</button></div></div>
+<div id="hitfx"></div>
+<div id="load">Running out the guns…</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

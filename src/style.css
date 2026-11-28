@@ -1,0 +1,82 @@
+/* VOICE: quiet, atmospheric, a captain's eye on the sea; the battle is the picture, the interface whispers.
+   IDEA: a ship's log and gunnery board pencilled into the margins of a living Caribbean afternoon.
+   PICTURE: two sloops trading broadsides on trade-wind swell, smoke drifting downwind under a low sun.
+   COLOUR/TYPE: canvas cream on translucent navy, brass accent, powder-red for the enemy; IM Fell English, Spectral numerals.
+   LAYOUT: centre kept clear; tiny compass top-left, foe top-centre, gun strip bottom-centre, captions above it. */
+:root{--ink:#f3ead6;--muted:#c9bda3;--brass:#d2a64a;--red:#d0573f;--panel:rgba(10,22,34,.38);--line:rgba(243,234,214,.12)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0b1a26;overflow:hidden;color:var(--ink);font:14px/1.4 Spectral,Georgia,serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none}
+.hud{position:fixed;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+.panel{background:var(--panel);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid var(--line);border-radius:10px}
+.title,#sub{display:none}
+/* compass + own ship, top-left */
+.inst{left:12px;top:12px;display:flex;gap:10px;align-items:center;padding:6px 12px 6px 6px}
+.inst svg{width:66px;height:66px;flex:none}
+dl{margin:0;display:grid;grid-template-columns:auto auto;gap:0 8px;align-items:baseline;font-size:13px}
+dt{font:12px 'IM Fell English',Georgia,serif;color:var(--muted)}
+dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.big{font-size:17px;line-height:1.1}
+.bad{color:var(--red)}
+/* foe, top-centre */
+.foe{left:50%;top:12px;transform:translateX(-50%);padding:6px 12px;width:230px}
+.foe h2{margin:0 0 4px;display:flex;justify-content:space-between;font:400 14px 'IM Fell English SC',Georgia,serif;color:var(--muted)}
+.foe h2 span{color:var(--ink);font:600 13px Spectral,serif}
+.bars{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.bars label{font-size:11px;color:var(--muted);display:block}
+.bar{height:4px;border-radius:2px;background:rgba(243,234,214,.15);overflow:hidden;display:block}
+.bar s{display:block;height:100%;width:100%;background:var(--red);text-decoration:none;transition:width .2s}
+.foe em{display:none}
+/* gun strip, bottom-centre */
+.gun{left:50%;bottom:12px;transform:translateX(-50%);padding:7px 12px;width:min(560px,calc(100vw - 24px))}
+.gun h2{display:none}
+.strip{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center}
+.side{display:grid;gap:3px;font-size:12px;color:var(--muted)}
+.side span{display:flex;justify-content:space-between;gap:6px;white-space:nowrap}.side em{overflow:hidden;text-overflow:ellipsis}.side em{font-style:normal;color:var(--ink)}
+.side .bar s{background:var(--brass)}.side .bar s.full{background:#f0dc9c}
+.ammo{display:flex;gap:4px}
+.ammo button{min-height:28px;font-size:12px;padding:0 8px;border-radius:7px}
+.gunline{display:flex;justify-content:space-between;gap:10px;margin-top:5px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.gunline b{color:var(--ink)}#aimtxt b{color:#ffd27a}#aimtxt b.on{color:#ff8a6e}
+#roll,.keys{display:none}
+#boardb{min-height:26px;font-size:12px;padding:0 10px;opacity:.55}#boardb.ready{opacity:1;border-color:#e8b14d;background:rgba(210,166,74,.28)}
+.board{left:50%;bottom:12px;transform:translateX(-50%);padding:8px 10px;width:min(560px,calc(100vw - 24px))}.board[hidden]{display:none}
+.zones{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.zone.home{border:1px dashed var(--line);border-radius:8px;background:rgba(10,22,34,.25)}.zone.home .bar s{background:#9fd3f0}.zone.alarm{border:1px solid #e0694f;background:rgba(150,40,20,.3)}
+.zone{display:grid;gap:3px;text-align:left;min-height:56px;padding:6px 8px;font-weight:400}.zone b{font:400 14px 'IM Fell English SC',Georgia,serif}
+.zone span{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.zone .bar s{background:#e8b14d}
+.bline{display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap}.bline span{margin-left:auto;font-size:12px;color:var(--muted)}
+.bhelp{margin-top:4px;font-size:11px;color:var(--muted)}
+#rollind{font-variant-numeric:tabular-nums}#rollind b{color:var(--ink)}#rollind .up{color:#9fd3f0}#rollind .dn{color:#f2b58a}
+#hitfx{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 140px 40px rgba(150,28,8,.6);opacity:0;transition:opacity .7s}#hitfx.on{opacity:1;transition:none}
+/* buttons, top-right */
+.top{position:fixed;right:12px;top:12px;display:flex;flex-wrap:wrap;justify-content:flex-end;max-width:min(330px,40vw);gap:6px;opacity:.75;transition:opacity .2s}.top:hover{opacity:1}
+button{font:600 12px Spectral,Georgia,serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:32px;padding:0 10px;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+button:hover{border-color:var(--brass)}button:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+button[aria-pressed=true]{border-color:rgba(210,166,74,.7);background:rgba(210,166,74,.16)}
+/* captions: quiet, no boxes */
+#log{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);width:min(520px,92vw);display:grid;gap:2px;pointer-events:none;text-align:center}
+#log div{font:italic 15px 'IM Fell English',Georgia,serif;color:rgba(243,234,214,.9);text-shadow:0 1px 4px rgba(0,0,0,.75);transition:opacity .9s}
+#log div.foe-hit{color:#f2b3a4}
+/* help */
+#help{position:fixed;left:12px;bottom:12px;max-width:340px;padding:8px 12px;font-size:12px;color:var(--muted);line-height:1.9;transition:opacity .6s}
+#help[hidden]{display:none}#help.fade{opacity:0}
+kbd{font:600 11px Spectral,serif;color:var(--ink);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px}
+#end{position:fixed;inset:0;display:grid;place-items:center;background:rgba(5,12,18,.4)}
+#end[hidden]{display:none}
+#end>div{padding:24px 28px;max-width:400px;text-align:center;background:rgba(10,22,34,.7)}
+#end h2{margin:0 0 8px;font:400 30px/1.1 'IM Fell English SC',Georgia,serif}
+#end p{margin:0 0 16px;color:var(--muted);font-size:15px}
+#end button{min-height:44px;font-size:15px;padding:0 18px}
+.touch{position:fixed;right:10px;bottom:84px;display:none;grid-template-columns:repeat(3,52px);gap:6px;opacity:.85}
+.touch button{height:46px;padding:0;font-size:13px;touch-action:none}
+body.is-touch .touch{display:grid}body.is-touch #help{display:none}
+#load{position:fixed;inset:0;display:grid;place-items:center;background:#0b1a26;font:italic 22px 'IM Fell English',Georgia,serif;color:var(--muted);transition:opacity .8s}
+#load.gone{opacity:0;pointer-events:none}
+@media(max-width:640px){
+ .inst{top:64px;left:8px;padding:4px 8px 4px 4px}.inst svg{width:52px;height:52px}dl{font-size:12px}.big{font-size:15px}
+ .foe{top:8px;left:8px;transform:none;width:170px;padding:5px 8px}.top{top:8px;right:8px;flex-wrap:wrap;justify-content:flex-end;max-width:180px}
+ .top button{min-height:30px;padding:0 7px;font-size:11px}
+ .gun{bottom:8px;padding:6px 8px}.ammo button{padding:0 6px;font-size:11px}
+ #log{bottom:80px}#log div{font-size:13px}
+}
