@@ -49,15 +49,16 @@ export const zoneMid = zi => zi === DECK ? new V3(board.bs * 8.3, 2, board.oz) :
 export const reserveCount = () => board.men.filter(m => m.team === 0 && m.zone === DECK && !m.hand && (m.st === 'fight' || m.st === 'walk')).length;
 export function spawnMan(team, zi, pos) { const m = MAN[team].createInstance('man'); m.parent = E.root; m.position.copyFrom(pos);
   const man = { m, team, zone: zi, st: 'fight', home: pos.clone(), ph: Math.random() * 6.28, t0: t, via: 'side' }; board.men.push(man); return man; }
-export function startBoard() {
+/** byThem: the Spaniard has run aboard us and thrown her grapnels; her men come over at once. */
+export function startBoard(byThem = false) {
   // board whichever Spaniard is alongside, not only the one you were shooting at
-  if (!board) { const near = [E1, E2].filter(o => !o.gone && !o.sinking).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z))[0];
+  if (!board && !byThem) { const near = [E1, E2].filter(o => !o.gone && !o.sinking).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z))[0];
     if (near && near !== E && Math.hypot(near.x - P.x, near.z - P.z) < 70) setTarget(near); }
-  const r = boardReady(); if (!r.ok) { say(r.why || 'Cannot board now.'); return; }
+  if (byThem) { if (board || ended || E.gone || E.sinking) return; } else { const r = boardReady(); if (!r.ok) { say(r.why || 'Cannot board now.'); return; } }
   if (E.struck) { say('Your men swarm aboard and take possession of the prize.'); E.struck = true; return; }
   const lp = V3.TransformCoordinates(new V3(P.x, 0, P.z), E.inv), bs = lp.x >= 0 ? 1 : -1;
   board = { phase: 'grapple', t0: t, bs, oz: Math.max(-2, Math.min(2, lp.z)), sel: 1, zones: [0, 1, 2, 3].map(i => ({ ctrl: i === 3 ? 1 : 0, taken: false, barr: null, shock: 0, eshock: 0 })),
-    men: [], waveCd: 0, ctrCd: 14, swivCd: 0, waves: 0, tick: 0, eStart: E.crew, pStart: P.crew, won: false, lines: null };
+    men: [], waveCd: 0, ctrCd: byThem ? 3.5 : 14, byThem, swivCd: 0, waves: 0, tick: 0, eStart: E.crew, pStart: P.crew, won: false, lines: null };
   P.sail = 0; E.sail = 0; P.armed = [null, null]; E.steer = 0;
   // defenders: a third forward, the rest split between waist and the quarterdeck with their captain
   const n = E.crew, split = [Math.round(n * .28), Math.round(n * .34)]; split.push(n - split[0] - split[1]);
@@ -70,7 +71,8 @@ export function startBoard() {
   const gr = []; for (const z of [-5, -1.5, 2, 5.5]) { const y = deckAt(z) + .9; gr.push([new V3(bs * (halfW(sAt(z)) + .1), y, z), new V3(bs * 5.4, y + .3, z + .4)]); }
   board.lines = B.MeshBuilder.CreateLineSystem('grap', { lines: gr }, scene); board.lines.color = new C3(.12, .1, .08); board.lines.parent = E.root;
   $('gunp').hidden = true; $('boardp').hidden = false; setView(0);
-  say('Grapnels away! Haul her alongside.'); sound('crack', new V3(E.x, 3, E.z), .8);
+  if (byThem) say(`Grapnels! ${E.Name} is alongside and boarding us. Stand by to repel boarders!`, true); else say('Grapnels away! Haul her alongside.');
+  sound('crack', new V3(E.x, 3, E.z), .8);
 }
 export function endBoard(why) { if (!board) return;
   board.men.forEach(m => m.m.dispose()); board.zones.forEach(z => z.barr && z.barr.dispose()); if (board.lines) board.lines.dispose();
@@ -163,8 +165,9 @@ export function stepBoard(dt) {
   if ((board.ctrCd -= .5) <= 0 && !count(1, DECK) && !count(1, DECK, 'cross')) {
     const idle = board.men.filter(m => m.team === 1 && m.st === 'fight' && m.zone < DECK && !count(0, m.zone));
     const guard = count(0, DECK);
-    if (idle.length >= 6 && idle.length > guard * .7) {
-      const n = Math.min(12, Math.floor(idle.length * .6));
+    const rush = board.byThem && !board.rushed; // her first rush, when she ran aboard us
+    if (idle.length >= 6 && (rush || idle.length > guard * .7)) { board.rushed = true;
+      const n = Math.min(rush ? 18 : 12, Math.floor(idle.length * .6));
       idle.sort(() => Math.random() - .5).slice(0, n).forEach((m, i) => { m.zone = DECK; m.st = 'cross'; m.from = m.m.position.clone(); m.home = homeOnP(false); m.t0 = t + i * .12; });
       board.zones[DECK].eshock = t + CROSS + 3; board.zones[DECK].wasHit = true; board.ctrCd = 18;
       say(`They're boarding us! ${n} Spaniards coming over the rail. Repel boarders!`, true);

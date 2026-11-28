@@ -51,21 +51,24 @@ export const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5)
 export function fire(s, side) {
   const si = side < 0 ? 0 : 1;
   if (s.load[si] < 1 || s.sinking || s.struck || board) return false;
-  const kind = s.loaded[si], volley = { s, side, kind, live: 0, left: 4, hull: 0, rig: 0, crew: 0, short: 0, over: 0, target: s === P ? E : (s.tgt || P) };
-  s.load[si] = 0; s.loaded[si] = s.ammo;
+  const kind = s.loaded[si], volley = { s, side, kind, first: s.first[si], live: 0, left: 4, hull: 0, rig: 0, crew: 0, short: 0, over: 0, target: s === P ? E : (s.tgt || P) };
+  s.load[si] = 0; s.loaded[si] = s.ammo; s.first[si] = false;
   s.guns.filter(g => g.side === side).forEach((g, i) => s.pending.push({ at: t + i * (s === P ? .13 : .24) + Math.random() * (s === P ? .05 : .1), g, volley }));
   return true;
 }
 export function discharge(s, g, volley) {
   const a = AMMO[volley.kind], wm = s.root.getWorldMatrix(), mz = V3.TransformCoordinates(g.muzzle, wm);
-  const crewHand = s === P ? .18 : .24; // drilled Spanish gunners, a shade rougher than yours
+  // Why long shots miss: loose-fitting balls (windage), uneven powder, the deck moving as the match goes down.
+  // About half a degree of scatter and 4-5% in muzzle velocity: nine in ten hit at 100 m, one in five at 500 m.
+  // The first broadside, loaded with care before the action, flies truer.
+  const hand = (s === P ? .55 : .65) * (volley.first ? .6 : 1), sig = hand + a.spread * .5, vSig = volley.first ? .02 : .045;
   for (let b = 0; b < a.balls; b++) {
-    const e = (s.elev + gunLay(s, g.side) + gauss() * (a.spread + crewHand) * .5) * D2R, az = s.train + gauss() * (a.spread + crewHand) * .6 * D2R;
+    const e = (s.elev + gunLay(s, g.side) + gauss() * sig) * D2R, az = s.train + gauss() * sig * 1.2 * D2R;
     const local = new V3(g.side * Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az));
     const dir = V3.TransformNormal(local, wm).normalize();
     const m = pool.pop() || ballBase.createInstance('b'); m.setEnabled(true); m.scaling.setAll(volley.kind === 'grape' ? .45 : volley.kind === 'chain' ? 1.3 : 1);
     m.position.copyFrom(mz);
-    shots.push({ p: mz.clone(), v: dir.scale(a.v0).add(s.vel), a, kind: volley.kind, owner: s, volley, mesh: m, age: 0, rigDone: false,
+    shots.push({ p: mz.clone(), v: dir.scale(a.v0 * (1 + gauss() * vSig)).add(s.vel), a, kind: volley.kind, owner: s, volley, mesh: m, age: 0, rigDone: false,
       streak: volley.kind === 'grape' ? null : (streakPool.pop() || streakBase.createInstance('st')) });
     volley.live++;
   }

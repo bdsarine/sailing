@@ -61,7 +61,8 @@ export function updateHud(off, lee) {
   $('fname').textContent = E.Name.replace(/^The /, ''); updateFleet();
   $('fhv').textContent = Math.round(E.hull) + '%'; $('frv').textContent = Math.round(E.rig) + '%'; $('fcv').textContent = E.crew;
   for (const [i, bar, lab] of [[0, 'lp', 'tp'], [1, 'ls', 'ts']]) { pct(bar, P.load[i] * 100); $(bar).className = P.load[i] >= 1 ? 'full' : '';
-    $(lab).textContent = P.load[i] >= 1 ? AMMO[P.loaded[i]].name : Math.round(P.load[i] * 100) + '%'; }
+    $(lab).textContent = P.load[i] >= 1 ? AMMO[P.loaded[i]].name + (P.first[i] ? ' · first' : '') : Math.round(P.load[i] * 100) + '%';
+    $(lab).title = P.first[i] ? 'First broadside: loaded with care before the action, it flies truer' : ''; }
   { const sd = E.gone ? 1 : (wrap(Math.atan2(E.x - P.x, E.z - P.z) - P.hdg) > 0 ? 1 : -1), si = sd < 0 ? 0 : 1, rate = P.tiltRate[si], dev = P.tilt[si] - P.tiltAvg[si];
     $('rollind').innerHTML = `Roll <b class="${rate >= 0 ? 'up' : 'dn'}">${rate >= 0 ? '▲' : '▼'}</b> ${dev >= 0 ? '+' : ''}${dev.toFixed(1)}°`; $('rollind').title = `${sd < 0 ? 'Port' : 'Starboard'} deck is ${rate >= 0 ? 'rising: shot goes higher' : 'falling: shot goes lower'}`; }
   $('elev').innerHTML = `Elev <b>${P.elev >= 0 ? '+' : ''}${P.elev.toFixed(1)}°</b>`; $('elev').title = 'Gun elevation above the horizon; your gun captains allow for the heel';

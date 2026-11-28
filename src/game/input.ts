@@ -20,7 +20,7 @@ import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld } 
 
 /* ================= input ================= */
 export const keys = {};
-export const ammoKeys = { Digit1: 'round', Digit2: 'chain', Digit3: 'grape' };
+export const ammoKeys = { Digit1: 'round', Digit2: 'chain', Digit3: 'grape', Digit4: 'double' };
 export function setAmmo(k) { if (!AMMO[k]) return; P.ammo = k; document.querySelectorAll('.ammo button[data-a]').forEach(b => b.setAttribute('aria-pressed', b.dataset.a === k)); }
 export function tryFire(side) { if (ended) return; const si = side < 0 ? 0 : 1;
   if (P.load[si] < 1 || P.sinking || P.struck) { say(P.load[si] < 1 ? `${side < 0 ? 'Port' : 'Starboard'} guns are still loading.` : 'The guns cannot fire.'); return; }
@@ -44,7 +44,7 @@ addEventListener('keydown', e => { audio();
 addEventListener('keyup', e => { if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false; if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false; });
 addEventListener('blur', () => { keys.left = keys.right = false; });
 document.querySelectorAll('.ammo button[data-a]').forEach(b => b.addEventListener('click', () => setAmmo(b.dataset.a)));
-export const ORDER = ['round', 'chain', 'grape'];
+export const ORDER = ['round', 'chain', 'grape', 'double'];
 // your target, and the Swallow's orders
 export const ORDERS = ['target', 'free', 'follow'];
 const ORDER_SAY = { target: 'The Swallow will engage your target.', free: 'The Swallow will engage at will.', follow: 'The Swallow will keep station on our weather quarter.' };
@@ -58,7 +58,7 @@ document.querySelectorAll('.touch button').forEach(b => { const k = b.dataset.k;
     if (k === 'left' || k === 'right') keys[k] = true; else if (k === 'fireP') tryFire(-1); else if (k === 'fireS') tryFire(1);
     else if (k === 'eUp') P.elev = Math.min(9, P.elev + .5); else if (k === 'eDn') P.elev = Math.max(-3, P.elev - .5);
     else if (k === 'sail') P.sail = Math.min(2, P.sail + 1); else if (k === 'furl') P.sail = Math.max(0, P.sail - 1);
-    else if (k === 'ammo') setAmmo(ORDER[(ORDER.indexOf(P.ammo) + 1) % 3]); else if (k === 'board') { if (board) sendWave(); else startBoard(); } });
+    else if (k === 'ammo') setAmmo(ORDER[(ORDER.indexOf(P.ammo) + 1) % ORDER.length]); else if (k === 'board') { if (board) sendWave(); else startBoard(); } });
   const up = () => { if (k === 'left' || k === 'right') keys[k] = false; };
   b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up); });
 addEventListener('pointerdown', e => { audio(); if (e.pointerType === 'touch') document.body.classList.add('is-touch'); }, { capture: true });

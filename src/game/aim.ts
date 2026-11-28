@@ -50,7 +50,10 @@ export function updateAim() {
   dotBase.material = m; ring.material = m;
   dots.forEach((d, i) => { const q = r.pts[Math.round(i / (DOTS - 1) * (n - 1))]; d.setEnabled(true); d.position.copyFrom(q);
     d.scaling.setAll(Math.max(.25, Math.min(7, V3.Distance(q, scene.activeCamera.position) / 80))); });
-  ring.setEnabled(true); ring.position.copyFrom(r.end); if (!on) ring.position.y = waveHeight(r.end.x, r.end.z, t) + .15;
+  ring.setEnabled(true); ring.position.copyFrom(r.end);
+  // the ring shows where most of the broadside will fall: it grows with range (see discharge in gunnery.ts)
+  { const a = AMMO[kind], sig = .55 * (P.first[si] ? .6 : 1) + a.spread * .5, d = V3.Distance(r.end, P.root.position), rad = Math.max(1, d * Math.tan(sig * 1.2 * D2R) * 1.3);
+    ring.scaling.set(rad, 1, rad); } if (!on) ring.position.y = waveHeight(r.end.x, r.end.z, t) + .15;
   const spread = Math.max(2.5, r.range * Math.tan((AMMO[kind].spread + .18) * D2R)); ring.scaling.setAll(spread);
   const name = side < 0 ? 'Port' : 'Starboard';
   let txt;

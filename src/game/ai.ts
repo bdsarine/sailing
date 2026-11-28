@@ -10,7 +10,7 @@ import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, 
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
 import { dot, stream, fx, rnd, burst, smoke, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
-import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, SHIPS, sailShip, fighting, foesOf, friendsOf } from './ship';
+import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, SHIPS, setTarget, sailShip, fighting, foesOf, friendsOf } from './ship';
 import { gunLay, rollOf, ballMat, ballBase, trail, shots, pool, hurtFlash, gauss, fire, discharge, segBox, killShot, hitShip, stepShots, noteSplash, report, watchRoll } from './gunnery';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
 import { ZONES, deckAt, K_FIGHT, WAVE, CROSS, WAVE_CD, SWIVEL_CD, HANDS_AT_SAILS, makeMan, MAN, barMat, board, zoneDefs, boardReady, homeIn, DECK, homeOnP, zoneMid, reserveCount, spawnMan, startBoard, endBoard, killIn, count, pois, sendWave, swivel, cutLoose, stepBoard, boardCam, updateBoardHud } from './boarding';
@@ -41,12 +41,15 @@ function thinkShip(S, dt) {
   if (S.struck || S.sinking || (board && S === E)) { S.steer = 0; return; }
   const T = pickTarget(S); S.tgt = T;
   const follow = S === P2 && S.order === 'follow';
+  // the Spaniards came for prizes: once your sloop is weakened, or they have the men, they run aboard her
+  const boarding = S.team === 1 && T === P && !board && fighting(P) && S.hull > 35 && S.crew > 20 && (S.crew >= P.crew * 1.2 || S.crew >= P.crew * .9 && (P.hull < 70 || P.rig < 60) || P.hull < 45 || P.rig < 35);
   if (!T && !follow) { S.sail = 1; S.steer = 0; return; }
   // where to go: fighting range of the target, or station on your weather quarter
   let gx, gz, R, dist = 1e9, brg = 0, readySide = 0;
   if (follow || !T) { const back = 110, wx = Math.sin(WIND_FROM), wz = Math.cos(WIND_FROM);
     gx = P.x - Math.sin(P.hdg) * back + wx * 60; gz = P.z - Math.cos(P.hdg) * back + wz * 60; R = 0; }
-  else { gx = T.x + T.vel.x * 20; gz = T.z + T.vel.z * 20; R = T.sinking ? 900 : 190;
+  // close action: everyone means to fight within a cable or so, where the guns cannot miss
+  else { const lead = boarding ? 8 : 20; gx = T.x + T.vel.x * lead; gz = T.z + T.vel.z * lead; R = T.sinking ? 900 : boarding ? 0 : S.team === 1 ? 85 : 110;
     const dx = T.x - S.x, dz = T.z - S.z; dist = Math.hypot(dx, dz); brg = Math.atan2(dx, dz);
     readySide = S.load[1] >= .9 ? 1 : S.load[0] >= .9 ? -1 : 0; }
   const near = follow ? Math.hypot(gx - S.x, gz - S.z) : dist;
@@ -60,10 +63,10 @@ function thinkShip(S, dt) {
       // a good captain crosses the enemy's bow or stern: there his whole broadside bears and hers cannot
       const ax = wrap(Math.atan2(nx - T.x, nz - T.z) - T.hdg); if (readySide) sc += Math.abs(Math.cos(ax)) * 1.1; }
     // keep clear of every other hull
-    for (const o of SHIPS) if (o !== S && !o.gone) { const od = Math.hypot(o.x - nx, o.z - nz); if (od < 45) sc -= (45 - od) / 15; }
+    for (const o of SHIPS) if (o !== S && !o.gone && !(boarding && o === T)) { const od = Math.hypot(o.x - nx, o.z - nz); if (od < 45) sc -= (45 - od) / 15; }
     if (sc > bestScore) { bestScore = sc; best = h; } }
   // yaw to fire: in a chase, swing broadside-on for a moment, fire, then resume the chase
-  if (!follow && dist < 500 && !T.sinking) { let yaw = null, cost = 1e9;
+  if (!follow && !boarding && dist < 500 && !T.sinking) { let yaw = null, cost = 1e9;
     for (const sd of [1, -1]) { if (S.load[sd < 0 ? 0 : 1] < 1) continue; const h = wrap(brg - sd * Math.PI / 2);
       if (Math.abs(wrap(wf - h)) / D2R < 56) continue; const c = Math.abs(wrap(h - S.hdg)); if (c < cost) { cost = c; yaw = h; } }
     if (yaw !== null) best = yaw; }
@@ -73,17 +76,21 @@ function thinkShip(S, dt) {
   S.want = best; S.steer = Math.max(-1, Math.min(1, wrap(S.want - S.hdg) / (25 * D2R)));
   if (follow) S.sail = near < 60 ? 1 : 2;
   else { const opening = (T.vel.x * (T.x - S.x) + T.vel.z * (T.z - S.z)) / Math.max(1, dist) > 0; // is she running from us?
-    S.sail = dist < 230 && !opening ? 1 : 2; } // chase under full sail; fighting sail only once alongside
+    S.sail = dist < (boarding ? 110 : 230) && !opening ? 1 : 2; } // chase under full sail; fighting sail only once alongside
+  if (boarding) { if (S.boardSaid !== P.crew && dist < 220) { S.boardSaid = P.crew; say(`${S.Name} is running down on us to board!`, true); }
+    // grapnels: close aboard and near enough the same speed
+    if (dist < 34 && S.vel.subtract(P.vel).length() < 3.8 && t > S.boardAt) { S.boardAt = t + 20; setTarget(S); startBoard(true); return; } }
   // fire at the target, or at any other enemy that happens to sit on a loaded beam
   const cands = T ? [T, ...foesOf(S).filter(f => f !== T && fighting(f))] : foesOf(S).filter(fighting);
   for (const F of cands) if (tryBroadside(S, F)) break;
 }
 function tryBroadside(S, F) {
   const dx = F.x - S.x, dz = F.z - S.z, dist = Math.hypot(dx, dz), brg = Math.atan2(dx, dz);
-  // shot: chain to cripple at middle range (the Spanish wanted prizes), round close in, grape very close
-  S.ammo = dist < 120 ? 'grape' : dist > 150 && dist < 290 && F.rig > 55 && Math.random() < .5 ? 'chain' : 'round'; // chain only where it carries
+  // shot: chain to cripple at middle range (the Spanish wanted prizes), double shot close in, grape at pistol shot
+  S.ammo = dist < 60 ? 'grape' : dist < 130 ? 'double' : dist < 400 && F.rig > 55 && Math.random() < (S.team === 1 ? .7 : .3) ? 'chain' : 'round';
+  const maxRange = S.loaded[0] === 'chain' || S.loaded[1] === 'chain' ? 400 : 480; // beyond this it is wasted powder
   const rb = wrap(brg - S.hdg) / D2R, side = rb > 0 ? 1 : -1, si = side < 0 ? 0 : 1, err = rb - side * 90;
-  if (F.sinking || Math.abs(err) >= 16 || dist >= 700 || S.load[si] < 1 || friendInLine(S, F)) return false;
+  if (F.sinking || Math.abs(err) >= 16 || dist >= maxRange || S.load[si] < 1 || friendInLine(S, F)) return false;
   // train the guns with handspikes (up to 12 degrees), then lay them by working the shot out properly
   const az = Math.max(-12, Math.min(12, -side * err)) * D2R, kind = S.loaded[si];
   const base = elevFor(kind, dist) + Math.atan2(1.4, dist) / D2R - rollOf(S, side);
