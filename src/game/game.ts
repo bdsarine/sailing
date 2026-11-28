@@ -10,7 +10,7 @@ import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, 
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
 import { dot, stream, fx, rnd, burst, smoke, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
-import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, E, SHIPS, sailShip } from './ship';
+import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
 import { gunLay, rollOf, ballMat, ballBase, trail, shots, pool, hurtFlash, gauss, fire, discharge, segBox, killShot, hitShip, stepShots, noteSplash, report, watchRoll } from './gunnery';
 import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
@@ -19,38 +19,58 @@ import { say, pct, updateHud, helpOn, setHelp } from './hud';
 import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './input';
 
 export let ended = false, endAt = 0;
+const seen = new Map(); // what we last announced about each ship
+const prizes = () => [E1, E2].filter(s => s.struck && !s.sinking).length;
+// news from around the battle, and keep your target on a ship that is still fighting
+function watchFleet() {
+  for (const s of SHIPS) { if (s === P) continue; const st = s.gone || s.sinking ? 'sunk' : s.struck ? 'struck' : 'up';
+    if (seen.get(s) === st) continue; const was = seen.get(s); seen.set(s, st); if (!was) continue;
+    const ours = s.team === 0;
+    if (st === 'struck') say(ours ? `${s.Name} strikes her colours!` : `${s.Name} strikes! Her colours are coming down.`, ours);
+    if (st === 'sunk') say(ours ? `${s.Name} is sinking!` : `${s.Name} is going down!`, ours); }
+  if (!board && !fighting(E)) { const next = [E1, E2].filter(fighting).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z))[0];
+    if (next) { setTarget(next); say(`Target: ${next.name}.`); } }
+}
 export function checkEnd() { if (ended) return;
+  watchFleet();
   let title = '', text = '';
+  const foes = [E1, E2], beaten = foes.every(s => !fighting(s)), n = prizes(), sunk = foes.filter(s => s.sinking || s.gone).length;
   if (board && board.lost) { title = 'Your sloop is taken'; text = `The Spaniards carried your deck. ${P.crew} of your men are prisoners.`; }
-  else if (E.struck && !E.sinking && board && board.won) { title = 'Her deck is yours'; text = `Your boarders carried the guarda costa. ${E.crew} Spaniards have thrown down their arms; you lost ${board.pStart - P.crew} men. She is your prize.`; }
-  else if (E.struck && !E.sinking) { title = 'She strikes her colours'; text = `The guarda costa hauls down her flag with ${E.crew} men left standing. She is your prize.`; }
-  else if (E.sinking) { title = 'The guarda costa founders'; text = 'Too many holes between wind and water. There will be no prize today.'; }
   else if (P.sinking) { title = 'Your sloop is sinking'; text = 'The pumps could not keep up. Take to the boats.'; }
   else if (P.crew < 14) { title = 'Your crew is broken'; text = 'Too few hands to work the guns and sails. You strike your colours.'; P.struck = true; }
+  else if (beaten) { const consort = P2.gone || P2.sinking ? ' The Swallow went down with all hands.' : P2.struck ? ' The Swallow struck and is retaken.' : '';
+    title = n === 2 ? 'Both guarda costas are yours' : n === 1 ? 'The day is yours' : 'Both guarda costas founder';
+    text = (n === 2 ? 'Both Spaniards have struck. Two prizes to take into port.' : n === 1 ? `One Spaniard has struck, the other ${sunk ? 'went down' : 'is beaten'}. One prize to take into port.` : 'Too many holes between wind and water. There will be no prize today.') + consort; }
   if (!title) return;
-  if (!endAt) { endAt = t + 4; if (E.struck && !E.sinking) say('She strikes! Her colours are coming down.'); return; }
+  if (!endAt) { endAt = t + 4; return; }
   if (t < endAt) return;
   ended = true; $('endT').textContent = title; $('endP').textContent = text; $('end').hidden = false; }
-export function announce() { const up = Math.abs(wrap(WIND_FROM - E.sightedFrom)) < Math.PI / 2;
-  say(`${windSub()}. A Spanish guarda costa is sighted to the ${pointName(E.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}.`); }
+export function announce() { const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom)) < Math.PI / 2;
+  say(`${windSub()}. Two Spanish guarda costas are sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}. The Swallow keeps company.`); }
+function resetAll() { for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
+  endBoard(); randomizeWorld(); SHIPS.forEach(resetShip); setTarget(E1); seen.clear(); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = ''; }
 // testing: skip the approach and start lashed alongside, ready to board
 export function boardTest() {
-  for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i);
-  endBoard(); randomizeWorld(); resetShip(P); resetShip(E); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = '';
+  resetAll();
   const h = P.hdg, sx = Math.cos(h), sz = -Math.sin(h);
   E.x = P.x + sx * 8.3; E.z = P.z + sz * 8.3; E.hdg = h;
+  // the others stand off, out of the fight for now
+  P2.x = P.x - sx * 260; P2.z = P.z - sz * 260; E2.x = P.x + sx * 900; E2.z = P.z + sz * 900;
   for (const s of [P, E]) { s.sail = 0; s.spd = 0; s.hoist = [0, 0, 0]; sailShip(s, 0); }
   startBoard(); if (board) { board.phase = 'fight'; board.oz = 0; }
   say('Boarding test: lashed alongside. Pick a zone (1 2 3) and send the first wave (Space).');
 }
-export function restart() { for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
-  endBoard(); randomizeWorld(); resetShip(P); resetShip(E); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = ''; announce(); }
+export function restart() { resetAll(); announce(); }
 $('again').addEventListener('click', restart);
 export function randomizeWorld() {
   randomizeWind();
   const ph = sailable(Math.random() * Math.PI * 2, 80); P.o.x = 0; P.o.z = 0; P.o.hdg = ph / D2R;
-  const brg = Math.random() * Math.PI * 2, d = 700 + Math.random() * 300;
-  E.o.x = Math.sin(brg) * d; E.o.z = Math.cos(brg) * d;
-  E.o.hdg = sailable(wrap(brg + Math.PI + (Math.random() * 2 - 1) * 40 * D2R), 62) / D2R;
-  E.sightedFrom = brg;
+  // the consort sails in company, a cable or so on your quarter
+  const q = ph + Math.PI + (Math.random() < .5 ? -1 : 1) * .7; P2.o.x = Math.sin(q) * 170; P2.o.z = Math.cos(q) * 170; P2.o.hdg = P.o.hdg;
+  const brg = Math.random() * Math.PI * 2, d = 750 + Math.random() * 300;
+  E1.o.x = Math.sin(brg) * d; E1.o.z = Math.cos(brg) * d;
+  E1.o.hdg = sailable(wrap(brg + Math.PI + (Math.random() * 2 - 1) * 40 * D2R), 62) / D2R;
+  // her consort in line astern of her
+  const a = E1.o.hdg * D2R + Math.PI + (Math.random() * 2 - 1) * .5; E2.o.x = E1.o.x + Math.sin(a) * 180; E2.o.z = E1.o.z + Math.cos(a) * 180; E2.o.hdg = E1.o.hdg;
+  E1.sightedFrom = brg;
 }

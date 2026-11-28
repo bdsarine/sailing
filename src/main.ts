@@ -8,7 +8,7 @@ import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, 
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './game/camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './game/materials';
 import { dot, stream, fx, rnd, burst, smoke, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './game/fx';
-import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, E, SHIPS, sailShip } from './game/ship';
+import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip, separateShips } from './game/ship';
 import { gunLay, rollOf, ballMat, ballBase, trail, shots, pool, hurtFlash, gauss, fire, discharge, segBox, killShot, hitShip, stepShots, noteSplash, report, watchRoll } from './game/gunnery';
 import { thinkAI, aiMorale } from './game/ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './game/aim';
@@ -29,29 +29,35 @@ scene.onBeforeRenderObservable.add(() => { try { frame(); } catch (e) { if (fram
 function frame() {
   const now = performance.now(), dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now;
   if (paused) return;
-  advanceWorld(dt);
-  P.steer = (keys.left ? -1 : 0) + (keys.right ? 1 : 0);
-  thinkAI(dt); watchRoll(dt);
-  for (const s of SHIPS) { sailShip(s, dt);
-    const crewF = Math.max(.25, Math.min(1, s.crew / (s.crew0 * .5)));
-    for (let i = 0; i < 2; i++) if (s.load[i] < 1 && !s.sinking) s.load[i] = Math.min(1, s.load[i] + dt / RELOAD * crewF); }
-  stepShots(dt); stepBoard(dt); aiMorale(); checkEnd(); updateAim();
-  updateCamera(dt); updateWorldVisuals(P.x, P.z);
+  tick(dt);
   if ((hud += dt) > .12) { hud = 0; const rel = wrap(wf - P.hdg); updateHud(Math.abs(rel) / D2R, rel > 0 ? -1 : 1); }
   ema = ema * .95 + engine.getDeltaTime() * .05;
   if ((warm += dt) > 4) { slow = ema > 28 ? slow + dt : 0; fast = ema < 14 ? fast + dt : 0;
     if (slow > 3 && quality < 1.75) { quality += .25; applyQuality(); slow = 0; }
     if (fast > 6 && quality > 1) { quality -= .25; applyQuality(); fast = 0; } }
 }
+// one step of the simulation (also driven directly by the dev-only sim() hook for fast tests)
+function tick(dt) {
+  advanceWorld(dt);
+  P.steer = (keys.left ? -1 : 0) + (keys.right ? 1 : 0);
+  thinkAI(dt); watchRoll(dt);
+  for (const s of SHIPS) { sailShip(s, dt);
+    const crewF = Math.max(.25, Math.min(1, s.crew / (s.crew0 * .5)));
+    for (let i = 0; i < 2; i++) if (s.load[i] < 1 && !s.sinking) s.load[i] = Math.min(1, s.load[i] + dt / RELOAD * crewF); }
+  separateShips();
+  stepShots(dt); stepBoard(dt); aiMorale(); checkEnd(); updateAim();
+  updateCamera(dt); updateWorldVisuals(P.x, P.z);
+}
 function fit() { applyQuality(); engine.resize(); const tall = engine.getRenderWidth() < engine.getRenderHeight();
   for (const c of [cam, gunCam]) c.fovMode = tall ? B.Camera.FOVMODE_HORIZONTAL_FIXED : B.Camera.FOVMODE_VERTICAL_FIXED;
   cam.fov = tall ? 1.25 : .9; gunCam.fov = tall ? 1.45 : 1.05; }
 addEventListener('resize', fit); fit();
 windTo.set(-Math.sin(wf), 0, -Math.cos(wf));
-randomizeWorld(); resetShip(P); resetShip(E);
+randomizeWorld(); SHIPS.forEach(resetShip);
 for (const s of SHIPS) sailShip(s, 0);
 engine.runRenderLoop(() => { try { scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
 useSloopModel(SHIPS).finally(() => scene.executeWhenReady(() => { load.classList.add('gone'); setTimeout(() => load.remove(), 900);
   if (location.hash === '#boarding') boardTest(); else announce(); }));
 // dev-only handle for poking at the scene from the console or test scripts
-if (import.meta.env.DEV) Object.assign(window, { __game: { B, scene, cam, gunCam, camTarget, P, E, SHIPS, setView } });
+if (import.meta.env.DEV) Object.assign(window, { __game: { B, scene, cam, gunCam, camTarget, P, P2, E1, E2, SHIPS, setView, setTarget, get E() { return E; },
+  sim(sec) { for (let i = 0; i < sec * 20; i++) tick(.05); } } });

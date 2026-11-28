@@ -10,7 +10,7 @@ import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, 
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
 import { dot, stream, fx, rnd, burst, smoke, smokeJet, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
-import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, E, SHIPS, sailShip } from './ship';
+import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
 import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
 import { ZONES, deckAt, K_FIGHT, WAVE, CROSS, WAVE_CD, SWIVEL_CD, HANDS_AT_SAILS, makeMan, MAN, barMat, board, zoneDefs, boardReady, homeIn, DECK, homeOnP, zoneMid, reserveCount, spawnMan, startBoard, endBoard, killIn, count, pois, sendWave, swivel, cutLoose, stepBoard, boardCam, updateBoardHud } from './boarding';
@@ -51,7 +51,7 @@ export const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5)
 export function fire(s, side) {
   const si = side < 0 ? 0 : 1;
   if (s.load[si] < 1 || s.sinking || s.struck || board) return false;
-  const kind = s.loaded[si], volley = { s, side, kind, live: 0, left: 4, hull: 0, rig: 0, crew: 0, short: 0, over: 0, target: s === P ? E : P };
+  const kind = s.loaded[si], volley = { s, side, kind, live: 0, left: 4, hull: 0, rig: 0, crew: 0, short: 0, over: 0, target: s === P ? E : (s.tgt || P) };
   s.load[si] = 0; s.loaded[si] = s.ammo;
   s.guns.filter(g => g.side === side).forEach((g, i) => s.pending.push({ at: t + i * (s === P ? .13 : .24) + Math.random() * (s === P ? .05 : .1), g, volley }));
   return true;
@@ -87,7 +87,7 @@ export function killShot(sh, i) { if (sh.streak) { sh.streak.setEnabled(false); 
 export function hitShip(sh, tgt, hp, lp) {
   const a = sh.a, rv = sh.v.subtract(tgt.vel).length(), E_ = .5 * a.m * rv * rv, dcm = a.d * 100;
   const pen = E_ / (dcm * dcm * 46); // cm of oak penetrated (calibrated to period trials)
-  const vol = sh.volley, mine = sh.owner === P;
+  const vol = sh.volley, mine = sh.owner === P, onUs = tgt === P;
   // raking: a ball travelling along her length rather than across it
   const dl = V3.TransformNormal(sh.v, tgt.inv); const along = Math.abs(dl.z) / Math.max(1e-6, Math.hypot(dl.x, dl.z));
   const rake = along > .8 && pen > 14, fromStern = dl.z > 0;
@@ -96,7 +96,7 @@ export function hitShip(sh, tgt, hp, lp) {
   if (rake) { vol.rake = (vol.rake || 0) + 1;
     tgt.hull -= 4; const extra = 2 + Math.round(Math.random() * 4); tgt.crew = Math.max(0, tgt.crew - extra); vol.crew += extra;
     if (fromStern) tgt.steerF = Math.max(.35, tgt.steerF - .2); else tgt.rig = Math.max(0, tgt.rig - 8);
-    if (!vol.rakeSaid) { vol.rakeSaid = true;
+    if (!vol.rakeSaid && (mine || onUs)) { vol.rakeSaid = true;
       say(mine ? `Raked her from ${fromStern ? 'astern' : 'ahead'}! ${fromStern ? 'Her steering is hurt.' : 'Shot tears down her length.'}`
                : `She rakes us from ${fromStern ? 'astern' : 'ahead'}! ${fromStern ? 'The tiller is damaged.' : 'Shot tears down our length.'}`, !mine); } }
   if (pen > 14 && Math.abs(lp.x) > 1 && tgt.holesM.length < 40) { const sideX = Math.sign(lp.x), zz = Math.max(Z0 + .5, Math.min(Z1 - 1, lp.z));
@@ -109,7 +109,7 @@ export function hitShip(sh, tgt, hp, lp) {
   if (pen > 14) { // through the planking: splinters fly across the deck
     tgt.hull -= 2 + E_ / 25000; vol.hull++;
     const hurt = Math.round(Math.random() * Math.min(4, E_ / 50000 + .6)); tgt.crew = Math.max(0, tgt.crew - hurt); vol.crew += hurt;
-    if (lp.y < .45 && !tgt.sinking) { tgt.holes++; say(mine ? 'A shot holes her between wind and water.' : 'We are holed below the waterline! Man the pumps.', !mine); }
+    if (lp.y < .45 && !tgt.sinking) { tgt.holes++; if (mine || onUs) say(mine ? 'A shot holes her between wind and water.' : 'We are holed below the waterline! Man the pumps.', !mine); }
   } else { tgt.hull -= .4; vol.hull++; }
   tgt.hull = Math.max(0, tgt.hull);
 }
@@ -151,6 +151,7 @@ export function stepShots(dt) {
 export function noteSplash(sh, p) { const tg = sh.volley.target, o = sh.owner;
   if (Math.hypot(p.x - o.x, p.z - o.z) < Math.hypot(tg.x - o.x, tg.z - o.z)) sh.volley.short++; else sh.volley.over++; }
 export function report(v) { if (v.done) return; v.done = true; const mine = v.s === P;
+  if (!mine && v.target !== P) return; // other ships' volleys are seen, not reported
   const bits = [];
   if (v.hull) bits.push(`${v.hull} into ${mine ? 'her' : 'our'} hull`);
   if (v.rig) bits.push(`${v.rig} through ${mine ? 'her' : 'our'} rigging`);
@@ -158,7 +159,7 @@ export function report(v) { if (v.done) return; v.done = true; const mine = v.s 
   if (v.crew) bits.push(`${v.crew} ${mine ? 'of her men' : 'of ours'} down`);
   if (v.short) bits.push(`${v.short} short`); if (v.over) bits.push(`${v.over} over`);
   const what = v.kind === 'grape' ? 'grape' : v.kind === 'chain' ? 'chain shot' : 'broadside';
-  say((mine ? `Your ${what}: ` : `Her ${what}: `) + (bits.join(', ') || 'lost in the smoke') + '.', !mine); }
+  say((mine ? `Your ${what}: ` : `${v.s.Name}'s ${what}: `) + (bits.join(', ') || 'lost in the smoke') + '.', !mine); }
 
 // track how each broadside is tilting: the heel (average) and the roll around it, for the gun captains and the roll indicator
 export function watchRoll(dt) { if (!dt) return;

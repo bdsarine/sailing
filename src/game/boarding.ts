@@ -10,7 +10,7 @@ import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, 
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
 import { dot, stream, fx, rnd, burst, smoke, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
-import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, DECK_DROP, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, E, SHIPS, sailShip } from './ship';
+import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, DECK_DROP, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
 import { gunLay, rollOf, ballMat, ballBase, trail, shots, pool, hurtFlash, gauss, fire, discharge, segBox, killShot, hitShip, stepShots, noteSplash, report, watchRoll } from './gunnery';
 import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
@@ -50,6 +50,9 @@ export const reserveCount = () => board.men.filter(m => m.team === 0 && m.zone =
 export function spawnMan(team, zi, pos) { const m = MAN[team].createInstance('man'); m.parent = E.root; m.position.copyFrom(pos);
   const man = { m, team, zone: zi, st: 'fight', home: pos.clone(), ph: Math.random() * 6.28, t0: t, via: 'side' }; board.men.push(man); return man; }
 export function startBoard() {
+  // board whichever Spaniard is alongside, not only the one you were shooting at
+  if (!board) { const near = [E1, E2].filter(o => !o.gone && !o.sinking).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z))[0];
+    if (near && near !== E && Math.hypot(near.x - P.x, near.z - P.z) < 70) setTarget(near); }
   const r = boardReady(); if (!r.ok) { say(r.why || 'Cannot board now.'); return; }
   if (E.struck) { say('Your men swarm aboard and take possession of the prize.'); E.struck = true; return; }
   const lp = V3.TransformCoordinates(new V3(P.x, 0, P.z), E.inv), bs = lp.x >= 0 ? 1 : -1;

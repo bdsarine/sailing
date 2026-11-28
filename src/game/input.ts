@@ -10,7 +10,7 @@ import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, 
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
 import { dot, stream, fx, rnd, burst, smoke, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
-import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, E, SHIPS, sailShip } from './ship';
+import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
 import { gunLay, rollOf, ballMat, ballBase, trail, shots, pool, hurtFlash, gauss, fire, discharge, segBox, killShot, hitShip, stepShots, noteSplash, report, watchRoll } from './gunnery';
 import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
@@ -39,11 +39,20 @@ addEventListener('keydown', e => { audio();
   if (e.code === 'KeyJ') tryFire(-1); if (e.code === 'KeyL') tryFire(1);
   if (e.code === 'KeyV') setView((view + 1) % 4); if (e.code === 'KeyG') setAim(!aimOn); if (e.code === 'KeyH') setHelp(!helpOn);
   if (e.code === 'KeyR') P.elev = Math.min(9, P.elev + .5); if (e.code === 'KeyF') P.elev = Math.max(-3, P.elev - .5);
-  if (ammoKeys[e.code]) setAmmo(ammoKeys[e.code]); });
+  if (ammoKeys[e.code]) setAmmo(ammoKeys[e.code]);
+  if (e.code === 'KeyT') nextTarget(); if (e.code === 'KeyC') setOrder(ORDERS[(ORDERS.indexOf(P2.order) + 1) % ORDERS.length]); });
 addEventListener('keyup', e => { if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false; if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false; });
 addEventListener('blur', () => { keys.left = keys.right = false; });
 document.querySelectorAll('.ammo button[data-a]').forEach(b => b.addEventListener('click', () => setAmmo(b.dataset.a)));
 export const ORDER = ['round', 'chain', 'grape'];
+// your target, and the Swallow's orders
+export const ORDERS = ['target', 'free', 'follow'];
+const ORDER_SAY = { target: 'The Swallow will engage your target.', free: 'The Swallow will engage at will.', follow: 'The Swallow will keep station on our weather quarter.' };
+export function setOrder(o) { if (P2.order === o) return; P2.order = o; P2.think = 0; if (fighting(P2)) say(ORDER_SAY[o]); }
+export function nextTarget() { if (board) return; const live = [E1, E2].filter(fighting); if (!live.length) return;
+  const n = live[(live.indexOf(E) + 1) % live.length]; if (n !== E) { setTarget(n); say(`Target: ${n.name}.`); } }
+document.querySelectorAll('.orders button').forEach(b => b.addEventListener('click', () => setOrder(b.dataset.o)));
+$('fname').addEventListener('click', nextTarget);
 document.querySelectorAll('.touch button').forEach(b => { const k = b.dataset.k;
   b.addEventListener('pointerdown', e => { e.preventDefault(); audio(); try { b.setPointerCapture(e.pointerId); } catch (_) {}
     if (k === 'left' || k === 'right') keys[k] = true; else if (k === 'fireP') tryFire(-1); else if (k === 'fireS') tryFire(1);

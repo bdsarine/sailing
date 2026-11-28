@@ -20,12 +20,15 @@
   <button id="btest" type="button" title="Start lashed alongside her, ready to board">Boarding test</button>
 </div>
 <div class="hud panel foe" aria-live="off">
-  <h2>Guarda costa <span id="frng">— m</span></h2>
+  <h2><b id="fname" title="Your target · T to change">San Antonio</b> <span id="frng">— m</span></h2>
   <div class="bars">
     <div><label>Hull</label><i class="bar"><s id="fh"></s></i><em id="fhv"></em></div>
     <div><label>Rigging</label><i class="bar"><s id="fr"></s></i><em id="frv"></em></div>
     <div><label>Crew</label><i class="bar"><s id="fc"></s></i><em id="fcv"></em></div>
   </div>
+  <ul class="fleet" id="fleet" aria-label="Ships in the action"></ul>
+  <div class="orders" role="group" aria-label="Orders to the Swallow"><span>Swallow</span>
+    <button data-o="target" aria-pressed="true" title="Engage your target (C cycles)">Your target</button><button data-o="free" title="Engage the nearest enemy">At will</button><button data-o="follow" title="Keep station on your weather quarter">Follow</button></div>
 </div>
 <div id="log" aria-live="polite"></div>
 <div class="hud panel inst">
@@ -33,7 +36,7 @@
     <circle r="58" fill="rgba(243,234,214,.05)" stroke="rgba(243,234,214,.3)"/>
     <g fill="#f3ead6" font-family="IM Fell English SC,serif" font-size="15" text-anchor="middle">
       <text y="-40">N</text><text x="44" y="5">E</text><text y="51">S</text><text x="-44" y="5">W</text></g>
-    <g id="foeDot"><circle cy="-50" r="6" fill="#d0573f"/></g>
+    <g id="dots"></g><g id="foeDot"><circle cy="-50" r="6" fill="#d0573f"/></g>
     <g id="windArrow"><path d="M0 -57 L0 -26" stroke="#8fc6e8" stroke-width="4"/><path d="M-7 -33 L0 -21 L7 -33z" fill="#8fc6e8"/></g>
     <g id="shipArrow"><path d="M0 -30 C7 -18 7 10 5 22 L-5 22 C-7 10 -7 -18 0 -30z" fill="#d2a64a"/></g>
   </svg>
@@ -65,7 +68,7 @@
   <div class="bline"><button id="wave" type="button">Send wave · Space</button><button id="swiv" type="button">Swivels · Q</button><button id="cut" type="button">Cut loose · X</button><span id="resv"></span></div>
   <div class="bhelp">1 2 3 choose a zone · the forecastle and quarterdeck are barricaded against the waist</div>
 </div>
-<div class="hud panel" id="help"><kbd>A</kbd><kbd>D</kbd> helm · <kbd>W</kbd><kbd>S</kbd> sail · <kbd>J</kbd><kbd>L</kbd> fire port / starboard<br><kbd>R</kbd><kbd>F</kbd> elevation · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> shot · <kbd>V</kbd> view · <kbd>G</kbd> aim guide<br><kbd>B</kbd> board · then <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> zone, <kbd>Space</kbd> wave, <kbd>Q</kbd> swivels, <kbd>X</kbd> cut loose<br>drag to look · <kbd>H</kbd> hide these keys</div>
+<div class="hud panel" id="help"><kbd>A</kbd><kbd>D</kbd> helm · <kbd>W</kbd><kbd>S</kbd> sail · <kbd>J</kbd><kbd>L</kbd> fire port / starboard<br><kbd>R</kbd><kbd>F</kbd> elevation · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> shot · <kbd>V</kbd> view · <kbd>G</kbd> aim guide<br><kbd>T</kbd> next target · <kbd>C</kbd> Swallow's orders<br><kbd>B</kbd> board · then <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> zone, <kbd>Space</kbd> wave, <kbd>Q</kbd> swivels, <kbd>X</kbd> cut loose<br>drag to look · <kbd>H</kbd> hide these keys</div>
 <div class="touch">
   <button data-k="left" aria-label="Steer to port">◀</button><button data-k="right" aria-label="Steer to starboard">▶</button><button data-k="ammo">Shot</button>
   <button data-k="fireP">Fire P</button><button data-k="fireS">Fire S</button><button data-k="sail">Sail</button>

@@ -105,15 +105,26 @@ export function resetShip(s) { const o = s.o;
   Object.assign(s, { x: o.x, z: o.z, hdg: o.hdg * D2R, spd: 3.5, sail: 2, hoist: [1, 1, 1], heel: 0, pitch: 0, roll: 0, y: 0, rudder: 0, steer: 0, bill: [1, 1, 1],
     hull: 100, rig: 100, crew: o.crew, crew0: o.crew, holes: 0, flood: 0, struck: false, sinking: 0, gone: false, flagY: 0,
     load: [1, 1], loaded: ['round', 'round'], ammo: 'round', elev: 1, train: 0, want: o.hdg * D2R, think: 0, pending: [],
-    steerF: 1, yardFall: 0, yardGone: false, armed: [null, null], tilt: [0, 0], tiltAvg: [0, 0], tiltRate: [0, 0], tiltInit: false, warnAt: 0 });
+    steerF: 1, yardFall: 0, yardGone: false, armed: [null, null], tilt: [0, 0], tiltAvg: [0, 0], tiltRate: [0, 0], tiltInit: false, warnAt: 0, tgt: null, ramAt: 0 });
   s.topPivot.position.y = 0; s.topPivot.rotation.z = 0; s.sm.redraw();
   s.holesM.forEach(m => m.dispose()); s.holesM.length = 0;
   s.root.setEnabled(true); s.wake.start(); s.spray.start(); }
 
 export const P = makeShip({ id: 'p', x: 0, z: 0, hdg: 200, crew: 80, side: [.24, .15, .09], wale: [.62, .44, .16], canvas: '#efe5cd', flag: jollyTex });
-export const E = makeShip({ id: 'e', x: 600, z: 560, hdg: 228, crew: 64, fast: 1.06, side: [.42, .12, .08], wale: [.85, .7, .25], canvas: '#f6f1e4', flag: burgundyTex });
-export const SHIPS = [P, E];
-P.name = 'your sloop'; E.name = 'the guarda costa';
+// your consort: a second Bermuda sloop, sailed by her own captain under your orders
+export const P2 = makeShip({ id: 'p2', x: -150, z: -60, hdg: 200, crew: 66, side: [.2, .19, .16], wale: [.58, .56, .5], inner: [.18, .3, .22], canvas: '#ebe1c6', flag: jollyTex });
+// two guarda costas of the Spanish coast guard
+export const E1 = makeShip({ id: 'e', x: 600, z: 560, hdg: 228, crew: 64, fast: 1.06, side: [.42, .12, .08], wale: [.85, .7, .25], canvas: '#f6f1e4', flag: burgundyTex });
+export const E2 = makeShip({ id: 'e2', x: 760, z: 640, hdg: 228, crew: 58, fast: 1.03, side: [.36, .2, .1], wale: [.8, .62, .3], inner: [.3, .22, .14], canvas: '#f1ead8', flag: burgundyTex });
+export const SHIPS = [P, P2, E1, E2];
+Object.assign(P, { name: 'your sloop', Name: 'Your sloop', team: 0 }); Object.assign(P2, { name: 'the Swallow', Name: 'The Swallow', team: 0, order: 'target' });
+Object.assign(E1, { name: 'the San Antonio', Name: 'The San Antonio', team: 1 }); Object.assign(E2, { name: 'the Santa Rosa', Name: 'The Santa Rosa', team: 1 });
+/** E is your current target: the enemy the HUD, aim guide, battle camera, gunner view and boarding work against. Live binding. */
+export let E = E1;
+export function setTarget(s) { if (s && s.team === 1) E = s; }
+export const fighting = s => !s.gone && !s.sinking && !s.struck;
+export const foesOf = s => SHIPS.filter(o => o.team !== s.team);
+export const friendsOf = s => SHIPS.filter(o => o.team === s.team && o !== s);
 export function sailShip(s, dt) {
   if (s.gone) return;
   const rel = wrap(wf - s.hdg), off = Math.abs(rel) / D2R, lee = rel > 0 ? -1 : 1, w = WINDS[windIdx];
@@ -163,7 +174,7 @@ export function sailShip(s, dt) {
   s.bill[2] += ((Math.sign(V3.Dot(V3.TransformNormal(jn, s.root.getWorldMatrix()), windTo)) || 1) - s.bill[2]) * Math.min(1, dt * 2);
   if (h2 > .03) s.jib.set(tack, clew, head, head, jn.scale(s.bill[2]), press * h2, flut * .8 + ragged, t + 2);
   const onDeck = s === P && view === 1; // gunner's view: sails and swinging spars hidden for a clear line of sight
-  if (s.rig < 30 && !s.yardFall && !s.sinking) { s.yardFall = .001; say(s === P ? 'Our topsail yard comes crashing down!' : 'Her topsail yard comes crashing down!', s === P); }
+  if (s.rig < 30 && !s.yardFall && !s.sinking) { s.yardFall = .001; say(s === P ? 'Our topsail yard comes crashing down!' : s === E ? 'Her topsail yard comes crashing down!' : `${s.Name}'s topsail yard comes down.`, s.team === 0); }
   if (s.yardFall && !s.yardGone) { s.yardFall += dt; const d = Math.min(1, s.yardFall / 1.5);
     s.topPivot.position.y = -d * d * 18; s.topPivot.rotation.z = d * .9 * (s.o.x > 0 ? 1 : -1); if (s.yardFall > 1.7) s.yardGone = true; }
   s.mainPivot.setEnabled(!onDeck); s.topPivot.setEnabled(!onDeck && !s.yardGone); if (onDeck) s.jib.mesh.setEnabled(false);
@@ -188,4 +199,29 @@ export function sailShip(s, dt) {
   s.flood = Math.max(0, s.flood + (inflow - Math.min(inflow * .9, pumps)) * dt);
   if (!s.sinking && (s.flood >= 100 || s.hull <= 0)) { s.sinking = .01; s.struck = true; }
   if (s.sinking) { s.sinking += dt; if (s.sinking > 26) { s.gone = true; s.root.setEnabled(false); s.wake.stop(); s.spray.stop(); } }
+}
+
+/* ================= collisions: hulls as capsules along the keel, pushed apart; a hard ram hurts both ================= */
+function segClosest(ax, az, bx, bz, cx, cz, dx, dz) { // closest points between segments AB and CD (2D)
+  const ux = bx - ax, uz = bz - az, vx = dx - cx, vz = dz - cz, wx = ax - cx, wz = az - cz;
+  const a = ux * ux + uz * uz, b = ux * vx + uz * vz, c = vx * vx + vz * vz, d = ux * wx + uz * wz, e = vx * wx + vz * wz, D = a * c - b * b;
+  let sc = D < 1e-6 ? 0 : Math.max(0, Math.min(1, (b * e - c * d) / D)), tc = (b * sc + e) / c;
+  if (tc < 0) { tc = 0; sc = Math.max(0, Math.min(1, -d / a)); } else if (tc > 1) { tc = 1; sc = Math.max(0, Math.min(1, (b - d) / a)); }
+  return [ax + ux * sc, az + uz * sc, cx + vx * tc, cz + vz * tc];
+}
+const HULL_R = 3.1, KEEL_A = -7.4, KEEL_B = 8.6;
+export function separateShips() {
+  for (let i = 0; i < SHIPS.length; i++) for (let j = i + 1; j < SHIPS.length; j++) { const A = SHIPS[i], Bs = SHIPS[j];
+    if (A.gone || Bs.gone || Math.abs(A.x - Bs.x) + Math.abs(A.z - Bs.z) > 40) continue;
+    const ends = s => [s.x + Math.sin(s.hdg) * KEEL_A, s.z + Math.cos(s.hdg) * KEEL_A, s.x + Math.sin(s.hdg) * KEEL_B, s.z + Math.cos(s.hdg) * KEEL_B];
+    const [p1x, p1z, p2x, p2z] = segClosest(...ends(A), ...ends(Bs)), nx = p2x - p1x, nz = p2z - p1z, d = Math.hypot(nx, nz), over = 2 * HULL_R - d;
+    if (over <= 0) continue;
+    const ux = d > 1e-4 ? nx / d : 1, uz = d > 1e-4 ? nz / d : 0, push = over / 2;
+    A.x -= ux * push; A.z -= uz * push; Bs.x += ux * push; Bs.z += uz * push;
+    const closing = (A.vel.x - Bs.vel.x) * ux + (A.vel.z - Bs.vel.z) * uz; // m/s toward each other
+    A.spd *= .985; Bs.spd *= .985;
+    if (closing > 1.5 && t > (A.ramAt || 0) && t > (Bs.ramAt || 0)) { A.ramAt = Bs.ramAt = t + 2;
+      const dmg = closing * 2.5; A.hull = Math.max(0, A.hull - dmg); Bs.hull = Math.max(0, Bs.hull - dmg);
+      sound('crack', new V3((p1x + p2x) / 2, 2, (p1z + p2z) / 2), 1);
+      if (A === P || Bs === P) say(`We run foul of ${(A === P ? Bs : A).name}!`, true); } }
 }

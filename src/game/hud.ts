@@ -10,7 +10,7 @@ import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, 
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
 import { dot, stream, fx, rnd, burst, smoke, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
-import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, E, SHIPS, sailShip } from './ship';
+import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
 import { gunLay, rollOf, ballMat, ballBase, trail, shots, pool, hurtFlash, gauss, fire, discharge, segBox, killShot, hitShip, stepShots, noteSplash, report, watchRoll } from './gunnery';
 import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
@@ -23,6 +23,27 @@ export function say(text, bad) { const el = document.createElement('div'); el.te
   const log = $('log'); log.append(el); while (log.children.length > 2) log.firstChild.remove();
   setTimeout(() => { el.style.opacity = 0; setTimeout(() => el.remove(), 900); }, 3600); }
 /* ================= HUD ================= */
+// the other ships: a dot each on the compass, and a line each under the target panel (click an enemy to target her)
+const COL = s => s.team === 0 ? '#e2c46a' : '#d0573f';
+const others = () => SHIPS.filter(s => s !== P);
+let built = false; // built on first use: hud.ts loads before ship.ts in the module cycle
+function buildFleet() { built = true; const g = $('dots'), ns = 'http://www.w3.org/2000/svg';
+  for (const s of others()) { const d = document.createElementNS(ns, 'g'), c = document.createElementNS(ns, 'circle');
+    c.setAttribute('cy', '-50'); c.setAttribute('r', '4'); c.setAttribute('fill', COL(s)); d.append(c); g.append(d); s.dot = d; }
+  const ul = $('fleet');
+  for (const s of others()) { const li = document.createElement('li'); li.className = s.team ? 'foe-row' : '';
+    li.innerHTML = `<i style="background:${COL(s)}"></i><span>${s.Name.replace(/^The /, '')}</span><b class="bar"><s></s></b><em></em>`;
+    if (s.team) { li.title = 'Make her your target'; li.addEventListener('click', () => { if (!board) setTarget(s); }); }
+    ul.append(li); s.row = li; } }
+const ORDER_WORDS = { target: 'your target', free: 'at will', follow: 'following' };
+export function updateFleet() { if (!built) buildFleet();
+  for (const s of others()) { const dx = s.x - P.x, dz = s.z - P.z, out = !fighting(s);
+    s.dot.setAttribute('transform', `rotate(${Math.atan2(dx, dz) / D2R})`); s.dot.style.opacity = s === E || s.gone ? 0 : out ? .35 : .9;
+    const r = s.row; r.classList.toggle('on', s === E); r.classList.toggle('out', out);
+    r.querySelector('s').style.width = Math.max(0, s.hull) + '%'; r.querySelector('b').style.color = COL(s);
+    r.querySelector('em').textContent = s.gone || s.sinking ? 'sinking' : s.struck ? 'struck' : s === P2 ? ORDER_WORDS[s.order] : Math.round(Math.hypot(dx, dz)) + ' m'; }
+  document.querySelectorAll('.orders button').forEach(b => b.setAttribute('aria-pressed', b.dataset.o === P2.order));
+}
 export const pct = (id, v) => { const el = $(id); el.style.width = Math.max(0, Math.min(100, v)) + '%'; };
 export function updateHud(off, lee) {
   updateBoardHud();
@@ -37,6 +58,7 @@ export function updateHud(off, lee) {
   $('foeDot').setAttribute('transform', `rotate(${Math.atan2(dx, dz) / D2R})`); $('foeDot').style.opacity = E.gone ? 0 : 1;
   $('frng').textContent = E.gone ? 'sunk' : E.struck ? 'struck' : Math.round(dist) + ' m';
   pct('fh', E.hull); pct('fr', E.rig); pct('fc', E.crew / E.crew0 * 100);
+  $('fname').textContent = E.Name.replace(/^The /, ''); updateFleet();
   $('fhv').textContent = Math.round(E.hull) + '%'; $('frv').textContent = Math.round(E.rig) + '%'; $('fcv').textContent = E.crew;
   for (const [i, bar, lab] of [[0, 'lp', 'tp'], [1, 'ls', 'ts']]) { pct(bar, P.load[i] * 100); $(bar).className = P.load[i] >= 1 ? 'full' : '';
     $(lab).textContent = P.load[i] >= 1 ? AMMO[P.loaded[i]].name : Math.round(P.load[i] * 100) + '%'; }
