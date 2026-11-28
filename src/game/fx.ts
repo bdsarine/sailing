@@ -33,9 +33,11 @@ function smokeFx(name, cap, o) { const ps = fx(name, cap, o); ps.particleTexture
     spriteCellChangeSpeed: 0, spriteRandomStartCell: true, updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD }); return ps; } // updateSpeed 1/60: sizes in m, speeds in m/s, lifetimes in s
 // the bank: big slow puffs that hang, spread and drift downwind for most of a minute
 export const smoke = smokeFx('smoke', 5000, { minSize: 3, maxSize: 6, minLifeTime: 30, maxLifeTime: 55, jit: 1.4 });
-smoke.addSizeGradient(0, 3); smoke.addSizeGradient(.04, 9); smoke.addSizeGradient(.3, 20); smoke.addSizeGradient(1, 34);
-smoke.addColorGradient(0, new B.Color4(1, 1, 1, 0)); smoke.addColorGradient(.015, new B.Color4(1, 1, 1, .9));
-smoke.addColorGradient(.35, new B.Color4(.97, .97, .97, .55)); smoke.addColorGradient(1, new B.Color4(.95, .95, .95, 0));
+// keeps growing all its life while thinning out, so a bank becomes a wide haze rather than a wall
+smoke.addSizeGradient(0, 3); smoke.addSizeGradient(.04, 10); smoke.addSizeGradient(.25, 28); smoke.addSizeGradient(.6, 52); smoke.addSizeGradient(1, 75);
+smoke.addColorGradient(0, new B.Color4(1, 1, 1, 0)); smoke.addColorGradient(.015, new B.Color4(1, 1, 1, .85));
+smoke.addColorGradient(.12, new B.Color4(.98, .98, .98, .5)); smoke.addColorGradient(.35, new B.Color4(.97, .97, .97, .24));
+smoke.addColorGradient(.7, new B.Color4(.96, .96, .96, .1)); smoke.addColorGradient(1, new B.Color4(.95, .95, .95, 0));
 // the jet: a dense grey cone blasted out of the muzzle, slowed by the air within a second or two
 export const smokeJet = smokeFx('smokeJet', 2000, { minSize: 1.2, maxSize: 2.4, minLifeTime: 1.4, maxLifeTime: 2.6, jit: .3 });
 smokeJet.addSizeGradient(0, 1.2); smokeJet.addSizeGradient(.25, 5); smokeJet.addSizeGradient(1, 9);
