@@ -9,7 +9,7 @@ import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
 import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals } from './world';
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
-import { dot, stream, fx, rnd, burst, smoke, smokeJet, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
+import { dot, stream, fx, rnd, burst, smoke, smokeJet, flash, splash, waterSplash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
 import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
 import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
@@ -133,8 +133,8 @@ export function stepShots(dt) {
         if (np.y <= surf) { const hv = Math.hypot(sh.v.x, sh.v.z), graze = Math.atan2(-sh.v.y, hv) / D2R;
           if (graze < 8 && hv > 100 && sh.kind !== 'grape') { // shallow angle: the ball skips off the sea
             sh.v.y = Math.abs(sh.v.y) * .4; sh.v.x *= .72; sh.v.z *= .72; np.y = surf + .05;
-            burst(splash, np, 10, () => new V3(rnd(2), 4 + Math.random() * 5, rnd(2))); sound('splash', np, .5);
-          } else { noteSplash(sh, np); burst(splash, np, sh.kind === 'grape' ? 5 : 44, () => new V3(rnd(1.8), (sh.kind === 'grape' ? 3 : 9) + Math.random() * 9, rnd(1.8)));
+            waterSplash(np, sh.v, 'skip'); sound('splash', np, .5);
+          } else { noteSplash(sh, np); waterSplash(np, sh.v, sh.kind === 'grape' ? 'grape' : 'plunge');
             if (sh.kind !== 'grape') sound('splash', np); dead = true; } } }
       sh.p.copyFrom(np);
     }

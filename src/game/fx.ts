@@ -67,6 +67,72 @@ export const splash = fx('splash', 3000, { minSize: .5, maxSize: 1.4, minLifeTim
   color1: new B.Color4(1, 1, 1, .8), color2: new B.Color4(.85, .93, .95, .6), colorDead: new B.Color4(1, 1, 1, 0) });
 export const splinter = fx('splinter', 1500, { minSize: .15, maxSize: .45, minLifeTime: .6, maxLifeTime: 1.3, gravity: new V3(0, -9.8, 0),
   color1: new B.Color4(.45, .3, .15, 1), color2: new B.Color4(.3, .2, .1, 1), colorDead: new B.Color4(.3, .2, .1, 0) });
+/* ================= shot hitting the water =================
+   A 6-pounder ball going in steeply throws a narrow column of water 5-9 m up, a crown of sheets around it, a fall of
+   droplets and a drift of mist, and leaves a ring of foam on the swell. Skipping off at a shallow angle throws a low
+   fan of spray along its path instead. Particles here run in real units (m, m/s, s). */
+const wet = (name, cap, o) => fx(name, cap, Object.assign({ updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD, gravity: new V3(0, -9.8, 0) }, o));
+const WATER = (a, b = 1) => new B.Color4(.86 * b, .9 * b, .93 * b, a);
+// a spray sprite: a ragged vertical streak of droplets, so stretched particles read as water, not as soft balls
+const sprayTex = new B.DynamicTexture('sprayT', { width: 64, height: 128 }, scene, true);
+{ const g = sprayTex.getContext(); g.clearRect(0, 0, 64, 128); let seed = 11; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const core = g.createRadialGradient(32, 64, 2, 32, 64, 30); core.addColorStop(0, 'rgba(255,255,255,.55)'); core.addColorStop(1, 'rgba(255,255,255,0)');
+  g.save(); g.scale(1, 2); g.fillStyle = core; g.beginPath(); g.arc(32, 32, 30, 0, 7); g.fill(); g.restore();
+  for (let i = 0; i < 260; i++) { const y = 8 + r() * 112, w = 22 * Math.sin(Math.PI * (y - 8) / 112), x = 32 + (r() * 2 - 1) * w, rad = .6 + r() * 2.2;
+    g.fillStyle = `rgba(255,255,255,${.35 + r() * .6})`; g.beginPath(); g.ellipse(x, y, rad, rad * (1.5 + r() * 2), 0, 0, 7); g.fill(); }
+  sprayTex.update(); sprayTex.hasAlpha = true; }
+// sheets and jets of water: stretched along their velocity, so they read as streaks, not blobs
+export const jet = wet('jet', 3000, { minSize: .7, maxSize: 1.5, minLifeTime: .9, maxLifeTime: 1.7, minScaleX: .45, maxScaleX: .7, minScaleY: 1.4, maxScaleY: 2.6,
+  color1: WATER(.9), color2: WATER(.75, .95), colorDead: WATER(0) });
+jet.particleTexture = sprayTex; jet.billboardMode = B.ParticleSystem.BILLBOARDMODE_STRETCHED;
+jet.addSizeGradient(0, .6); jet.addSizeGradient(.35, 1.2); jet.addSizeGradient(1, 1.5);
+export const drops = wet('drops', 4000, { minSize: .1, maxSize: .25, minLifeTime: .8, maxLifeTime: 1.8, minScaleY: 1.5, maxScaleY: 3, color1: WATER(.9), color2: WATER(.75), colorDead: WATER(.2) });
+drops.particleTexture = sprayTex; drops.billboardMode = B.ParticleSystem.BILLBOARDMODE_STRETCHED;
+// fine mist that hangs a few seconds and drifts off with the wind
+export const mist = wet('mist', 1200, { minSize: 1.5, maxSize: 2.5, minLifeTime: 2.5, maxLifeTime: 4.5, gravity: new V3(0, -.3, 0), color1: WATER(.13), color2: WATER(.09), colorDead: WATER(0) });
+mist.addSizeGradient(0, 1.2); mist.addSizeGradient(.3, 4); mist.addSizeGradient(1, 7);
+mist.addLimitVelocityGradient(0, 12); mist.addLimitVelocityGradient(.15, 2); mist.limitVelocityDamping = .85;
+// the foam ring: flat decals that ride the swell, spread and fade
+const foamTex = new B.DynamicTexture('foamT', 256, scene, true);
+{ const g = foamTex.getContext(); g.clearRect(0, 0, 256, 256); let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 2600; i++) { const a = r() * Math.PI * 2, rr = Math.sqrt(r()) * 120, ring = Math.exp(-Math.pow((rr - 82) / 30, 2)) * .85 + .25 * Math.exp(-rr / 40);
+    if (r() > ring) continue; const x = 128 + Math.cos(a) * rr, y = 128 + Math.sin(a) * rr, sz = 1 + r() * 4;
+    g.fillStyle = `rgba(255,255,255,${.25 + r() * .5})`; g.beginPath(); g.arc(x, y, sz, 0, Math.PI * 2); g.fill(); }
+  foamTex.update(); foamTex.hasAlpha = true; }
+const foamBase = B.MeshBuilder.CreateGround('foam', { width: 1, height: 1 }, scene); foamBase.isVisible = false;
+const foams = [];
+function foamAt(p, r0, r1, life, a0) {
+  let f = foams.find(f => f.left <= 0);
+  if (!f) { if (foams.length >= 40) f = foams.reduce((a, b) => a.left < b.left ? a : b); else {
+    const m = foamBase.clone('foam'); const fm = new B.StandardMaterial('foamM', scene);
+    Object.assign(fm, { diffuseTexture: foamTex, useAlphaFromDiffuseTexture: true, emissiveColor: new C3(.55, .6, .62), specularColor: new C3(0, 0, 0), backFaceCulling: false });
+    fm.diffuseColor = new C3(.75, .8, .82); m.material = fm; m.isPickable = false; f = { m }; foams.push(f); } }
+  Object.assign(f, { x: p.x, z: p.z, r0, r1, life, left: life, a0, rot: Math.random() * 6.3 });
+  f.m.isVisible = true; f.m.rotation.y = f.rot;
+}
+scene.onBeforeRenderObservable.add(() => { const dt = Math.min(.05, engine.getDeltaTime() / 1000);
+  for (const f of foams) { if (f.left <= 0) continue; f.left -= dt; const k = 1 - f.left / f.life;
+    if (f.left <= 0) { f.m.isVisible = false; continue; }
+    const r = f.r0 + (f.r1 - f.r0) * (1 - (1 - k) * (1 - k)); f.m.scaling.set(r * 2, 1, r * 2);
+    f.m.position.set(f.x, waveHeight(f.x, f.z, t) + .06, f.z); f.m.material.alpha = f.a0 * (1 - k) * Math.min(1, k * 8); } });
+/** A ball meets the sea at p with velocity v. kind: 'plunge' (goes in), 'skip' (ricochets on), 'grape' (a small ball). */
+export function waterSplash(p, v, kind) {
+  const hv = Math.hypot(v.x, v.z) || 1, fx_ = v.x / hv, fz_ = v.z / hv, wind = windTo.scale(WINDS[windIdx].ms * .5);
+  if (kind === 'grape') { burst(jet, p, 3, () => new V3(rnd(.6), 3 + Math.random() * 3, rnd(.6))); burst(drops, p, 8, () => new V3(rnd(1.5), 2 + Math.random() * 4, rnd(1.5))); return; }
+  if (kind === 'skip') {
+    // a low fan thrown forward along the ball's path
+    burst(jet, p, 16, () => new V3(fx_ * (4 + Math.random() * 7) + rnd(1.5), 2.5 + Math.random() * 4, fz_ * (4 + Math.random() * 7) + rnd(1.5)));
+    burst(drops, p, 30, () => new V3(fx_ * (3 + Math.random() * 8) + rnd(2.5), 1.5 + Math.random() * 5, fz_ * (3 + Math.random() * 8) + rnd(2.5)));
+    burst(mist, p, 2, () => new V3(fx_ * 3, 1.5, fz_ * 3).add(wind));
+    foamAt(p, .6, 2.6, 3, .5); return; }
+  // plunge: a tall narrow column, a crown of sheets around it, a fall of droplets, mist and a foam ring
+  const H = 9 + Math.random() * 4; // initial speed of the column: 4-9 m high
+  burst(jet, p, 30, () => new V3(rnd(.9), H * (.55 + Math.random() * .5), rnd(.9)));
+  burst(jet, p, 16, i => { const a = i / 16 * Math.PI * 2 + rnd(.2), o = 2 + Math.random() * 2.5; return new V3(Math.cos(a) * o, 3.5 + Math.random() * 3, Math.sin(a) * o); });
+  burst(drops, p, 46, () => new V3(rnd(2.2), 4 + Math.random() * H * .9, rnd(2.2)));
+  burst(mist, p.add(new V3(0, 1.5, 0)), 5, () => new V3(rnd(1.5), 2 + Math.random() * 3, rnd(1.5)).add(wind));
+  foamAt(p, .8, 4.5, 5 + Math.random() * 2, .75);
+}
 /* ================= sound: cannon, splash, splinter (delayed by distance) ================= */
 export let actx = null, noise = null, soundOn = true;
 export function audio() { if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)();

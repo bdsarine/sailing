@@ -60,4 +60,5 @@ useSloopModel(SHIPS).finally(() => scene.executeWhenReady(() => { load.classList
   if (location.hash === '#boarding') boardTest(); else announce(); }));
 // dev-only handle for poking at the scene from the console or test scripts
 if (import.meta.env.DEV) Object.assign(window, { __game: { B, scene, cam, gunCam, camTarget, P, P2, E1, E2, SHIPS, setView, setTarget, get E() { return E; },
+  get fx() { return import('./game/fx'); },
   sim(sec) { for (let i = 0; i < sec * 20; i++) tick(.05); } } });
