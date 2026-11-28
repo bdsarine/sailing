@@ -189,10 +189,10 @@ export function sailShip(s, dt) {
   for (const g of s.guns) { const L = s.load[g.side < 0 ? 0 : 1]; g.mesh.position.x = g.side * (g.bx - (L >= 1 ? 0 : .9 * (1 - Math.min(1, L * 3)))); }
   // wake and spray
   const wm = s.root.getWorldMatrix();
-  s.wakeEm.copyFrom(V3.TransformCoordinates(new V3(0, .2, -8.4), wm)); s.wake.emitRate = s.sinking ? 0 : 10 + kn * 22;
+  s.wakeEm.copyFrom(V3.TransformCoordinates(new V3(0, .2, -8.4), wm)); s.wake.emitRate = s.sinking ? 0 : kn * 6; // churn under the counter; the trail itself is a ribbon on the sea (wakes.ts)
   s.wake.direction1 = fwd.scale(-.3).add(side.scale(1.3)); s.wake.direction2 = fwd.scale(-.3).subtract(side.scale(1.3));
   s.bowEm.copyFrom(V3.TransformCoordinates(new V3(0, .3, 8.6), wm));
-  s.spray.emitRate = s.sinking ? 0 : Math.max(0, kn - 2.5) * 22 * (1 + Math.max(0, -s.pitch) * 12);
+  s.spray.emitRate = s.sinking ? 0 : Math.max(0, kn - 4) * 5; // a little steady spray; slamming into a crest throws the real sheets (wakes.ts)
   s.spray.direction1 = side.scale(1.2).add(new V3(0, 1.4, 0)).add(fwd.scale(.6)); s.spray.direction2 = side.scale(-1.2).add(new V3(0, 1.4, 0)).add(fwd.scale(.6));
   // flooding: holes let water in, the pumps fight it
   const inflow = s.holes * .32, pumps = (s.sinking ? 0 : 1) * .55 * Math.min(1, s.crew / (s.crew0 * .5));

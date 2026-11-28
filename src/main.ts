@@ -17,6 +17,7 @@ import { say, pct, updateHud, helpOn, setHelp } from './game/hud';
 import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld, mode, setMode, campaignBattle } from './game/game';
 import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './game/input';
 import { useSloopModel } from './game/model';
+import { updateWakes, resetWakes } from './game/wakes';
 import { chartHooks } from './campaign/map';
 
 let paused = false, last = performance.now(), hud = 0;
@@ -45,7 +46,7 @@ function tick(dt) {
   for (const s of SHIPS) { sailShip(s, dt);
     const crewF = Math.max(.25, Math.min(1, s.crew / (s.crew0 * .5)));
     for (let i = 0; i < 2; i++) if (s.load[i] < 1 && !s.sinking) s.load[i] = Math.min(1, s.load[i] + dt / RELOAD * crewF); }
-  separateShips();
+  separateShips(); updateWakes(dt);
   stepShots(dt); stepBoard(dt); aiMorale(); checkEnd(); updateAim();
   updateCamera(dt); updateWorldVisuals(P.x, P.z);
 }

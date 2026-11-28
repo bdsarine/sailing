@@ -37,7 +37,32 @@ void main(){ vec3 p=(world*vec4(position,1.)).xyz; vec3 g=p, T=vec3(1,0,0), Bn=v
     cr+=w.z*sf; }
   vNrm=normalize(cross(Bn,T)); vPos=g; vCrest=cr; gl_Position=viewProjection*vec4(g,1.); }`;
 B.Effect.ShadersStore.seaFragmentShader = `precision highp float;
-varying vec3 vPos; varying vec3 vNrm; varying float vCrest; uniform vec3 camPos; uniform float time; uniform float rough;` + SKY_FN + `
+varying vec3 vPos; varying vec3 vNrm; varying float vCrest; uniform vec3 camPos; uniform float time; uniform float rough;
+uniform vec4 ships[4];
+` + SKY_FN + `
+// ships[i]: x, z, heading, speed in m/s (far away when unused).
+// the sloop's half-beam at a station (same formula as ship.ts halfW), z from -8 (stern) to 9.4 (stem)
+float halfW(float z){ float s=clamp((z+8.)/17.4*2.-1.,-1.,1.); return s>0. ? 3.05*(1.-pow(s,2.1)) : 3.05*(1.-.3*s*s); }
+// where a hull meets the sea: keep the water out of the hull, and paint the foam it throws up
+float hullFoam(vec4 sh, vec2 q, float t, inout float inside){
+  vec2 d=q-sh.xy; float sn=sin(sh.z), cs=cos(sh.z); float lz=d.x*sn+d.y*cs, lx=d.x*cs-d.y*sn, ax=abs(lx);
+  if(abs(lz)>260.||ax>90.) return 0.;
+  float w=halfW(lz), spd=clamp(sh.w/4.6,0.,1.2);
+  if(lz>-7.95&&lz<9.35&&ax<w-.06) { inside=1.; return 0.; }
+  // distance to the hull outline (beyond the ends: to the stem or the transom)
+  float zc=clamp(lz,-8.,9.4), dd=lz==zc ? ax-w : length(vec2(max(ax-halfW(zc),0.),lz-zc));
+  float n=noise(q*1.7+vec2(t*.6,-t*.4))*.6+noise(q*4.1-t*.9)*.4;
+  float f=exp(-max(dd,0.)/(.45+.5*spd))*(.25+.75*spd)*(.7+.6*n);
+  f*=1.+1.4*smoothstep(3.,9.4,lz)*spd;                          // the bow piles the water up
+  // bow wave: two arms spreading from the stem at the Kelvin angle (about 19.5 degrees), fading astern
+  float a=9.4-lz;
+  if(a>0.){ float arm=w*step(-8.,lz)+a*.354, band=.5+a*.035;
+    f+=exp(-pow((ax-arm)/band,2.))*spd*exp(-a/(7.+12.*spd))*n*n*1.3;
+    f+=exp(-pow((ax-arm*.62)/(band*1.5),2.))*spd*exp(-a/10.)*.35*n; }
+  // churned water close under the stern (the long trail is a separate ribbon on the sea)
+  float b=-8.-lz; if(b>0.) f+=step(ax,1.6+b*.12)*exp(-b/(6.+10.*spd))*spd*(.4+.8*n);
+  return f;
+}
 void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
   vec2 q=vPos.xz; float t=time; vec2 r=vec2(0);
   r+=vec2(.6,.8)*cos(dot(q,vec2(.6,.8))*2.1-t*3.1);
@@ -55,6 +80,9 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
   vec3 col=mix(body,sky,fres)+vec3(1.,.8,.55)*(pow(sp,900.)*9.+pow(sp,90.)*.35);
   float fm=smoothstep(.1,.28,vCrest*rough+(fbm(q*.18+t*.04)-.5)*.35);
   fm*=fbm(q*1.3-t*.15)*1.4; col=mix(col,vec3(.9,.93,.92),clamp(fm,0.,1.)*.55);
+  float inside=0., hf=0.; for(int i=0;i<4;i++) hf+=hullFoam(ships[i],q,t,inside);
+  if(inside>.5) discard; // never draw the sea inside a hull
+  col=mix(col,vec3(.88,.92,.92)*(.75+.35*max(dot(n,sunDir),0.)),clamp(hf,0.,1.)*.85);
   vec3 fd=normalize(vPos-camPos); fd.y=max(fd.y,0.);
   float fg=1.-exp(-pow(dist*.0011,1.6));
   gl_FragColor=vec4(mix(col,skyCol(fd),fg),1.); }`;

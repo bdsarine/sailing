@@ -16,6 +16,8 @@ Gameplay first, with placeholder art ("greyboxing"); real art once a system has 
 - [ ] Add types to the game modules, one at a time (they start with `// @ts-nocheck`)
 - [x] First real model: the Bermuda sloop, built by a Blender script (see `docs/BLENDER_SLOOP.md`)
 - [x] Close action: shot scatters with range (half a degree, 4-5% velocity), a truer first broadside, double shot, AI that closes to a cable and boards a weakened sloop
+- [x] Hulls in the water: no sea inside the hull, waterline foam, bow wave, wake trails, spray when the bow slams a crest
+- [ ] Real buoyancy (heave, pitch and roll from forces, with inertia); waves that slow, surge and yaw the ship
 - [ ] Close-action camera, faster approach; crises (fire, dismasting, tiller shot away); crew orders and musketry
 - [ ] 3v3, then formations (line ahead, close on the flagship) and signals
 - [x] Campaign chart, first slice: Nassau and Port Royal, a voyage with an ambush, sell prizes, repair, recruit

@@ -1,0 +1,70 @@
+// @ts-nocheck
+// Ships on the water: the foam trail each hull leaves astern (a ribbon laid on the swell), the hull positions the
+// sea shader needs (to keep water out of the hulls and draw the waterline foam and bow wave), and spray when a
+// bow slams into a crest.
+import { waveHeight } from '../sim/waves';
+import { B, V3, C3, scene } from './core';
+import { t, seaMat } from './world';
+import { SHIPS } from './ship';
+import { slamSpray } from './fx';
+
+const N = 70, STEP = 2.6, LIFE = 55; // trail points, metres between them, seconds a trail lasts
+
+// a soft, streaky foam texture for the trails: denser along the middle, broken at the edges
+const tex = new B.DynamicTexture('wakeT', { width: 128, height: 256 }, scene, true);
+{ const g = tex.getContext(); g.clearRect(0, 0, 128, 256); let seed = 3; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 2200; i++) { const x = r() * 128, y = r() * 256, edge = Math.abs(x - 64) / 64, keep = Math.pow(1 - edge, 1.6) * .9 + .1;
+    if (r() > keep) continue; g.fillStyle = `rgba(255,255,255,${.15 + r() * .45 * (1 - edge)})`;
+    g.beginPath(); g.ellipse(x, y, 1 + r() * 3.5, 2 + r() * 7, 0, 0, 7); g.fill(); }
+  tex.update(); tex.hasAlpha = true; tex.wrapV = B.Texture.WRAP_ADDRESSMODE; tex.wrapU = B.Texture.CLAMP_ADDRESSMODE; }
+const mat = new B.StandardMaterial('wakeM', scene);
+Object.assign(mat, { diffuseTexture: tex, useAlphaFromDiffuseTexture: true, emissiveColor: new C3(.62, .67, .68), specularColor: new C3(0, 0, 0), backFaceCulling: false, disableLighting: false });
+mat.diffuseColor = new C3(.55, .6, .6); mat.zOffset = -2; // drawn just over the sea, never fighting it
+
+const trails = new Map();
+function trailFor(s) {
+  let tr = trails.get(s); if (tr) return tr;
+  const pts = []; // newest first: { x, z, sx, sz (unit side), sp (speed when laid), t (time laid) }
+  const L = [], Rr = []; for (let i = 0; i < N; i++) { L.push(new V3(s.x, -50, s.z)); Rr.push(new V3(s.x, -50, s.z)); }
+  const mesh = B.MeshBuilder.CreateRibbon('wake', { pathArray: [L, Rr], updatable: true }, scene);
+  mesh.material = mat; mesh.isPickable = false; mesh.alwaysSelectAsActiveMesh = true; mesh.hasVertexAlpha = true;
+  const cols = new Float32Array(N * 2 * 4); mesh.setVerticesData(B.VertexBuffer.ColorKind, cols, true, 4);
+  const uvs = new Float32Array(N * 2 * 2); mesh.setVerticesData(B.VertexBuffer.UVKind, uvs, true, 2);
+  tr = { pts, L, R: Rr, mesh, cols, uvs, odo: 0 }; trails.set(s, tr); return tr;
+}
+export function resetWakes() { for (const tr of trails.values()) tr.pts.length = 0; }
+
+const ships = new Float32Array(16);
+/** Once a frame, after the ships have moved. */
+export function updateWakes(dt) {
+  SHIPS.forEach((s, i) => {
+    const on = !s.gone; ships.set(on ? [s.x, s.z, s.hdg, s.sinking ? 0 : s.spd] : [1e6, 1e6, 0, 0], i * 4);
+    const tr = trailFor(s), fx = Math.sin(s.hdg), fz = Math.cos(s.hdg);
+    // lay a new point under the transom every STEP metres sailed
+    const sx = s.x - fx * 8.2, sz = s.z - fz * 8.2, last = tr.pts[0];
+    if (on && (!last || Math.hypot(sx - last.x, sz - last.z) >= STEP)) {
+      if (last) tr.odo += Math.hypot(sx - last.x, sz - last.z);
+      tr.pts.unshift({ x: sx, z: sz, sx: fz, sz: -fx, sp: s.spd, t, odo: tr.odo }); if (tr.pts.length > N) tr.pts.pop(); }
+    // rebuild the ribbon: it widens and fades with age, and rides the swell
+    const P = tr.pts; let k = 0;
+    for (let j = 0; j < N; j++) { const p = P[Math.min(j, P.length - 1)];
+      if (!p) { tr.L[j].set(s.x, -50, s.z); tr.R[j].set(s.x, -50, s.z); continue; }
+      const age = t - p.t, live = j < P.length ? Math.max(0, 1 - age / LIFE) : 0, w = 1.6 + age * .14 + p.sp * .25;
+      const h = waveHeight(p.x, p.z, t) + .06;
+      // the first point sits right under the stern, so the trail starts at the hull
+      const x = j === 0 && on ? sx : p.x, z = j === 0 && on ? sz : p.z;
+      tr.L[j].set(x - p.sx * w, h, z - p.sz * w); tr.R[j].set(x + p.sx * w, h, z + p.sz * w);
+      const a = Math.min(1, p.sp / 3.2) * live * live * (j === 0 ? 0 : 1) * .6;
+      for (const side of [0, 1]) { const ci = (side * N + j) * 4; tr.cols[ci] = tr.cols[ci + 1] = tr.cols[ci + 2] = 1; tr.cols[ci + 3] = a;
+        const ui = (side * N + j) * 2; tr.uvs[ui] = side; tr.uvs[ui + 1] = p.odo / 14; }
+      k++; }
+    B.MeshBuilder.CreateRibbon('wake', { pathArray: [tr.L, tr.R], instance: tr.mesh });
+    tr.mesh.updateVerticesData(B.VertexBuffer.ColorKind, tr.cols); tr.mesh.updateVerticesData(B.VertexBuffer.UVKind, tr.uvs);
+    // the bow slamming into a crest: spray in proportion to how hard she drives into it
+    if (on && !s.sinking) { const bx = s.x + fx * 8.6, bz = s.z + fz * 8.6, bowY = s.y + Math.sin(-s.pitch) * 8.6 + .9;
+      const sub = waveHeight(bx, bz, t) - bowY, rate = s.lastSub === undefined || !dt ? 0 : (sub - s.lastSub) / dt; s.lastSub = sub;
+      const hit = rate * .6 + s.spd * .12; s.slamCd = (s.slamCd || 0) - dt;
+      if (sub > -.5 && rate > .6 && hit > 1.1 && s.slamCd <= 0) { s.slamCd = .9; slamSpray(new V3(bx, waveHeight(bx, bz, t) + .3, bz), new V3(fx, 0, fz), new V3(fz, 0, -fx), Math.min(2.5, hit)); } }
+  });
+  seaMat.setArray4('ships', Array.from(ships));
+}

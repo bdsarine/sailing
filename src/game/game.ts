@@ -18,6 +18,7 @@ import { ZONES, deckAt, K_FIGHT, WAVE, CROSS, WAVE_CD, SWIVEL_CD, HANDS_AT_SAILS
 import { say, pct, updateHud, helpOn, setHelp } from './hud';
 import { camp, save, makePrize } from '../campaign/state';
 import { showChart, hideChart } from '../campaign/map';
+import { resetWakes } from './wakes';
 import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './input';
 
 export let ended = false, endAt = 0;
@@ -54,7 +55,7 @@ export function checkEnd() { if (ended) return;
   $('again').textContent = campaignFight ? 'Back to the chart' : 'Sail again'; $('tochart').hidden = campaignFight; }
 export function announce() { const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom)) < Math.PI / 2;
   say(`${windSub()}. Two Spanish guarda costas are sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}. The Swallow keeps company.`); }
-function resetAll() { setMode('battle'); P2.root.setEnabled(true); for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
+function resetAll() { setMode('battle'); P2.root.setEnabled(true); resetWakes(); for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
   endBoard(); randomizeWorld(); SHIPS.forEach(resetShip); setTarget(E1); seen.clear(); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = ''; }
 // testing: skip the approach and start lashed alongside, ready to board
 export function boardTest() {

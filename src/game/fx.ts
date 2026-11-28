@@ -115,6 +115,14 @@ scene.onBeforeRenderObservable.add(() => { const dt = Math.min(.05, engine.getDe
     if (f.left <= 0) { f.m.isVisible = false; continue; }
     const r = f.r0 + (f.r1 - f.r0) * (1 - (1 - k) * (1 - k)); f.m.scaling.set(r * 2, 1, r * 2);
     f.m.position.set(f.x, waveHeight(f.x, f.z, t) + .06, f.z); f.m.material.alpha = f.a0 * (1 - k) * Math.min(1, k * 8); } });
+/** The bow drives into a crest: sheets of spray thrown out and forward on both bows. strength about 1-2.5. */
+export function slamSpray(p, fwd, side, strength) {
+  const n = Math.round(10 * strength), wind = windTo.scale(WINDS[windIdx].ms * .4);
+  for (const sd of [-1, 1]) {
+    burst(jet, p.add(side.scale(sd * 1.2)), n, () => side.scale(sd * (2 + Math.random() * 3.5)).add(fwd.scale(1 + Math.random() * 2.5)).add(new V3(0, 2.5 + Math.random() * 2.5 * strength, 0)));
+    burst(drops, p.add(side.scale(sd * 1.2)), n * 2, () => side.scale(sd * (1.5 + Math.random() * 4)).add(fwd.scale(Math.random() * 3)).add(new V3(0, 2 + Math.random() * 3 * strength, 0)).add(wind)); }
+  burst(mist, p.add(new V3(0, 1, 0)), Math.round(strength * 2), () => fwd.scale(1.5).add(new V3(0, 1.5, 0)).add(wind));
+}
 /** A ball meets the sea at p with velocity v. kind: 'plunge' (goes in), 'skip' (ricochets on), 'grape' (a small ball). */
 export function waterSplash(p, v, kind) {
   const hv = Math.hypot(v.x, v.z) || 1, fx_ = v.x / hv, fz_ = v.z / hv, wind = windTo.scale(WINDS[windIdx].ms * .5);
