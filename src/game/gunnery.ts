@@ -73,7 +73,7 @@ export function discharge(s, g, volley) {
   burst(flash, mz.add(out.scale(.8)), 4, () => out.scale(6).add(new V3(rnd(1), rnd(1), rnd(1))));
   const wv = windTo.scale(WINDS[windIdx].ms);
   burst(smokeJet, mz.add(out.scale(.6)), 16, () => out.scale(25 + Math.random() * 30).add(new V3(rnd(4), rnd(2.5), rnd(4))));
-  burst(smoke, mz.add(out.scale(4)), 22, () => out.scale(4 + Math.random() * 7).add(wv.scale(.6)).add(new V3(rnd(2.5), Math.random() * 1.2, rnd(2.5))));
+  burst(smoke, mz.add(out.scale(5)), 14, () => out.scale(4 + Math.random() * 7).add(wv.scale(.6)).add(new V3(rnd(2.5), Math.random() * 1.2, rnd(2.5))));
   sound('boom', mz);
   if (s === P) kick(view === 1 ? .22 : .12); else kick(.12 * Math.max(0, 1 - V3.Distance(mz, scene.activeCamera.position) / 500));
 }
