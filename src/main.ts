@@ -30,7 +30,6 @@ function frame() {
   const now = performance.now(), dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now;
   if (paused) return;
   advanceWorld(dt);
-  smoke.gravity = windTo.scale(WINDS[windIdx].ms * .3).add(new V3(0, .25, 0));
   P.steer = (keys.left ? -1 : 0) + (keys.right ? 1 : 0);
   thinkAI(dt); watchRoll(dt);
   for (const s of SHIPS) { sailShip(s, dt);

@@ -63,6 +63,7 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | `src/render/shaders.ts` | Sky and sea shaders |
 | `docs/` | Roadmap and guides (including how the sloop model is built) |
 | `tools/blender/` | Python scripts that build the sloop in Blender and export `sloop.glb` |
+| `tools/textures/smoke.py` | Draws the lit powder-smoke sprite sheet, `public/textures/smoke.png` |
 
 The game modules import from each other freely. Each module-level variable is only ever assigned inside the module
 that declares it; other modules read it, or call a function from its owner to change it (for example
