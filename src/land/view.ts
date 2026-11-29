@@ -1,35 +1,37 @@
 // @ts-nocheck
-// The land battle's picture: its own Babylon scene with the beach, the sea, palms and scrub, every man as a thin
-// instance, company colours, musket smoke and the selection marks. Reads the simulation (W) and never changes it.
+// The raid's picture: its own Babylon scene with the cove, the town at dawn, the sea, palms, jungle and scrub, every man
+// as a thin instance, the townsfolk running, crew colours, musket smoke, the church bell, and the selection marks.
+// Reads the simulation (W) and never changes it. Everything is made on first use (initView), so the naval game starts
+// without a second scene and ocean.
 import { B, V3, C3, engine, useGPU } from '../game/core';
 import { actx, noise, soundOn } from '../game/fx';
 import { OceanGPU } from '../render/oceanGPU';
-import { hAt, shore, COVER, vn } from './terrain';
-import { W, slot, live } from './sim';
+import { hAt, shore, COVER, vn, smooth, BUILDINGS, PLAZA, QUAY, ROAD, COVE, TOWN } from './terrain';
+import { W, live } from './sim';
 
-/** Everything is made on first use, so the naval game starts without a second scene and ocean. */
 export const V: any = {};
 export function initView() { if (!V.scene) Object.assign(V, create()); return V; }
+
 function create() {
-  const D2R = Math.PI / 180;
+  const D2R = Math.PI / 180, rnd = (a = 1) => (Math.random() * 2 - 1) * a;
   const scene = new B.Scene(engine);
-  scene.clearColor = new B.Color4(.82, .8, .74, 1);
-  scene.fogMode = B.Scene.FOGMODE_EXP2; scene.fogDensity = .0009; scene.fogColor = new C3(.8, .8, .76);
+  scene.clearColor = new B.Color4(.86, .8, .74, 1);
+  scene.fogMode = B.Scene.FOGMODE_EXP2; scene.fogDensity = .0011; scene.fogColor = new C3(.88, .8, .72);
   scene.skipPointerMovePicking = true;
-  // late-afternoon sun from the west, a little behind the beach, so the ranks throw long shadows inland
-  const SUN_AZ = 255 * D2R, SUN_EL = 24 * D2R;
+  // dawn: the sun just up over the sea to the east, long shadows west across the town
+  const SUN_AZ = 104 * D2R, SUN_EL = 15 * D2R;
   const sunDir = new V3(Math.sin(SUN_AZ) * Math.cos(SUN_EL), Math.sin(SUN_EL), Math.cos(SUN_AZ) * Math.cos(SUN_EL));
-  const hemi = new B.HemisphericLight('lhemi', new V3(0, 1, 0), scene); hemi.intensity = .62; hemi.diffuse = new C3(.78, .86, 1); hemi.groundColor = new C3(.32, .3, .24);
-  const sun = new B.DirectionalLight('lsun', sunDir.scale(-1), scene); sun.intensity = 2.3; sun.diffuse = new C3(1, .88, .7); sun.position = sunDir.scale(300);
+  const hemi = new B.HemisphericLight('lhemi', new V3(0, 1, 0), scene); hemi.intensity = .85; hemi.diffuse = new C3(.78, .82, .95); hemi.groundColor = new C3(.42, .36, .3);
+  const sun = new B.DirectionalLight('lsun', sunDir.scale(-1), scene); sun.intensity = 2.1; sun.diffuse = new C3(1, .76, .52); sun.position = sunDir.scale(300);
 
   /* ---------- camera ---------- */
-  const cam = new B.ArcRotateCamera('lcam', -Math.PI / 2, 1.02, 150, new V3(0, 4, 70), scene);
-  Object.assign(cam, { minZ: .5, maxZ: 7000, fov: .8, lowerRadiusLimit: 18, upperRadiusLimit: 420, lowerBetaLimit: .25, upperBetaLimit: 1.38 });
+  const cam = new B.ArcRotateCamera('lcam', -Math.PI / 2, 1.05, 150, new V3(0, 4, 70), scene);
+  Object.assign(cam, { minZ: .5, maxZ: 7000, fov: .8, lowerRadiusLimit: 14, upperRadiusLimit: 380, lowerBetaLimit: .25, upperBetaLimit: 1.4 });
   const pipe = new B.DefaultRenderingPipeline('lpp', true, scene, [cam]);
-  pipe.samples = 4; pipe.bloomEnabled = true; pipe.bloomThreshold = .92; pipe.bloomWeight = .15;
+  pipe.samples = 4; pipe.bloomEnabled = true; pipe.bloomThreshold = .9; pipe.bloomWeight = .2;
   pipe.imageProcessing.toneMappingEnabled = true; pipe.imageProcessing.toneMappingType = B.ImageProcessingConfiguration.TONEMAPPING_ACES;
-  pipe.imageProcessing.exposure = 1.12; pipe.imageProcessing.contrast = 1.1;
-  pipe.imageProcessing.vignetteEnabled = true; pipe.imageProcessing.vignetteWeight = 1.3; pipe.imageProcessing.vignetteColor = new B.Color4(.05, .08, .12, 0);
+  pipe.imageProcessing.exposure = 1.3; pipe.imageProcessing.contrast = 1.08;
+  pipe.imageProcessing.vignetteEnabled = true; pipe.imageProcessing.vignetteWeight = 1.4; pipe.imageProcessing.vignetteColor = new B.Color4(.08, .06, .1, 0);
 
   /* ---------- sky and sea ---------- */
   const sky = B.MeshBuilder.CreateSphere('lsky', { diameter: 5000, segments: 24, sideOrientation: B.Mesh.BACKSIDE }, scene);
@@ -39,94 +41,145 @@ function create() {
     const sm = new B.ShaderMaterial('lskyM', scene, { vertex: 'sky', fragment: 'sky' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time'] });
     sm.backFaceCulling = false; sm.disableDepthWrite = true; sky.material = sm; sm.setVector3('sunDir', sunDir); sm.setFloat('time', 0);
     const water = B.MeshBuilder.CreateGround('lwater', { width: 6000, height: 6000 }, scene); water.position.y = .05;
-    const wm = new B.StandardMaterial('lwaterM', scene); wm.diffuseColor = new C3(.08, .3, .36); wm.specularColor = new C3(.6, .55, .45); wm.specularPower = 120; wm.alpha = .92;
+    const wm = new B.StandardMaterial('lwaterM', scene); wm.diffuseColor = new C3(.1, .3, .36); wm.specularColor = new C3(.7, .55, .4); wm.specularPower = 110; wm.alpha = .92;
     water.material = wm; water.isPickable = false; }
-  const windTo = new V3(-.5, 0, .86).normalize(); // an onshore breeze
+  const windTo = new V3(-.4, 0, .9).normalize(); // a land breeze will not come until the day warms: a light onshore air
 
   /* ---------- the land ---------- */
-  const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
   const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
-  const ground = B.MeshBuilder.CreateGround('lground', { width: 1700, height: 1300, subdivisions: 260, updatable: true }, scene);
+  const segD = (x, z, [ax, az], [bx, bz]) => { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))); return Math.hypot(x - ax - dx * t, z - az - dz * t); };
+  const ground = B.MeshBuilder.CreateGround('lground', { width: 1700, height: 1300, subdivisions: 280, updatable: true }, scene);
   { const p = ground.getVerticesData(B.VertexBuffer.PositionKind), col = new Float32Array(p.length / 3 * 4);
-    const SAND = [.84, .78, .64], WET = [.58, .52, .42], DUNE = [.74, .7, .54], GRASS = [.36, .43, .22], DRY = [.56, .53, .34], SCRUB = [.27, .34, .18];
-    for (let i = 0; i < p.length; i += 3) { const x = p[i], z = p[i + 2] + 300; p[i + 2] = z; const y = hAt(x, z); p[i + 1] = y;
+    const SAND = [.84, .78, .64], WET = [.58, .52, .42], DUNE = [.74, .7, .54], GRASS = [.36, .43, .22], DRY = [.56, .53, .34], SCRUB = [.27, .34, .18], DIRT = [.6, .52, .4], JUNGLE = [.2, .3, .14];
+    for (let i = 0; i < p.length; i += 3) { const x = p[i], z = p[i + 2] + 300; p[i + 2] = z; p[i + 1] = hAt(x, z);
       const d = z - shore(x), n = vn(x * .05, z * .05), n2 = vn(x * .21 + 7, z * .21);
       let c = d < 4 ? mix(WET, SAND, smooth(-2, 4, d)) : SAND;
-      c = mix(c, DUNE, smooth(40, 70, d)); c = mix(c, mix(GRASS, DRY, n * n), smooth(55, 120, d) * (.45 + .55 * vn(x * .02 + 9, z * .02)));
-      c = mix(c, GRASS, smooth(120, 220, d) * .6);
+      c = mix(c, DUNE, smooth(40, 70, d)); c = mix(c, mix(GRASS, DRY, n * n), smooth(55, 110, d) * (.45 + .55 * vn(x * .02 + 9, z * .02)));
+      c = mix(c, JUNGLE, smooth(230, 300, d) * .8);
+      // the town: trodden earth between the houses, a dusty plaza, the road east
+      const tw = (1 - smooth(0, 25, Math.max(TOWN.x0 - x, 0, x - TOWN.x1, TOWN.z0 - z, z - TOWN.z1))) * smooth(10, 25, d);
+      c = mix(c, mix(DIRT, DRY, n), tw * .7);
+      c = mix(c, [.7, .62, .48], 1 - smooth(PLAZA.r - 4, PLAZA.r + 2, Math.hypot(x - PLAZA.x, z - PLAZA.z)));
+      let rd = 1e9; for (let k = 0; k < ROAD.length - 1; k++) rd = Math.min(rd, segD(x, z, ROAD[k], ROAD[k + 1]));
+      c = mix(c, [.66, .58, .44], 1 - smooth(2.5, 4.5, rd));
       for (const cv of COVER) { const r = Math.hypot(x - cv.x, z - cv.z) / cv.r; if (r < 1.15) c = mix(c, cv.kind === 'rocks' ? [.5, .48, .42] : SCRUB, (1 - smooth(.75, 1.15, r)) * .8); }
       const b = .9 + .2 * n2; const k = i / 3 * 4; col[k] = c[0] * b; col[k + 1] = c[1] * b; col[k + 2] = c[2] * b; col[k + 3] = 1; }
     ground.updateVerticesData(B.VertexBuffer.PositionKind, p); ground.setVerticesData(B.VertexBuffer.ColorKind, col);
-    const nm = []; B.VertexData.ComputeNormals(p, ground.getIndices(), nm); ground.updateVerticesData(B.VertexBuffer.NormalKind, nm);
-    ground.refreshBoundingInfo(); }
+    const nm = []; B.VertexData.ComputeNormals(p, ground.getIndices(), nm); ground.updateVerticesData(B.VertexBuffer.NormalKind, nm); ground.refreshBoundingInfo(); }
   const grain = new B.DynamicTexture('lgrain', { width: 256, height: 256 }, scene, true);
   { const g = grain.getContext(), im = g.createImageData(256, 256); for (let i = 0; i < im.data.length; i += 4) { const v = 200 + Math.random() * 55; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; }
     g.putImageData(im, 0, 0); grain.update(); grain.wrapU = grain.wrapV = B.Texture.WRAP_ADDRESSMODE; grain.uScale = 1700 / 5; grain.vScale = 1300 / 5; }
   const gm = new B.StandardMaterial('lgroundM', scene); gm.diffuseTexture = grain; gm.specularColor = new C3(.03, .03, .03); ground.material = gm;
   ground.receiveShadows = true; ground.isPickable = false;
 
-  /* ---------- scrub, rocks and palms (thin instances) ---------- */
+  /* ---------- helpers ---------- */
+  const paint = (m, c) => { m.setVerticesData(B.VertexBuffer.ColorKind, new Float32Array(m.getTotalVertices() * 4).map((_, i) => [...c, 1][i % 4])); return m; };
+  const box = (w, h, d, x, y, z, c, ry = 0) => { const m = B.MeshBuilder.CreateBox('p', { width: w, height: h, depth: d }, scene); m.position.set(x, y, z); m.rotation.y = ry; m.bakeCurrentTransformIntoVertices(); return paint(m, c); };
+  const solid = (name, parts, spec = .04) => { const m = B.Mesh.MergeMeshes(parts, true, true); m.name = name; const mt = new B.StandardMaterial(name + 'M', scene); mt.specularColor = new C3(spec, spec, spec); m.material = mt; m.isPickable = false; return m; };
   function instances(mesh, list, colors) { const m = new Float32Array(list.length * 16), c = colors ? new Float32Array(list.length * 4) : null;
     list.forEach((M, i) => { M.copyToArray(m, i * 16); if (c) c.set(colors[i], i * 4); });
     mesh.thinInstanceSetBuffer('matrix', m, 16, true); if (c) mesh.thinInstanceSetBuffer('color', c, 4, true); mesh.isPickable = false; return mesh; }
+  let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+  /* ---------- the town ---------- */
+  // whitewashed or ochre walls, red tile roofs; the church with a bell tower; the governor's house two storeys high
+  const WALLS = [[.92, .89, .82], [.9, .84, .7], [.86, .78, .62], [.88, .86, .8], [.78, .62, .5], [.74, .78, .8]], ROOF = [.62, .3, .2], DARK = [.16, .12, .1], WOOD = [.42, .3, .2];
+  /** A gable roof: ridge along the longer side, overhanging the walls a little. */
+  function roof(w, d, h, x, y, z, c) {
+    const alongX = w >= d, L = (alongX ? w : d) / 2 + .3, S = (alongX ? d : w) / 2 + .4;
+    // corners in (along, across, up) and the four faces as flat-shaded triangles
+    const P = (a, b, u) => alongX ? [x + a, y + u, z + b] : [x + b, y + u, z + a];
+    const tris = [[P(-L, -S, 0), P(L, -S, 0), P(L, 0, h)], [P(-L, -S, 0), P(L, 0, h), P(-L, 0, h)],
+                  [P(L, S, 0), P(-L, S, 0), P(-L, 0, h)], [P(L, S, 0), P(-L, 0, h), P(L, 0, h)],
+                  [P(-L, S, 0), P(-L, -S, 0), P(-L, 0, h)], [P(L, -S, 0), P(L, S, 0), P(L, 0, h)]];
+    const pos = [], idx = []; // swapping x and z for a ridge along x mirrors the prism, so its triangles wind the other way
+    tris.forEach((tr, i) => { for (const v of tr) pos.push(...v); if (alongX) idx.push(i * 3, i * 3 + 1, i * 3 + 2); else idx.push(i * 3, i * 3 + 2, i * 3 + 1); });
+    const vd = new B.VertexData(); vd.positions = pos; vd.indices = idx; vd.uvs = new Array(pos.length / 3 * 2).fill(0); const nrm = []; B.VertexData.ComputeNormals(pos, idx, nrm); vd.normals = nrm;
+    const m = new B.Mesh('roof', scene); vd.applyToMesh(m); return paint(m, c); }
+  const townParts = [];
+  for (const b of BUILDINGS) { const y0 = hAt(b.x, b.z) - .3, wall = WALLS[(b.id * 5) % WALLS.length], h = b.h;
+    const wc = b.kind === 'church' ? [.94, .91, .84] : b.kind === 'warehouse' ? [.7, .6, .48] : wall;
+    townParts.push(box(b.w, h + .3, b.d, b.x, y0 + (h + .3) / 2, b.z, wc));
+    townParts.push(roof(b.w, b.d, b.kind === 'warehouse' ? 2 : Math.min(b.w, b.d) * .35, b.x, y0 + h + .3, b.z, b.kind === 'warehouse' ? [.66, .4, .28] : ROOF));
+    // the door, and dark windows along each wall
+    const dw = b.kind === 'warehouse' ? 3.2 : b.kind === 'church' ? 2.4 : 1.3, dh = b.kind === 'warehouse' ? 3 : b.kind === 'church' ? 3.6 : 2.2;
+    townParts.push(box(b.dx ? .12 : dw, dh, b.dz ? .12 : dw, b.x + b.dx * (b.w / 2 + .04), y0 + .3 + dh / 2, b.z + b.dz * (b.d / 2 + .04), b.kind === 'warehouse' ? WOOD : DARK));
+    if (b.kind !== 'warehouse') for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const L = sx ? b.d : b.w, n = Math.max(1, Math.floor(L / 4.5));
+      for (let k = 0; k < n; k++) { const o = (k + .5) / n * L - L / 2; if (sx === b.dx && sz === b.dz && Math.abs(o) < dw) continue;
+        for (const fy of b.kind === 'governor' ? [2, 5.4] : [2.1]) townParts.push(box(sx ? .1 : .8, 1, sz ? .1 : .8, b.x + sx * (b.w / 2 + .03) + (sz ? o : 0), y0 + fy + .3, b.z + sz * (b.d / 2 + .03) + (sx ? o : 0), DARK)); } }
+    if (b.kind === 'church') { const tx = b.x + b.w / 2 - 2.6, tz = b.z - b.d / 2 + 2.6; townParts.push(box(5, 16, 5, tx, y0 + 8, tz, [.95, .92, .85]));
+      townParts.push(box(5.6, .5, 5.6, tx, y0 + 16, tz, [.85, .8, .72]), box(2, 2.4, .2, tx, y0 + 13.5, tz - 2.55, DARK));
+      const cap = B.MeshBuilder.CreateCylinder('cap', { diameterTop: 0, diameterBottom: 6.4, height: 3.2, tessellation: 4 }, scene); cap.rotation.y = Math.PI / 4; cap.position.set(tx, y0 + 17.85, tz); cap.bakeCurrentTransformIntoVertices(); townParts.push(paint(cap, ROOF));
+      townParts.push(box(.18, 1.6, .18, tx, y0 + 20.2, tz, DARK), box(.9, .18, .18, tx, y0 + 20.5, tz, DARK)); }
+    if (b.kind === 'governor') townParts.push(box(b.dx ? 1.2 : b.w * .6, .2, b.dz ? 1.2 : b.d * .6, b.x + b.dx * (b.w / 2 + .6), y0 + 4, b.z + b.dz * (b.d / 2 + .6), WOOD)); // a balcony
+  }
+  // the quay: planking on piles out into the harbour, and a well in the plaza
+  for (let z = QUAY.z0; z < QUAY.z1; z += 4) townParts.push(box(.35, 4, .35, QUAY.x - QUAY.w / 2 + .3, -1, z, WOOD), box(.35, 4, .35, QUAY.x + QUAY.w / 2 - .3, -1, z, WOOD));
+  townParts.push(box(QUAY.w, .35, QUAY.z1 - QUAY.z0 + 2, QUAY.x, 1.1, (QUAY.z0 + QUAY.z1) / 2, [.5, .38, .26]));
+  { const wy = hAt(PLAZA.x, PLAZA.z); const well = B.MeshBuilder.CreateCylinder('well', { diameter: 2.4, height: 1, tessellation: 12 }, scene); well.position.set(PLAZA.x, wy + .4, PLAZA.z); well.bakeCurrentTransformIntoVertices(); townParts.push(paint(well, [.7, .66, .6])); }
+  const town = solid('ltown', townParts); town.receiveShadows = true; town.material.backFaceCulling = false;
+
+  /* ---------- scrub, rocks, palms, jungle ---------- */
   const bush = B.MeshBuilder.CreateIcoSphere('lbush', { radius: 1, subdivisions: 1, flat: true }, scene);
   const bm = new B.StandardMaterial('lbushM', scene); bm.specularColor = new C3(0, 0, 0); bush.material = bm;
   const rock = B.MeshBuilder.CreateIcoSphere('lrock', { radius: 1, subdivisions: 1, flat: true }, scene);
   const rm = new B.StandardMaterial('lrockM', scene); rm.diffuseColor = new C3(.55, .52, .46); rm.specularColor = new C3(.05, .05, .05); rock.material = rm;
-  { const bl = [], bc = [], rl = []; let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const nearTown = (x, z, pad) => x > TOWN.x0 - pad && x < TOWN.x1 + pad && z > TOWN.z0 - pad && z < TOWN.z1 + pad;
+  { const bl = [], bc = [], rl = [];
     for (const cv of COVER) { const n = Math.round(cv.r * cv.r * (cv.kind === 'rocks' ? .09 : .22));
       for (let i = 0; i < n; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * cv.r, x = cv.x + Math.cos(a) * d, z = cv.z + Math.sin(a) * d, y = hAt(x, z);
         if (cv.kind === 'rocks') { const s = .6 + r() * 1.6; rl.push(B.Matrix.Compose(new V3(s * (1 + r()), s * (.5 + r() * .5), s * (1 + r())), B.Quaternion.FromEulerAngles(0, r() * 6, 0), new V3(x, y - .2 * s, z))); }
         else { const s = .7 + r() * 1.1; bl.push(B.Matrix.Compose(new V3(s * (1 + r() * .6), s * (.6 + r() * .5), s * (1 + r() * .6)), B.Quaternion.FromEulerAngles(0, r() * 6, 0), new V3(x, y + .2 * s, z)));
           const g = .75 + r() * .5; bc.push([.22 * g, .32 * g, .14 * g, 1]); } } }
-    // a few lone bushes on the dunes (no cover worth the name)
-    for (let i = 0; i < 160; i++) { const x = -360 + r() * 720, z = shore(x) + 55 + r() * 260, y = hAt(x, z), s = .4 + r() * .6;
-      bl.push(B.Matrix.Compose(new V3(s, s * .6, s), B.Quaternion.Identity(), new V3(x, y + .1, z))); const g = .8 + r() * .4; bc.push([.3 * g, .36 * g, .17 * g, 1]); }
+    // jungle undergrowth inland, and a few bushes about the dunes and gardens
+    for (let i = 0; i < 1400; i++) { const x = -420 + r() * 860, d = 240 + r() * 220, z = shore(x) + d, s = 1 + r() * 1.8;
+      bl.push(B.Matrix.Compose(new V3(s, s * (.7 + r() * .5), s), B.Quaternion.FromEulerAngles(0, r() * 6, 0), new V3(x, hAt(x, z) + .3 * s, z))); const g = .7 + r() * .5; bc.push([.17 * g, .28 * g, .12 * g, 1]); }
+    for (let i = 0; i < 220; i++) { const x = -360 + r() * 720, z = shore(x) + 50 + r() * 190; if (nearTown(x, z, 2) && !(r() < .3)) continue; if (BUILDINGS.some(b => Math.abs(x - b.x) < b.w / 2 + 2 && Math.abs(z - b.z) < b.d / 2 + 2)) continue;
+      const s = .4 + r() * .6; bl.push(B.Matrix.Compose(new V3(s, s * .6, s), B.Quaternion.Identity(), new V3(x, hAt(x, z) + .1, z))); const g = .8 + r() * .4; bc.push([.3 * g, .36 * g, .17 * g, 1]); }
     instances(bush, bl, bc); instances(rock, rl); }
-  // palms: a leaning trunk and a crown of drooping fronds, along the back of the beach and in the hollows behind
   const palm = (() => { const parts = [];
-    const trunk = B.MeshBuilder.CreateCylinder('pt', { height: 9, diameterTop: .28, diameterBottom: .5, tessellation: 7 }, scene); trunk.position.y = 4.5;
-    trunk.setVerticesData(B.VertexBuffer.ColorKind, new Float32Array(trunk.getTotalVertices() * 4).map((_, i) => [.45, .37, .27, 1][i % 4])); parts.push(trunk);
-    for (let i = 0; i < 8; i++) { const f = B.MeshBuilder.CreateBox('pf', { width: .9, height: .06, depth: 4.2 }, scene);
-      f.setPivotPoint(new V3(0, 0, -2.1)); f.position.set(0, 9, 2.1); f.rotation.set(.45 + (i % 2) * .25, i / 8 * 6.283, 0);
-      f.bakeCurrentTransformIntoVertices(); f.setVerticesData(B.VertexBuffer.ColorKind, new Float32Array(f.getTotalVertices() * 4).map((_, k) => [.26, .38, .16, 1][k % 4])); parts.push(f); }
-    const m = B.Mesh.MergeMeshes(parts, true, true); m.name = 'lpalm'; const mt = new B.StandardMaterial('lpalmM', scene); mt.specularColor = new C3(0, 0, 0); m.material = mt; return m; })();
-  { const pl = []; let seed = 11; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (let i = 0; i < 70; i++) { const x = -420 + r() * 840, d = 38 + r() * (i < 40 ? 30 : 380), z = shore(x) + d;
-      if (COVER.some(c => Math.hypot(x - c.x, z - c.z) < c.r + 6) || (Math.abs(x) < 160 && d > 60 && d < 330 && i >= 40)) continue;
+    const trunk = B.MeshBuilder.CreateCylinder('pt', { height: 9, diameterTop: .28, diameterBottom: .5, tessellation: 7 }, scene); trunk.position.y = 4.5; trunk.bakeCurrentTransformIntoVertices(); parts.push(paint(trunk, [.45, .37, .27]));
+    for (let i = 0; i < 9; i++) { const f = B.MeshBuilder.CreateBox('pf', { width: .9, height: .05, depth: 4.4 }, scene);
+      f.setPivotPoint(new V3(0, 0, -2.2)); f.position.set(0, 9, 2.2); f.rotation.set(.4 + (i % 3) * .18, i / 9 * 6.283, 0); f.bakeCurrentTransformIntoVertices(); parts.push(paint(f, [.26, .38, .16])); }
+    return solid('lpalm', parts, 0); })();
+  { const pl = [];
+    for (let i = 0; i < 520; i++) { const x = -420 + r() * 860, d = i < 120 ? 30 + r() * 60 : 120 + r() * 340, z = shore(x) + d;
+      if (COVER.some(c => Math.hypot(x - c.x, z - c.z) < c.r + 4) || BUILDINGS.some(b => Math.abs(x - b.x) < b.w / 2 + 4 && Math.abs(z - b.z) < b.d / 2 + 4) || Math.hypot(x - PLAZA.x, z - PLAZA.z) < PLAZA.r) continue;
+      if (nearTown(x, z, 6) && r() > .12) continue; if (d < 240 && i >= 120 && r() > .35) continue;
       const s = .8 + r() * .45; pl.push(B.Matrix.Compose(new V3(s, s, s), B.Quaternion.FromEulerAngles((r() - .5) * .35, r() * 6, (r() - .5) * .35), new V3(x, hAt(x, z) - .2, z))); }
     instances(palm, pl); }
-  // the boats that brought the landing party, drawn up on the sand
+  // the boats, drawn up in the cove
   const boat = (() => { const hull = B.MeshBuilder.CreateBox('bh', { width: 1.9, height: .7, depth: 6.4 }, scene); hull.position.y = .35;
     const p = hull.getVerticesData(B.VertexBuffer.PositionKind); for (let i = 0; i < p.length; i += 3) { const k = 1 - Math.pow(Math.abs(p[i + 2]) / 3.2, 3) * .8; p[i] *= p[i + 1] < 0 ? k * .6 : k; } hull.updateVerticesData(B.VertexBuffer.PositionKind, p);
-    hull.convertToFlatShadedMesh(); hull.setVerticesData(B.VertexBuffer.ColorKind, new Float32Array(hull.getTotalVertices() * 4).map((_, k) => [.36, .25, .16, 1][k % 4]));
-    const m = hull; m.name = 'lboat'; const mt = new B.StandardMaterial('lboatM', scene); mt.specularColor = new C3(.05, .05, .05); m.material = mt; return m; })();
+    hull.convertToFlatShadedMesh(); paint(hull, [.36, .25, .16]); const mt = new B.StandardMaterial('lboatM', scene); mt.specularColor = new C3(.05, .05, .05); hull.material = mt; hull.isPickable = false; return hull; })();
+  { const bl = []; for (let i = 0; i < 5; i++) { const x = COVE.x - 14 + i * 7, z = shore(x) + .5 + r() * 2; bl.push(B.Matrix.Compose(new V3(1, 1, 1), B.Quaternion.FromEulerAngles(0, rnd(.35), 0), new V3(x, hAt(x, z) - .15, z))); } instances(boat, bl); }
+  // dropped plunder: a sea chest
+  const chest = solid('lchest', [box(1, .6, .7, 0, .3, 0, [.38, .24, .13]), box(1.04, .1, .74, 0, .62, 0, [.78, .62, .25])]); chest.setEnabled(false);
 
   /* ---------- the men ---------- */
   // two meshes sharing one matrix per man: the coat (tinted per man) and the rest (face, hat, breeches, musket)
-  const paint = (m, c) => m.setVerticesData(B.VertexBuffer.ColorKind, new Float32Array(m.getTotalVertices() * 4).map((_, i) => [...c, 1][i % 4]));
   function part(kind, o, c) { const m = B.MeshBuilder['Create' + kind]('mp', o, scene); if (c) paint(m, c); return m; }
-  const coat = (() => { const t = part('Box', { width: .46, height: .64, depth: .27 }); t.position.y = 1.16;
-    const a1 = part('Box', { width: .12, height: .56, depth: .14 }); a1.position.set(.3, 1.12, .04); const a2 = a1.clone(); a2.position.x = -.3;
-    const m = B.Mesh.MergeMeshes([t, a1, a2], true); m.name = 'lcoat'; return m; })();
-  const kit = (() => {
-    const legs = part('Box', { width: .34, height: .86, depth: .22 }, [.22, .2, .17]); legs.position.y = .43;
+  const coatParts = () => { const t = part('Box', { width: .46, height: .64, depth: .27 }); t.position.y = 1.16; t.bakeCurrentTransformIntoVertices();
+    const a1 = part('Box', { width: .12, height: .56, depth: .14 }); a1.position.set(.3, 1.12, .04); a1.bakeCurrentTransformIntoVertices(); const a2 = a1.clone(); a2.position.x = -.6; a2.bakeCurrentTransformIntoVertices(); return [t, a1, a2]; };
+  const kitParts = gun => { const legs = part('Box', { width: .34, height: .86, depth: .22 }, [.22, .2, .17]); legs.position.y = .43;
     const head = part('Sphere', { diameter: .25, segments: 5 }, [.78, .58, .44]); head.position.y = 1.61;
-    const brim = part('Cylinder', { diameter: .46, height: .04, tessellation: 3 }, [.1, .09, .08]); brim.position.y = 1.72; brim.rotation.y = Math.PI / 6; // a tricorne, after a fashion
+    const brim = part('Cylinder', { diameter: .46, height: .04, tessellation: 3 }, [.1, .09, .08]); brim.position.y = 1.72; brim.rotation.y = Math.PI / 6;
     const crown = part('Cylinder', { diameter: .24, height: .13, tessellation: 8 }, [.1, .09, .08]); crown.position.y = 1.79;
-    const gun = part('Box', { width: .05, height: 1.55, depth: .05 }, [.3, .2, .12]); gun.position.set(.24, 1.05, .1); gun.rotation.x = -.12;
-    const m = B.Mesh.MergeMeshes([legs, head, brim, crown, gun], true); m.name = 'lkit'; return m; })();
-  for (const m of [coat, kit]) { const mt = new B.StandardMaterial(m.name + 'M', scene); mt.specularColor = new C3(.04, .04, .04); m.material = mt; m.isPickable = false; m.alwaysSelectAsActiveMesh = true; }
-  const MAX = 600, MBUF = new Float32Array(MAX * 16), CBUF = new Float32Array(MAX * 4);
-  coat.thinInstanceSetBuffer('matrix', MBUF, 16, false); kit.thinInstanceSetBuffer('matrix', MBUF, 16, false); coat.thinInstanceSetBuffer('color', CBUF, 4, false);
-  coat.thinInstanceCount = kit.thinInstanceCount = 0;
-  // coats: the landing party in whatever they shipped in, the Spanish regulars in grey-white, the militia in country homespun
+    const out = [legs, head, brim, crown]; if (gun) { const g = part('Box', { width: .05, height: 1.55, depth: .05 }, [.3, .2, .12]); g.position.set(.24, 1.05, .1); g.rotation.x = -.12; out.push(g); }
+    out.forEach(m => m.bakeCurrentTransformIntoVertices()); return out; };
+  function figures(name, gun, max) { const coat = solid(name + 'C', coatParts()), kit = solid(name + 'K', kitParts(gun));
+    const M = new Float32Array(max * 16), Cb = new Float32Array(max * 4);
+    for (const m of [coat, kit]) { m.alwaysSelectAsActiveMesh = true; m.thinInstanceSetBuffer('matrix', M, 16, false); m.thinInstanceCount = 0; }
+    coat.thinInstanceSetBuffer('color', Cb, 4, false); return { coat, kit, M, Cb, n: 0, max }; }
+  const MEN = figures('lmen', true, 700), FOLK = figures('lfolk', false, 120);
+  // coats: the crews in whatever they shipped in, the Spanish soldiers in grey-white, the townsfolk and militia in homespun
   const PAL = {
-    sailors: [[.9, .87, .78], [.32, .38, .52], [.62, .2, .16], [.5, .4, .3], [.78, .74, .62], [.25, .3, .4]],
-    bucc: [[.48, .3, .2], [.42, .26, .18], [.55, .38, .26]], boarders: [[.7, .16, .13], [.85, .82, .72], [.2, .22, .3]],
-    regulars: [[.9, .88, .82], [.86, .85, .8]], militia: [[.6, .5, .36], [.78, .72, .58], [.45, .4, .3]] };
+    crew: [[.9, .87, .78], [.32, .38, .52], [.62, .2, .16], [.5, .4, .3], [.78, .74, .62], [.25, .3, .4], [.7, .16, .13]],
+    bucc: [[.48, .3, .2], [.42, .26, .18], [.55, .38, .26]], soldiers: [[.9, .88, .82], [.86, .85, .8]],
+    sentry: [[.6, .5, .36], [.4, .42, .5]], militia: [[.6, .5, .36], [.78, .72, .58], [.45, .4, .3], [.5, .5, .55]],
+    folk: [[.86, .82, .72], [.62, .36, .3], [.4, .45, .6], [.75, .65, .45], [.5, .35, .45]] };
 
-  /* ---------- company colours ---------- */
+  /* ---------- crew colours and the Spanish standard ---------- */
   function flagTex(team) { const t = new B.DynamicTexture('lflag' + team, { width: 128, height: 88 }, scene, true), g = t.getContext();
     if (team === 0) { g.fillStyle = '#121214'; g.fillRect(0, 0, 128, 88); g.fillStyle = '#efe9da'; g.beginPath(); g.arc(64, 36, 15, 0, 7); g.fill(); g.fillRect(56, 45, 16, 9);
       g.strokeStyle = '#efe9da'; g.lineWidth = 6; g.lineCap = 'round'; g.beginPath(); g.moveTo(42, 60); g.lineTo(86, 78); g.moveTo(86, 60); g.lineTo(42, 78); g.stroke();
@@ -137,114 +190,127 @@ function create() {
   const flagMats = [0, 1].map(team => { const m = new B.StandardMaterial('lflagM' + team, scene); m.diffuseTexture = flagTex(team); m.backFaceCulling = false; m.specularColor = new C3(0, 0, 0); m.emissiveColor = new C3(.15, .15, .15); return m; });
   const poleMat = new B.StandardMaterial('lpoleM', scene); poleMat.diffuseColor = new C3(.35, .26, .16); poleMat.specularColor = new C3(0, 0, 0);
 
-  /* ---------- selection and order marks: small discs on the ground under each man ---------- */
-  function discs(name, color, alpha, r = .42) { const d = B.MeshBuilder.CreateDisc(name, { radius: r, tessellation: 12 }, scene); d.rotation.x = Math.PI / 2; d.bakeCurrentTransformIntoVertices();
+  /* ---------- selection and order marks ---------- */
+  function discs(name, color, alpha, rad = .42) { const d = B.MeshBuilder.CreateDisc(name, { radius: rad, tessellation: 12 }, scene); d.rotation.x = Math.PI / 2; d.bakeCurrentTransformIntoVertices();
     const m = new B.StandardMaterial(name + 'M', scene); m.disableLighting = true; m.emissiveColor = color; m.alpha = alpha; m.zOffset = -4; d.material = m; d.isPickable = false; d.alwaysSelectAsActiveMesh = true;
-    const buf = new Float32Array(MAX * 16); d.thinInstanceSetBuffer('matrix', buf, 16, false); d.thinInstanceCount = 0; d.applyFog = false; return { d, buf, n: 0 }; }
-  const SEL = discs('lsel', new C3(.95, .76, .32), .7), HOV = discs('lhov', new C3(1, 1, 1), .45), FOE = discs('lfoe', new C3(1, .38, .28), .55), GHOST = discs('lghost', new C3(1, .95, .8), .5, .3);
+    const buf = new Float32Array(700 * 16); d.thinInstanceSetBuffer('matrix', buf, 16, false); d.thinInstanceCount = 0; d.applyFog = false; return { d, buf, n: 0 }; }
+  const SEL = discs('lsel', new C3(.95, .76, .32), .7), HOV = discs('lhov', new C3(1, 1, 1), .45), FOE = discs('lfoe', new C3(1, .38, .28), .55), GHOST = discs('lghost', new C3(1, .95, .8), .5, .5);
   const _m = new B.Matrix(), _q = new B.Quaternion(), _s = new V3(1, 1, 1), _p = new V3();
-  function put(D, x, z, lift = .06) { if (D.n >= MAX) return; _p.set(x, hAt(x, z) + lift, z); B.Matrix.TranslationToRef(_p.x, _p.y, _p.z, _m); _m.copyToArray(D.buf, D.n++ * 16); }
+  function put(D, x, z, lift = .06) { if (D.n >= 700) return; _p.set(x, hAt(x, z) + lift, z); B.Matrix.TranslationToRef(_p.x, _p.y, _p.z, _m); _m.copyToArray(D.buf, D.n++ * 16); }
   function flush(D) { D.d.thinInstanceCount = D.n; D.d.thinInstanceBufferUpdated('matrix'); D.n = 0; }
 
-  /* ---------- musket smoke and flashes ---------- */
+  /* ---------- musket smoke, flashes, the bell ---------- */
   const smokeTex = new B.Texture('./textures/smoke.png', scene, false, true); smokeTex.hasAlpha = true;
   const queue = [];
-  function smokeSys() { const ps = new B.ParticleSystem('lsmoke', 6000, scene); ps.particleTexture = smokeTex;
+  const smoke = (() => { const ps = new B.ParticleSystem('lsmoke', 5000, scene); ps.particleTexture = smokeTex;
     Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 8, endSpriteCellID: 15, spriteCellChangeSpeed: 0, spriteRandomStartCell: true,
-      updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD, minLifeTime: 7, maxLifeTime: 14, minSize: .6, maxSize: 1.1, emitRate: 0, minEmitPower: 1, maxEmitPower: 1,
+      updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD, minLifeTime: 6, maxLifeTime: 12, minSize: .6, maxSize: 1.1, emitRate: 0, minEmitPower: 1, maxEmitPower: 1,
       minAngularSpeed: -.2, maxAngularSpeed: .2, gravity: new V3(0, .05, 0) });
-    ps.addSizeGradient(0, .5); ps.addSizeGradient(.08, 2.4); ps.addSizeGradient(.4, 5.5); ps.addSizeGradient(1, 9);
+    ps.addSizeGradient(0, .5); ps.addSizeGradient(.08, 2.2); ps.addSizeGradient(.4, 5); ps.addSizeGradient(1, 8);
     ps.addColorGradient(0, new B.Color4(1, 1, 1, .75)); ps.addColorGradient(.15, new B.Color4(.97, .96, .94, .38)); ps.addColorGradient(.6, new B.Color4(.95, .95, .95, .12)); ps.addColorGradient(1, new B.Color4(.95, .95, .95, 0));
     ps.addLimitVelocityGradient(0, 8); ps.addLimitVelocityGradient(.15, 1); ps.addLimitVelocityGradient(1, .6); ps.limitVelocityDamping = .9;
     ps.emitter = V3.Zero(); ps.startPositionFunction = (wm, pos, p) => { const q = queue.shift() || { x: 0, y: -50, z: 0, dx: 0, dz: 0 }; pos.set(q.x + rnd(.3), q.y + rnd(.2), q.z + rnd(.3)); p._q = q; };
-    ps.startDirectionFunction = (wm, dir, p) => { const q = p._q || { dx: 0, dz: 1 }; dir.set(q.dx * (3 + Math.random() * 4) + windTo.x * .8 + rnd(.6), .3 + Math.random() * .5, q.dz * (3 + Math.random() * 4) + windTo.z * .8 + rnd(.6)); };
-    ps.start(); return ps; }
-  const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
-  const smoke = smokeSys();
+    ps.startDirectionFunction = (wm, dir, p) => { const q = p._q || { dx: 0, dz: 1 }; dir.set(q.dx * (3 + Math.random() * 4) + windTo.x * .6 + rnd(.6), .3 + Math.random() * .5, q.dz * (3 + Math.random() * 4) + windTo.z * .6 + rnd(.6)); };
+    ps.start(); return ps; })();
   const flash = (() => { const ps = new B.ParticleSystem('lflash', 800, scene); ps.particleTexture = smokeTex;
     Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 3, spriteRandomStartCell: true, spriteCellChangeSpeed: 0,
       updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_ADD, minLifeTime: .06, maxLifeTime: .12, minSize: .5, maxSize: .9, emitRate: 0, color1: new B.Color4(1, .75, .35, 1), color2: new B.Color4(1, .6, .25, 1), colorDead: new B.Color4(1, .4, .1, 0), minEmitPower: 0, maxEmitPower: 0 });
     ps.emitter = V3.Zero(); const fq = []; ps.fq = fq; ps.startPositionFunction = (wm, pos) => { const q = fq.shift() || { x: 0, y: -50, z: 0 }; pos.set(q.x, q.y, q.z); }; ps.start(); return ps; })();
-  function musketSound(x, z, n) { if (!actx || !soundOn || !noise) return;
-    const d = V3.Distance(new V3(x, hAt(x, z), z), cam.position), at = actx.currentTime + d / 343, vol = Math.min(1, .25 + n * .04) * Math.min(1, 90 / (d + 60));
+  const ear = (x, z) => V3.Distance(new V3(x, hAt(x, z), z), cam.position);
+  function musket(x, z) { if (!actx || !soundOn || !noise) return; const d = ear(x, z), at = actx.currentTime + d / 343, vol = .35 * Math.min(1, 80 / (d + 50));
     const src = actx.createBufferSource(); src.buffer = noise; const f = actx.createBiquadFilter(), g = actx.createGain();
-    f.type = 'bandpass'; f.frequency.value = 700 + Math.random() * 400; f.Q.value = .6; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + .01); g.gain.exponentialRampToValueAtTime(.001, at + .5 + n * .03);
-    src.connect(f); f.connect(g); g.connect(actx.destination); src.start(at, Math.random()); src.stop(at + 1.2); }
+    f.type = 'bandpass'; f.frequency.value = 800 + Math.random() * 500; f.Q.value = .7; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + .006); g.gain.exponentialRampToValueAtTime(.001, at + .45);
+    src.connect(f); f.connect(g); g.connect(actx.destination); src.start(at, Math.random()); src.stop(at + .6); }
+  // the church bell: a few inharmonic partials, struck again and again
+  function bell(k) { if (!actx || !soundOn) return; const ch = BUILDINGS[0], d = ear(ch.x, ch.z), at = actx.currentTime + d / 343 + k * 1.7, vol = .5 * Math.min(1, 140 / (d + 60));
+    for (const [f, a, dec] of [[392, 1, 3.5], [784 * 1.003, .5, 2.2], [940, .35, 1.6], [1175, .25, 1.2], [196, .4, 4]]) { const o = actx.createOscillator(), g = actx.createGain();
+      o.frequency.value = f; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol * a * .3, at + .005); g.gain.exponentialRampToValueAtTime(.0005, at + dec);
+      o.connect(g); g.connect(actx.destination); o.start(at); o.stop(at + dec + .1); } }
 
   /* ---------- shadows ---------- */
   const sg = new B.CascadedShadowGenerator(1024, sun);
-  Object.assign(sg, { numCascades: 3, lambda: .8, shadowMaxZ: 450, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .006, normalBias: .03, darkness: .35 });
-  for (const m of [coat, kit, palm, bush, boat]) sg.addShadowCaster(m, false);
+  Object.assign(sg, { numCascades: 3, lambda: .8, shadowMaxZ: 450, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .006, normalBias: .03, darkness: .3 });
+  for (const m of [MEN.coat, MEN.kit, FOLK.coat, FOLK.kit, palm, bush, boat, town]) sg.addShadowCaster(m, false);
 
-  /* ---------- per battle ---------- */
-  let flags = [], boats = [];
-  /** Build the per-battle pieces: coat colours, flags, boats. */
+  /* ---------- per raid ---------- */
+  let flags = [], chests = new Map();
   function build() {
-    for (const f of flags) f.dispose(); flags = []; for (const b of boats) b.dispose(); boats = [];
-    let k = 0; for (const u of W.units) for (const m of u.men) { const pal = PAL[u.type], c = pal[(m.i * 7 + u.id * 3) % pal.length], j = .9 + Math.random() * .2;
-      CBUF.set([c[0] * j, c[1] * j, c[2] * j, 1], k * 4); m.k = k++; m.phase = Math.random() * 6; }
-    coat.thinInstanceCount = kit.thinInstanceCount = k; coat.thinInstanceBufferUpdated('color');
-    for (const u of W.units) { const pole = B.MeshBuilder.CreateCylinder('lpole', { height: 3.6, diameter: .07, tessellation: 5 }, scene); pole.material = poleMat;
-      const cloth = B.MeshBuilder.CreatePlane('lcloth', { width: 1.1, height: .75 }, scene); cloth.material = flagMats[u.team]; cloth.parent = pole; cloth.position.set(.58, 1.35, 0);
-      pole.isPickable = cloth.isPickable = false; sg.addShadowCaster(cloth); pole.u = u; pole.cloth = cloth; flags.push(pole); }
-    for (const u of W.units) if (u.team === 0) { const x = u.cx + rnd(4), z = shore(x) + 1.5;
-      const b = boat.createInstance('lb'); b.position.set(x, hAt(x, z) - .1, z); b.rotation.y = rnd(.4); boats.push(b); }
-    boat.setEnabled(true); boat.position.y = -100; queue.length = 0; flash.fq.length = 0;
+    for (const f of flags) f.dispose(); flags = []; for (const c of chests.values()) c.dispose(); chests.clear();
+    MEN.n = 0; FOLK.n = 0; MEN.coat.thinInstanceCount = MEN.kit.thinInstanceCount = 0; FOLK.coat.thinInstanceCount = FOLK.kit.thinInstanceCount = 0;
+    queue.length = 0; flash.fq.length = 0; bellT = -1;
   }
+  function dress(F, m, pal) { if (F.n >= F.max) return; const c = pal[(m.i * 7 + (m.unit ? m.unit.id * 3 : 0)) % pal.length], j = .88 + Math.random() * .24;
+    F.Cb.set([c[0] * j, c[1] * j, c[2] * j, 1], F.n * 4); m.k = F.n++; m.phase = Math.random() * 6; F.dirty = true; }
+  function pose(F, m, yaw, pitch, y) { B.Quaternion.RotationYawPitchRollToRef(yaw, pitch, 0, _q); _p.set(m.x, y, m.z); B.Matrix.ComposeToRef(_s, _q, _p, _m); _m.copyToArray(F.M, m.k * 16); }
+  function hide(F, m) { B.Matrix.ScalingToRef(0, 0, 0, _m); _m.copyToArray(F.M, m.k * 16); }
+  function flush2(F) { if (F.dirty) { F.coat.thinInstanceBufferUpdated('color'); F.dirty = false; } F.coat.thinInstanceCount = F.kit.thinInstanceCount = F.n;
+    F.coat.thinInstanceBufferUpdated('matrix'); F.kit.thinInstanceBufferUpdated('matrix'); }
 
   /* ---------- each frame ---------- */
-  let t = 0;
+  let t = 0, bellT = -1;
   function sync(dt) {
     t += dt;
-    // the men
     for (const u of W.units) { const melee = u.melee.size > 0, rout = u.state === 'rout';
-      for (const m of u.men) { const k = m.k; if (k == null) continue;
-        if (m.gone) { B.Matrix.ScalingToRef(0, 0, 0, _m); _m.copyToArray(MBUF, k * 16); continue; }
+      if (u.flag === undefined) { u.flag = null; if (u.type !== 'sentry' && u.type !== 'militia') { const pole = B.MeshBuilder.CreateCylinder('lpole', { height: 3.4, diameter: .07, tessellation: 5 }, scene); pole.material = poleMat;
+        const cloth = B.MeshBuilder.CreatePlane('lcloth', { width: 1, height: .68 }, scene); cloth.material = flagMats[u.team]; cloth.parent = pole; cloth.position.set(.53, 1.3, 0);
+        pole.isPickable = cloth.isPickable = false; sg.addShadowCaster(cloth); pole.cloth = cloth; flags.push(pole); u.flag = pole; } }
+      for (const m of u.men) { if (m.k == null) dress(MEN, m, PAL[u.type]); if (m.k == null) continue;
+        if (m.aboard || m.left && W.result) { hide(MEN, m); continue; }
         let yaw = m.yaw, pitch = 0, y = hAt(m.x, m.z);
         if (!m.alive) { const f = Math.min(1, (W.t - m.deadT) / .55); pitch = f * f * Math.PI / 2 * m.fallDir; y += f * .12; }
-        else { m.phase += dt * m.v * 3.2; y += Math.abs(Math.sin(m.phase)) * Math.min(.07, m.v * .025);
-          pitch = Math.min(.25, m.v * .05) * (rout ? 2 : 1); if (melee) yaw += Math.sin(t * 7 + m.i) * .35; }
-        B.Quaternion.RotationYawPitchRollToRef(yaw, pitch, 0, _q); _p.set(m.x, y, m.z); B.Matrix.ComposeToRef(_s, _q, _p, _m); _m.copyToArray(MBUF, k * 16); } }
-    coat.thinInstanceBufferUpdated('matrix'); kit.thinInstanceBufferUpdated('matrix');
-    // colours ride in the middle of the company; struck when it breaks
-    for (const f of flags) { const u = f.u, show = live(u) && u.state !== 'rout' && u.n > 0; f.setEnabled(show); if (!show) continue;
-      const x = u.cx - Math.sin(u.face) * 1, z = u.cz - Math.cos(u.face) * 1; f.position.set(x, hAt(x, z) + 1.8, z);
-      f.rotation.y = Math.atan2(windTo.x, windTo.z) - Math.PI / 2 + Math.sin(t * 2.3 + u.id) * .25; f.cloth.rotation.y = Math.sin(t * 5 + u.id) * .15; }
-    // events: smoke, flashes, sound
+        else { m.phase += dt * m.v * 3.2; y += Math.abs(Math.sin(m.phase)) * Math.min(.07, m.v * .025); pitch = Math.min(.25, m.v * .05) * (rout ? 2 : 1); if (melee) yaw += Math.sin(t * 7 + m.i) * .35;
+          if (u.task && u.task.at) yaw += Math.sin(t * 3 + m.i * 1.7) * .5; } // busy at the door
+        pose(MEN, m, yaw, pitch, y); }
+      const f = u.flag; if (f) { const show = live(u) && u.state !== 'rout'; f.setEnabled(show);
+        if (show) { const x = u.cx - Math.sin(u.face) * 1, z = u.cz - Math.cos(u.face) * 1; f.position.set(x, hAt(x, z) + 1.7, z);
+          f.rotation.y = Math.atan2(windTo.x, windTo.z) - Math.PI / 2 + Math.sin(t * 2.3 + u.id) * .25; f.cloth.rotation.y = Math.sin(t * 5 + u.id) * .15; } } }
+    flush2(MEN);
+    for (const p of W.folk) { if (p.k == null) dress(FOLK, p, PAL.folk); if (p.k == null) continue;
+      if (p.gone || p.delay > 0) { hide(FOLK, p); continue; } p.phase += dt * 3.2 * 3.2; pose(FOLK, p, p.yaw, .25, hAt(p.x, p.z) + Math.abs(Math.sin(p.phase)) * .07); }
+    flush2(FOLK);
+    // chests of dropped plunder
+    for (const p of W.piles) if (!chests.has(p) && !p.taken) { const c = chest.clone('lc'); c.setEnabled(true); c.position.set(p.x, hAt(p.x, p.z), p.z); c.rotation.y = rnd(3); chests.set(p, c); }
+    for (const [p, c] of chests) if (p.taken) { c.dispose(); chests.delete(p); }
+    // events: smoke, flashes, sound, the bell
     for (const e of W.events) {
       if (e.kind === 'shot') { const m = e.m, fx = Math.sin(m.yaw), fz = Math.cos(m.yaw), y = hAt(m.x, m.z) + 1.45;
-        flash.fq.push({ x: m.x + fx * .9, y, z: m.z + fz * .9 }); flash.manualEmitCount = (flash.manualEmitCount > 0 ? flash.manualEmitCount : 0) + 1;
-        if (Math.random() < .6) { queue.push({ x: m.x + fx * .9, y, z: m.z + fz * .9, dx: fx, dz: fz }, { x: m.x + fx * 1.2, y, z: m.z + fz * 1.2, dx: fx, dz: fz });
-          smoke.manualEmitCount = (smoke.manualEmitCount > 0 ? smoke.manualEmitCount : 0) + 2; } }
-      if (e.kind === 'volley') musketSound(e.u.cx, e.u.cz, e.n);
+        flash.fq.push({ x: m.x + fx * .9, y, z: m.z + fz * .9 }); flash.manualEmitCount = Math.max(0, flash.manualEmitCount) + 1;
+        queue.push({ x: m.x + fx * .9, y, z: m.z + fz * .9, dx: fx, dz: fz }, { x: m.x + fx * 1.2, y, z: m.z + fz * 1.2, dx: fx, dz: fz }); smoke.manualEmitCount = Math.max(0, smoke.manualEmitCount) + 2;
+        if (Math.random() < .5) musket(m.x, m.z); }
+      if (e.kind === 'alarm') bellT = 0;
     }
-    if (ocean) { ocean.setWind(1, windTo); ocean.update(t, cam); }
+    if (bellT >= 0) { if (bellT === 0 || Math.floor((bellT + dt) / 1.7) > Math.floor(bellT / 1.7)) bell(0); bellT += dt; if (bellT > 40) bellT = -1; }
+    if (ocean) { ocean.setWind(0, windTo); ocean.update(t, cam); }
   }
 
-  /* ---------- marks: selection, hover, the order being drawn ---------- */
   function marks(sel, hover, ghost) {
-    for (const u of sel) if (live(u)) for (const m of u.men) if (m.alive) put(SEL, m.x, m.z);
-    if (hover && live(hover)) for (const m of hover.men) if (m.alive) put(hover.team ? FOE : HOV, m.x, m.z, .05);
+    for (const u of sel) if (live(u)) for (const m of u.men) if (m.alive && !m.aboard) put(SEL, m.x, m.z);
+    if (hover && live(hover)) for (const m of hover.men) if (m.alive && !m.aboard) put(hover.team ? FOE : HOV, m.x, m.z, .05);
     if (ghost) for (const g of ghost) put(GHOST, g.x, g.z, .07);
     flush(SEL); flush(HOV); flush(FOE); flush(GHOST);
   }
 
   /* ---------- picking and projection ---------- */
-  /** The point on the ground under a screen position (CSS pixels), by marching the ray over the height field. */
   function groundAt(px, py) {
-    const r = scene.createPickingRay(px * engine.getRenderWidth() / engine.getRenderingCanvas().clientWidth, py * engine.getRenderHeight() / engine.getRenderingCanvas().clientHeight, B.Matrix.Identity(), cam);
-    let lo = 0, hi = 0, s = 2; const o = r.origin, d = r.direction;
+    const c = engine.getRenderingCanvas(), ray = scene.createPickingRay(px * engine.getRenderWidth() / c.clientWidth, py * engine.getRenderHeight() / c.clientHeight, B.Matrix.Identity(), cam);
+    let lo = 0, hi = 0, s = 2; const o = ray.origin, d = ray.direction;
     for (let k = 0; k < 400; k++, s *= 1.04) { hi = lo + s; const x = o.x + d.x * hi, z = o.z + d.z * hi; if (o.y + d.y * hi < Math.max(hAt(x, z), 0)) break; lo = hi; if (hi > 3000) return null; }
     for (let k = 0; k < 20; k++) { const mid = (lo + hi) / 2, x = o.x + d.x * mid, z = o.z + d.z * mid; if (o.y + d.y * mid < Math.max(hAt(x, z), 0)) hi = mid; else lo = mid; }
     return { x: o.x + d.x * hi, z: o.z + d.z * hi };
   }
+  /** The building under a screen point, by casting the same ray against their boxes. */
+  function buildingAt(px, py) {
+    const c = engine.getRenderingCanvas(), ray = scene.createPickingRay(px * engine.getRenderWidth() / c.clientWidth, py * engine.getRenderHeight() / c.clientHeight, B.Matrix.Identity(), cam);
+    let best = null, bd = 1e9;
+    for (const b of BUILDINGS) { const y0 = hAt(b.x, b.z), bb = new B.BoundingBox(new V3(b.x - b.w / 2, y0 - 1, b.z - b.d / 2), new V3(b.x + b.w / 2, y0 + b.h + Math.min(b.w, b.d) * .35 + (b.kind === 'church' ? 12 : 0), b.z + b.d / 2));
+      if (ray.intersectsBox(bb)) { const d = V3.Distance(cam.position, new V3(b.x, y0, b.z)); if (d < bd) { bd = d; best = b; } } }
+    return best;
+  }
   const _o = new V3(), _sp = new V3();
-  /** Screen position (CSS pixels) of a world point, or null when behind the camera. */
   function toScreen(x, y, z) {
     const w = engine.getRenderWidth(), h = engine.getRenderHeight(), c = engine.getRenderingCanvas();
     _o.set(x, y, z); B.Vector3.ProjectToRef(_o, B.Matrix.IdentityReadOnly, scene.getTransformMatrix(), cam.viewport.toGlobal(w, h), _sp);
     if (_sp.z < 0 || _sp.z > 1) return null; return { x: _sp.x * c.clientWidth / w, y: _sp.y * c.clientHeight / h, d: V3.Distance(_o, cam.position) };
   }
-
-  return { scene, cam, sunDir, ocean, build, sync, marks, groundAt, toScreen };
+  return { scene, cam, sunDir, ocean, build, sync, marks, groundAt, buildingAt, toScreen };
 }
