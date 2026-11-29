@@ -19,6 +19,8 @@ Gameplay first, with placeholder art ("greyboxing"); real art once a system has 
 - [x] Hulls in the water: no sea inside the hull, waterline foam, bow wave, wake trails, spray when the bow slams a crest
 - [x] Realistic rendering, first pass: WebGPU, FFT ocean (three cascades, wave-folding foam), PBR ships lit by the sky, sun shadows, translucent sails
 - [ ] Realistic rendering, next: a better-detailed sloop with real textures, spray and mist off breaking crests, underwater light and depth colour, volumetric clouds, time of day
+- [x] Land battle, first slice: a pausable real-time skirmish on a beach. Companies of 24-30 in line, volleys, melee with charge and flank bonuses, morale, routs and rallies; cover in scrub and rocks; box-select, right-drag battle lines, an RTS camera
+- [ ] Land battle, next: the fort (walls, gate, ladders, guns), boats landing at chosen beaches, ships firing in support, the relief column, the campaign hook; up to 500 men
 - [ ] Real buoyancy (heave, pitch and roll from forces, with inertia); waves that slow, surge and yaw the ship
 - [ ] Close-action camera, faster approach; crises (fire, dismasting, tiller shot away); crew orders and musketry
 - [ ] 3v3, then formations (line ahead, close on the flagship) and signals

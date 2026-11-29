@@ -1,0 +1,22 @@
+// @ts-nocheck
+// Entry to the land battle: switches the page from the naval game to the beach and back.
+import { engine } from '../game/core';
+import { mode, setMode } from '../game/game';
+import { W, step, setupSkirmish } from './sim';
+import { scene, build, sync } from './view';
+import { mount, unmount, frame, ui } from './ui';
+
+let looping = false;
+export function start() {
+  setupSkirmish(); build();
+  document.body.classList.add('on-land'); setMode('land');
+  mount({ exit, again: start });
+  if (!looping) { looping = true;
+    scene.onBeforeRenderObservable.add(() => {
+      const real = Math.min(.05, engine.getDeltaTime() / 1000), dt = ui.paused() ? 0 : real * ui.speed();
+      // the simulation in steps of at most 1/20 s
+      let left = dt; while (left > 1e-4) { const h = Math.min(.05, left); step(h); left -= h; }
+      sync(dt); frame(real); W.events.length = 0; });
+    engine.runRenderLoop(() => { if (mode === 'land') scene.render(); }); }
+}
+function exit() { document.body.classList.remove('on-land'); unmount(); setMode('chart'); }

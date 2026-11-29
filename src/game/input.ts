@@ -16,7 +16,7 @@ import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
 import { ZONES, deckAt, K_FIGHT, WAVE, CROSS, WAVE_CD, SWIVEL_CD, HANDS_AT_SAILS, makeMan, MAN, barMat, board, zoneDefs, boardReady, homeIn, DECK, homeOnP, zoneMid, reserveCount, spawnMan, startBoard, endBoard, killIn, count, pois, sendWave, swivel, cutLoose, stepBoard, boardCam, updateBoardHud } from './boarding';
 import { say, pct, updateHud, helpOn, setHelp, showShot } from './hud';
-import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld } from './game';
+import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld, mode } from './game';
 
 /* ================= input ================= */
 export const keys = {};
@@ -26,7 +26,7 @@ export const cycleAmmo = () => setAmmo(ORDER[(ORDER.indexOf(P.ammo) + 1) % ORDER
 export function tryFire(side) { if (ended) return; const si = side < 0 ? 0 : 1;
   if (P.load[si] < 1 || P.sinking || P.struck) { say(P.load[si] < 1 ? `${side < 0 ? 'Port' : 'Starboard'} guns are still loading.` : 'The guns cannot fire.'); return; }
   fire(P, side); }
-addEventListener('keydown', e => { audio();
+addEventListener('keydown', e => { audio(); if (mode !== 'battle') return;
   if (e.code === 'KeyB' && !e.repeat) { startBoard(); return; }
   if (board) { const k = e.code;
     if (k === 'Digit1' || k === 'Digit2' || k === 'Digit3') { board.sel = +k.slice(-1) - 1; return; }

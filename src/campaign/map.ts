@@ -115,13 +115,14 @@ function render() {
       <button id="cHire" ${hireN > 0 ? '' : 'disabled'}>Recruit ${hireN || ''} men${hireN ? ` · ${fmt(hireN * p.recruit)}` : room <= 0 ? ': full' : ''}</button>
       <button id="cSail" class="primary">Set sail for ${o.name} · ${VOYAGE_DAYS} days</button>
       <button id="cSkirm" class="quiet">Quick battle</button>
+      <button id="cLand" class="quiet">Land battle: storm the beach</button>
     </div>`;
   $('cSell').onclick = () => { camp.gold += sale; note(`Sold ${camp.prizes.length} prize${camp.prizes.length > 1 ? 's' : ''} for ${fmt(sale)} pieces of eight.`); camp.prizes = []; save(); render(); };
   $('cFix').onclick = () => { camp.gold -= repairCost; camp.hull = 100; camp.rig = 100; if (camp.consort.alive) { camp.consort.hull = 100; camp.consort.rig = 100; } note('The carpenters make all good.'); save(); render(); };
   $('cHire').onclick = () => { camp.gold -= hireN * p.recruit; let n = hireN; const a = Math.min(n, MAX_CREW.p - camp.crew); camp.crew += a; n -= a;
     if (camp.consort.alive) camp.consort.crew += n; note(`${hireN} new hands sign the articles.`); save(); render(); };
   $('cSail').onclick = () => setSail(o.id);
-  $('cSkirm').onclick = () => hooks.skirmish();
+  $('cSkirm').onclick = () => hooks.skirmish(); $('cLand').onclick = () => hooks.land();
 }
 let noteT = 0;
 function note(text) { let n = $('cnote'); if (!n) { n = document.createElement('div'); n.id = 'cnote'; root.append(n); } n.textContent = text; n.classList.add('on'); clearTimeout(noteT); noteT = setTimeout(() => n.classList.remove('on'), 3200); }
