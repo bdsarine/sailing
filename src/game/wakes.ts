@@ -4,7 +4,7 @@
 // bow slams into a crest.
 import { waveHeight } from '../sim/waves';
 import { B, V3, C3, scene } from './core';
-import { t, seaMat } from './world';
+import { t, setSeaShips } from './world';
 import { SHIPS } from './ship';
 import { slamSpray } from './fx';
 
@@ -66,5 +66,5 @@ export function updateWakes(dt) {
       const hit = rate * .6 + s.spd * .12; s.slamCd = (s.slamCd || 0) - dt;
       if (sub > -.5 && rate > .6 && hit > 1.1 && s.slamCd <= 0) { s.slamCd = .9; slamSpray(new V3(bx, waveHeight(bx, bz, t) + .3, bz), new V3(fx, 0, fz), new V3(fz, 0, -fx), Math.min(2.5, hit)); } }
   });
-  seaMat.setArray4('ships', Array.from(ships));
+  setSeaShips(ships);
 }

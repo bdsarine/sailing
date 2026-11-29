@@ -10,7 +10,10 @@ export function displaced(x: number, z: number, t: number): number[] { let gx = 
     const k = 2 * Math.PI / L, c = Math.sqrt(9.8 / k), f = k * (dx * x + dz * z - c * t), a = q / k;
     gx += dx * a * Math.cos(f); gy += a * Math.sin(f); gz += dz * a * Math.cos(f); }
   return [gx, gy, gz]; }
-export function waveHeight(x: number, z: number, t: number): number { let px = x, pz = z, d;
+// With WebGPU the sea is an FFT ocean; it supplies the heights instead (see src/render/oceanGPU.ts).
+let provider: ((x: number, z: number) => number) | null = null;
+export function setHeightProvider(f: ((x: number, z: number) => number) | null): void { provider = f; }
+export function waveHeight(x: number, z: number, t: number): number { if (provider) return provider(x, z); let px = x, pz = z, d;
   for (let i = 0; i < 3; i++) { d = displaced(px, pz, t); px += x - d[0]; pz += z - d[2]; }
   return displaced(px, pz, t)[1]; }
 

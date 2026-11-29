@@ -1,0 +1,256 @@
+// @ts-nocheck
+// The WebGPU sea: an FFT ocean (thousands of waves from a JONSWAP spectrum, computed on the GPU in three cascades of
+// 250 m, 17 m and 5 m), drawn on a radial mesh centred on the camera, with foam where waves fold (the Jacobian),
+// light through the crests, sky reflection, sun glitter, and the hull mask / waterline foam / bow wave of each ship.
+// The largest cascade is read back to the CPU so ships float, and shots splash, on the swell that is drawn.
+import * as BABYLON from '@babylonjs/core';
+import { WavesGenerator } from './fft/wavesGenerator';
+import { WavesSettings } from './fft/wavesSettings';
+import { ComputeHelper } from './fft/computeHelper';
+
+const B = BABYLON;
+
+/* ---------- shared WGSL: sky colour, noise, the sloop's half-beam, the hull foam ---------- */
+const COMMON = /* wgsl */`
+fn skyCol(d: vec3f, sunDir: vec3f) -> vec3f { let y = max(d.y, 0.);
+  var c = mix(vec3f(.93, .82, .66), vec3f(.13, .32, .58), pow(y, .42));
+  let s = max(dot(d, sunDir), 0.);
+  c += vec3f(1., .72, .42) * (pow(s, 6.) * .32 + pow(s, 48.) * .55);
+  if (d.y < 0.) { c = mix(c, vec3f(.32, .42, .48), clamp(-d.y * 6., 0., 1.)); }
+  return c; }
+fn hash2(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453); }
+fn vnoise(p: vec2f) -> f32 { let i = floor(p); var f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(hash2(i), hash2(i + vec2f(1., 0.)), f.x), mix(hash2(i + vec2f(0., 1.)), hash2(i + vec2f(1., 1.)), f.x), f.y); }
+fn fbm(p0: vec2f) -> f32 { var p = p0; var v = 0.; var a = .5; for (var i = 0; i < 5; i++) { v += a * vnoise(p); p *= 2.03; a *= .5; } return v; }
+fn halfW(z: f32) -> f32 { let s = clamp((z + 8.) / 17.4 * 2. - 1., -1., 1.); if (s > 0.) { return 3.05 * (1. - pow(s, 2.1)); } return 3.05 * (1. - .3 * s * s); }
+`;
+const HULL = /* wgsl */`
+// one ship: (x, z, heading, speed m/s). Returns foam; sets inside when the point is within the hull's outline.
+fn hullFoam(sh: vec4f, q: vec2f, t: f32, inside: ptr<function, f32>) -> f32 {
+  let d = q - sh.xy; let sn = sin(sh.z); let cs = cos(sh.z);
+  let lz = d.x * sn + d.y * cs; let lx = d.x * cs - d.y * sn; let ax = abs(lx);
+  if (abs(lz) > 260. || ax > 90.) { return 0.; }
+  let w = halfW(lz); let spd = clamp(sh.w / 4.6, 0., 1.2);
+  if (lz > -7.95 && lz < 9.35 && ax < w - .06) { *inside = 1.; return 0.; }
+  let zc = clamp(lz, -8., 9.4);
+  var dd = ax - w; if (lz != zc) { dd = length(vec2f(max(ax - halfW(zc), 0.), lz - zc)); }
+  let n = vnoise(q * 1.7 + vec2f(t * .6, -t * .4)) * .6 + vnoise(q * 4.1 - t * .9) * .4;
+  var f = exp(-max(dd, 0.) / (.45 + .5 * spd)) * (.25 + .75 * spd) * (.7 + .6 * n);
+  f *= 1. + 1.4 * smoothstep(3., 9.4, lz) * spd;
+  let a = 9.4 - lz;
+  if (a > 0.) { let arm = w * step(-8., lz) + a * .354; let band = .5 + a * .035;
+    f += exp(-pow((ax - arm) / band, 2.)) * spd * exp(-a / (7. + 12. * spd)) * n * n * 1.3;
+    f += exp(-pow((ax - arm * .62) / (band * 1.5), 2.)) * spd * exp(-a / 10.) * .35 * n; }
+  let b = -8. - lz; if (b > 0.) { f += step(ax, 1.6 + b * .12) * exp(-b / (6. + 10. * spd)) * spd * (.4 + .8 * n); }
+  return f;
+}`;
+
+/* ---------- sky ---------- */
+const SKY_V = /* wgsl */`
+attribute position: vec3f;
+uniform worldViewProjection: mat4x4f;
+varying vDir: vec3f;
+@vertex fn main(input: VertexInputs) -> FragmentInputs {
+  vertexOutputs.vDir = vertexInputs.position;
+  vertexOutputs.position = uniforms.worldViewProjection * vec4f(vertexInputs.position, 1.);
+}`;
+const SKY_F = /* wgsl */`
+uniform sunDir: vec3f;
+uniform time: f32;
+varying vDir: vec3f;
+${COMMON}
+@fragment fn main(input: FragmentInputs) -> FragmentOutputs {
+  let d = normalize(input.vDir); var c = skyCol(d, uniforms.sunDir);
+  let s = max(dot(d, uniforms.sunDir), 0.); c += vec3f(3., 2.4, 1.6) * smoothstep(.9993, .9997, s);
+  if (d.y > .01) { let uv = d.xz / (d.y + .12) * 1.4 + vec2f(uniforms.time * .006, uniforms.time * .002);
+    let cl = smoothstep(.48, .78, fbm(uv)); let lit = pow(s, 3.);
+    let cc = mix(vec3f(.96, .9, .82), vec3f(1., .86, .66), lit) * mix(.82, 1.08, fbm(uv * 2. + 3.));
+    c = mix(c, cc, cl * smoothstep(.01, .22, d.y) * .85); }
+  fragmentOutputs.color = vec4f(c, 1.);
+}`;
+
+/* ---------- sea ---------- */
+const SEA_V = /* wgsl */`
+attribute position: vec3f;
+uniform world: mat4x4f;
+uniform viewProjection: mat4x4f;
+uniform camPos: vec3f;
+uniform L0: f32; uniform L1: f32; uniform L2: f32;
+uniform lodScale: f32;
+var disp0: texture_2d<f32>; var disp0Sampler: sampler;
+var disp1: texture_2d<f32>; var disp1Sampler: sampler;
+var disp2: texture_2d<f32>; var disp2Sampler: sampler;
+varying vWorld: vec3f;
+varying vLod: vec4f;
+@vertex fn main(input: VertexInputs) -> FragmentInputs {
+  var wp = (uniforms.world * vec4f(vertexInputs.position, 1.)).xyz;
+  let xz = wp.xz; let dist = max(1., length(uniforms.camPos - wp));
+  let l0 = min(uniforms.lodScale * uniforms.L0 / dist, 1.);
+  let l1 = min(uniforms.lodScale * uniforms.L1 / dist, 1.);
+  let l2 = min(uniforms.lodScale * uniforms.L2 / dist, 1.);
+  // far away the mesh is coarse: read the big cascade from a blurrier mip so distant swell does not shimmer
+  let spacing = max(.5, length(xz - uniforms.camPos.xz) * .045);
+  let mip0 = 0.;
+  var d = textureSampleLevel(disp0, disp0Sampler, xz / uniforms.L0, mip0).xyz * l0;
+  let big = d.y;
+  d += textureSampleLevel(disp1, disp1Sampler, xz / uniforms.L1, 0.).xyz * l1 * step(spacing, 3.);
+  d += textureSampleLevel(disp2, disp2Sampler, xz / uniforms.L2, 0.).xyz * l2 * step(spacing, 1.);
+  wp += d;
+  vertexOutputs.vWorld = wp;
+  // w: how far this point stands above the big swell around it, for light glowing through the crests
+  vertexOutputs.vLod = vec4f(l0, l1, l2, max(d.y - big * .8 + .26, 0.) / 4.7);
+  vertexOutputs.position = uniforms.viewProjection * vec4f(wp, 1.);
+}`;
+const SEA_F = /* wgsl */`
+uniform camPos: vec3f;
+uniform sunDir: vec3f;
+uniform time: f32;
+uniform L0: f32; uniform L1: f32; uniform L2: f32;
+uniform foamBias: f32;
+uniform ship0: vec4f; uniform ship1: vec4f; uniform ship2: vec4f; uniform ship3: vec4f;
+var der0: texture_2d<f32>; var der0Sampler: sampler;
+var der1: texture_2d<f32>; var der1Sampler: sampler;
+var der2: texture_2d<f32>; var der2Sampler: sampler;
+var turb0: texture_2d<f32>; var turb0Sampler: sampler;
+var turb1: texture_2d<f32>; var turb1Sampler: sampler;
+var turb2: texture_2d<f32>; var turb2Sampler: sampler;
+varying vWorld: vec3f;
+varying vLod: vec4f;
+${COMMON}
+${HULL}
+@fragment fn main(input: FragmentInputs) -> FragmentOutputs {
+  let p = input.vWorld; let q = p.xz; let t = uniforms.time; let lod = input.vLod;
+  let uv0 = q / uniforms.L0; let uv1 = q / uniforms.L1; let uv2 = q / uniforms.L2;
+  // slopes from all three cascades -> the normal; the Jacobian (how much the surface folds) -> whitecaps
+  let der = textureSample(der0, der0Sampler, uv0) + textureSample(der1, der1Sampler, uv1) * lod.y + textureSample(der2, der2Sampler, uv2) * lod.z;
+  let jac = textureSample(turb0, turb0Sampler, uv0).x + textureSample(turb1, turb1Sampler, uv1).x + textureSample(turb2, turb2Sampler, uv2).x;
+  var inside = 0.;
+  var hf = hullFoam(uniforms.ship0, q, t, &inside) + hullFoam(uniforms.ship1, q, t, &inside) + hullFoam(uniforms.ship2, q, t, &inside) + hullFoam(uniforms.ship3, q, t, &inside);
+  if (inside > .5) { discard; } // never draw the sea inside a hull
+  let slope = vec2f(der.x / (1. + der.z), der.y / (1. + der.w));
+  let n = normalize(vec3f(-slope.x, 1., -slope.y));
+  let toCam = uniforms.camPos - p; let dist = length(toCam); let v = toCam / dist;
+  var foam = clamp((-jac + uniforms.foamBias) * 2.4, 0., 1.);
+  foam = clamp(foam * (.55 + .9 * vnoise(q * 1.3 + vec2f(t * .2, 0.))) + hf * .9, 0., 1.);
+  // water body: deep blue-green, lit from within where a crest stands up against the sun
+  let L = uniforms.sunDir;
+  let H = normalize(-n + L);
+  let sss = pow(clamp(dot(v, -H), 0., 1.), 5.) * 30. * .15;
+  let deep = vec3f(.011, .056, .099) * 2.1;
+  let body = mix(deep, clamp(deep + vec3f(.154, .886, .99) * sss * lod.w * .55, vec3f(0.), vec3f(1.)), lod.z);
+  // reflection of the sky, Fresnel weighted; the sun's glitter, sharper close to, blurrier far off
+  let ndv = max(dot(n, v), 0.); let fres = .02 + .98 * pow(1. - ndv, 5.);
+  var rd = reflect(-v, n); rd.y = abs(rd.y);
+  let sky = skyCol(rd, L);
+  let rough = mix(1400., 160., clamp(dist / 900., 0., 1.));
+  let sp = max(dot(rd, L), 0.);
+  var col = mix(body, sky, fres) + vec3f(1., .82, .58) * (pow(sp, rough) * 7. + pow(sp, 60.) * .12) * (1. - foam);
+  let fl = .6 + .4 * max(dot(n, L), 0.);
+  col = mix(col, vec3f(.86, .9, .9) * fl, foam * .9);
+  // haze toward the horizon, into the same sky
+  var fd = normalize(p - uniforms.camPos); fd.y = max(fd.y, 0.);
+  let fg = 1. - exp(-pow(dist * .00085, 1.5));
+  fragmentOutputs.color = vec4f(mix(col, skyCol(fd, L), fg), 1.);
+}`;
+
+/** A disc of rings around the camera: 0.6 m apart close to, growing 4% per ring out to about 8 km. */
+function radialMesh(scene) {
+  const RINGS = 160, SEG = 256, pos = [], idx = [];
+  pos.push(0, 0, 0);
+  for (let i = 1; i <= RINGS; i++) { const r = 15 * (Math.pow(1.04, i) - 1);
+    for (let j = 0; j < SEG; j++) { const a = j / SEG * Math.PI * 2; pos.push(Math.cos(a) * r, 0, Math.sin(a) * r); } }
+  for (let j = 0; j < SEG; j++) idx.push(0, 1 + j, 1 + (j + 1) % SEG);
+  for (let i = 1; i < RINGS; i++) for (let j = 0; j < SEG; j++) {
+    const a = 1 + (i - 1) * SEG + j, b = 1 + (i - 1) * SEG + (j + 1) % SEG, c = a + SEG, d = b + SEG;
+    idx.push(a, c, b, b, c, d); }
+  const m = new B.Mesh('fftSea', scene), vd = new B.VertexData();
+  vd.positions = pos; vd.indices = idx; vd.applyToMesh(m);
+  m.alwaysSelectAsActiveMesh = true; m.isPickable = false;
+  return m;
+}
+
+/** Wind speed in m/s for the spectrum, from the game's wind index. */
+const WIND_MS = [5.5, 8.5, 11.5];
+/** Target RMS wave height (m) for each wind: about 0.9, 1.5 and 2.2 m significant height. The spectrum is scaled to hit it. */
+const SIGMA = [.22, .38, .55];
+
+export class OceanGPU {
+  constructor(scene, sky, sunDir) {
+    this.scene = scene; this.sunDir = sunDir;
+    this.settings = new WavesSettings();
+    Object.assign(this.settings, { depth: 500, lambda: 1 });
+    // 256 x 256 per cascade; ?fft=64 (or 128) for slow machines and software-rendered tests
+    this.N = [64, 128, 256].includes(+new URLSearchParams(location.search).get('fft')) ? +new URLSearchParams(location.search).get('fft') : 256;
+    this.gen = new WavesGenerator(this.N, this.settings, scene, { setTexture() {} }, null);
+    this.L = this.gen.lengthScale;
+    // the sky
+    const skyMat = new B.ShaderMaterial('skyGPU', scene, { vertexSource: SKY_V, fragmentSource: SKY_F },
+      { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time'], shaderLanguage: B.ShaderLanguage.WGSL });
+    skyMat.backFaceCulling = false; skyMat.disableDepthWrite = true; sky.material = skyMat; this.skyMat = skyMat;
+    // the sea
+    this.mesh = radialMesh(scene);
+    const mat = new B.ShaderMaterial('seaGPU', scene, { vertexSource: SEA_V, fragmentSource: SEA_F }, {
+      attributes: ['position'],
+      uniforms: ['world', 'viewProjection', 'camPos', 'sunDir', 'time', 'L0', 'L1', 'L2', 'lodScale', 'foamBias', 'ship0', 'ship1', 'ship2', 'ship3'],
+      samplers: ['disp0', 'disp1', 'disp2', 'der0', 'der1', 'der2', 'turb0', 'turb1', 'turb2'],
+      shaderLanguage: B.ShaderLanguage.WGSL });
+    mat.backFaceCulling = false; this.mat = mat; this.mesh.material = mat;
+    for (let i = 0; i < 3; i++) { const c = this.gen.getCascade(i); mat.setTexture('disp' + i, c.displacement); mat.setTexture('der' + i, c.derivatives); }
+    mat.setFloat('L0', this.L[0]); mat.setFloat('L1', this.L[1]); mat.setFloat('L2', this.L[2]); mat.setFloat('lodScale', 7.13); mat.setFloat('foamBias', 2.72);
+    this.ships = [0, 1, 2, 3].map(() => new B.Vector4(1e6, 1e6, 0, 0));
+    this.wind = { idx: -1, from: 1e9 };
+  }
+  /** Retune the spectrum when the wind changes: windTo is the direction the wind blows toward. */
+  setWind(idx, windTo, recalibrating = false) {
+    this._windTo = windTo;
+    const ang = Math.atan2(windTo.z, windTo.x) * 180 / Math.PI;
+    if (idx === this.wind.idx && Math.abs(ang - this.wind.from) < 1) return;
+    this.wind = { idx, from: ang };
+    const ms = WIND_MS[idx];
+    if (!recalibrating) { this.calib = 0; this.gain = Math.pow(SIGMA[idx] / 2.5, 2); } this.readAt = this.gen.reads || 0; // first guess at the gain, refined by measurement below
+    Object.assign(this.settings.local, { scale: this.gain, windSpeed: ms, windDirection: ang, fetch: 150000, spreadBlend: .9, swell: .3, peakEnhancement: 3.3, shortWavesFade: .02 });
+    // a long swell from a little off the wind, left by weather far to windward
+    Object.assign(this.settings.swell, { scale: .55 * this.gain, windSpeed: ms * .9, windDirection: ang + 20, fetch: 600000, spreadBlend: 1, swell: 1, peakEnhancement: 3.3, shortWavesFade: .02 });
+    this.gen.initializeCascades(); this.warm = 0;
+  }
+  setShip(i, x, z, hdg, spd) { this.ships[i].set(x, z, hdg, spd); }
+  /** Once a frame, before drawing. */
+  update(time, cam) {
+    // compute shaders compile asynchronously and a dispatch before they are ready does nothing: keep building the
+    // initial spectrum for the first frames so it is there once they are
+    if ((this.warm = (this.warm || 0) + 1) < 90) this.gen.initializeCascades();
+    this.gen.update(time);
+    // calibrate: measure the RMS height of the read-back swell and rescale the spectrum toward the target, a few times
+    if (this.calib < 4 && this.warm > 30 && (this.gen.reads || 0) > (this.readAt || 0) + 1 && this.gen.waterHeightMap) {
+      this.readAt = this.gen.reads;
+      const m = this.gen.waterHeightMap, H = B.FromHalfFloat; let ss = 0, n = 0;
+      for (let i = 1; i < m.length; i += 4 * 7) { const v = H(m[i]); ss += v * v; n++; }
+      const sig = Math.sqrt(ss / n), want = SIGMA[this.wind.idx];
+      if (sig < 1e-3) { /* not running yet */ } else if (Math.abs(sig / want - 1) > .08) { this.gain *= Math.pow(want / sig, 2); this.calib++; const w = this.wind; this.wind = { idx: -1, from: 1e9 }; this.setWind(w.idx, this._windTo, true); }
+      else this.calib = 4; }
+    const mat = this.mat, cp = cam.globalPosition;
+    // keep the disc under the camera, snapped so its rings do not crawl over the waves
+    this.mesh.position.set(Math.round(cp.x / 4) * 4, 0, Math.round(cp.z / 4) * 4);
+    for (let i = 0; i < 3; i++) mat.setTexture('turb' + i, this.gen.getCascade(i).turbulence);
+    mat.setVector3('camPos', cp); mat.setVector3('sunDir', this.sunDir); mat.setFloat('time', time);
+    this.ships.forEach((s, i) => mat.setVector4('ship' + i, s));
+    this.skyMat.setVector3('sunDir', this.sunDir); this.skyMat.setFloat('time', time);
+  }
+  /** Water height at (x, z) from the read-back of the largest cascade (horizontal displacement undone by iteration). */
+  heightAt(x, z) {
+    const map = this.gen.waterHeightMap; if (!map) return 0;
+    let px = x, pz = z, d = this._disp(px, pz);
+    for (let i = 0; i < 3; i++) { px = x - d[0]; pz = z - d[2]; d = this._disp(px, pz); }
+    return d[1];
+  }
+  _disp(x, z) {
+    const map = this.gen.waterHeightMap, N = this.N, L = this.L[0], H = B.FromHalfFloat;
+    const fx = x / L * N, fz = z / L * N, x0 = Math.floor(fx), z0 = Math.floor(fz), tx = fx - x0, tz = fz - z0;
+    const o = [0, 0, 0];
+    for (const [dx, dz, w] of [[0, 0, (1 - tx) * (1 - tz)], [1, 0, tx * (1 - tz)], [0, 1, (1 - tx) * tz], [1, 1, tx * tz]]) {
+      const i = ((((z0 + dz) % N) + N) % N * N + ((((x0 + dx) % N) + N) % N)) * 4;
+      o[0] += H(map[i]) * w; o[1] += H(map[i + 1]) * w; o[2] += H(map[i + 2]) * w; }
+    return o;
+  }
+}
+export { ComputeHelper };

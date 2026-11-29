@@ -16,18 +16,21 @@ export function mat(name, r, g, b, spec = .04, two = false) { const m = new B.St
 export const deckMat = mat('deck', 1, 1, 1, .04, true);
 deckMat.diffuseTexture = dynTex('deckT', 256, 256, (g, w, h) => { g.fillStyle = '#8a6a45'; g.fillRect(0, 0, w, h);
   for (let i = 0; i < 16; i++) { g.fillStyle = i % 2 ? '#7d5f3d' : '#94734c'; g.fillRect(i * 16, 0, 15, h); g.fillStyle = '#3b2a1a'; g.fillRect(i * 16 + 15, 0, 1, h); } });
-export function canvasMat(name, base) { const m = mat(name, 1, 1, 1, .05, true);
+// sailcloth: rough, two-sided, and lit from behind when the sun is on the far side
+export function canvasMat(name, base) { const m = new B.PBRMaterial(name, scene);
+  m.metallic = 0; m.roughness = .92; m.backFaceCulling = false; m.twoSidedLighting = true;
+  m.subSurface.isTranslucencyEnabled = true; m.subSurface.translucencyIntensity = .55; m.subSurface.tintColor = new C3(1, .85, .62);
   const paint = (g, w, h) => { g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h); g.fillStyle = base; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 9; i++) { g.fillStyle = 'rgba(120,96,60,.28)'; g.fillRect(i * 29 + 10, 0, 2, h); }
     g.fillStyle = 'rgba(120,96,60,.35)'; g.fillRect(0, 0, 5, h); g.fillRect(w - 5, 0, 5, h); };
-  const tx = dynTex(name + 'T', 256, 256, paint); tx.hasAlpha = true; m.diffuseTexture = tx;
+  const tx = dynTex(name + 'T', 256, 256, paint); tx.hasAlpha = true; m.albedoTexture = tx; m.useAlphaFromAlbedoTexture = false; m.transparencyMode = B.PBRMaterial.PBRMATERIAL_ALPHATEST; m.alphaCutOff = .5;
   m.redraw = () => { paint(tx.getContext(), 256, 256); tx.update(); };
   m.hole = (big) => { const g = tx.getContext(), x = 20 + Math.random() * 216, y = 20 + Math.random() * 216, r = (big ? 9 : 4) + Math.random() * (big ? 9 : 5);
     g.globalCompositeOperation = 'source-over'; g.fillStyle = 'rgba(70,50,30,.55)'; g.beginPath(); g.arc(x, y, r * 1.5, 0, 7); g.fill();
     g.globalCompositeOperation = 'destination-out'; g.beginPath();
     for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2, rr = r * (.7 + Math.random() * .6); g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
     g.fill(); g.globalCompositeOperation = 'source-over'; tx.update(); };
-  m.emissiveColor = new C3(.16, .13, .09); return m; }
+  m.emissiveColor = new C3(.03, .025, .018); return m; }
 export const sparMat = mat('spar', .36, .25, .14), blackMat = mat('black', .06, .06, .07, .25);
 export const jollyTex = dynTex('jolly', 128, 96, (g, w, h) => { g.fillStyle = '#0c0c0e'; g.fillRect(0, 0, w, h);
   g.strokeStyle = '#efe9da'; g.lineWidth = 7; g.lineCap = 'round';

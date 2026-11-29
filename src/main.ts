@@ -17,6 +17,7 @@ import { say, pct, updateHud, helpOn, setHelp } from './game/hud';
 import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld, mode, setMode, campaignBattle } from './game/game';
 import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './game/input';
 import { useSloopModel } from './game/model';
+import { setupLighting } from './game/lighting';
 import { updateWakes, resetWakes } from './game/wakes';
 import { chartHooks } from './campaign/map';
 
@@ -58,10 +59,11 @@ windTo.set(-Math.sin(wf), 0, -Math.cos(wf));
 randomizeWorld(); SHIPS.forEach(resetShip);
 for (const s of SHIPS) sailShip(s, 0);
 engine.runRenderLoop(() => { if (mode !== 'battle') return; try { scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
-useSloopModel(SHIPS).finally(() => scene.executeWhenReady(() => { load.classList.add('gone'); setTimeout(() => load.remove(), 900);
+useSloopModel(SHIPS).finally(() => { setupLighting(SHIPS); scene.executeWhenReady(() => { load.classList.add('gone'); setTimeout(() => load.remove(), 900);
   chartHooks({ battle: campaignBattle, skirmish: restart });
-  if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else setMode('chart'); }));
+  if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else setMode('chart'); }); });
 // dev-only handle for poking at the scene from the console or test scripts
 if (import.meta.env.DEV) Object.assign(window, { __game: { B, scene, cam, gunCam, camTarget, P, P2, E1, E2, SHIPS, setView, setTarget, get E() { return E; },
   get fx() { return import('./game/fx'); },
+  get world() { return import('./game/world'); },
   sim(sec) { for (let i = 0; i < sec * 20; i++) tick(.05); } } });

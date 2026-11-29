@@ -5,7 +5,9 @@ import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
 import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';
 import { AMMO, RHO, G, RELOAD, cdSphere, dragK, RANGE, rangeFor, elevFor } from '../sim/ballistics';
-import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
+import { $, load, B, V3, C3, D2R, canvas, engine, scene, useGPU } from './core';
+import { setHeightProvider } from '../sim/waves';
+import { OceanGPU } from '../render/oceanGPU';
 
 /* ================= world: sun, wind, waves ================= */
 export const SUN_AZ = 228 * D2R, SUN_EL = 17 * D2R;
@@ -25,6 +27,11 @@ export const sea = B.MeshBuilder.CreateGround('sea', { width: SEA, height: SEA, 
 export const seaMat = new B.ShaderMaterial('seaM', scene, { vertex: 'sea', fragment: 'sea' },
   { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'camPos', 'sunDir', 'rough', 'ships'] });
 seaMat.backFaceCulling = false; sea.material = seaMat; sea.alwaysSelectAsActiveMesh = true;
+/** WebGPU: the FFT ocean replaces the Gerstner sea (which stays as the WebGL fallback). */
+export const ocean = useGPU ? new OceanGPU(scene, sky, sunDir) : null;
+if (ocean) { sea.dispose(); seaMat.dispose(); skyMat.dispose(); setHeightProvider((x, z) => ocean.heightAt(x, z)); }
+/** Where each hull is, for the sea shader: [x, z, heading, speed] x 4. */
+export function setSeaShips(a) { if (ocean) for (let i = 0; i < 4; i++) ocean.setShip(i, a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3]); else seaMat.setArray4('ships', Array.from(a)); }
 export const POINT_WORDS = { N: 'north', E: 'east', S: 'south', W: 'west' };
 export const pointName = rad => { const c = COMPASS[Math.round((((rad / D2R) % 360) + 360) % 360 / 22.5) % 16];
   return c.length === 3 ? `${POINT_WORDS[c[0]]}-${POINT_WORDS[c[1]]}${POINT_WORDS[c[2]]}` : c.split('').map(ch => POINT_WORDS[ch]).join('-'); };
@@ -50,6 +57,7 @@ export function randomizeWind() {
 export function cycleWind() { windIdx = (windIdx + 1) % 3; $('wind').textContent = 'Wind: ' + WINDS[windIdx].name; $('sub').textContent = windSub(); }
 /** Keep the sea mesh centred on the player and feed the sky and sea shaders. */
 export function updateWorldVisuals(px, pz) {
+  if (ocean) { ocean.setWind(windIdx, new V3(-Math.sin(WIND_FROM), 0, -Math.cos(WIND_FROM))); ocean.update(t, scene.activeCamera); return; } // the mean wind: the spectrum is rebuilt only when it really changes
   const cell = SEA / CELLS; sea.position.x = Math.round(px / cell) * cell; sea.position.z = Math.round(pz / cell) * cell;
   skyMat.setVector3('sunDir', sunDir); skyMat.setFloat('time', t);
   seaMat.setFloat('time', t); seaMat.setArray4('waves', Array.from(waveVec));

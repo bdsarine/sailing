@@ -17,6 +17,8 @@ Gameplay first, with placeholder art ("greyboxing"); real art once a system has 
 - [x] First real model: the Bermuda sloop, built by a Blender script (see `docs/BLENDER_SLOOP.md`)
 - [x] Close action: shot scatters with range (half a degree, 4-5% velocity), a truer first broadside, double shot, AI that closes to a cable and boards a weakened sloop
 - [x] Hulls in the water: no sea inside the hull, waterline foam, bow wave, wake trails, spray when the bow slams a crest
+- [x] Realistic rendering, first pass: WebGPU, FFT ocean (three cascades, wave-folding foam), PBR ships lit by the sky, sun shadows, translucent sails
+- [ ] Realistic rendering, next: a better-detailed sloop with real textures, spray and mist off breaking crests, underwater light and depth colour, volumetric clouds, time of day
 - [ ] Real buoyancy (heave, pitch and roll from forces, with inertia); waves that slow, surge and yaw the ship
 - [ ] Close-action camera, faster approach; crises (fire, dismasting, tiller shot away); crew orders and musketry
 - [ ] 3v3, then formations (line ahead, close on the flagship) and signals

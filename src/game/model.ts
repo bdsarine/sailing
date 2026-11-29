@@ -6,18 +6,19 @@ import '@babylonjs/loaders/glTF/2.0';
 import { B, V3, C3, scene } from './core';
 import { MAST_Z } from './ship';
 
-/** Base colours per glTF material; `tint` keys come from the ship's options. */
+/** Base colours (sRGB) and surface per glTF material; `tint` keys come from the ship's options.
+ *  rough/metal are PBR roughness and metalness: painted and tarred wood is fairly rough, iron a little shiny. */
 const LOOK = {
-  hull_side:   { tint: 'side', k: 1.8, spec: .06 },
-  wale:        { tint: 'wale', k: .95, spec: .12 },
-  hull_inner:  { tint: 'inner', k: 1.3, spec: .04, two: true },
-  hull_black:  { color: [.075, .065, .055], spec: .1 },
-  hull_bottom: { color: [.92, .9, .84], spec: .02 },
-  deck:        { color: [1.45, 1.38, 1.3], spec: .04, two: true },
-  wood:        { color: [1.35, 1.25, 1.15], spec: .05 },
-  spar:        { color: [1, .82, .6], spec: .05 },
-  iron:        { color: [.09, .09, .1], spec: .18 },
-  dark:        { color: [.03, .025, .02], spec: 0 },
+  hull_side:   { tint: 'side', k: 1.25, rough: .62 },
+  wale:        { tint: 'wale', k: .9, rough: .5 },
+  hull_inner:  { tint: 'inner', k: 1.05, rough: .75, two: true },
+  hull_black:  { color: [.07, .06, .05], rough: .45 },
+  hull_bottom: { color: [.86, .84, .78], rough: .85 },
+  deck:        { color: [.78, .7, .6], rough: .8, two: true },
+  wood:        { color: [.72, .62, .5], rough: .75 },
+  spar:        { color: [.62, .48, .32], rough: .6 },
+  iron:        { color: [.08, .08, .09], rough: .42, metal: .7 },
+  dark:        { color: [.03, .025, .02], rough: .9 },
 };
 // parts that live under a sail pivot in the game, with the pivot's offset
 const PIVOT = { boom: 'mainPivot', gaff: 'mainPivot', topsail_yard: 'topPivot' };
@@ -49,10 +50,10 @@ function materialsFor(s) {
   return pbr => {
     const key = pbr?.name || 'wood';
     if (cache[key]) return cache[key];
-    const look = LOOK[key] || LOOK.wood, m = new B.StandardMaterial(o.id + '_' + key, scene);
+    const look = LOOK[key] || LOOK.wood, m = new B.PBRMaterial(o.id + '_' + key, scene);
     const col = look.tint ? (o[look.tint] || [.45, .14, .09]).map(v => Math.min(1, v * look.k)) : look.color;
-    m.diffuseColor = new C3(...col); m.specularColor = new C3(look.spec, look.spec, look.spec); m.specularPower = 24;
-    if (pbr?.albedoTexture) m.diffuseTexture = pbr.albedoTexture;
+    m.albedoColor = new C3(...col).toLinearSpace(); m.metallic = look.metal || 0; m.roughness = look.rough;
+    if (pbr?.albedoTexture) m.albedoTexture = pbr.albedoTexture;
     if (pbr?.bumpTexture) { m.bumpTexture = pbr.bumpTexture; m.bumpTexture.level = .6; m.invertNormalMapX = true; }
     if (look.two) { m.backFaceCulling = false; m.twoSidedLighting = true; }
     return (cache[key] = m);
