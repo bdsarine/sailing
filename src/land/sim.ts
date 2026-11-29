@@ -2,17 +2,17 @@
 // The raid: crews of twelve come ashore at dawn, slip into a sleeping Spanish town, break into its church, houses and
 // warehouses, and carry what they find back to the boats before the militia turn out and the soldiers come from the fort.
 // No rendering here: the view reads W and drains W.events for smoke, sound and news.
-import { coverAt, dryZ, BOUNDS, BUILDINGS, COVE, PLAZA, ROAD, path, pushOut } from './terrain';
+import { coverAt, dryZ, BOUNDS, BUILDINGS, COVE, PLAZA, ROAD, path, pushOut, clearFine } from './terrain';
 
 /* ---------- who fights ----------
  range (m); acc/scale: a ball hits with chance acc * exp(-d / scale); reload (s); melee: kills per man in contact per second
  scale; def: how hard to kill hand to hand; morale out of 100; speed / run in m/s */
 export const TYPES = {
-  crew:     { name: 'Crew', icon: 'cutlass', range: 110, acc: .5, scale: 42, reload: 16, melee: 1.7, def: 1.1, morale: 62, speed: 2.1, run: 4 },
-  bucc:     { name: 'Buccaneers', icon: 'longgun', range: 190, acc: .62, scale: 75, reload: 18, melee: 1, def: .95, morale: 64, speed: 2.1, run: 3.9 },
-  sentry:   { name: 'Sentries', icon: 'musket', range: 110, acc: .35, scale: 40, reload: 20, melee: .8, def: .9, morale: 38, speed: 1.3, run: 3.3 },
-  militia:  { name: 'Militia', icon: 'musket', range: 120, acc: .38, scale: 42, reload: 17, melee: .85, def: .9, morale: 46, speed: 1.5, run: 3.4 },
-  soldiers: { name: 'Soldiers', icon: 'musket', range: 150, acc: .55, scale: 55, reload: 14, melee: 1.3, def: 1.05, morale: 68, speed: 1.5, run: 3.3 },
+  crew:     { name: 'Crew', icon: 'cutlass', range: 110, acc: .5, scale: 42, reload: 16, melee: 1.7, def: 1.1, morale: 62, speed: 3.4, run: 4.8 },
+  bucc:     { name: 'Buccaneers', icon: 'longgun', range: 190, acc: .62, scale: 75, reload: 18, melee: 1, def: .95, morale: 64, speed: 3.3, run: 4.6 },
+  sentry:   { name: 'Sentries', icon: 'musket', range: 110, acc: .35, scale: 40, reload: 20, melee: .8, def: .9, morale: 38, speed: 2.4, run: 3.4 },
+  militia:  { name: 'Militia', icon: 'musket', range: 120, acc: .38, scale: 42, reload: 17, melee: .85, def: .9, morale: 46, speed: 2.8, run: 3.7 },
+  soldiers: { name: 'Soldiers', icon: 'musket', range: 150, acc: .55, scale: 55, reload: 14, melee: 1.3, def: 1.05, morale: 68, speed: 2.9, run: 3.8 },
 };
 /** Stances: loose (the default), rush (fast, tight, no firing, hits hard), hold (stay put, spread out, fire). */
 const SPACING = { loose: 1.9, rush: 1.15, hold: 2.4 };
@@ -28,7 +28,7 @@ export function makeUnit(team, type, name, n, x, z, face) {
   const T = TYPES[type];
   const u = { id: uid++, team, type, T, name, n0: n, n, x, z, cx: x, cz: z, face, goal: null, way: [], target: null, task: null, charge: false,
     stance: 'loose', hold: false, morale: T.morale, shock: 0, state: 'ok', fatigue: 0, melee: new Map(), dmg: new Map(), chargeT: new Map(),
-    lastLoss: -99, routT: 0, rallied: false, think: Math.random(), speed: 0, loot: 0, fireT: 0, fireTgt: null, spotT: 0, spotted: false, provoked: false, eff: T.morale, repath: 0, men: [] };
+    lastLoss: -99, routT: 0, rallied: false, think: Math.random(), speed: 0, loot: 0, fireT: 0, fireTgt: null, spotT: 0, spotted: false, provoked: false, eff: T.morale, repath: 0, crumbs: [], men: [] };
   for (let i = 0; i < n; i++) { const s = slot(u, i);
     u.men.push({ x: s.x + rnd(.4), z: s.z + rnd(.4), alive: true, load: 1, fireAt: -1, yaw: face, deadT: 0, fallDir: 1, v: 0, unit: u, i }); }
   return u;
@@ -58,9 +58,9 @@ export function setStance(u, s) { if (fighting(u)) { u.stance = s; if (s !== 'ru
 export function raiseAlarm(why) {
   if (W.alarm) return; W.alarm = true; W.alarmT = W.t; W.why = why; W.events.push({ kind: 'alarm', why });
   // the militia turn out of their houses in knots of eight; a rider goes for the fort
-  const homes = [8, 10, 14, 16].map(i => BUILDINGS[i]);
-  homes.forEach((h, i) => W.spawns.push({ at: W.t + 20 + i * 14, make: () => makeUnit(1, 'militia', ['Milicia del puerto', 'Milicia de la plaza', 'Milicia de San José', 'Vecinos armados', 'Milicia del camino'][i], 8, h.doorX, h.doorZ, 0) }));
-  W.soldiersAt = W.t + 110;
+  const homes = [8, 10, 14, 16, 12].map(i => BUILDINGS[i]);
+  homes.forEach((h, i) => W.spawns.push({ at: W.t + 15 + i * 11, make: () => makeUnit(1, 'militia', ['Milicia del puerto', 'Milicia de la plaza', 'Milicia de San José', 'Vecinos armados', 'Milicia del camino'][i], 8, h.doorX, h.doorZ, 0) }));
+  W.soldiersAt = W.t + 90;
   ['Compañía del fuerte', 'Guardia del gobernador', 'Segunda compañía'].forEach((nm, i) =>
     W.spawns.push({ at: W.soldiersAt + i * 25, make: () => makeUnit(1, 'soldiers', nm, 12, ROAD[3][0] - 4, ROAD[3][1] + rnd(6), -Math.PI / 2) }));
   // the townsfolk run for the road
@@ -70,9 +70,9 @@ export function raiseAlarm(why) {
 }
 
 /* ---------- one step ---------- */
-let contactT = 0;
+let contactT = 0, pathBudget = 0;
 export function step(dt) {
-  if (W.result) return;
+  if (W.result) return; pathBudget = 4;
   W.t += dt; const t = W.t;
   if (!W.alarm && t > DAWN) raiseAlarm('dawn');
   for (let i = W.spawns.length - 1; i >= 0; i--) if (W.spawns[i].at <= t) { const u = W.spawns[i].make(); W.units.push(u); W.spawns.splice(i, 1); W.events.push({ kind: 'arrive', u }); }
@@ -109,12 +109,14 @@ function moveUnit(u, dt) {
   if (!u.goal || !u.way.length) { u.speed = 0; u.goal = null; return; }
   const wp = u.way[0], dx = wp.x - u.x, dz = wp.z - u.z, d = Math.hypot(dx, dz);
   if (d < 1.5) { u.way.shift(); if (!u.way.length) { u.goal = null; u.speed = 0; } return; }
-  u.face = turn(u.face, Math.atan2(dx, dz), dt * 3);
+  u.face = turn(u.face, Math.atan2(dx, dz), dt * 8);
   // wait for stragglers; plunder is heavy
   let lag = 0, n = 0; for (const m of u.men) if (m.alive && !m.aboard && n < 6) { const s = slot(u, m.si ?? m.i); lag += Math.hypot(s.x - m.x, s.z - m.z); n++; }
   lag = n ? lag / n : 0;
-  const v = (run ? u.T.run * (1 - .4 * u.fatigue) : u.T.speed) * clamp(1.6 - lag / 5, .3, 1) * (1 - Math.min(.35, u.loot / 9000)) * (u.state === 'waver' ? .85 : 1);
+  const v = (run ? u.T.run * (1 - .4 * u.fatigue) : u.T.speed) * clamp(1.5 - lag / 10, .75, 1) * (1 - Math.min(.35, u.loot / 9000)) * (u.state === 'waver' ? .85 : 1);
   const s = Math.min(d, v * dt); u.x += dx / d * s; u.z += dz / d * s; u.speed = s / dt;
+  // breadcrumbs, so men cut off from their place by a wall can follow the way the crew went
+  const c = u.crumbs[u.crumbs.length - 1]; if (!c || Math.hypot(c.x - u.x, c.z - u.z) > 2) { u.crumbs.push({ x: u.x, z: u.z }); if (u.crumbs.length > 4) u.crumbs.shift(); }
 }
 const turn = (a, b, k) => { const d = wrapA(b - a); return a + clamp(d, -k, k); };
 
@@ -123,12 +125,13 @@ function tasks(u, dt) {
   const k = u.task; if (!k) return; if (!fighting(u)) { u.task = null; return; }
   if (k.kind === 'raid') { const b = k.b;
     if (b.taken) { u.task = null; return; }
-    const at = Math.hypot(u.cx - b.doorX, u.cz - b.doorZ) < 9 && !u.goal;
+    const at = !u.goal && Math.hypot(u.x - b.doorX, u.z - b.doorZ) < 3;
     if (at && !k.at) { u.x = b.doorX; u.z = b.doorZ; W.events.push({ kind: 'breakin', u, b }); }
     k.at = at;
     if (!at) { if (!u.goal) goTo(u, b.doorX, b.doorZ); return; }
     if (u.melee.size) return;
-    b.prog = (b.prog || 0) + dt * (u.n / 12) / b.search;
+    let near = 0; for (const m of u.men) if (m.alive && !m.aboard && Math.hypot(m.x - b.doorX, m.z - b.doorZ) < 12) near++;
+    b.prog = (b.prog || 0) + dt * (near / 12) / b.search;
     // breaking in is noisy: somebody may scream, and the church bell will ring for certain
     if (!W.alarm && (b.kind === 'church' ? b.prog > .15 : Math.random() < dt * (b.loot > 1000 ? .012 : .006))) raiseAlarm(b.kind === 'church' ? 'church' : 'scream');
     if (b.prog >= 1) { b.taken = true; u.loot += b.loot; u.task = null; W.events.push({ kind: 'looted', u, b, value: b.loot }); if (b.pile) W.piles = W.piles.filter(p => p !== b); }
@@ -248,18 +251,25 @@ function moveMen(u, dt) {
   let k = 0; for (const m of u.men) if (m.alive) m.si = k++;
   const foes = u.melee.size ? [...u.melee.keys()] : u.charge && u.target && dist(u, u.target) < 25 ? [u.target] : null;
   const ax = u.task && u.task.at ? u.task.b.doorX : u.x, az = u.task && u.task.at ? u.task.b.doorZ : u.z;
+  const top = u.T.run * 1.1 * (1 - Math.min(.3, u.loot / 10000));
   for (const m of u.men) { if (!m.alive || m.aboard) continue;
-    let tx, tz, v = Math.max(u.speed * 1.15, 1.3);
+    let tx, tz, chase = false;
     if (foes) { let best = null, bd = 1e9; for (const f of foes) for (const e of f.men) if (e.alive && !e.aboard) { const d = (e.x - m.x) ** 2 + (e.z - m.z) ** 2; if (d < bd) { bd = d; best = e; } }
-      if (best && bd < 14 * 14) { const d = Math.sqrt(bd), k2 = Math.max(0, d - .9) / (d || 1); tx = m.x + (best.x - m.x) * k2; tz = m.z + (best.z - m.z) * k2; v = u.T.run * .85; }
-      else { const s = slot(u, m.si, ax, az); tx = s.x; tz = s.z; } }
-    else { const s = slot(u, m.si, ax, az); tx = s.x; tz = s.z; if (u.state === 'rout') v = u.T.run; }
+      if (best && bd < 14 * 14) { const d = Math.sqrt(bd), k2 = Math.max(0, d - .9) / (d || 1); tx = m.x + (best.x - m.x) * k2; tz = m.z + (best.z - m.z) * k2; chase = true; } }
+    if (!chase) { const s = slot(u, m.si, ax, az); pushOut(s); tx = s.x; tz = s.z;
+      // a wall in the way: find a way round it (a path of his own, worked out now and then, a few men a step)
+      if ((m.seeT = (m.seeT || 0) - dt) < 0) { m.seeT = .25 + Math.random() * .15;
+        if (Math.hypot(tx - m.x, tz - m.z) > 2.5 && !clearFine(m.x, m.z, tx, tz)) {
+          if ((!m.way || !m.way.length || Math.hypot(m.wayTo.x - tx, m.wayTo.z - tz) > 5) && pathBudget-- > 0) { m.way = path(m.x, m.z, tx, tz); m.wayTo = { x: tx, z: tz }; } }
+        else m.way = null; }
+      if (m.way && m.way.length) { const w = m.way[0]; if (Math.hypot(w.x - m.x, w.z - m.z) < 1.2) m.way.shift(); else { tx = w.x; tz = w.z; } } }
     const dx = tx - m.x, dz = tz - m.z, d = Math.hypot(dx, dz);
-    const sp = Math.min(u.T.run * 1.05, v + Math.max(0, d - 1.5) * .6), s = Math.min(d, sp * dt);
+    // keep pace with the crew from the first step, close up quickly, ease into place
+    const sp = Math.min(top, Math.max(u.speed, chase ? u.T.run * .9 : 0) + d * 1.6), s = Math.min(d, sp * dt);
     if (d > .02) { m.x += dx / d * s; m.z += dz / d * s; }
     pushOut(m); m.z = Math.max(m.z, dryZ(m.x) - 3);
     m.v = s / dt;
-    const want = W.t - (m.shotT || -9) < 1.2 ? m.yaw : d > .3 && m.v > .3 ? Math.atan2(dx, dz) : u.face; m.yaw = turn(m.yaw, want, dt * 5);
+    const want = W.t - (m.shotT || -9) < 1.2 ? m.yaw : d > .3 && m.v > .4 ? Math.atan2(dx, dz) : u.face; m.yaw = turn(m.yaw, want, dt * 8);
     if (m.load < 1 && !u.melee.size && u.state !== 'rout') m.load = Math.min(1, m.load + dt / (u.T.reload * (.9 + (m.i % 5) * .05)) * (u.speed > .2 ? .4 : 1));
   }
 }

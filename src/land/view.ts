@@ -149,9 +149,13 @@ function create() {
       const s = .8 + r() * .45; pl.push(B.Matrix.Compose(new V3(s, s, s), B.Quaternion.FromEulerAngles((r() - .5) * .35, r() * 6, (r() - .5) * .35), new V3(x, hAt(x, z) - .2, z))); }
     instances(palm, pl); }
   // the boats, drawn up in the cove
-  const boat = (() => { const hull = B.MeshBuilder.CreateBox('bh', { width: 1.9, height: .7, depth: 6.4 }, scene); hull.position.y = .35;
-    const p = hull.getVerticesData(B.VertexBuffer.PositionKind); for (let i = 0; i < p.length; i += 3) { const k = 1 - Math.pow(Math.abs(p[i + 2]) / 3.2, 3) * .8; p[i] *= p[i + 1] < 0 ? k * .6 : k; } hull.updateVerticesData(B.VertexBuffer.PositionKind, p);
-    hull.convertToFlatShadedMesh(); paint(hull, [.36, .25, .16]); const mt = new B.StandardMaterial('lboatM', scene); mt.specularColor = new C3(.05, .05, .05); hull.material = mt; hull.isPickable = false; return hull; })();
+  // a ship's boat: a hull with pointed bow and square stern, thwarts and oars shipped
+  const boat = (() => { const H = [.36, .25, .16], IN = [.5, .38, .26];
+    const hull = box(1.8, .55, 4.4, 0, .28, -.4, H), bow = B.MeshBuilder.CreateCylinder('bow', { diameter: 1.8, height: .55, tessellation: 3 }, scene);
+    bow.rotation.y = Math.PI / 2; bow.scaling.set(1, 1, 1.4); bow.position.set(0, .28, 2.2); bow.bakeCurrentTransformIntoVertices(); paint(bow, H);
+    const floor = box(1.5, .06, 4, 0, .5, -.3, IN), th1 = box(1.6, .08, .25, 0, .55, -1.2, IN), th2 = box(1.6, .08, .25, 0, .55, .6, IN);
+    const oar = box(.08, .06, 4.6, .4, .62, -.2, [.55, .45, .3]), oar2 = box(.08, .06, 4.6, -.4, .62, -.2, [.55, .45, .3]);
+    return solid('lboat', [hull, bow, floor, th1, th2, oar, oar2], .05); })();
   { const bl = []; for (let i = 0; i < 5; i++) { const x = COVE.x - 14 + i * 7, z = shore(x) + .5 + r() * 2; bl.push(B.Matrix.Compose(new V3(1, 1, 1), B.Quaternion.FromEulerAngles(0, rnd(.35), 0), new V3(x, hAt(x, z) - .15, z))); } instances(boat, bl); }
   // dropped plunder: a sea chest
   const chest = solid('lchest', [box(1, .6, .7, 0, .3, 0, [.38, .24, .13]), box(1.04, .1, .74, 0, .62, 0, [.78, .62, .25])]); chest.setEnabled(false);

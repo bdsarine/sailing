@@ -35,15 +35,15 @@ export function hAt(x, z) {
  x, z: centre; w along x, d along z; h: wall height; door: which side faces the street (n = +z, s = -z, e = +x, w = -x)
  loot: pieces of eight to be had; search: seconds for a full crew of 12 to break in and strip it */
 export const BUILDINGS = [
-  { name: 'Iglesia de San José', kind: 'church', x: 112, z: 152, w: 16, d: 28, h: 9, door: 's', loot: 4000, search: 45, what: 'church plate' },
-  { name: 'Casa del Gobernador', kind: 'governor', x: 154, z: 112, w: 16, d: 20, h: 8, door: 'w', loot: 3000, search: 40, what: 'the governor’s strongbox' },
-  { name: 'Casa de Aduana', kind: 'customs', x: 125, z: 36, w: 16, d: 10, h: 6, door: 's', loot: 2500, search: 35, what: 'the customs chest' },
-  { name: 'Almacén de cacao', kind: 'warehouse', x: 86, z: 40, w: 24, d: 10, h: 6, door: 's', loot: 1500, search: 30, what: 'sacks of cacao' },
-  { name: 'Almacén de cueros', kind: 'warehouse', x: 168, z: 38, w: 26, d: 11, h: 6, door: 's', loot: 1200, search: 30, what: 'bales of hides' },
-  { name: 'La Taberna', kind: 'house', x: 72, z: 112, w: 12, d: 14, h: 5, door: 'e', loot: 350, search: 14, what: 'the tavern’s takings' },
+  { name: 'Iglesia de San José', kind: 'church', x: 112, z: 152, w: 16, d: 28, h: 9, door: 's', loot: 4000, search: 60, what: 'church plate' },
+  { name: 'Casa del Gobernador', kind: 'governor', x: 154, z: 112, w: 16, d: 20, h: 8, door: 'w', loot: 3000, search: 50, what: 'the governor’s strongbox' },
+  { name: 'Casa de Aduana', kind: 'customs', x: 125, z: 36, w: 16, d: 10, h: 6, door: 's', loot: 2500, search: 45, what: 'the customs chest' },
+  { name: 'Almacén de cacao', kind: 'warehouse', x: 86, z: 40, w: 24, d: 10, h: 6, door: 's', loot: 1500, search: 38, what: 'sacks of cacao' },
+  { name: 'Almacén de cueros', kind: 'warehouse', x: 168, z: 38, w: 26, d: 11, h: 6, door: 's', loot: 1200, search: 38, what: 'bales of hides' },
+  { name: 'La Taberna', kind: 'house', x: 72, z: 112, w: 12, d: 14, h: 5, door: 'e', loot: 350, search: 16, what: 'the tavern’s takings' },
   ...[[56, 72], [82, 76], [150, 74], [186, 80], [204, 112], [196, 146], [166, 176], [140, 196], [86, 192], [56, 160], [42, 126], [210, 182], [58, 196]]
     .map(([x, z], i) => ({ name: 'Casa', kind: 'house', x, z, w: 8 + (i % 3), d: 9 + (i % 2) * 2, h: 4.5, door: ['s', 'e', 'w', 's', 'w', 'w', 's', 's', 'e', 'e', 'e', 'w', 'e'][i],
-      loot: [250, 120, 400, 0, 300, 180, 450, 90, 220, 0, 160, 300, 60][i], search: 12, what: 'what the household had' })),
+      loot: [250, 120, 400, 0, 300, 180, 450, 90, 220, 0, 160, 300, 60][i], search: 16, what: 'what the household had' })),
 ];
 BUILDINGS.forEach((b, i) => { b.id = i; const o = { n: [0, 1], s: [0, -1], e: [1, 0], w: [-1, 0] }[b.door];
   b.dx = o[0]; b.dz = o[1]; b.doorX = b.x + o[0] * (b.w / 2 + 3); b.doorZ = b.z + o[1] * (b.d / 2 + 3); });
@@ -83,6 +83,9 @@ const free = (i, j) => i >= 0 && j >= 0 && i < NX && j < NZ && !grid[j * NX + i]
 /** Straight-line walkable? (sampled every metre and a half) */
 export function clear(ax, az, bx, bz) { if (!grid) block(); const L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / 1.5);
   for (let k = 1; k < n; k++) { const t = k / n, [i, j] = cell(ax + (bx - ax) * t, az + (bz - az) * t); if (!free(i, j)) return false; } return true; }
+/** Straight-line walkable, tested against the walls themselves (finer than clear, for a single man). */
+export function clearFine(ax, az, bx, bz) { const L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L);
+  for (let k = 1; k < n; k++) { const t = k / n; if (inside(ax + (bx - ax) * t, az + (bz - az) * t, .3)) return false; } return true; }
 /** Waypoints from a to b, round the buildings; the last one is b itself. */
 export function path(ax, az, bx, bz) {
   if (!grid) block();
@@ -95,12 +98,12 @@ export function path(ax, az, bx, bz) {
   const push = (k, f) => { heap.push([f, k]); let i = heap.length - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
   const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i;
     if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
-  g[s] = 0; push(hh(s), s); let found = false, it = 0;
+  g[s] = 0; push(s, hh(s)); let found = false, it = 0;
   while (heap.length && it++ < 60000) { const [, k] = pop(); if (closed[k]) continue; closed[k] = 1; if (k === t) { found = true; break; }
     const i = k % NX, j = (k - i) / NX;
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { if (!di && !dj) continue; const ni = i + di, nj = j + dj; if (!free(ni, nj)) continue;
       if (di && dj && (!free(i + di, j) || !free(i, j + dj))) continue; // no cutting corners
-      const nk = nj * NX + ni, ng = g[k] + (di && dj ? 1.414 : 1); if (ng < g[nk]) { g[nk] = ng; from[nk] = k; push(ng + hh(nk), nk); } } }
+      const nk = nj * NX + ni, ng = g[k] + (di && dj ? 1.414 : 1); if (ng < g[nk]) { g[nk] = ng; from[nk] = k; push(nk, ng + hh(nk)); } } }
   if (!found) return [{ x: bx, z: bz }];
   const cells = []; for (let k = t; k !== -1; k = from[k]) cells.push(k); cells.reverse();
   const pts = cells.map(k => { const i = k % NX, j = (k - i) / NX; return { x: GX0 + (i + .5) * C, z: GZ0 + (j + .5) * C }; });

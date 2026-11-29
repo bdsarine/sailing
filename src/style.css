@@ -223,3 +223,7 @@ body.on-land .hud,body.on-land #tags,body.on-land .top,body.on-land #log,body.on
 .lhouse.busy{opacity:1;border-color:#e6c25a}.lhouse.busy i{display:block}.lhouse.hov{opacity:1}.lhouse.house{opacity:.55}.lhouse.house.hov,.lhouse.house.busy{opacity:1}
 .lhouse.targ{animation:targ .8s ease-out}
 #lend dl{display:grid;grid-template-columns:auto auto;gap:4px 16px;margin:0 auto 16px;width:max-content;text-align:left;font-size:14px}#lend dt{color:var(--muted)}#lend dd{margin:0;font-weight:600}
+#lmarks{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.lban{position:absolute}.lban .ackt{position:absolute;left:50%;bottom:100%;transform:translate(-50%,0);font:italic 600 15px var(--script);color:#9fe08a;opacity:0;pointer-events:none;text-shadow:0 1px 3px #000}
+.lban.ack .ackt{animation:aye .9s ease-out}@keyframes aye{0%{opacity:0;transform:translate(-50%,4px)}15%{opacity:1}100%{opacity:0;transform:translate(-50%,-14px)}}
+body.on-land{user-select:none;-webkit-user-select:none}

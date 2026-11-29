@@ -3,7 +3,8 @@
 // house worth breaking into, the state of the town (asleep, or the bell ringing and the soldiers on their way),
 // orders by right-click (ground: go there; a house: break in; an enemy: attack; the boats: run for them),
 // stances (R rush, H hold), pause and slow motion, Sail away, and the camera (WASD / QE / wheel / middle-drag).
-import { audio } from '../game/fx';
+import { audio, actx } from '../game/fx';
+const actxNow = () => actx;
 import { hAt, BOUNDS, BUILDINGS, COVE } from './terrain';
 import { W, live, fighting, orderMove, orderAttack, orderHalt, orderRaid, orderBoats, setStance, sailAway, atBoats, DAWN } from './sim';
 import { V } from './view';
@@ -42,16 +43,16 @@ export function mount(hooks) {
       <button id="lslow" type="button" title="Slow motion · T" aria-pressed="false">½×</button>
       <button id="lhelpb" type="button" title="Controls" aria-pressed="true">?</button>
       <button id="lexit" type="button" title="Leave the raid">To the chart</button></div>
-    <div id="lbanners"></div><div id="lbox" hidden></div>
+    <svg id="lmarks" aria-hidden="true"></svg><div id="lbanners"></div><div id="lbox" hidden></div>
     <div id="lpaused" hidden>Paused · <kbd>Space</kbd> to resume · orders can still be given</div>
     <div id="llog" aria-live="polite"></div>
     <div id="lcards" role="group" aria-label="Your crews"></div>
     <div id="lhelp"><b>Dawn.</b> The town is asleep. Break into the houses and carry the plunder back to the boats before the soldiers come from the fort.<br>
-      <b>Left-click</b> or drag a box to select · <kbd>1</kbd>–<kbd>5</kbd> crews · <kbd>Ctrl</kbd><kbd>A</kbd> all<br>
-      <b>Right-click</b> a house to break in · an enemy to attack · ground to go there · <kbd>B</kbd> back to the boats<br>
-      <kbd>R</kbd> rush (fast, no firing, hits hard) · <kbd>H</kbd> hold · <kbd>C</kbd> charge · <kbd>X</kbd> halt · <kbd>Space</kbd> pause · <kbd>T</kbd> slow<br>
-      Sentries see what is in front of them: creep up quietly, through cover, and rush them. A shot wakes the town.<br>
-      <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> pan · <kbd>Q</kbd><kbd>E</kbd> turn · wheel zoom · middle-drag to look · <kbd>F</kbd> follow</div>
+      <b>Left-click</b> a crew to select it, then <b>left-click</b>: the ground to go there · a house to break in · an enemy to attack · the boats to run for them<br>
+      Drag a box to select several · double-click a crew for all in view · <kbd>1</kbd>–<kbd>5</kbd> crews · <kbd>Ctrl</kbd><kbd>A</kbd> all · <b>right-click</b> to let go<br>
+      <kbd>R</kbd> rush (sprint, no firing) · <kbd>H</kbd> hold and shoot · <kbd>B</kbd> back to the boats · <kbd>X</kbd> halt · <kbd>Space</kbd> pause · <kbd>T</kbd> slow<br>
+      Sentries see what is in front of them: creep up from behind or through cover, then rush them. A shot wakes the town.<br>
+      <b>Right-drag</b> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the screen edge to scroll · <kbd>Q</kbd><kbd>E</kbd> turn · wheel zoom · <kbd>F</kbd> follow</div>
     <div id="lend" class="panel" hidden><h2></h2><p></p><dl></dl><button id="lagain" type="button" class="primary">Raid again</button> <button id="lchart" type="button" class="quiet">To the chart</button></div>`;
   $('lpause').onclick = () => setPause(!paused); $('lslow').onclick = () => setSlow(!slow);
   $('lhelpb').onclick = () => { const h = $('lhelp'); h.hidden = !h.hidden; $('lhelpb').setAttribute('aria-pressed', !h.hidden); };
@@ -65,8 +66,8 @@ export function mount(hooks) {
 }
 export function unmount() { if (root) root.innerHTML = ''; }
 function addUnit(u) { const b = document.createElement('div'); b.className = 'lban ' + (u.team ? 'es' : 'en');
-  b.innerHTML = `${svg(u.T.icon, 'ty')}<b>${u.name}</b><i><s></s></i>${svg('waver', 'st')}${svg('coin', 'lt')}`; $('lbanners').append(b); u.ban = b;
-  b.addEventListener('pointerdown', e => { e.stopPropagation(); if (e.button === 2 && u.team) { attackWith(u); return; } if (!u.team) pick(u, e.shiftKey); });
+  b.innerHTML = `${svg(u.T.icon, 'ty')}<b>${u.name}</b><i><s></s></i>${svg('waver', 'st')}${svg('coin', 'lt')}<span class="ackt">Aye!</span>`; $('lbanners').append(b); u.ban = b;
+  b.addEventListener('pointerdown', e => { e.stopPropagation(); if (e.button !== 0) return; if (u.team) { const us = selectable(); if (us.length) { attackWith(u); mark(u.cx, u.cz, 'attack', us); ack(us); } } else pick(u, e.shiftKey); });
   b.addEventListener('pointerenter', () => { hover = u; }); b.addEventListener('pointerleave', () => { if (hover === u) hover = null; });
   if (u.team) return;
   const c = document.createElement('button'); c.type = 'button'; c.className = 'lcard'; const idx = W.units.filter(o => !o.team).indexOf(u) + 1;
@@ -75,8 +76,8 @@ function addUnit(u) { const b = document.createElement('div'); b.className = 'lb
   c.addEventListener('click', e => pick(u, e.shiftKey)); c.addEventListener('dblclick', () => focus([u])); $('lcards').append(c); u.card = c; }
 function addBuildingBanner(b) { const el = document.createElement('div'); el.className = 'lhouse ' + b.kind;
   el.innerHTML = `${svg(KIND_ICON[b.kind])}<span class="v">${fmt(b.loot)}</span><b>${b.name === 'Casa' ? '' : b.name}</b><i><s></s></i>`;
-  el.title = `${b.name === 'Casa' ? 'A house' : b.name}: ${b.what} · about ${fmt(b.loot)} pieces of eight · right-click to break in`;
-  el.addEventListener('pointerdown', e => { e.stopPropagation(); if (e.button === 2 || e.pointerType === 'touch') raidWith(b); });
+  el.title = `${b.name === 'Casa' ? 'A house' : b.name}: ${b.what} · about ${fmt(b.loot)} pieces of eight · click with crews selected to break in`;
+  el.addEventListener('pointerdown', e => { e.stopPropagation(); if (e.button !== 0) return; const us = selectable(); if (us.length && !b.taken) { raidWith(b); mark(b.doorX, b.doorZ, 'raid', us); ack(us); } });
   el.addEventListener('pointerenter', () => { hoverB = b; }); el.addEventListener('pointerleave', () => { if (hoverB === b) hoverB = null; });
   $('lbanners').append(el); b.ban = el; }
 
@@ -91,7 +92,7 @@ function trySail() { if (W.result) return; const ours = W.units.filter(u => u.te
 /* ---------- selection and orders ---------- */
 function pick(u, add) { if (!live(u) || u.team) return; if (add) sel = sel.includes(u) ? sel.filter(o => o !== u) : [...sel, u]; else sel = [u]; }
 const selectable = () => sel.filter(u => fighting(u));
-function attackWith(t) { const us = selectable(); if (!us.length || !live(t)) return; for (const u of us) orderAttack(u, t, u.stance === 'rush'); flash(t.ban); }
+function attackWith(t) { const us = selectable(); if (!us.length || !live(t)) return; for (const u of us) orderAttack(u, t, u.stance === 'rush' || (u.type === 'crew' && u.stance !== 'hold')); flash(t.ban); }
 function raidWith(b) { const us = selectable(); if (!us.length || b.taken) return; for (const u of us) orderRaid(u, b); flash(b.ban); }
 function flash(el) { if (el) { el.classList.remove('targ'); void el.offsetWidth; el.classList.add('targ'); } }
 /** Several crews sent to one spot spread round it, ten metres apart. */
@@ -106,33 +107,54 @@ function unitAt(px, py) { let best = null, bd = 16 * 16;
     const d = (s.x - px) ** 2 + (s.y - py) ** 2; if (d < bd) { bd = d; best = u; } } }
   return best; }
 function houseAt(px, py) { const b = V.buildingAt(px, py); return b && !b.taken ? b : W.piles.find(p => !p.taken && (() => { const s = V.toScreen(p.x, hAt(p.x, p.z) + .5, p.z); return s && Math.hypot(s.x - px, s.y - py) < 18; })()) || null; }
+let mouse = { x: -1, y: -1, in: false }, lastClick = { t: 0, u: null };
+/** What a left-click here would do with the crews selected: select, move, attack, raid, boats, or nothing. */
+function intent(px, py) {
+  const u = unitAt(px, py);
+  if (u && !u.team) return { kind: 'select', u };
+  if (!selectable().length) return { kind: u ? 'none' : 'none' };
+  if (u && u.team && live(u)) return { kind: 'attack', u };
+  const b = houseAt(px, py); if (b) return { kind: 'raid', b };
+  const g = V.groundAt(px, py); if (!g) return { kind: 'none' };
+  if (hAt(g.x, g.z) < -.4) return { kind: 'none' };   // the sea
+  if (Math.hypot(g.x - COVE.x, g.z - COVE.z) < 25) return { kind: 'boats', g };
+  return { kind: 'move', g };
+}
+function command(px, py, shift) {
+  const it = intent(px, py), us = selectable();
+  if (it.kind === 'select') { const now = performance.now();
+    if (now - lastClick.t < 320 && lastClick.u === it.u) sel = W.units.filter(o => !o.team && fighting(o) && V.toScreen(o.cx, hAt(o.cx, o.cz), o.cz)); // double-click: every crew in view
+    else pick(it.u, shift); lastClick = { t: now, u: it.u }; return; }
+  if (it.kind === 'attack') { attackWith(it.u); mark(it.u.cx, it.u.cz, 'attack', us); }
+  else if (it.kind === 'raid') { raidWith(it.b); mark(it.b.doorX, it.b.doorZ, 'raid', us); }
+  else if (it.kind === 'boats') { for (const u of us) orderBoats(u); mark(COVE.x, COVE.z + 8, 'boats', us); }
+  else if (it.kind === 'move') { moveTo(it.g.x, it.g.z); mark(it.g.x, it.g.z, 'move', us); }
+  else return;
+  ack(us);
+}
 function bindInput() {
   const canvas = document.getElementById('c');
   canvas.addEventListener('contextmenu', e => { if (active()) e.preventDefault(); });
   canvas.addEventListener('pointerdown', e => { if (!active()) return; audio();
     if (e.pointerType === 'touch') { touches.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now() }); if (touches.size === 2) pinch = pinchState(); return; }
     canvas.setPointerCapture(e.pointerId);
-    down = { b: e.button === 0 && e.altKey ? 1 : e.button, x: e.clientX, y: e.clientY, g: V.groundAt(e.clientX, e.clientY), shift: e.shiftKey, moved: false }; });
-  canvas.addEventListener('pointermove', e => { if (!active()) return;
+    down = { b: e.button === 0 && e.altKey ? 1 : e.button, x: e.clientX, y: e.clientY, shift: e.shiftKey, moved: false }; });
+  canvas.addEventListener('pointermove', e => { if (!active()) return; mouse = { x: e.clientX, y: e.clientY, in: true };
     if (e.pointerType === 'touch') { const t = touches.get(e.pointerId); if (!t) return; const dx = e.clientX - t.x, dy = e.clientY - t.y; t.x = e.clientX; t.y = e.clientY;
       if (touches.size === 1) panBy(dx, dy); else if (pinch) { const p = pinchState(); cam.radius = clamp(cam.radius * pinch.d / p.d, cam.lowerRadiusLimit, cam.upperRadiusLimit); cam.alpha += p.a - pinch.a; pinch = p; } return; }
-    if (!down) { hover = unitAt(e.clientX, e.clientY); hoverB = hover ? null : houseAt(e.clientX, e.clientY); return; }
+    if (!down) { const it = intent(e.clientX, e.clientY); hover = it.u || null; hoverB = it.b || null; canvas.style.cursor = CURSOR[it.kind] || 'default'; return; }
     const dx = e.clientX - down.x, dy = e.clientY - down.y; if (Math.hypot(dx, dy) > 6) down.moved = true;
-    if (down.b === 1 || (down.b === 2 && down.moved && !selectable().length)) { cam.alpha -= e.movementX * .005; cam.beta = clamp(cam.beta - e.movementY * .004, cam.lowerBetaLimit, cam.upperBetaLimit); return; }
-    if (down.b === 0 && down.moved) { const bx = $('lbox'); bx.hidden = false; Object.assign(bx.style, { left: Math.min(down.x, e.clientX) + 'px', top: Math.min(down.y, e.clientY) + 'px', width: Math.abs(dx) + 'px', height: Math.abs(dy) + 'px' }); }
-    // right-drag: spread the selected crews along the line drawn
-    if (down.b === 2 && down.moved && down.g) { const g = V.groundAt(e.clientX, e.clientY); if (!g) return; const us = selectable(), n = us.length;
-      down.plan = us.map((u, i) => { const k = n > 1 ? i / (n - 1) : .5; return { u, x: down.g.x + (g.x - down.g.x) * k, z: down.g.z + (g.z - down.g.z) * k }; });
-      ghost = down.plan; } });
+    if (down.b === 1) { cam.alpha -= e.movementX * .005; cam.beta = clamp(cam.beta - e.movementY * .004, cam.lowerBetaLimit, cam.upperBetaLimit); return; }
+    if (down.b === 2 && down.moved) { panBy(e.movementX, e.movementY); canvas.style.cursor = 'grabbing'; return; }   // drag the map
+    if (down.b === 0 && down.moved) { const bx = $('lbox'); bx.hidden = false; Object.assign(bx.style, { left: Math.min(down.x, e.clientX) + 'px', top: Math.min(down.y, e.clientY) + 'px', width: Math.abs(dx) + 'px', height: Math.abs(dy) + 'px' }); } });
+  canvas.addEventListener('pointerleave', () => { mouse.in = false; });
   const up = e => { if (!active()) return;
     if (e.pointerType === 'touch') { const t = touches.get(e.pointerId); touches.delete(e.pointerId); pinch = null;
-      if (t && Math.hypot(t.x - t.x0, t.y - t.y0) < 10 && performance.now() - t.t < 400) tap(e.clientX, e.clientY); return; }
-    if (!down) return; const d = down; down = null; $('lbox').hidden = true; ghost = null;
-    if (d.b === 0) { if (d.moved) boxSelect(d.x, d.y, e.clientX, e.clientY, d.shift); else { const u = unitAt(e.clientX, e.clientY); if (u && !u.team) pick(u, d.shift); else if (!d.shift && !u) sel = []; } }
-    if (d.b === 2) { if (d.plan) { for (const p of d.plan) orderMove(p.u, p.x, p.z); return; } if (d.moved) return;
-      const u = unitAt(e.clientX, e.clientY); if (u && u.team) { attackWith(u); return; }
-      const b = houseAt(e.clientX, e.clientY); if (b) { raidWith(b); return; }
-      if (d.g) moveTo(d.g.x, d.g.z); } };
+      if (t && Math.hypot(t.x - t.x0, t.y - t.y0) < 10 && performance.now() - t.t < 400) command(e.clientX, e.clientY, false); return; }
+    if (!down) return; const d = down; down = null; $('lbox').hidden = true;
+    if (d.b === 0) { if (d.moved) boxSelect(d.x, d.y, e.clientX, e.clientY, d.shift); else command(e.clientX, e.clientY, d.shift); }
+    if (d.b === 2 && !d.moved) sel = [];   // right-click: let go of the selection
+    canvas.style.cursor = 'default'; };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('wheel', e => { if (!active()) return; e.preventDefault(); cam.radius = clamp(cam.radius * (1 + Math.sign(e.deltaY) * Math.min(.25, Math.abs(e.deltaY) * .0012)), cam.lowerRadiusLimit, cam.upperRadiusLimit); }, { passive: false });
   addEventListener('keydown', e => { if (!active() || e.target.tagName === 'INPUT') return; keys[e.code] = true; const k = e.code, us = selectable();
@@ -141,16 +163,43 @@ function bindInput() {
     if (k === 'Space') setPause(!paused); else if (k === 'KeyT') setSlow(!slow);
     else if (k === 'Escape') sel = [];
     else if (k === 'KeyA' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sel = W.units.filter(u => !u.team && fighting(u)); }
-    else if (/^Digit[1-9]$/.test(k)) { const u = W.units.filter(o => !o.team)[+k.slice(5) - 1]; if (u) pick(u, e.shiftKey); }
-    else if (k === 'KeyR') { const on = !us.every(u => u.stance === 'rush'); for (const u of us) setStance(u, on ? 'rush' : 'loose'); }
-    else if (k === 'KeyH') { const on = !us.every(u => u.stance === 'hold'); for (const u of us) { setStance(u, on ? 'hold' : 'loose'); if (on) orderHalt(u); } }
-    else if (k === 'KeyX' || k === 'Backspace') for (const u of us) orderHalt(u);
-    else if (k === 'KeyB') for (const u of us) orderBoats(u);
+    else if (/^Digit[1-9]$/.test(k)) { const u = W.units.filter(o => !o.team)[+k.slice(5) - 1]; if (u) { pick(u, e.shiftKey); ack([u], true); } }
+    else if (k === 'KeyR') { const on = !us.every(u => u.stance === 'rush'); for (const u of us) setStance(u, on ? 'rush' : 'loose'); ack(us); }
+    else if (k === 'KeyH') { const on = !us.every(u => u.stance === 'hold'); for (const u of us) { setStance(u, on ? 'hold' : 'loose'); if (on) orderHalt(u); } ack(us); }
+    else if (k === 'KeyX' || k === 'Backspace') { for (const u of us) orderHalt(u); ack(us); }
+    else if (k === 'KeyB') { for (const u of us) orderBoats(u); if (us.length) mark(COVE.x, COVE.z + 8, 'boats', us); ack(us); }
     else if (k === 'KeyF') { follow = !follow; if (follow) focus(us); }
     else if (k === 'KeyC') { const t = hover && hover.team ? hover : null;
-      for (const u of us) { const e2 = t || nearestFoe(u); if (e2) orderAttack(u, e2, true); } if (t) flash(t.ban); } });
+      for (const u of us) { const e2 = t || nearestFoe(u); if (e2) orderAttack(u, e2, true); } if (t) { flash(t.ban); mark(t.cx, t.cz, 'attack', us); } ack(us); } });
   addEventListener('keyup', e => { keys[e.code] = false; }); addEventListener('blur', () => { keys = {}; });
 }
+/* ---------- telling the player an order was taken ---------- */
+const CUR = (body, hx = 16, hy = 16) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32' fill='none' stroke-linecap='round' stroke-linejoin='round'>${body}</svg>`)}") ${hx} ${hy}, auto`;
+const CURSOR = {
+  select: 'pointer',
+  move: CUR(`<circle cx='16' cy='16' r='6' stroke='#000' stroke-width='4' opacity='.5'/><circle cx='16' cy='16' r='6' stroke='#9fe08a' stroke-width='2'/><path d='M16 3v6M16 23v6M3 16h6M23 16h6' stroke='#9fe08a' stroke-width='2.4'/>`),
+  attack: CUR(`<circle cx='16' cy='16' r='9' stroke='#000' stroke-width='4' opacity='.5'/><circle cx='16' cy='16' r='9' stroke='#ff6a50' stroke-width='2.2'/><path d='M16 2v9M16 21v9M2 16h9M21 16h9' stroke='#ff6a50' stroke-width='2.4'/><circle cx='16' cy='16' r='1.6' fill='#ff6a50'/>`),
+  raid: CUR(`<circle cx='16' cy='16' r='10' fill='#2a1c08' fill-opacity='.55' stroke='#f2d06a' stroke-width='2.2'/><path d='M16 10v12M13 13c0-1.4 1.3-2 3-2s3 .6 3 2-1.3 1.8-3 2-3 .8-3 2.2 1.3 2 3 2 3-.6 3-2' stroke='#f2d06a' stroke-width='2'/>`),
+  boats: CUR(`<path d='M16 5v19M10 11h12M6 18c1 5 5 8 10 8s9-3 10-8' stroke='#000' stroke-width='4' opacity='.5'/><path d='M16 5v19M10 11h12M6 18c1 5 5 8 10 8s9-3 10-8' stroke='#8fd0f0' stroke-width='2.4'/><circle cx='16' cy='5' r='2' stroke='#8fd0f0' stroke-width='2'/>`),
+  none: 'default' };
+const MARK_COL = { move: '#9fe08a', attack: '#ff6a50', raid: '#f2d06a', boats: '#8fd0f0' };
+let marks = [];
+/** A ring where the order points, and a line from each crew to it, fading over a second. */
+function mark(x, z, kind, us) { marks.push({ x, z, kind, t: performance.now(), us: [...us] }); if (marks.length > 8) marks.shift(); }
+let ackT = 0;
+/** "Aye!" over the crews that took the order, and a short call. */
+function ack(us, quiet = false) { if (!us.length) return;
+  for (const u of us) { const b = u.ban; if (!b) continue; b.classList.remove('ack'); void b.offsetWidth; b.classList.add('ack'); }
+  const now = performance.now(); if (quiet || now - ackT < 120) return; ackT = now; blip(us.length); }
+function blip(n) { const a = actxNow(); if (!a) return; const t = a.currentTime;
+  for (const [f, dt] of [[520, 0], [700, .07]]) { const o = a.createOscillator(), g = a.createGain(); o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0, t + dt); g.gain.linearRampToValueAtTime(.06, t + dt + .01); g.gain.exponentialRampToValueAtTime(.001, t + dt + .12); o.connect(g); g.connect(a.destination); o.start(t + dt); o.stop(t + dt + .15); } }
+function drawMarks() { const svgEl = $('lmarks'); if (!svgEl) return; const now = performance.now(); marks = marks.filter(m => now - m.t < 1100);
+  let html = ''; for (const m of marks) { const k = (now - m.t) / 1100, c = MARK_COL[m.kind], p = V.toScreen(m.x, hAt(m.x, m.z) + .2, m.z); if (!p) continue;
+    const r = 6 + 22 * Math.min(1, k * 2.5), op = 1 - k;
+    if (k < .7) for (const u of m.us) { if (!live(u)) continue; const q = V.toScreen(u.cx, hAt(u.cx, u.cz) + .5, u.cz); if (q) html += `<line x1="${q.x}" y1="${q.y}" x2="${p.x}" y2="${p.y}" stroke="${c}" stroke-width="1.5" stroke-dasharray="5 5" opacity="${(.7 - k) * 1.2}"/>`; }
+    html += `<ellipse cx="${p.x}" cy="${p.y}" rx="${r}" ry="${r * .45}" stroke="${c}" stroke-width="2.5" fill="none" opacity="${op}"/><ellipse cx="${p.x}" cy="${p.y}" rx="4" ry="2" fill="${c}" opacity="${op}"/>`; }
+  svgEl.innerHTML = html; }
 const active = () => !!root && root.childElementCount > 0 && document.body.classList.contains('on-land');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function boxSelect(x0, y0, x1, y1, add) { const [a, b] = [Math.min(x0, x1), Math.max(x0, x1)], [c, d] = [Math.min(y0, y1), Math.max(y0, y1)];
@@ -170,14 +219,17 @@ function panBy(dx, dy) { const k = cam.radius * .0022, fx = -Math.cos(cam.alpha)
   cam.target.x += (-rx * dx + fx * dy) * k; cam.target.z += (-rz * dx + fz * dy) * k; flyTo = null; follow = false; }
 function focus(us, snap = false) { if (!us.length) return; let x = 0, z = 0; for (const u of us) { x += u.cx; z += u.cz; } x /= us.length; z /= us.length;
   // the opening view: from behind the boats, looking across the dunes to the town
-  if (snap) { cam.target.set(x + 55, hAt(x + 55, z + 40), z + 40); cam.radius = 150; cam.beta = 1.08; cam.alpha = -Math.PI / 2 - .55; } else flyTo = { x, z }; }
+  if (snap) { cam.target.set(x + 45, hAt(x + 45, z + 22), z + 22); cam.radius = 140; cam.beta = .98; cam.alpha = -Math.PI / 2 - .3; } else flyTo = { x, z }; }
 function camera(dt) {
   const s = cam.radius * .9 * dt * (keys.ShiftLeft || keys.ShiftRight ? 2.2 : 1), a = cam.alpha, fx = -Math.cos(a), fz = -Math.sin(a), rx = -fz, rz = fx;
   let mx = 0, mz = 0;
   if (keys.KeyW || keys.ArrowUp) { mx += fx; mz += fz; } if (keys.KeyS || keys.ArrowDown) { mx -= fx; mz -= fz; }
   if (keys.KeyD || keys.ArrowRight) { mx -= rx; mz -= rz; } if (keys.KeyA || keys.ArrowLeft) { mx += rx; mz += rz; }
-  if (!(keys.ControlLeft || keys.ControlRight || keys.MetaLeft)) { cam.target.x += mx * s; cam.target.z += mz * s; }
   if (mx || mz) { flyTo = null; follow = false; }
+  // the screen edge scrolls, as in the old real-time games
+  if (mouse.in && !down && document.hasFocus()) { const E = 10, w = innerWidth, h = innerHeight;
+    if (mouse.x < E) { mx += rx; mz += rz; } if (mouse.x > w - E) { mx -= rx; mz -= rz; } if (mouse.y < E) { mx += fx; mz += fz; } if (mouse.y > h - E) { mx -= fx; mz -= fz; } }
+  if (!(keys.ControlLeft || keys.ControlRight || keys.MetaLeft)) { cam.target.x += mx * s; cam.target.z += mz * s; }
   if (keys.KeyQ) cam.alpha += dt * 1.2; if (keys.KeyE) cam.alpha -= dt * 1.2;
   if (follow) { const us = selectable(); if (us.length) { let x = 0, z = 0; for (const u of us) { x += u.cx; z += u.cz; } flyTo = { x: x / us.length, z: z / us.length }; } }
   if (flyTo) { const k = Math.min(1, dt * 3); cam.target.x += (flyTo.x - cam.target.x) * k; cam.target.z += (flyTo.z - cam.target.z) * k; if (!follow && Math.hypot(flyTo.x - cam.target.x, flyTo.z - cam.target.z) < .5) flyTo = null; }
@@ -193,7 +245,7 @@ export function frame(dt) {
   for (const u of W.units) if (!u.ban) addUnit(u);           // militia and soldiers arriving
   for (const p of W.piles) if (!p.ban) addBuildingBanner(p);  // plunder thrown down
   sel = sel.filter(u => fighting(u));
-  V.marks(sel, hover && live(hover) ? hover : null, ghost);
+  V.marks(sel, hover && live(hover) ? hover : null, ghost); drawMarks();
   // banners: crews and companies
   for (const u of W.units) { const b = u.ban; if (!b) continue;
     if (!live(u)) { b.style.display = 'none'; continue; }
