@@ -20,7 +20,8 @@ Gameplay first, with placeholder art ("greyboxing"); real art once a system has 
 - [x] Realistic rendering, first pass: WebGPU, FFT ocean (three cascades, wave-folding foam), PBR ships lit by the sky, sun shadows, translucent sails
 - [ ] Realistic rendering, next: a better-detailed sloop with real textures, spray and mist off breaking crests, underwater light and depth colour, volumetric clouds, time of day
 - [x] Raid ashore, first slice: five boats' crews of 12 land at dawn in a cove by a sleeping Spanish town. Sentries who see only ahead; break into the church, the governor's house, the customs house, warehouses and houses; carry the plunder to the boats; the bell, militia from their houses, soldiers from the fort on a timer; sail away when you choose
-- [ ] Raids, next: hostages and ransom, setting fires, the fort as its own raid (powder kegs at the gate, ladders), the ship's guns in support, raids launched from the campaign chart with the gold and losses carried over
+- [x] Raids: the sloop offshore in support: sail her about the bay, bombard any building, company or spot ashore with round shot (480 m, skipping on) or grape (170 m); walls stove in make for quicker plundering; her shot falls on friend and foe alike
+- [ ] Raids, next: hostages and ransom, setting fires, the fort as its own raid (powder kegs at the gate, ladders), a shore battery that fights the sloop, raids launched from the campaign chart with the gold and losses carried over
 - [ ] Real buoyancy (heave, pitch and roll from forces, with inertia); waves that slow, surge and yaw the ship
 - [ ] Close-action camera, faster approach; crises (fire, dismasting, tiller shot away); crew orders and musketry
 - [ ] 3v3, then formations (line ahead, close on the flagship) and signals

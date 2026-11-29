@@ -6,7 +6,7 @@
 import { audio, actx } from '../game/fx';
 const actxNow = () => actx;
 import { hAt, BOUNDS, BUILDINGS, COVE, dryZ } from './terrain';
-import { W, live, fighting, orderMove, orderAttack, orderHalt, orderRaid, orderBoats, setStance, sailAway, atBoats, DAWN } from './sim';
+import { W, live, fighting, orderMove, orderAttack, orderHalt, orderRaid, orderBoats, setStance, sailAway, atBoats, DAWN, SHIP, orderSail, orderBombard, ceaseFire, setShot, targetPoint } from './sim';
 import { V } from './view';
 
 const $ = id => document.getElementById(id);
@@ -20,13 +20,13 @@ const ICON = {
   coin: '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v8M9.5 10c0-1 1-1.6 2.5-1.6s2.5.6 2.5 1.6-1 1.4-2.5 1.6-2.5.6-2.5 1.7 1 1.6 2.5 1.6 2.5-.6 2.5-1.6"/>',
   church: '<path d="M12 2v5M10 4h4"/><path d="M5 21V11l7-4 7 4v10z"/><path d="M10 21v-5h4v5"/>', house: '<path d="M4 11l8-6 8 6"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/>',
   crate: '<rect x="4" y="7" width="16" height="13"/><path d="M4 7l3-3h10l3 3M4 7l16 13M20 7 4 20"/>', chest: '<rect x="4" y="9" width="16" height="10" rx="1"/><path d="M4 12h16M4 9c0-3 3-4 8-4s8 1 8 4"/><path d="M11 12v3h2v-3"/>',
-  crown: '<path d="M4 18h16l1-10-5 4-4-7-4 7-5-4z"/>', boat: '<path d="M3 14h18l-3 5H6z"/><path d="M12 14V4l6 7h-6"/>', bell: '<path d="M6 17c0-6 1.5-11 6-11s6 5 6 11z"/><path d="M4 17h16"/><circle cx="12" cy="19.5" r="1.4"/>' };
+  crown: '<path d="M4 18h16l1-10-5 4-4-7-4 7-5-4z"/>', boat: '<path d="M3 14h18l-3 5H6z"/><path d="M12 14V4l6 7h-6"/>', ship: '<path d="M2 15h20l-3 5H5z"/><path d="M11 15V2M11 3l7 9h-7M11 5L5 12h6"/>', grape: '<circle cx="9" cy="10" r="2.3"/><circle cx="15" cy="10" r="2.3"/><circle cx="12" cy="14.5" r="2.3"/><circle cx="9" cy="19" r="2.3"/><circle cx="15" cy="19" r="2.3"/>', round: '<circle cx="12" cy="12" r="7"/>', bell: '<path d="M6 17c0-6 1.5-11 6-11s6 5 6 11z"/><path d="M4 17h16"/><circle cx="12" cy="19.5" r="1.4"/>' };
 const svg = (k, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 const KIND_ICON = { church: 'church', governor: 'crown', customs: 'chest', warehouse: 'crate', house: 'house', pile: 'chest' };
 const fmt = n => Math.round(n).toLocaleString('en');
 const mmss = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
-let root, sel = [], hover = null, hoverB = null, ghost = null, paused = false, slow = false, ended = false, logT = 0, sailWarn = 0;
+let root, sel = [], shipSel = false, hover = null, hoverB = null, ghost = null, paused = false, slow = false, ended = false, logT = 0, sailWarn = 0;
 export const ui = { paused: () => paused, speed: () => (slow ? .5 : 1) };
 let onExit = () => {}, onAgain = () => {};
 const cam = new Proxy({}, { get: (_, k) => V.cam[k], set: (_, k, v) => { V.cam[k] = v; return true; } });
@@ -50,6 +50,7 @@ export function mount(hooks) {
     <div id="lhelp"><b>Dawn.</b> The town is asleep. Break into the houses and carry the plunder back to the boats before the soldiers come from the fort.<br>
       <b>Left-click</b> a crew to select it, then <b>left-click</b>: anywhere on the land to go there · a building (it lights up gold) to break in · an enemy to attack · the boats to run for them<br>
       Drag a box to select several · double-click a crew for all in view · <kbd>1</kbd>–<kbd>5</kbd> crews · <kbd>Ctrl</kbd><kbd>A</kbd> all · <b>right-click</b> to let go<br>
+      <b>Your sloop</b> (<kbd>6</kbd> or click her): click the sea to sail, the land to bombard · <kbd>G</kbd> round or grape · <kbd>H</kbd> cease fire<br>
       <kbd>R</kbd> rush (sprint, no firing) · <kbd>H</kbd> hold and shoot · <kbd>B</kbd> back to the boats · <kbd>X</kbd> halt · <kbd>Space</kbd> pause · <kbd>T</kbd> slow<br>
       Sentries see what is in front of them: creep up from behind or through cover, then rush them. A shot wakes the town.<br>
       <b>Right-drag</b> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the screen edge to scroll · <kbd>Q</kbd><kbd>E</kbd> turn · wheel zoom · <kbd>F</kbd> follow</div>
@@ -60,8 +61,12 @@ export function mount(hooks) {
   setTimeout(() => { if ($('lhelp') && !$('lhelp').hidden) { $('lhelp').hidden = true; $('lhelpb').setAttribute('aria-pressed', false); } }, 30000);
   const cards = $('lcards'), banners = $('lbanners');
   for (const b of BUILDINGS) if (b.loot) addBuildingBanner(b);
+  { const c = document.createElement('button'); c.type = 'button'; c.className = 'lcard lship'; c.id = 'lshipcard';
+    c.innerHTML = `<kbd>6</kbd>${svg('ship', 'ty')}<b>Your sloop</b><em id="lshipst"></em><span class="lt lammo" title="Shot: G to change"></span><span class="sides"><i><s id="lsp"></s></i><i><s id="lss"></s></i></span><span class="ackt">Aye aye!</span>`;
+    c.title = 'Your sloop: four 6-pounders a side. Select her, then click the sea to sail or the land to bombard. Round shot to 480 m, grape to 170 m (G). Her shot falls on friend and foe alike.';
+    c.addEventListener('click', e => { if (e.target.closest('.lammo')) { toggleShot(); return; } pickShip(); }); $('lcards').append(c); }
   W.units.forEach(addUnit);
-  sel = []; hover = null; hoverB = null; ghost = null; ended = false; sailWarn = 0; setPause(false); setSlow(false);
+  sel = []; shipSel = false; hover = null; hoverB = null; ghost = null; ended = false; sailWarn = 0; setPause(false); setSlow(false);
   focus(W.units.filter(u => !u.team), true);
 }
 export function unmount() { if (root) root.innerHTML = ''; }
@@ -90,7 +95,10 @@ function trySail() { if (W.result) return; const ours = W.units.filter(u => u.te
   sailAway(); }
 
 /* ---------- selection and orders ---------- */
-function pick(u, add) { if (!live(u) || u.team) return; if (add) sel = sel.includes(u) ? sel.filter(o => o !== u) : [...sel, u]; else sel = [u]; }
+function pickShip() { sel = []; shipSel = true; shipAck(true); }
+function toggleShot() { setShot(W.ship.ammo === 'round' ? 'grape' : 'round'); shipAck(); }
+function shipAck(quiet = false) { const c = $('lshipcard'); if (c) { c.classList.remove('ack'); void c.offsetWidth; c.classList.add('ack'); } if (!quiet) blip(1); }
+function pick(u, add) { if (!live(u) || u.team) return; shipSel = false; if (add) sel = sel.includes(u) ? sel.filter(o => o !== u) : [...sel, u]; else sel = [u]; }
 const selectable = () => sel.filter(u => fighting(u));
 function attackWith(t) { const us = selectable(); if (!us.length || !live(t)) return; for (const u of us) orderAttack(u, t, u.stance === 'rush' || (u.type === 'crew' && u.stance !== 'hold')); flash(t.ban); }
 function raidWith(b) { const us = selectable(); if (!us.length || b.taken) return; for (const u of us) orderRaid(u, b); flash(b.ban); }
@@ -113,6 +121,13 @@ function houseAt(px, py) { const b = V.buildingAt(px, py) || labelAt(px, py); re
 let mouse = { x: -1, y: -1, in: false }, lastClick = { t: 0, u: null };
 /** What a left-click here would do with the crews selected: select, move, attack, raid, boats, or nothing. */
 function intent(px, py) {
+  if (V.shipAt(px, py) && !unitAt(px, py)) return { kind: 'ship' };
+  if (shipSel) { const u = unitAt(px, py); if (u && !u.team) return { kind: 'select', u };
+    if (u && u.team && live(u)) return { kind: inReach(u.cx, u.cz) ? 'bombard' : 'far', u, t: u };
+    const b = V.buildingAt(px, py); if (b) return { kind: inReach(b.x, b.z) ? 'bombard' : 'far', b, t: b };
+    const g = V.groundAt(px, py); if (!g) return { kind: 'none' };
+    if (hAt(g.x, g.z) < -1.5) return { kind: 'sail', g };
+    return { kind: inReach(g.x, g.z) ? 'bombard' : 'far', t: { x: g.x, z: g.z } }; }
   const u = unitAt(px, py);
   if (u && !u.team) return { kind: 'select', u };
   if (!selectable().length) return { kind: u ? 'none' : 'none' };
@@ -124,8 +139,14 @@ function intent(px, py) {
   if (Math.hypot(g.x - COVE.x, g.z - COVE.z) < 25) return { kind: 'boats', g };
   return { kind: 'move', g };
 }
+const inReach = (x, z) => Math.hypot(x - W.ship.x, z - W.ship.z) <= SHIP.range[W.ship.ammo];
 function command(px, py, shift) {
   const it = intent(px, py), us = selectable();
+  if (it.kind === 'ship') { pickShip(); return; }
+  if (shipSel && it.kind !== 'select') {
+    if (it.kind === 'sail') { orderSail(it.g.x, it.g.z); mark(W.ship.goal.x, W.ship.goal.z, 'sail', []); shipAck(); }
+    else if (it.kind === 'bombard' || it.kind === 'far') { orderBombard(it.t); const p = targetPoint(it.t); mark(p.x, p.z, 'attack', []); if (it.t.ban) flash(it.t.ban); shipAck(); }
+    return; }
   if (it.kind === 'select') { const now = performance.now();
     if (now - lastClick.t < 320 && lastClick.u === it.u) sel = W.units.filter(o => !o.team && fighting(o) && V.toScreen(o.cx, hAt(o.cx, o.cz), o.cz)); // double-click: every crew in view
     else pick(it.u, shift); lastClick = { t: now, u: it.u }; return; }
@@ -157,7 +178,7 @@ function bindInput() {
       if (t && Math.hypot(t.x - t.x0, t.y - t.y0) < 10 && performance.now() - t.t < 400) command(e.clientX, e.clientY, false); return; }
     if (!down) return; const d = down; down = null; $('lbox').hidden = true;
     if (d.b === 0) { if (d.moved) boxSelect(d.x, d.y, e.clientX, e.clientY, d.shift); else command(e.clientX, e.clientY, d.shift); }
-    if (d.b === 2 && !d.moved) sel = [];   // right-click: let go of the selection
+    if (d.b === 2 && !d.moved) { sel = []; shipSel = false; }   // right-click: let go of the selection
     canvas.style.cursor = 'default'; };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('wheel', e => { if (!active()) return; e.preventDefault(); cam.radius = clamp(cam.radius * (1 + Math.sign(e.deltaY) * Math.min(.25, Math.abs(e.deltaY) * .0012)), cam.lowerRadiusLimit, cam.upperRadiusLimit); }, { passive: false });
@@ -165,9 +186,12 @@ function bindInput() {
     if (['Space', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k)) e.preventDefault();
     if (e.repeat) return;
     if (k === 'Space') setPause(!paused); else if (k === 'KeyT') setSlow(!slow);
-    else if (k === 'Escape') sel = [];
-    else if (k === 'KeyA' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sel = W.units.filter(u => !u.team && fighting(u)); }
-    else if (/^Digit[1-9]$/.test(k)) { const u = W.units.filter(o => !o.team)[+k.slice(5) - 1]; if (u) { pick(u, e.shiftKey); ack([u], true); } }
+    else if (k === 'Escape') { sel = []; shipSel = false; }
+    else if (k === 'Digit6') pickShip();
+    else if (k === 'KeyG') toggleShot();
+    else if (shipSel && (k === 'KeyH' || k === 'KeyX')) { ceaseFire(); W.ship.goal = null; shipAck(); }
+    else if (k === 'KeyA' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); shipSel = false; sel = W.units.filter(u => !u.team && fighting(u)); }
+    else if (/^Digit[1-5]$/.test(k)) { const u = W.units.filter(o => !o.team)[+k.slice(5) - 1]; if (u) { pick(u, e.shiftKey); ack([u], true); } }
     else if (k === 'KeyR') { const on = !us.every(u => u.stance === 'rush'); for (const u of us) setStance(u, on ? 'rush' : 'loose'); ack(us); }
     else if (k === 'KeyH') { const on = !us.every(u => u.stance === 'hold'); for (const u of us) { setStance(u, on ? 'hold' : 'loose'); if (on) orderHalt(u); } ack(us); }
     else if (k === 'KeyX' || k === 'Backspace') { for (const u of us) orderHalt(u); ack(us); }
@@ -185,8 +209,12 @@ const CURSOR = {
   attack: CUR(`<circle cx='16' cy='16' r='9' stroke='#000' stroke-width='4' opacity='.5'/><circle cx='16' cy='16' r='9' stroke='#ff6a50' stroke-width='2.2'/><path d='M16 2v9M16 21v9M2 16h9M21 16h9' stroke='#ff6a50' stroke-width='2.4'/><circle cx='16' cy='16' r='1.6' fill='#ff6a50'/>`),
   raid: CUR(`<circle cx='16' cy='16' r='10' fill='#2a1c08' fill-opacity='.55' stroke='#f2d06a' stroke-width='2.2'/><path d='M16 10v12M13 13c0-1.4 1.3-2 3-2s3 .6 3 2-1.3 1.8-3 2-3 .8-3 2.2 1.3 2 3 2 3-.6 3-2' stroke='#f2d06a' stroke-width='2'/>`),
   boats: CUR(`<path d='M16 5v19M10 11h12M6 18c1 5 5 8 10 8s9-3 10-8' stroke='#000' stroke-width='4' opacity='.5'/><path d='M16 5v19M10 11h12M6 18c1 5 5 8 10 8s9-3 10-8' stroke='#8fd0f0' stroke-width='2.4'/><circle cx='16' cy='5' r='2' stroke='#8fd0f0' stroke-width='2'/>`),
+  ship: 'pointer',
+  sail: CUR(`<path d='M16 4v16M10 9h12M7 16c1.5 6 5 9 9 9s7.5-3 9-9' stroke='#000' stroke-width='4' opacity='.5'/><path d='M16 4v16M10 9h12M7 16c1.5 6 5 9 9 9s7.5-3 9-9' stroke='#8fd0f0' stroke-width='2.4'/><path d='M4 27c3-2 5-2 8 0s5 2 8 0 5-2 8 0' stroke='#8fd0f0' stroke-width='1.6'/>`),
+  bombard: CUR(`<circle cx='16' cy='16' r='11' stroke='#000' stroke-width='4' opacity='.5'/><circle cx='16' cy='16' r='11' stroke='#ff8a3c' stroke-width='2'/><circle cx='16' cy='16' r='5' fill='#2a1408' stroke='#ff8a3c' stroke-width='2'/><path d='M16 1v6M16 25v6M1 16h6M25 16h6' stroke='#ff8a3c' stroke-width='2.4'/>`),
+  far: CUR(`<circle cx='16' cy='16' r='11' stroke='#000' stroke-width='4' opacity='.4'/><circle cx='16' cy='16' r='11' stroke='#c9b9a0' stroke-width='2' stroke-dasharray='3 3'/><circle cx='16' cy='16' r='4' stroke='#c9b9a0' stroke-width='2'/>`),
   none: 'default' };
-const MARK_COL = { move: '#9fe08a', attack: '#ff6a50', raid: '#f2d06a', boats: '#8fd0f0' };
+const MARK_COL = { move: '#9fe08a', attack: '#ff6a50', raid: '#f2d06a', boats: '#8fd0f0', sail: '#8fd0f0' };
 let marks = [];
 /** A ring where the order points, and a line from each crew to it, fading over a second. */
 function mark(x, z, kind, us) { marks.push({ x, z, kind, t: performance.now(), us: [...us] }); if (marks.length > 8) marks.shift(); }
@@ -203,12 +231,19 @@ function drawMarks() { const svgEl = $('lmarks'); if (!svgEl) return; const now 
     const r = 6 + 22 * Math.min(1, k * 2.5), op = 1 - k;
     if (k < .7) for (const u of m.us) { if (!live(u)) continue; const q = V.toScreen(u.cx, hAt(u.cx, u.cz) + .5, u.cz); if (q) html += `<line x1="${q.x}" y1="${q.y}" x2="${p.x}" y2="${p.y}" stroke="${c}" stroke-width="1.5" stroke-dasharray="5 5" opacity="${(.7 - k) * 1.2}"/>`; }
     html += `<ellipse cx="${p.x}" cy="${p.y}" rx="${r}" ry="${r * .45}" stroke="${c}" stroke-width="2.5" fill="none" opacity="${op}"/><ellipse cx="${p.x}" cy="${p.y}" rx="4" ry="2" fill="${c}" opacity="${op}"/>`; }
+  // the sloop: her reach on the ground while she is selected, and what she is firing at
+  const S = W.ship;
+  if (S && shipSel) { const R = SHIP.range[S.ammo], pts = []; for (let i = 0; i <= 48; i++) { const a = i / 48 * 6.2832, x = S.x + Math.cos(a) * R, z = S.z + Math.sin(a) * R, q = V.toScreen(x, Math.max(0, hAt(x, z)) + .3, z); if (q) pts.push(q.x.toFixed(0) + ',' + q.y.toFixed(0)); else pts.push(''); }
+    html += `<polyline points="${pts.filter(Boolean).join(' ')}" fill="none" stroke="${S.ammo === 'grape' ? '#ffb86b' : '#ff8a3c'}" stroke-width="1.5" stroke-dasharray="8 6" opacity=".7"/>`; }
+  const tp = S && targetPoint(S.target); if (tp) { const q = V.toScreen(tp.x, Math.max(0, hAt(tp.x, tp.z)) + .5, tp.z), o = V.toScreen(S.x, 3, S.z);
+    if (q) { html += `<circle cx="${q.x}" cy="${q.y}" r="11" stroke="#ff8a3c" stroke-width="2" fill="none" opacity=".85"/><path d="M${q.x - 16} ${q.y}h8M${q.x + 8} ${q.y}h8M${q.x} ${q.y - 16}v8M${q.x} ${q.y + 8}v8" stroke="#ff8a3c" stroke-width="2" opacity=".85"/>`;
+      if (shipSel && o) html += `<line x1="${o.x}" y1="${o.y}" x2="${q.x}" y2="${q.y}" stroke="#ff8a3c" stroke-width="1" stroke-dasharray="3 6" opacity=".55"/>`; } }
   svgEl.innerHTML = html; }
 const active = () => !!root && root.childElementCount > 0 && document.body.classList.contains('on-land');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function boxSelect(x0, y0, x1, y1, add) { const [a, b] = [Math.min(x0, x1), Math.max(x0, x1)], [c, d] = [Math.min(y0, y1), Math.max(y0, y1)];
   const got = W.units.filter(u => !u.team && fighting(u) && u.men.some(m => { if (!m.alive || m.aboard) return false; const s = V.toScreen(m.x, hAt(m.x, m.z) + 1, m.z); return s && s.x >= a && s.x <= b && s.y >= c && s.y <= d; }));
-  sel = add ? [...new Set([...sel, ...got])] : got; }
+  if (got.length) shipSel = false; sel = add ? [...new Set([...sel, ...got])] : got; }
 function tap(x, y) { const u = unitAt(x, y);
   if (u && !u.team) { pick(u, false); return; } if (u && u.team) { attackWith(u); return; }
   const b = houseAt(x, y); if (b && sel.length) { raidWith(b); return; }
@@ -223,7 +258,7 @@ function panBy(dx, dy) { const k = cam.radius * .0022, fx = -Math.cos(cam.alpha)
   cam.target.x += (-rx * dx + fx * dy) * k; cam.target.z += (-rz * dx + fz * dy) * k; flyTo = null; follow = false; }
 function focus(us, snap = false) { if (!us.length) return; let x = 0, z = 0; for (const u of us) { x += u.cx; z += u.cz; } x /= us.length; z /= us.length;
   // the opening view: from behind the boats, looking across the dunes to the town
-  if (snap) { cam.target.set(x + 45, hAt(x + 45, z + 22), z + 22); cam.radius = 140; cam.beta = .98; cam.alpha = -Math.PI / 2 - .3; } else flyTo = { x, z }; }
+  if (snap) { cam.target.set(x + 55, hAt(x + 55, z + 8), z + 8); cam.radius = 165; cam.beta = .95; cam.alpha = -Math.PI / 2 - .55; } /* the crews, the town beyond, the sloop off the beach */ else flyTo = { x, z }; }
 function camera(dt) {
   const s = cam.radius * .9 * dt * (keys.ShiftLeft || keys.ShiftRight ? 2.2 : 1), a = cam.alpha, fx = -Math.cos(a), fz = -Math.sin(a), rx = -fz, rz = fx;
   let mx = 0, mz = 0;
@@ -276,6 +311,10 @@ export function frame(dt) {
     const st = !live(u) ? '' : u.state === 'rout' ? svg('rout') : u.melee.size ? svg('melee') : u.state === 'waver' ? svg('waver') : u.task && u.task.at ? svg(KIND_ICON[u.task.b.kind]) : u.stance === 'rush' ? svg('run') : u.stance === 'hold' ? svg('hold') : u.fireTgt && W.alarm ? svg('fire') : '';
     const sp = c.querySelector('.st'); if (sp.dataset.v !== st) { sp.innerHTML = st; sp.dataset.v = st; }
     c.title = c.dataset.tip + (STATE_WORD[u.state] ? ' · ' + STATE_WORD[u.state] : '') + ` · spirit ${Math.round(mor * 100)}%` + (u.fatigue > .6 ? ' · tired' : '') + (u.loot ? ` · carrying ${fmt(u.loot)}` : ''); }
+  { const S = W.ship, c = $('lshipcard'); if (S && c) { c.classList.toggle('sel', shipSel);
+      $('lsp').style.width = S.load[0] * 100 + '%'; $('lss').style.width = S.load[1] * 100 + '%'; $('lsp').classList.toggle('full', S.load[0] >= 1); $('lss').classList.toggle('full', S.load[1] >= 1);
+      const am = c.querySelector('.lammo'); if (am.dataset.v !== S.ammo) { am.dataset.v = S.ammo; am.innerHTML = svg(S.ammo) + (S.ammo === 'grape' ? 'Grape' : 'Round'); }
+      $('lshipst').textContent = S.why === 'shoal' ? 'too shallow to close' : S.target ? 'firing' : S.goal ? 'under way' : 'at anchor'; } }
   // the town, the plunder, the men
   const tw = $('ltown');
   if (!W.alarm) tw.innerHTML = `<span class="quiet">The town sleeps</span> · full light in ${mmss(DAWN - W.t)}`;
@@ -297,6 +336,9 @@ export function frame(dt) {
     else if (e.kind === 'rout') say(ours ? `${nm} break and run for the boats!` : `${nm} break and run!`, ours);
     else if (e.kind === 'rally') say(ours ? `${nm} rally.` : `${nm} rally.`, !ours);
     else if (e.kind === 'charge' && ours) say(`${nm} fall on ${e.v.name}!`);
+    else if (e.kind === 'impact' && e.wall && e.wall.ban && !e.wall.hitSaid) { e.wall.hitSaid = true; say(`Our shot crashes into ${e.wall.name === 'Casa' ? 'a house' : e.wall.name}: the walls are stove in.`); }
+    else if (e.kind === 'impact' && e.killed && e.killed.length) { const ours = e.killed.filter(m => m.unit.team === 0).length, theirs = e.killed.length - ours;
+      if (ours) say(`Our own shot falls among ${e.killed.find(m => m.unit.team === 0).unit.name}! ${ours} down.`, true); else if (theirs > 1 && W.t - logT > 3) { logT = W.t; say(`The sloop's ${e.grape ? 'grape' : 'shot'} cuts down ${theirs} of them.`); } }
     else if (e.kind === 'end') showEnd(e.result); }
 }
 function showEnd(R) { if (ended) return; ended = true;

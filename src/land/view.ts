@@ -7,7 +7,7 @@ import { B, V3, C3, engine, useGPU } from '../game/core';
 import { actx, noise, soundOn } from '../game/fx';
 import { OceanGPU } from '../render/oceanGPU';
 import { hAt, shore, COVER, vn, smooth, BUILDINGS, PLAZA, QUAY, ROAD, COVE, TOWN } from './terrain';
-import { W, live } from './sim';
+import { W, live, SHIP } from './sim';
 
 export const V: any = {};
 export function initView() { if (!V.scene) Object.assign(V, create()); return V; }
@@ -231,10 +231,54 @@ function create() {
       o.frequency.value = f; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol * a * .3, at + .005); g.gain.exponentialRampToValueAtTime(.0005, at + dec);
       o.connect(g); g.connect(actx.destination); o.start(at); o.stop(at + dec + .1); } }
 
+  /* ---------- the sloop ---------- */
+  const shipNode = new B.TransformNode('lship', scene), shipParts = [];
+  const LOOKS = { hull_side: [.3, .19, .11], wale: [.56, .4, .14], hull_inner: [.3, .2, .13], hull_black: [.07, .06, .05], hull_bottom: [.86, .84, .78],
+    deck: [.78, .7, .6], wood: [.72, .62, .5], spar: [.62, .48, .32], iron: [.08, .08, .09], dark: [.03, .025, .02] };
+  const shipMats = {}; for (const [k, c] of Object.entries(LOOKS)) { const m = new B.StandardMaterial('lsm_' + k, scene); m.diffuseColor = new C3(...c); m.specularColor = new C3(.06, .06, .06); m.backFaceCulling = false; shipMats[k] = m; }
+  const canvas = new B.StandardMaterial('lsail', scene); canvas.diffuseColor = new C3(.93, .89, .8); canvas.backFaceCulling = false; canvas.specularColor = new C3(0, 0, 0); canvas.emissiveColor = new C3(.08, .07, .05);
+  const quad = (name, pts) => { const pos = pts.flat(), idx = pts.length === 3 ? [0, 1, 2] : [0, 1, 2, 0, 2, 3]; const vd = new B.VertexData(); vd.positions = pos; vd.indices = idx; const n = []; B.VertexData.ComputeNormals(pos, idx, n); vd.normals = n;
+    const m = new B.Mesh(name, scene); vd.applyToMesh(m); m.material = canvas; m.parent = shipNode; m.isPickable = false; return m; };
+  B.LoadAssetContainerAsync(window.SLOOP_URL || './models/sloop.glb', scene, { pluginExtension: '.glb' }).then(c => {
+    c.addAllToScene(); const root = c.meshes[0]; root.parent = shipNode;
+    // measure her parts in her own frame: stand her at the origin for a moment
+    const keepP = shipNode.position.clone(), keepR = shipNode.rotation.clone(); shipNode.position.setAll(0); shipNode.rotation.setAll(0); shipNode.computeWorldMatrix(true);
+    const box = {}; for (const m of c.meshes) m.computeWorldMatrix(true); for (const m of c.meshes) { if (!m.getTotalVertices()) continue; m.isPickable = false; m.material = shipMats[m.material?.name] || shipMats.wood; sg.addShadowCaster(m, false); shipParts.push(m);
+      const nm = (/_primitive\d+$/.test(m.name) && m.parent ? m.parent.name : m.name); m.computeWorldMatrix(true); const bb = m.getBoundingInfo().boundingBox;
+      const mn = box[nm]?.mn || new V3(1e9, 1e9, 1e9), mx = box[nm]?.mx || new V3(-1e9, -1e9, -1e9); box[nm] = { mn: V3.Minimize(mn, bb.minimumWorld), mx: V3.Maximize(mx, bb.maximumWorld) }; }
+    // sails set: the gaff mainsail between boom and gaff, a jib to the bowsprit, the square topsail under its yard
+    const bm = box.boom, gf = box.gaff, bs = box.bowsprit, ms = box.mast, ty = box.topsail_yard;
+    if (bm && gf && ms) quad('lmain', [[0, bm.mx.y, bm.mx.z], [0, bm.mx.y, bm.mn.z + .3], [0, gf.mx.y - .2, gf.mn.z + .3], [0, gf.mn.y + .2, gf.mx.z]]);
+    if (bs && ms) quad('ljib', [[0, bs.mx.y, bs.mx.z - .3], [0, ms.mx.y * .78, ms.mx.z + .1], [0, (bs.mx.y + 1.2), (ms.mx.z + bs.mx.z) / 2 + 2]]);
+    if (ty) quad('ltop', [[ty.mn.x + .2, ty.mn.y - .1, ty.mx.z], [ty.mx.x - .2, ty.mn.y - .1, ty.mx.z], [ty.mx.x * 1.15, ty.mn.y - 3.4, ty.mx.z + .2], [ty.mn.x * 1.15, ty.mn.y - 3.4, ty.mx.z + .2]]);
+    const flag = B.MeshBuilder.CreatePlane('lshipflag', { width: 1.3, height: .9 }, scene); flag.material = flagMats[0]; flag.parent = shipNode; flag.position.set(0, (ms ? ms.mx.y : 16) + .5, (ms ? ms.mx.z : 3.6) - .7); flag.rotation.y = Math.PI / 2;
+    shipNode.position.copyFrom(keepP); shipNode.rotation.copyFrom(keepR);
+  }).catch(e => console.warn('Sloop model not loaded for the raid:', e));
+  // round shot and grape in flight
+  const ball = B.MeshBuilder.CreateSphere('lball', { diameter: .3, segments: 4 }, scene); const blm = new B.StandardMaterial('lballM', scene); blm.diffuseColor = new C3(.05, .05, .05); blm.emissiveColor = new C3(.05, .04, .03); ball.material = blm;
+  const BB = new Float32Array(400 * 16); ball.thinInstanceSetBuffer('matrix', BB, 16, false); ball.thinInstanceCount = 0; ball.alwaysSelectAsActiveMesh = true; ball.isPickable = false;
+  // earth and plaster thrown up where shot lands; white water where it falls short
+  const dust = (() => { const ps = new B.ParticleSystem('ldust', 3000, scene); ps.particleTexture = smokeTex;
+    Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 7, spriteCellChangeSpeed: 0, spriteRandomStartCell: true,
+      updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD, minLifeTime: 1.5, maxLifeTime: 3.5, minSize: .8, maxSize: 2, emitRate: 0, minEmitPower: 1, maxEmitPower: 1, gravity: new V3(0, -3, 0) });
+    ps.addSizeGradient(0, .8); ps.addSizeGradient(1, 4); ps.addColorGradient(0, new B.Color4(.62, .52, .38, .85)); ps.addColorGradient(1, new B.Color4(.7, .62, .5, 0));
+    ps.emitter = V3.Zero(); const q = []; ps.q = q;
+    ps.startPositionFunction = (wm, pos, p) => { const e = q.shift() || { x: 0, y: -50, z: 0 }; pos.set(e.x + rnd(.6), e.y, e.z + rnd(.6)); p._e = e; };
+    ps.startDirectionFunction = (wm, dir, p) => { const e = p._e || {}; dir.set(rnd(2.5), 3 + Math.random() * (e.water ? 9 : 5), rnd(2.5)); };
+    ps.colorDead = new B.Color4(.7, .65, .55, 0); ps.start(); return ps; })();
+  const spray = (() => { const ps = dust.clone('lspray'); ps.q = []; ps.particleTexture = smokeTex; ps.removeColorGradient(0); ps.removeColorGradient(1);
+    ps.addColorGradient(0, new B.Color4(.95, .97, 1, .9)); ps.addColorGradient(1, new B.Color4(.9, .95, 1, 0));
+    const q = ps.q; ps.startPositionFunction = (wm, pos, p) => { const e = q.shift() || { x: 0, y: -50, z: 0 }; pos.set(e.x + rnd(.5), e.y, e.z + rnd(.5)); }; ps.startDirectionFunction = (wm, dir) => dir.set(rnd(1.2), 5 + Math.random() * 7, rnd(1.2)); ps.start(); return ps; })();
+  function puff(ps, x, y, z, n, extra = {}) { for (let i = 0; i < n; i++) ps.q.push({ x, y, z, ...extra }); ps.manualEmitCount = Math.max(0, ps.manualEmitCount) + n; }
+  function boom(x, z, k, far = 1) { if (!actx || !soundOn || !noise) return; const d = ear(x, z), at = actx.currentTime + d / 343 + k, vol = .9 * far * Math.min(1, 160 / (d + 80));
+    const src = actx.createBufferSource(); src.buffer = noise; const f = actx.createBiquadFilter(), g = actx.createGain();
+    f.type = 'lowpass'; f.frequency.value = 420; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + .02); g.gain.exponentialRampToValueAtTime(.001, at + 1.6);
+    src.connect(f); f.connect(g); g.connect(actx.destination); src.start(at, Math.random()); src.stop(at + 1.8); }
+
   /* ---------- shadows ---------- */
   const sg = new B.CascadedShadowGenerator(1024, sun);
   Object.assign(sg, { numCascades: 3, lambda: .8, shadowMaxZ: 450, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .006, normalBias: .03, darkness: .3 });
-  for (const m of [MEN.coat, MEN.kit, FOLK.coat, FOLK.kit, palm, bush, boat, town]) sg.addShadowCaster(m, false);
+  for (const m of [MEN.coat, MEN.kit, FOLK.coat, FOLK.kit, palm, bush, boat, town, ball]) sg.addShadowCaster(m, false);
 
   /* ---------- per raid ---------- */
   let flags = [], chests = new Map();
@@ -284,6 +328,18 @@ function create() {
       if (e.kind === 'alarm') bellT = 0;
     }
     if (bellT >= 0) { if (bellT === 0 || Math.floor((bellT + dt) / 1.7) > Math.floor(bellT / 1.7)) bell(0); bellT += dt; if (bellT > 40) bellT = -1; }
+    // the sloop rides the swell; her shot flies in long arcs
+    const S = W.ship; if (S) { shipNode.position.set(S.x, Math.sin(t * .7) * .25 - .1, S.z); shipNode.rotation.set(Math.sin(t * .6 + 1) * .015, S.hdg, Math.sin(t * .5) * .04);
+      let n = 0; for (const b of S.balls) { if (b.t < 0 || n >= 400) continue; const k = b.t / b.tf, x = b.x0 + (b.x1 - b.x0) * k, z = b.z0 + (b.z1 - b.z0) * k;
+        const y = (1.6 + (hAt(b.x1, b.z1) - 1.6) * k) + b.L * .05 * 4 * k * (1 - k) * (b.grape ? .6 : 1); B.Matrix.TranslationToRef(x, Math.max(y, 0), z, _m); _m.copyToArray(BB, n++ * 16); }
+      ball.thinInstanceCount = n; ball.thinInstanceBufferUpdated('matrix'); }
+    for (const e of W.events) {
+      if (e.kind === 'broadside') e.muzzles.forEach((mz, g) => { const y = 1.9;
+        for (let k = 0; k < 6; k++) queue.push({ x: mz.x + e.rx * k * .5, y: y + Math.random() * .6, z: mz.z + e.rz * k * .5, dx: e.rx * 1.6, dz: e.rz * 1.6 });
+        smoke.manualEmitCount = Math.max(0, smoke.manualEmitCount) + 6; flash.fq.push({ x: mz.x, y, z: mz.z }); flash.manualEmitCount = Math.max(0, flash.manualEmitCount) + 1; boom(mz.x, mz.z, g * .18); });
+      if (e.kind === 'impact') { puff(dust, e.x, hAt(e.x, e.z) + (e.wall ? 2.5 : .3), e.z, e.grape ? 2 : e.wall ? 10 : 7); if (!e.grape) boom(e.x, e.z, 0, .35); }
+      if (e.kind === 'splash') puff(spray, e.x, 0, e.z, e.grape ? 2 : 8);
+    }
     if (ocean) { ocean.setWind(0, windTo); ocean.update(t, cam); }
   }
 
@@ -331,5 +387,8 @@ function create() {
     _o.set(x, y, z); B.Vector3.ProjectToRef(_o, B.Matrix.IdentityReadOnly, scene.getTransformMatrix(), cam.viewport.toGlobal(w, h), _sp);
     if (_sp.z < 0 || _sp.z > 1) return null; return { x: _sp.x * c.clientWidth / w, y: _sp.y * c.clientHeight / h, d: V3.Distance(_o, cam.position) };
   }
-  return { scene, cam, sunDir, ocean, build, sync, marks, groundAt, buildingAt, toScreen, highlight };
+  /** Is a screen point on the sloop? (within her length, projected) */
+  function shipAt(px, py) { const S = W.ship; if (!S) return false; const a = toScreen(S.x, 4, S.z), b = toScreen(S.x + Math.sin(S.hdg) * 9, 4, S.z + Math.cos(S.hdg) * 9); if (!a || !b) return false;
+    const r = Math.max(26, Math.hypot(a.x - b.x, a.y - b.y)); return Math.hypot(px - a.x, py - a.y) < r; }
+  return { scene, cam, sunDir, ocean, build, sync, marks, groundAt, buildingAt, toScreen, highlight, shipAt };
 }

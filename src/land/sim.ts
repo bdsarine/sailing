@@ -2,7 +2,7 @@
 // The raid: crews of twelve come ashore at dawn, slip into a sleeping Spanish town, break into its church, houses and
 // warehouses, and carry what they find back to the boats before the militia turn out and the soldiers come from the fort.
 // No rendering here: the view reads W and drains W.events for smoke, sound and news.
-import { coverAt, dryZ, BOUNDS, BUILDINGS, COVE, PLAZA, ROAD, path, pushOut, clearFine } from './terrain';
+import { coverAt, dryZ, BOUNDS, BUILDINGS, COVE, PLAZA, ROAD, path, pushOut, clearFine, hAt, inside } from './terrain';
 
 /* ---------- who fights ----------
  range (m); acc/scale: a ball hits with chance acc * exp(-d / scale); reload (s); melee: kills per man in contact per second
@@ -85,7 +85,7 @@ export function step(dt) {
   for (const u of W.units) for (const m of u.men) if (m.alive && m.fireAt >= 0 && t >= m.fireAt) manFire(m);
   for (let i = W.pending.length - 1; i >= 0; i--) { const p = W.pending[i]; if (p.at <= t) { W.pending.splice(i, 1); if (p.m.alive && !p.m.aboard) kill(p.m); } }
   for (const u of W.units) { morale(u, dt); moveMen(u, dt); }
-  moveFolk(dt);
+  moveFolk(dt); shipStep(dt);
   // nobody left ashore: the raid is over
   if (!W.units.some(u => u.team === 0 && fighting(u))) sailAway();
 }
@@ -131,7 +131,7 @@ function tasks(u, dt) {
     if (!at) { if (!u.goal) goTo(u, b.doorX, b.doorZ); return; }
     if (u.melee.size) return;
     let near = 0; for (const m of u.men) if (m.alive && !m.aboard && Math.hypot(m.x - b.doorX, m.z - b.doorZ) < 12) near++;
-    b.prog = (b.prog || 0) + dt * (near / 12) / b.search;
+    b.prog = (b.prog || 0) + dt * (near / 12) / (b.search * (1 - .5 * (b.breach || 0)));   // a wall stove in by the ship's guns is quicker work
     // breaking in is noisy: somebody may scream, and the church bell will ring for certain
     if (!W.alarm && (b.kind === 'church' ? b.prog > .15 : Math.random() < dt * (b.loot > 1000 ? .012 : .006))) raiseAlarm(b.kind === 'church' ? 'church' : 'scream');
     if (b.prog >= 1) { b.taken = true; u.loot += b.loot; u.task = null; W.events.push({ kind: 'looted', u, b, value: b.loot }); if (b.pile) W.piles = W.piles.filter(p => p !== b); }
@@ -310,6 +310,7 @@ export const atBoats = u => u.home || (live(u) && Math.hypot(u.cx - COVE.x, u.cz
 
 /* ---------- setting up ---------- */
 export function setupRaid() {
+  W.ship = { x: 40, z: -52, hdg: Math.PI / 2 + .15, spd: 0, goal: null, target: null, ammo: 'round', load: [1, 1], balls: [], why: '', fired: 0 };
   Object.assign(W, { t: 0, events: [], pending: [], spawns: [], piles: [], folk: [], alarm: false, alarmT: 0, why: '', banked: 0, result: null, soldiersAt: 0, str: 1 });
   W.units = []; uid = 0; W.buildings = BUILDINGS;
   for (const b of BUILDINGS) { b.taken = !b.loot; b.prog = 0; }
@@ -320,4 +321,68 @@ export function setupRaid() {
   [['Centinelas del oeste', 26, 74, -Math.PI / 2], ['Centinelas del muelle', 121, 12, Math.PI], ['Centinelas de la plaza', 112, 98, Math.PI]]
     .forEach(([nm, x, zz, f]) => W.units.push(makeUnit(1, 'sentry', nm, 2, x, zz, f)));
   return W;
+}
+
+/* ---------- the sloop offshore ----------
+ Four guns a side (6-pounders). She turns to bring a broadside to bear (at anchor, by a spring on her cable; under way, by
+ the helm) and fires when it bears and the guns are loaded. Round shot reaches 480 m and skips on along the ground after it
+ lands; grape is a cone of small balls, deadly inside 170 m. Neither cares whose men it falls among. */
+export const SHIP = { range: { round: 480, grape: 170 }, reload: 24, guns: [3.0, .4, -2.2, -4.8], beam: 2.4, speed: 3, draught: -2 };
+const deep = (x, z) => hAt(x, z) < SHIP.draught;
+const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.2832 * v); };
+export function orderSail(x, z) { const S = W.ship; S.target = null; S.why = '';
+  // stop short of the shoals: walk back along the line toward her until the water is deep enough
+  let tx = x, tz = z; for (let k = 0; k < 60 && !deep(tx, tz); k++) { tx += (S.x - tx) * .08; tz += (S.z - tz) * .08; }
+  S.goal = { x: tx, z: tz }; }
+/** t: a unit, a building, or a point { x, z } on land. */
+export function orderBombard(t) { const S = W.ship; S.target = t; S.goal = null; S.why = ''; }
+export function ceaseFire() { W.ship.target = null; W.ship.why = ''; }
+export function setShot(a) { W.ship.ammo = a; }
+export const targetPoint = t => !t ? null : t.men ? (live(t) ? { x: t.cx, z: t.cz } : null) : t.w !== undefined && t.d !== undefined && !t.pile ? { x: t.x, z: t.z } : { x: t.x, z: t.z };
+function shipStep(dt) {
+  const S = W.ship; if (!S) return;
+  for (let i = 0; i < 2; i++) S.load[i] = Math.min(1, S.load[i] + dt / SHIP.reload);
+  let wantHdg = null, want = 0;
+  const tp = targetPoint(S.target); if (S.target && !tp) S.target = null;
+  if (tp) { const d = Math.hypot(tp.x - S.x, tp.z - S.z), brg = Math.atan2(tp.x - S.x, tp.z - S.z), range = SHIP.range[S.ammo];
+    if (d > range * .95) { // out of reach: stand in toward it while the water is deep enough
+      wantHdg = brg; want = SHIP.speed;
+      const ax = S.x + Math.sin(S.hdg) * 12, az = S.z + Math.cos(S.hdg) * 12; if (!deep(ax, az)) { want = 0; S.why = 'shoal'; } else S.why = ''; }
+    else { S.why = '';
+      const rel = wrapA(brg - S.hdg), side = rel > 0 ? 1 : 0; wantHdg = brg - (side ? 1 : -1) * Math.PI / 2;
+      if (Math.abs(wrapA(wantHdg - S.hdg)) < .12 && S.load[side] >= 1) broadside(side, tp, d); } }
+  else if (S.goal) { const d = Math.hypot(S.goal.x - S.x, S.goal.z - S.z); wantHdg = Math.atan2(S.goal.x - S.x, S.goal.z - S.z); want = d > 8 ? SHIP.speed : 0; if (d < 8) S.goal = null; }
+  if (wantHdg != null) { const err = wrapA(wantHdg - S.hdg); S.hdg += clamp(err, -dt * (S.spd > 1 ? .12 : .07), dt * (S.spd > 1 ? .12 : .07)); if (Math.abs(err) > 1.2) want = Math.min(want, 1.2); }
+  S.spd += clamp(want - S.spd, -dt * .5, dt * .3);
+  const nx = S.x + Math.sin(S.hdg) * S.spd * dt, nz = S.z + Math.cos(S.hdg) * S.spd * dt;
+  if (deep(nx, nz)) { S.x = nx; S.z = nz; } else { S.spd = 0; if (S.goal) S.goal = null; }
+  // shot in flight
+  for (let i = S.balls.length - 1; i >= 0; i--) { const b = S.balls[i]; b.t += dt; if (b.t >= b.tf) { S.balls.splice(i, 1); land(b); } }
+}
+function broadside(side, tp, d) {
+  const S = W.ship, sg = side ? 1 : -1, fx = Math.sin(S.hdg), fz = Math.cos(S.hdg), rx = fz, rz = -fx, grape = S.ammo === 'grape';
+  S.load[side] = 0; S.fired++; if (!W.alarm) raiseAlarm('guns');
+  const muzzles = [];
+  SHIP.guns.forEach((gz, g) => { const mx = S.x + rx * sg * (SHIP.beam + .9) + fx * gz, mz = S.z + rz * sg * (SHIP.beam + .9) + fz * gz; muzzles.push({ x: mx, z: mz });
+    const delay = g * .18 + Math.random() * .1;
+    for (let k = 0; k < (grape ? 7 : 1); k++) { const sd = grape ? .07 * d + 2 : .016 * d + 1.5;
+      const tx = tp.x + gauss() * sd, tz = tp.z + gauss() * sd, L = Math.hypot(tx - mx, tz - mz);
+      S.balls.push({ x0: mx, z0: mz, x1: tx, z1: tz, t: -delay, tf: L / (grape ? 260 : 330) + .05, grape, dx: (tx - mx) / L, dz: (tz - mz) / L, L }); } });
+  W.events.push({ kind: 'broadside', side: sg, muzzles, rx: rx * sg, rz: rz * sg, grape, target: S.target });
+}
+/** Where a ball comes down: a wall, the water, or the ground and whoever stands on it (and on, if it skips). */
+function land(b) {
+  const x = b.x1, z = b.z1, hit = inside(x, z, .4);
+  const near = (px, pz, r) => { for (const u of W.units) if (live(u) && Math.hypot(u.cx - px, u.cz - pz) < r) u.shock += b.grape ? .6 : 2.5; };
+  if (hit && !hit.pile) { hit.breach = Math.min(1, (hit.breach || 0) + .12); near(x, z, 18); W.events.push({ kind: 'impact', x, z, wall: hit, grape: b.grape }); return; }
+  if (hAt(x, z) < -.3) { W.events.push({ kind: 'splash', x, z, grape: b.grape }); return; }
+  // round shot skips on for twenty-odd metres at a man's height; grape stops where it falls
+  const len = b.grape ? 1.5 : 32, rad = b.grape ? 1 : 1.35, killed = [];
+  for (const u of W.units) { if (!live(u) || Math.hypot(u.cx - (x + b.dx * len / 2), u.cz - (z + b.dz * len / 2)) > len / 2 + 25) continue;
+    for (const m of u.men) { if (!m.alive || m.aboard || killed.length >= (b.grape ? 2 : 5)) continue;
+      const px = m.x - x, pz = m.z - z, s = clamp(px * b.dx + pz * b.dz, 0, len), ex = px - b.dx * s, ez = pz - b.dz * s;
+      if (ex * ex + ez * ez < rad * rad && Math.random() < (b.grape ? .6 : .8)) { killed.push(m); } } }
+  for (const m of killed) kill(m);
+  near(x, z, b.grape ? 10 : 20);
+  W.events.push({ kind: 'impact', x, z, grape: b.grape, dx: b.dx, dz: b.dz, len, killed });
 }

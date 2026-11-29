@@ -228,3 +228,8 @@ body.on-land .hud,body.on-land #tags,body.on-land .top,body.on-land #log,body.on
 .lban.ack .ackt{animation:aye .9s ease-out}@keyframes aye{0%{opacity:0;transform:translate(-50%,4px)}15%{opacity:1}100%{opacity:0;transform:translate(-50%,-14px)}}
 body.on-land{user-select:none;-webkit-user-select:none}
 body.on-land .lban{pointer-events:none}
+.lcard.lship{border-color:rgba(143,208,240,.35)}.lcard.lship .ty{color:#8fd0f0}.lcard.lship.sel{border-color:#8fd0f0;background:rgba(143,208,240,.16)}
+.lcard .lammo{grid-column:3;grid-row:1/3;display:flex;flex-direction:column;align-items:center;font:italic 11px var(--script);color:#ffb86b;cursor:pointer;visibility:visible!important}.lcard .lammo svg{width:16px;height:16px}
+.lcard .sides{grid-column:1/4;display:grid;grid-template-columns:1fr 1fr;gap:4px}.lcard .sides i{grid-row:auto}.lcard .sides s{background:#d2a64a!important}.lcard .sides s.full{background:#f2dc96!important}
+.lcard .ackt{position:absolute;left:50%;top:-6px;transform:translateX(-50%);font:italic 600 15px var(--script);color:#8fd0f0;opacity:0;pointer-events:none;text-shadow:0 1px 3px #000}
+.lcard.ack .ackt{animation:aye .9s ease-out}
