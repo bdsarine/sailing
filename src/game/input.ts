@@ -15,13 +15,14 @@ import { gunLay, rollOf, ballMat, ballBase, trail, shots, pool, hurtFlash, gauss
 import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
 import { ZONES, deckAt, K_FIGHT, WAVE, CROSS, WAVE_CD, SWIVEL_CD, HANDS_AT_SAILS, makeMan, MAN, barMat, board, zoneDefs, boardReady, homeIn, DECK, homeOnP, zoneMid, reserveCount, spawnMan, startBoard, endBoard, killIn, count, pois, sendWave, swivel, cutLoose, stepBoard, boardCam, updateBoardHud } from './boarding';
-import { say, pct, updateHud, helpOn, setHelp } from './hud';
+import { say, pct, updateHud, helpOn, setHelp, showShot } from './hud';
 import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld } from './game';
 
 /* ================= input ================= */
 export const keys = {};
 export const ammoKeys = { Digit1: 'round', Digit2: 'chain', Digit3: 'grape', Digit4: 'double' };
-export function setAmmo(k) { if (!AMMO[k]) return; P.ammo = k; document.querySelectorAll('.ammo button[data-a]').forEach(b => b.setAttribute('aria-pressed', b.dataset.a === k)); }
+export function setAmmo(k) { if (!AMMO[k] || k === P.ammo) return; P.ammo = k; showShot(k); }
+export const cycleAmmo = () => setAmmo(ORDER[(ORDER.indexOf(P.ammo) + 1) % ORDER.length]);
 export function tryFire(side) { if (ended) return; const si = side < 0 ? 0 : 1;
   if (P.load[si] < 1 || P.sinking || P.struck) { say(P.load[si] < 1 ? `${side < 0 ? 'Port' : 'Starboard'} guns are still loading.` : 'The guns cannot fire.'); return; }
   fire(P, side); }
@@ -39,11 +40,13 @@ addEventListener('keydown', e => { audio();
   if (e.code === 'KeyJ') tryFire(-1); if (e.code === 'KeyL') tryFire(1);
   if (e.code === 'KeyV') setView((view + 1) % 4); if (e.code === 'KeyG') setAim(!aimOn); if (e.code === 'KeyH') setHelp(!helpOn);
   if (e.code === 'KeyR') P.elev = Math.min(9, P.elev + .5); if (e.code === 'KeyF') P.elev = Math.max(-3, P.elev - .5);
-  if (ammoKeys[e.code]) setAmmo(ammoKeys[e.code]);
+  if (ammoKeys[e.code]) setAmmo(ammoKeys[e.code]); if (e.code === 'KeyQ') cycleAmmo();
   if (e.code === 'KeyT') nextTarget(); if (e.code === 'KeyC') setOrder(ORDERS[(ORDERS.indexOf(P2.order) + 1) % ORDERS.length]); });
 addEventListener('keyup', e => { if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false; if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false; });
 addEventListener('blur', () => { keys.left = keys.right = false; });
-document.querySelectorAll('.ammo button[data-a]').forEach(b => b.addEventListener('click', () => setAmmo(b.dataset.a)));
+$('shotb').addEventListener('click', cycleAmmo);
+// the broadside rings fire on a click or tap
+document.querySelectorAll('.side[data-fire]').forEach(el => el.addEventListener('pointerdown', e => { e.preventDefault(); audio(); tryFire(+el.dataset.fire); }));
 export const ORDER = ['round', 'chain', 'grape', 'double'];
 // your target, and the Swallow's orders
 export const ORDERS = ['target', 'free', 'follow'];
@@ -51,19 +54,23 @@ const ORDER_SAY = { target: 'The Swallow will engage your target.', free: 'The S
 export function setOrder(o) { if (P2.order === o) return; P2.order = o; P2.think = 0; if (fighting(P2)) say(ORDER_SAY[o]); }
 export function nextTarget() { if (board) return; const live = [E1, E2].filter(fighting); if (!live.length) return;
   const n = live[(live.indexOf(E) + 1) % live.length]; if (n !== E) { setTarget(n); say(`Target: ${n.name}.`); } }
-document.querySelectorAll('.orders button').forEach(b => b.addEventListener('click', () => setOrder(b.dataset.o)));
-$('fname').addEventListener('click', nextTarget);
+$('orderb').addEventListener('click', () => setOrder(ORDERS[(ORDERS.indexOf(P2.order) + 1) % ORDERS.length]));
+// settings drawer: opens from the menu button, closes on a click elsewhere or Escape
+const drawer = $('drawer'), moreb = $('moreb'), openDrawer = on => { drawer.hidden = !on; moreb.setAttribute('aria-expanded', on); };
+moreb.addEventListener('click', e => { e.stopPropagation(); openDrawer(drawer.hidden); });
+addEventListener('pointerdown', e => { if (!drawer.hidden && !drawer.contains(e.target) && e.target !== moreb && !moreb.contains(e.target)) openDrawer(false); });
+addEventListener('keydown', e => { if (e.code === 'Escape') openDrawer(false); });
 document.querySelectorAll('.touch button').forEach(b => { const k = b.dataset.k;
   b.addEventListener('pointerdown', e => { e.preventDefault(); audio(); try { b.setPointerCapture(e.pointerId); } catch (_) {}
     if (k === 'left' || k === 'right') keys[k] = true; else if (k === 'fireP') tryFire(-1); else if (k === 'fireS') tryFire(1);
     else if (k === 'eUp') P.elev = Math.min(9, P.elev + .5); else if (k === 'eDn') P.elev = Math.max(-3, P.elev - .5);
     else if (k === 'sail') P.sail = Math.min(2, P.sail + 1); else if (k === 'furl') P.sail = Math.max(0, P.sail - 1);
-    else if (k === 'ammo') setAmmo(ORDER[(ORDER.indexOf(P.ammo) + 1) % ORDER.length]); else if (k === 'board') { if (board) sendWave(); else startBoard(); } });
+    else if (k === 'ammo') cycleAmmo(); else if (k === 'board') { if (board) sendWave(); else startBoard(); } });
   const up = () => { if (k === 'left' || k === 'right') keys[k] = false; };
   b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up); });
 addEventListener('pointerdown', e => { audio(); if (e.pointerType === 'touch') document.body.classList.add('is-touch'); }, { capture: true });
 if (matchMedia('(pointer:coarse)').matches) document.body.classList.add('is-touch');
-$('boardb').addEventListener('click', startBoard); $('btest').addEventListener('click', boardTest); $('wave').addEventListener('click', sendWave); $('swiv').addEventListener('click', swivel); $('cut').addEventListener('click', cutLoose);
+$('boardb').addEventListener('click', () => { if (board) sendWave(); else startBoard(); }); $('btest').addEventListener('click', boardTest); $('wave').addEventListener('click', sendWave); $('swiv').addEventListener('click', swivel); $('cut').addEventListener('click', cutLoose);
 document.querySelectorAll('.zone').forEach(z => z.addEventListener('click', () => { if (board) board.sel = +z.dataset.z; }));
 $('wind').addEventListener('click', cycleWind);
 // test slider: wave height on the WebGPU ocean (x the wind's usual sea; shown with the significant wave height)

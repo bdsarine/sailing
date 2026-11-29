@@ -38,7 +38,7 @@ pipe.imageProcessing.exposure = 1.08; pipe.imageProcessing.contrast = 1.12;
 pipe.imageProcessing.vignetteEnabled = true; pipe.imageProcessing.vignetteWeight = 1.6; pipe.imageProcessing.vignetteColor = new B.Color4(.05, .08, .12, 0);
 export const VIEWS = ['Battle', 'Gunner', 'Ship', 'Free'];
 export let view = 0;
-export const setView = v => { view = v; $('camb').textContent = 'View: ' + VIEWS[v]; scene.activeCamera = v === 1 ? gunCam : cam; if (v === 1) { lookYaw = lookPitch = 0; gunDir = null; } };
+export const setView = v => { view = v; $('camn').textContent = VIEWS[v]; scene.activeCamera = v === 1 ? gunCam : cam; if (v === 1) { lookYaw = lookPitch = 0; gunDir = null; } };
 $('camb').addEventListener('click', () => setView((view + 1) % 4));
 export let drag = null;
 canvas.addEventListener('pointerdown', e => { if (view === 1) drag = { x: e.clientX, y: e.clientY }; else setView(3); });

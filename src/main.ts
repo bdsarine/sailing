@@ -13,7 +13,7 @@ import { gunLay, rollOf, ballMat, ballBase, trail, shots, pool, hurtFlash, gauss
 import { thinkAI, aiMorale } from './game/ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './game/aim';
 import { ZONES, deckAt, K_FIGHT, WAVE, CROSS, WAVE_CD, SWIVEL_CD, HANDS_AT_SAILS, makeMan, MAN, barMat, board, zoneDefs, boardReady, homeIn, DECK, homeOnP, zoneMid, reserveCount, spawnMan, startBoard, endBoard, killIn, count, pois, sendWave, swivel, cutLoose, stepBoard, boardCam, updateBoardHud } from './game/boarding';
-import { say, pct, updateHud, helpOn, setHelp } from './game/hud';
+import { say, pct, updateHud, helpOn, setHelp, updateTags } from './game/hud';
 import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld, mode, setMode, campaignBattle } from './game/game';
 import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './game/input';
 import { useSloopModel } from './game/model';
@@ -28,6 +28,7 @@ const DPR = Math.min(devicePixelRatio || 1, 2);
 let ema = 16, quality = 1, slow = 0, fast = 0, warm = 0;
 const applyQuality = () => engine.setHardwareScalingLevel(quality / DPR);
 let frameErrs = 0;
+scene.onAfterRenderObservable.add(() => { if (mode === 'battle') try { updateTags(); } catch (e) { if (frameErrs++ < 3) window.__err('Tags', e); } });
 scene.onBeforeRenderObservable.add(() => { try { frame(); } catch (e) { if (frameErrs++ < 3) window.__err('Frame', e); } });
 function frame() {
   const now = performance.now(), dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now;

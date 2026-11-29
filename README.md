@@ -62,7 +62,7 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | `src/game/ai.ts` | Every AI captain: target choice, manoeuvre, firing (no friendly fire), the Swallow's orders, morale |
 | `src/game/aim.ts` | The aim guide |
 | `src/game/boarding.ts` | Boarding: zones, waves, swivels, counter-boarding |
-| `src/game/hud.ts` | Captions and readouts |
+| `src/game/hud.ts` | Captions, the name and health tags over each ship, compass, gun console |
 | `src/game/game.ts` | Battle flow: setup, fleet news, retargeting, end screens, restart, boarding test |
 | `src/game/input.ts` | Keyboard, touch and buttons |
 | `src/campaign/state.ts` | Campaign state (ports, the track, purse, crews, prizes), saved in the browser |

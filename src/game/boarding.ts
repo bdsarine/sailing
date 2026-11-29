@@ -185,7 +185,9 @@ export function boardCam(dt) { const dir = new V3(P.x - E.x, 0, P.z - E.z); if (
   cam.alpha += wrap(Math.atan2(dir.z, dir.x) + .5 - cam.alpha) * Math.min(1, dt * 1.2);
   cam.radius += (40 - cam.radius) * Math.min(1, dt * 1.2); cam.beta += (.95 - cam.beta) * Math.min(1, dt * 1.2); }
 export function updateBoardHud() {
-  const r = boardReady(), bb = $('boardb'); bb.textContent = (r.why || 'Board') + (r.ok ? ' · B' : ''); bb.title = 'Close to 30 m at about her speed, then press B'; bb.disabled = !r.ok; bb.classList.toggle('ready', r.ok);
+  const r = boardReady(), bb = $('boardb'), near = !E.gone && Math.hypot(E.x - P.x, E.z - P.z) < 120;
+  // the boarding prompt appears only when it matters: ready, or close enough to be worth a hint
+  bb.hidden = !(r.ok || (near && r.why)); bb.textContent = (r.why || 'Board') + (r.ok ? ' · B' : ''); bb.title = 'Close to 30 m at about her speed, then press B'; bb.disabled = !r.ok; bb.classList.toggle('ready', r.ok);
   if (!board) return;
   board.zones.forEach((Z, zi) => { const a = count(0, zi) + count(0, zi, 'walk'), d = count(1, zi) + count(1, zi, 'walk'), c = count(0, zi, 'cross');
     $('zc' + zi).textContent = zi === DECK ? `${a} vs ${d + count(1, zi, 'cross')}` : Z.taken && !d ? 'taken' : `${a}${c ? ' +' + c : ''} vs ${d}`; pct('zb' + zi, Z.ctrl * 100);
