@@ -296,7 +296,7 @@ function create() {
 
   /* ---------- picking and projection ---------- */
   function groundAt(px, py) {
-    const c = engine.getRenderingCanvas(), ray = scene.createPickingRay(px * engine.getRenderWidth() / c.clientWidth, py * engine.getRenderHeight() / c.clientHeight, B.Matrix.Identity(), cam);
+    const r0 = engine.getRenderingCanvas().getBoundingClientRect(), ray = scene.createPickingRay(px - r0.left, py - r0.top, B.Matrix.Identity(), cam); // CSS pixels: Babylon applies the device pixel ratio itself
     let lo = 0, hi = 0, s = 2; const o = ray.origin, d = ray.direction;
     for (let k = 0; k < 400; k++, s *= 1.04) { hi = lo + s; const x = o.x + d.x * hi, z = o.z + d.z * hi; if (o.y + d.y * hi < Math.max(hAt(x, z), 0)) break; lo = hi; if (hi > 3000) return null; }
     for (let k = 0; k < 20; k++) { const mid = (lo + hi) / 2, x = o.x + d.x * mid, z = o.z + d.z * mid; if (o.y + d.y * mid < Math.max(hAt(x, z), 0)) hi = mid; else lo = mid; }
@@ -310,7 +310,7 @@ function create() {
   const bbox = b => { const y0 = hAt(b.x, b.z); return [{ x: b.x - b.w / 2 - .3, y: y0 - .5, z: b.z - b.d / 2 - .3 }, { x: b.x + b.w / 2 + .3, y: y0 + b.h + Math.min(b.w, b.d) * .35, z: b.z + b.d / 2 + .3 }]; };
   /** The building actually under a screen point: the nearest one the ray meets before it meets the ground. */
   function buildingAt(px, py) {
-    const c = engine.getRenderingCanvas(), ray = scene.createPickingRay(px * engine.getRenderWidth() / c.clientWidth, py * engine.getRenderHeight() / c.clientHeight, B.Matrix.Identity(), cam);
+    const r0 = engine.getRenderingCanvas().getBoundingClientRect(), ray = scene.createPickingRay(px - r0.left, py - r0.top, B.Matrix.Identity(), cam); // CSS pixels: Babylon applies the device pixel ratio itself
     const g = groundAt(px, py), tg = g ? Math.hypot(g.x - ray.origin.x, g.z - ray.origin.z) / Math.max(1e-6, Math.hypot(ray.direction.x, ray.direction.z)) : Infinity;
     let best = null, bt = tg + .5;
     for (const b of BUILDINGS) { const [mn, mx] = bbox(b); let t = hitBox(ray.origin, ray.direction, mn, mx);
