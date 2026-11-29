@@ -20,6 +20,7 @@ import { useSloopModel } from './game/model';
 import { setupLighting } from './game/lighting';
 import { updateWakes, resetWakes } from './game/wakes';
 import { chartHooks } from './campaign/map';
+import { start as startLand } from './land/land';
 
 let paused = false, last = performance.now(), hud = 0;
 document.addEventListener('visibilitychange', () => { paused = document.hidden; last = performance.now(); });
@@ -61,12 +62,12 @@ randomizeWorld(); SHIPS.forEach(resetShip);
 for (const s of SHIPS) sailShip(s, 0);
 engine.runRenderLoop(() => { if (mode !== 'battle') return; try { scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
 useSloopModel(SHIPS).finally(() => { setupLighting(SHIPS); scene.executeWhenReady(() => { load.classList.add('gone'); setTimeout(() => load.remove(), 900);
-  const land = () => import('./land/land').then(m => m.start());
+  const land = () => startLand();
   chartHooks({ battle: campaignBattle, skirmish: restart, land }); $('landb').addEventListener('click', land);
   if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else if (location.hash === '#land') land(); else setMode('chart'); }); });
 // dev-only handle for poking at the scene from the console or test scripts
 if (import.meta.env.DEV) Object.assign(window, { __game: { B, scene, cam, gunCam, camTarget, P, P2, E1, E2, SHIPS, setView, setTarget, get E() { return E; },
   get fx() { return import('./game/fx'); },
   get world() { return import('./game/world'); },
-  get land() { return Promise.all([import('./land/sim'), import('./land/view'), import('./land/ui')]); },
+  get land() { return Promise.all([import('./land/sim'), import('./land/view').then(m => m.V), import('./land/ui')]); },
   sim(sec) { for (let i = 0; i < sec * 20; i++) tick(.05); } } });

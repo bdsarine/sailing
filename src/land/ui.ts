@@ -5,7 +5,9 @@ import { B, V3, engine, canvas } from '../game/core';
 import { audio } from '../game/fx';
 import { hAt, BOUNDS } from './terrain';
 import { W, slot, frontage, depth, live, fighting, orderMove, orderAttack, orderHalt } from './sim';
-import { cam, groundAt, toScreen, marks } from './view';
+import { V } from './view';
+const cam = new Proxy({}, { get: (_, k) => V.cam[k], set: (_, k, v) => { V.cam[k] = v; return true; } });
+const groundAt = (x, y) => V.groundAt(x, y), toScreen = (x, y, z) => V.toScreen(x, y, z), marks = (a, b, c) => V.marks(a, b, c);
 
 const $ = id => document.getElementById(id);
 const ICON = {
