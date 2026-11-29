@@ -5,7 +5,7 @@
 // stances (R rush, H hold), pause and slow motion, Sail away, and the camera (WASD / QE / wheel / middle-drag).
 import { audio, actx } from '../game/fx';
 const actxNow = () => actx;
-import { hAt, BOUNDS, BUILDINGS, COVE } from './terrain';
+import { hAt, BOUNDS, BUILDINGS, COVE, dryZ } from './terrain';
 import { W, live, fighting, orderMove, orderAttack, orderHalt, orderRaid, orderBoats, setStance, sailAway, atBoats, DAWN } from './sim';
 import { V } from './view';
 
@@ -48,7 +48,7 @@ export function mount(hooks) {
     <div id="llog" aria-live="polite"></div>
     <div id="lcards" role="group" aria-label="Your crews"></div>
     <div id="lhelp"><b>Dawn.</b> The town is asleep. Break into the houses and carry the plunder back to the boats before the soldiers come from the fort.<br>
-      <b>Left-click</b> a crew to select it, then <b>left-click</b>: the ground to go there · a house to break in · an enemy to attack · the boats to run for them<br>
+      <b>Left-click</b> a crew to select it, then <b>left-click</b>: anywhere on the land to go there · a building (it lights up gold) to break in · an enemy to attack · the boats to run for them<br>
       Drag a box to select several · double-click a crew for all in view · <kbd>1</kbd>–<kbd>5</kbd> crews · <kbd>Ctrl</kbd><kbd>A</kbd> all · <b>right-click</b> to let go<br>
       <kbd>R</kbd> rush (sprint, no firing) · <kbd>H</kbd> hold and shoot · <kbd>B</kbd> back to the boats · <kbd>X</kbd> halt · <kbd>Space</kbd> pause · <kbd>T</kbd> slow<br>
       Sentries see what is in front of them: creep up from behind or through cover, then rush them. A shot wakes the town.<br>
@@ -102,11 +102,14 @@ function moveTo(gx, gz) { const us = selectable(); if (!us.length) return;
 
 /* ---------- pointer and keys ---------- */
 let down = null, keys = {}, touches = new Map(), pinch = null;
-function unitAt(px, py) { let best = null, bd = 16 * 16;
+function unitAt(px, py) {
+  for (const u of W.units) { const b = u.ban; if (!b || !live(u) || b.style.display === 'none') continue; const r = b.getBoundingClientRect(); if (px >= r.left && px <= r.right && py >= r.top && py <= r.bottom) return u; }
+  let best = null, bd = 16 * 16;
   for (const u of W.units) { if (!live(u)) continue; for (const m of u.men) { if (!m.alive || m.aboard) continue; const s = V.toScreen(m.x, hAt(m.x, m.z) + 1, m.z); if (!s) continue;
     const d = (s.x - px) ** 2 + (s.y - py) ** 2; if (d < bd) { bd = d; best = u; } } }
   return best; }
-function houseAt(px, py) { const b = V.buildingAt(px, py); return b && !b.taken ? b : W.piles.find(p => !p.taken && (() => { const s = V.toScreen(p.x, hAt(p.x, p.z) + .5, p.z); return s && Math.hypot(s.x - px, s.y - py) < 18; })()) || null; }
+function labelAt(px, py) { for (const h of [...BUILDINGS, ...W.piles]) { const el = h.ban; if (!el || h.taken || el.style.display === 'none') continue; const r = el.getBoundingClientRect(); if (px >= r.left && px <= r.right && py >= r.top && py <= r.bottom) return h; } return null; }
+function houseAt(px, py) { const b = V.buildingAt(px, py) || labelAt(px, py); return b && !b.taken ? b : W.piles.find(p => !p.taken && (() => { const s = V.toScreen(p.x, hAt(p.x, p.z) + .5, p.z); return s && Math.hypot(s.x - px, s.y - py) < 18; })()) || null; }
 let mouse = { x: -1, y: -1, in: false }, lastClick = { t: 0, u: null };
 /** What a left-click here would do with the crews selected: select, move, attack, raid, boats, or nothing. */
 function intent(px, py) {
@@ -116,7 +119,8 @@ function intent(px, py) {
   if (u && u.team && live(u)) return { kind: 'attack', u };
   const b = houseAt(px, py); if (b) return { kind: 'raid', b };
   const g = V.groundAt(px, py); if (!g) return { kind: 'none' };
-  if (hAt(g.x, g.z) < -.4) return { kind: 'none' };   // the sea
+  if (hAt(g.x, g.z) < -4) return { kind: 'none' };   // well out to sea
+  g.z = Math.max(g.z, dryZ(g.x) + 1);                 // the water's edge: to the sand above it
   if (Math.hypot(g.x - COVE.x, g.z - COVE.z) < 25) return { kind: 'boats', g };
   return { kind: 'move', g };
 }
@@ -246,6 +250,7 @@ export function frame(dt) {
   for (const p of W.piles) if (!p.ban) addBuildingBanner(p);  // plunder thrown down
   sel = sel.filter(u => fighting(u));
   V.marks(sel, hover && live(hover) ? hover : null, ghost); drawMarks();
+  { const hl = []; if (hoverB && hoverB.w && selectable().length) hl.push(hoverB); for (const u of sel) if (u.task && u.task.b && u.task.b.w && !hl.includes(u.task.b)) hl.push(u.task.b); V.highlight(hl); }
   // banners: crews and companies
   for (const u of W.units) { const b = u.ban; if (!b) continue;
     if (!live(u)) { b.style.display = 'none'; continue; }

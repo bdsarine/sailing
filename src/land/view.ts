@@ -302,19 +302,34 @@ function create() {
     for (let k = 0; k < 20; k++) { const mid = (lo + hi) / 2, x = o.x + d.x * mid, z = o.z + d.z * mid; if (o.y + d.y * mid < Math.max(hAt(x, z), 0)) hi = mid; else lo = mid; }
     return { x: o.x + d.x * hi, z: o.z + d.z * hi };
   }
-  /** The building under a screen point, by casting the same ray against their boxes. */
+  /** Distance along a ray to a box (slab test), or Infinity. */
+  function hitBox(o, d, mn, mx) { let t0 = 0, t1 = 1e9;
+    for (const k of ['x', 'y', 'z']) { if (Math.abs(d[k]) < 1e-9) { if (o[k] < mn[k] || o[k] > mx[k]) return Infinity; continue; }
+      let a = (mn[k] - o[k]) / d[k], b = (mx[k] - o[k]) / d[k]; if (a > b) [a, b] = [b, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 > t1) return Infinity; }
+    return t0; }
+  const bbox = b => { const y0 = hAt(b.x, b.z); return [{ x: b.x - b.w / 2 - .3, y: y0 - .5, z: b.z - b.d / 2 - .3 }, { x: b.x + b.w / 2 + .3, y: y0 + b.h + Math.min(b.w, b.d) * .35, z: b.z + b.d / 2 + .3 }]; };
+  /** The building actually under a screen point: the nearest one the ray meets before it meets the ground. */
   function buildingAt(px, py) {
     const c = engine.getRenderingCanvas(), ray = scene.createPickingRay(px * engine.getRenderWidth() / c.clientWidth, py * engine.getRenderHeight() / c.clientHeight, B.Matrix.Identity(), cam);
-    let best = null, bd = 1e9;
-    for (const b of BUILDINGS) { const y0 = hAt(b.x, b.z), bb = new B.BoundingBox(new V3(b.x - b.w / 2, y0 - 1, b.z - b.d / 2), new V3(b.x + b.w / 2, y0 + b.h + Math.min(b.w, b.d) * .35 + (b.kind === 'church' ? 12 : 0), b.z + b.d / 2));
-      if (ray.intersectsBox(bb)) { const d = V3.Distance(cam.position, new V3(b.x, y0, b.z)); if (d < bd) { bd = d; best = b; } } }
+    const g = groundAt(px, py), tg = g ? Math.hypot(g.x - ray.origin.x, g.z - ray.origin.z) / Math.max(1e-6, Math.hypot(ray.direction.x, ray.direction.z)) : Infinity;
+    let best = null, bt = tg + .5;
+    for (const b of BUILDINGS) { const [mn, mx] = bbox(b); let t = hitBox(ray.origin, ray.direction, mn, mx);
+      if (b.kind === 'church') { const tx = b.x + b.w / 2 - 2.6, tz = b.z - b.d / 2 + 2.6, y0 = hAt(b.x, b.z); t = Math.min(t, hitBox(ray.origin, ray.direction, { x: tx - 2.8, y: y0, z: tz - 2.8 }, { x: tx + 2.8, y: y0 + 21, z: tz + 2.8 })); }
+      if (t < bt) { bt = t; best = b; } }
     return best;
   }
+  // a gold glow round the building the cursor is on, or that the selected crews are making for
+  const hlMat = new B.StandardMaterial('lhlM', scene); hlMat.disableLighting = true; hlMat.emissiveColor = new C3(1, .8, .3); hlMat.alpha = .16; hlMat.backFaceCulling = false;
+  const hls = [0, 1, 2, 3, 4, 5].map(i => { const m = B.MeshBuilder.CreateBox('lhl' + i, { size: 1 }, scene); m.material = hlMat; m.isPickable = false; m.setEnabled(false); m.applyFog = false; return m; });
+  const edgeCol = new B.Color4(1, .85, .35, 1);
+  hls.forEach(m => { m.enableEdgesRendering(); m.edgesWidth = 6; m.edgesColor = edgeCol; });
+  function highlight(list) { hls.forEach((m, i) => { const b = list[i]; if (!b || b.taken) { m.setEnabled(false); return; } const [mn, mx] = bbox(b);
+    m.setEnabled(true); m.position.set((mn.x + mx.x) / 2, (mn.y + mx.y) / 2, (mn.z + mx.z) / 2); m.scaling.set(mx.x - mn.x + .4, mx.y - mn.y + .4, mx.z - mn.z + .4); }); }
   const _o = new V3(), _sp = new V3();
   function toScreen(x, y, z) {
     const w = engine.getRenderWidth(), h = engine.getRenderHeight(), c = engine.getRenderingCanvas();
     _o.set(x, y, z); B.Vector3.ProjectToRef(_o, B.Matrix.IdentityReadOnly, scene.getTransformMatrix(), cam.viewport.toGlobal(w, h), _sp);
     if (_sp.z < 0 || _sp.z > 1) return null; return { x: _sp.x * c.clientWidth / w, y: _sp.y * c.clientHeight / h, d: V3.Distance(_o, cam.position) };
   }
-  return { scene, cam, sunDir, ocean, build, sync, marks, groundAt, buildingAt, toScreen };
+  return { scene, cam, sunDir, ocean, build, sync, marks, groundAt, buildingAt, toScreen, highlight };
 }
