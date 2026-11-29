@@ -131,3 +131,5 @@ button.primary{background:rgba(210,166,74,.28);border-color:rgba(210,166,74,.7)}
 #cnote{position:fixed;left:calc(50% - 170px);bottom:26px;transform:translateX(-50%);padding:8px 16px;border-radius:8px;background:rgba(17,26,34,.85);font:italic 16px 'IM Fell English',serif;opacity:0;transition:opacity .4s;z-index:22;pointer-events:none}
 #cnote.on{opacity:1}
 @media(max-width:760px){#chart{grid-template-columns:1fr;grid-template-rows:55% 45%}.cpanel{margin:6px}#encounter,#cnote{left:50%}}
+.top .slider{display:flex;align-items:center;gap:6px;min-height:34px;padding:0 10px;border-radius:8px;background:rgba(20,24,28,.55);color:#efe6d2;font:12px Spectral,Georgia,serif;flex-basis:100%;justify-content:flex-end}
+.top .slider[hidden]{display:none}.top .slider input{width:110px;accent-color:#d9b86a}.top .slider output{min-width:84px;text-align:right;font-variant-numeric:tabular-nums}

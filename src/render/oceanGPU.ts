@@ -199,6 +199,17 @@ export class OceanGPU {
     mat.setFloat('L0', this.L[0]); mat.setFloat('L1', this.L[1]); mat.setFloat('L2', this.L[2]); mat.setFloat('lodScale', 7.13); mat.setFloat('foamBias', 2.72);
     this.ships = [0, 1, 2, 3].map(() => new B.Vector4(1e6, 1e6, 0, 0));
     this.wind = { idx: -1, from: 1e9 };
+    this.waveMul = 1; // the test slider's multiplier on the wind's wave height
+  }
+  /** Target RMS wave height (m) for the current wind and slider. Significant wave height is about 4x this. */
+  sigma() { return SIGMA[Math.max(0, this.wind.idx)] * this.waveMul; }
+  /** Scale the sea for testing: m times the wind's usual height. The spectrum is rebuilt and recalibrated. */
+  setWaveMul(m) {
+    if (Math.abs(m - this.waveMul) < 1e-3) return;
+    if (this.gain) this.gain *= Math.pow(m / this.waveMul, 2); // energy goes as height squared: a close first guess
+    this.waveMul = m;
+    if (this.wind.idx < 0) return;
+    this.calib = 0; const w = this.wind; this.wind = { idx: -1, from: 1e9 }; this.setWind(w.idx, this._windTo, true);
   }
   /** Retune the spectrum when the wind changes: windTo is the direction the wind blows toward. */
   setWind(idx, windTo, recalibrating = false) {
@@ -207,7 +218,7 @@ export class OceanGPU {
     if (idx === this.wind.idx && Math.abs(ang - this.wind.from) < 1) return;
     this.wind = { idx, from: ang };
     const ms = WIND_MS[idx];
-    if (!recalibrating) { this.calib = 0; this.gain = Math.pow(SIGMA[idx] / 2.5, 2); } this.readAt = this.gen.reads || 0; // first guess at the gain, refined by measurement below
+    if (!recalibrating) { this.calib = 0; this.gain = Math.pow(SIGMA[idx] * this.waveMul / 2.5, 2); } this.readAt = this.gen.reads || 0; // first guess at the gain, refined by measurement below
     Object.assign(this.settings.local, { scale: this.gain, windSpeed: ms, windDirection: ang, fetch: 150000, spreadBlend: .9, swell: .3, peakEnhancement: 3.3, shortWavesFade: .02 });
     // a long swell from a little off the wind, left by weather far to windward
     Object.assign(this.settings.swell, { scale: .55 * this.gain, windSpeed: ms * .9, windDirection: ang + 20, fetch: 600000, spreadBlend: 1, swell: 1, peakEnhancement: 3.3, shortWavesFade: .02 });
@@ -225,7 +236,7 @@ export class OceanGPU {
       this.readAt = this.gen.reads;
       const m = this.gen.waterHeightMap, H = B.FromHalfFloat; let ss = 0, n = 0;
       for (let i = 1; i < m.length; i += 4 * 7) { const v = H(m[i]); ss += v * v; n++; }
-      const sig = Math.sqrt(ss / n), want = SIGMA[this.wind.idx];
+      const sig = Math.sqrt(ss / n), want = this.sigma();
       if (sig < 1e-3) { /* not running yet */ } else if (Math.abs(sig / want - 1) > .08) { this.gain *= Math.pow(want / sig, 2); this.calib++; const w = this.wind; this.wind = { idx: -1, from: 1e9 }; this.setWind(w.idx, this._windTo, true); }
       else this.calib = 4; }
     const mat = this.mat, cp = cam.globalPosition;
