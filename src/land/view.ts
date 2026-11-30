@@ -7,7 +7,7 @@ import { B, V3, C3, engine, useGPU } from '../game/core';
 import { actx, noise, soundOn } from '../game/fx';
 import { OceanGPU } from '../render/oceanGPU';
 import { hAt, coastD, kindAt, COVER, vn, smooth, BUILDINGS, FORTS, PLAZA, QUAY, COVE, LOOKOUT, BOUNDS } from './terrain';
-import { W, live, SHIP } from './sim';
+import { W, live, SHIP, SWING } from './sim';
 
 export const V: any = {};
 export function initView() { if (!V.scene) Object.assign(V, create()); return V; }
@@ -210,22 +210,35 @@ function create() {
   /* ---------- the men ---------- */
   // two meshes sharing one matrix per man: the coat (tinted per man) and the rest (face, hat, breeches, musket)
   function part(kind, o, c) { const m = B.MeshBuilder['Create' + kind]('mp', o, scene); if (c) paint(m, c); return m; }
-  const coatParts = () => { const t = part('Box', { width: .46, height: .64, depth: .27 }); t.position.y = 1.16; t.bakeCurrentTransformIntoVertices();
-    const a1 = part('Box', { width: .12, height: .56, depth: .14 }); a1.position.set(.3, 1.12, .04); a1.bakeCurrentTransformIntoVertices(); const a2 = a1.clone(); a2.position.x = -.6; a2.bakeCurrentTransformIntoVertices(); return [t, a1, a2]; };
+  const coatParts = (both = true) => { const t = part('Box', { width: .46, height: .64, depth: .27 }); t.position.y = 1.16; t.bakeCurrentTransformIntoVertices();
+    const a1 = part('Box', { width: .12, height: .56, depth: .14 }); a1.position.set(.3, 1.12, .04); a1.bakeCurrentTransformIntoVertices(); const a2 = a1.clone(); a2.position.x = -.6; a2.bakeCurrentTransformIntoVertices(); return both ? [t, a1, a2] : [t, a2]; };
+  // the right arm hangs from the shoulder (the origin); the blade from the hand: a cutlass, or a sword or bayonet for the musket men
+  const SHOULDER = new V3(.3, 1.4, .04);
+  const armMesh = name => { const a = part('Box', { width: .12, height: .58, depth: .14 }); a.position.y = -.27; a.bakeCurrentTransformIntoVertices();
+    const m = solid(name, [a]); return m; };
+  const bladeMesh = name => { const STEEL = [.82, .84, .88], HILT = [.2, .15, .1];
+    const b = box(.035, .74, .07, 0, -.98, .03, STEEL), tip = box(.035, .14, .045, 0, -1.4, .045, STEEL), gd = box(.06, .05, .2, 0, -.6, .03, [.55, .45, .2]), gr = box(.05, .14, .05, 0, -.53, 0, HILT);
+    const m = solid(name, [b, tip, gd, gr], .6); return m; };
   const kitParts = gun => { const legs = part('Box', { width: .34, height: .86, depth: .22 }, [.22, .2, .17]); legs.position.y = .43;
     const head = part('Sphere', { diameter: .25, segments: 5 }, [.78, .58, .44]); head.position.y = 1.61;
     const brim = part('Cylinder', { diameter: .46, height: .04, tessellation: 3 }, [.1, .09, .08]); brim.position.y = 1.72; brim.rotation.y = Math.PI / 6;
     const crown = part('Cylinder', { diameter: .24, height: .13, tessellation: 8 }, [.1, .09, .08]); crown.position.y = 1.79;
     const out = [legs, head, brim, crown]; if (gun) { const g = part('Box', { width: .05, height: 1.55, depth: .05 }, [.3, .2, .12]); g.position.set(.24, 1.05, .1); g.rotation.x = -.12; out.push(g); }
     out.forEach(m => m.bakeCurrentTransformIntoVertices()); return out; };
-  function figures(name, gun, max) { const coat = solid(name + 'C', coatParts()), kit = solid(name + 'K', kitParts(gun));
+  function figures(name, gun, max, armed = true) { const coat = solid(name + 'C', coatParts(!armed)), kit = solid(name + 'K', kitParts(gun));
     const M = new Float32Array(max * 16), Cb = new Float32Array(max * 4);
     for (const m of [coat, kit]) { m.alwaysSelectAsActiveMesh = true; m.thinInstanceSetBuffer('matrix', M, 16, false); m.thinInstanceCount = 0; }
-    coat.thinInstanceSetBuffer('color', Cb, 4, false); return { coat, kit, M, Cb, n: 0, max }; }
-  const MEN = figures('lmen', true, 700), FOLK = figures('lfolk', false, 120);
+    coat.thinInstanceSetBuffer('color', Cb, 4, false); const F = { coat, kit, M, Cb, n: 0, max };
+    if (armed) { F.arm = armMesh(name + 'A'); F.blade = bladeMesh(name + 'B'); F.AM = new Float32Array(max * 16); F.BM = new Float32Array(max * 16);
+      for (const [m, buf] of [[F.arm, F.AM], [F.blade, F.BM]]) { m.alwaysSelectAsActiveMesh = true; m.thinInstanceSetBuffer('matrix', buf, 16, false); m.thinInstanceCount = 0; }
+      F.arm.thinInstanceSetBuffer('color', Cb, 4, false); }
+    return F; }
+  // the crews and the militia carry blades in hand (cutlass, machete); musket men sling the musket and draw a sword to fight
+  const MEN = figures('lmen', true, 420), BLADES = figures('lcut', false, 420), FOLK = figures('lfolk', false, 120, false);
+  const figOf = u => u.type === 'crew' || u.type === 'militia' ? BLADES : MEN;
   // coats: the crews in whatever they shipped in, the Spanish soldiers in grey-white, the townsfolk and militia in homespun
   const PAL = {
-    crew: [[.9, .87, .78], [.32, .38, .52], [.62, .2, .16], [.5, .4, .3], [.78, .74, .62], [.25, .3, .4], [.7, .16, .13]],
+    crew: [[.32, .38, .52], [.62, .2, .16], [.5, .4, .3], [.25, .3, .4], [.7, .16, .13], [.4, .3, .22], [.55, .45, .2], [.22, .22, .25]],
     bucc: [[.48, .3, .2], [.42, .26, .18], [.55, .38, .26]], soldiers: [[.9, .88, .82], [.86, .85, .8]],
     sentry: [[.6, .5, .36], [.4, .42, .5]], militia: [[.6, .5, .36], [.78, .72, .58], [.45, .4, .3], [.5, .5, .55]],
     folk: [[.86, .82, .72], [.62, .36, .3], [.4, .45, .6], [.75, .65, .45], [.5, .35, .45]] };
@@ -305,6 +318,21 @@ function create() {
   const spray = (() => { const ps = dust.clone('lspray'); ps.q = []; ps.particleTexture = smokeTex; ps.removeColorGradient(0); ps.removeColorGradient(1);
     ps.addColorGradient(0, new B.Color4(.95, .97, 1, .9)); ps.addColorGradient(1, new B.Color4(.9, .95, 1, 0));
     const q = ps.q; ps.startPositionFunction = (wm, pos, p) => { const e = q.shift() || { x: 0, y: -50, z: 0 }; pos.set(e.x + rnd(.5), e.y, e.z + rnd(.5)); }; ps.startDirectionFunction = (wm, dir) => dir.set(rnd(1.2), 5 + Math.random() * 7, rnd(1.2)); ps.start(); return ps; })();
+  const sparks = (() => { const ps = new B.ParticleSystem('lspark', 600, scene); ps.particleTexture = smokeTex;
+    Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 3, spriteRandomStartCell: true, spriteCellChangeSpeed: 0,
+      updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_ADD, minLifeTime: .12, maxLifeTime: .32, minSize: .05, maxSize: .16, emitRate: 0, minEmitPower: 2, maxEmitPower: 5,
+      color1: new B.Color4(1, .95, .7, 1), color2: new B.Color4(1, .75, .35, 1), colorDead: new B.Color4(1, .4, .1, 0), gravity: new V3(0, -9.8, 0) });
+    ps.emitter = V3.Zero(); ps.q = []; ps.startPositionFunction = (wm, pos) => { const e = ps.q.shift() || { x: 0, y: -50, z: 0 }; pos.set(e.x, e.y, e.z); };
+    ps.startDirectionFunction = (wm, dir) => dir.set(rnd(1), Math.random() * .9, rnd(1)); ps.start(); return ps; })();
+  let clangN = 0;
+  /** Steel on steel: a bright, inharmonic ring that dies fast; a cut is a duller knock. */
+  function clang(x, z, cut) { if (!actx || !soundOn || clangN > 5) return; const d = ear(x, z); if (d > 260) return; clangN++;
+    const at = actx.currentTime + d / 343 + Math.random() * .02, vol = (cut ? .16 : .22) * Math.min(1, 40 / (d + 15)), f0 = cut ? 380 + Math.random() * 120 : 1900 + Math.random() * 900;
+    for (const [r, a, dec] of cut ? [[1, 1, .09]] : [[1, 1, .35], [2.76, .55, .22], [5.4, .3, .12], [.5, .25, .18]]) { const o = actx.createOscillator(), g = actx.createGain();
+      o.type = cut ? 'triangle' : 'sine'; o.frequency.value = f0 * r; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol * a, at + .002); g.gain.exponentialRampToValueAtTime(.0005, at + dec);
+      o.connect(g); g.connect(actx.destination); o.start(at); o.stop(at + dec + .05); }
+    if (noise) { const src = actx.createBufferSource(); src.buffer = noise; const f = actx.createBiquadFilter(), g = actx.createGain(); f.type = cut ? 'lowpass' : 'highpass'; f.frequency.value = cut ? 900 : 3500;
+      g.gain.setValueAtTime(vol * (cut ? 1.4 : .6), at); g.gain.exponentialRampToValueAtTime(.001, at + (cut ? .12 : .05)); src.connect(f); f.connect(g); g.connect(actx.destination); src.start(at, Math.random()); src.stop(at + .15); } }
   function puff(ps, x, y, z, n, extra = {}) { for (let i = 0; i < n; i++) ps.q.push({ x, y, z, ...extra }); ps.manualEmitCount = Math.max(0, ps.manualEmitCount) + n; }
   function boom(x, z, k, far = 1) { if (!actx || !soundOn || !noise) return; const d = ear(x, z), at = actx.currentTime + d / 343 + k, vol = .9 * far * Math.min(1, 160 / (d + 80));
     const src = actx.createBufferSource(); src.buffer = noise; const f = actx.createBiquadFilter(), g = actx.createGain();
@@ -314,21 +342,31 @@ function create() {
   /* ---------- shadows ---------- */
   const sg = new B.CascadedShadowGenerator(1024, sun);
   Object.assign(sg, { numCascades: 3, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .006, normalBias: .03, darkness: .3 });
-  for (const m of [MEN.coat, MEN.kit, FOLK.coat, FOLK.kit, palm, boat, town, ball, crown]) sg.addShadowCaster(m, false);
+  for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, palm, boat, town, ball, crown]) sg.addShadowCaster(m, false);
 
   /* ---------- per raid ---------- */
   let flags = [], chests = new Map();
   function build() {
     for (const f of flags) f.dispose(); flags = []; for (const c of chests.values()) c.dispose(); chests.clear();
-    MEN.n = 0; FOLK.n = 0; MEN.coat.thinInstanceCount = MEN.kit.thinInstanceCount = 0; FOLK.coat.thinInstanceCount = FOLK.kit.thinInstanceCount = 0;
+    for (const F of [MEN, BLADES, FOLK]) { F.n = 0; F.coat.thinInstanceCount = F.kit.thinInstanceCount = 0; if (F.arm) F.arm.thinInstanceCount = F.blade.thinInstanceCount = 0; }
     queue.length = 0; flash.fq.length = 0; bellT = -1;
   }
   function dress(F, m, pal) { if (F.n >= F.max) return; const c = pal[(m.i * 7 + (m.unit ? m.unit.id * 3 : 0)) % pal.length], j = .88 + Math.random() * .24;
     F.Cb.set([c[0] * j, c[1] * j, c[2] * j, 1], F.n * 4); m.k = F.n++; m.phase = Math.random() * 6; F.dirty = true; }
   function pose(F, m, yaw, pitch, y) { B.Quaternion.RotationYawPitchRollToRef(yaw, pitch, 0, _q); _p.set(m.x, y, m.z); B.Matrix.ComposeToRef(_s, _q, _p, _m); _m.copyToArray(F.M, m.k * 16); }
-  function hide(F, m) { B.Matrix.ScalingToRef(0, 0, 0, _m); _m.copyToArray(F.M, m.k * 16); }
-  function flush2(F) { if (F.dirty) { F.coat.thinInstanceBufferUpdated('color'); F.dirty = false; } F.coat.thinInstanceCount = F.kit.thinInstanceCount = F.n;
-    F.coat.thinInstanceBufferUpdated('matrix'); F.kit.thinInstanceBufferUpdated('matrix'); }
+  const _ra = new B.Matrix(), _ts = B.Matrix.Translation(SHOULDER.x, SHOULDER.y, SHOULDER.z), _t1 = new B.Matrix(), _t2 = new B.Matrix(), _zero = B.Matrix.Scaling(0, 0, 0);
+  /** The sword arm, after pose(): pitch swings it forward (negative) or back, roll out to the side; the blade shown or not. */
+  function arm(F, m, pitch, roll, blade) { if (!F.arm) return; B.Matrix.RotationYawPitchRollToRef(0, pitch, roll, _ra); _ra.multiplyToRef(_ts, _t1); _t1.multiplyToRef(_m, _t2);
+    _t2.copyToArray(F.AM, m.k * 16); (blade ? _t2 : _zero).copyToArray(F.BM, m.k * 16); }
+  function hide(F, m) { _zero.copyToArray(F.M, m.k * 16); if (F.arm) { _zero.copyToArray(F.AM, m.k * 16); _zero.copyToArray(F.BM, m.k * 16); } }
+  function flush2(F) { if (F.dirty) { F.coat.thinInstanceBufferUpdated('color'); if (F.arm) F.arm.thinInstanceBufferUpdated('color'); F.dirty = false; } F.coat.thinInstanceCount = F.kit.thinInstanceCount = F.n;
+    F.coat.thinInstanceBufferUpdated('matrix'); F.kit.thinInstanceBufferUpdated('matrix');
+    if (F.arm) { F.arm.thinInstanceCount = F.blade.thinInstanceCount = F.n; F.arm.thinInstanceBufferUpdated('matrix'); F.blade.thinInstanceBufferUpdated('matrix'); } }
+  /** The stroke: raise the blade over the shoulder, cut down and across, come back on guard. */
+  const GUARD = -1.15;
+  function stroke(a) { if (a < .4) { const k = a / .4; return [GUARD + (-3.3 - GUARD) * k * k, -.35 * k]; }
+    if (a < .62) { const k = (a - .4) / .22; return [-3.3 + (-.35 + 3.3) * k, -.35 + .7 * k]; }
+    const k = (a - .62) / .38; return [-.35 + (GUARD + .35) * k, .35 * (1 - k)]; }
 
   /* ---------- each frame ---------- */
   let t = 0, bellT = -1, sinkT = 0;
@@ -338,30 +376,42 @@ function create() {
       if (u.flag === undefined) { u.flag = null; if (u.type !== 'sentry' && u.type !== 'militia') { const pole = B.MeshBuilder.CreateCylinder('lpole', { height: 3.4, diameter: .07, tessellation: 5 }, scene); pole.material = poleMat;
         const cloth = B.MeshBuilder.CreatePlane('lcloth', { width: 1, height: .68 }, scene); cloth.material = flagMats[u.team]; cloth.parent = pole; cloth.position.set(.53, 1.3, 0);
         pole.isPickable = cloth.isPickable = false; sg.addShadowCaster(cloth); pole.cloth = cloth; flags.push(pole); u.flag = pole; } }
-      for (const m of u.men) { if (m.k == null) dress(MEN, m, PAL[u.type]); if (m.k == null) continue;
-        if (m.aboard || m.left && W.result) { hide(MEN, m); continue; }
-        let yaw = m.yaw, pitch = 0, y = hAt(m.x, m.z);
-        if (!m.alive) { const f = Math.min(1, (W.t - m.deadT) / .55); pitch = f * f * Math.PI / 2 * m.fallDir; y += f * .12; }
-        else { m.phase += dt * m.v * 3.2; y += Math.abs(Math.sin(m.phase)) * Math.min(.07, m.v * .025); pitch = Math.min(.25, m.v * .05) * (rout ? 2 : 1); if (melee) yaw += Math.sin(t * 7 + m.i) * .35;
+      const F = figOf(u), drawn = F === BLADES || melee, brandish = u.charge && u.speed > 2;
+      for (const m of u.men) { if (m.k == null) dress(F, m, PAL[u.type]); if (m.k == null) continue;
+        if (m.aboard || m.left && W.result) { hide(F, m); continue; }
+        let yaw = m.yaw, pitch = 0, y = hAt(m.x, m.z), ap = 0, ar = .08;
+        if (!m.alive) { const f = Math.min(1, (W.t - m.deadT) / .55); pitch = f * f * Math.PI / 2 * m.fallDir; y += f * .12; ap = -.3 - f * 1.2; }
+        else { m.phase += dt * m.v * 3.2; y += Math.abs(Math.sin(m.phase)) * Math.min(.07, m.v * .025); pitch = Math.min(.25, m.v * .05) * (rout ? 2 : 1);
+          const sa = (W.t - m.swingT) / SWING, pa = W.t - m.parryT, st = W.t - m.stagT;
+          if (m.foe && sa >= 0 && sa < 1) { [ap, ar] = stroke(sa); pitch += sa < .62 && sa > .35 ? .12 : 0; yaw += sa < .4 ? -.25 : sa < .62 ? .3 : 0; }   // lean into the cut
+          else if (pa >= 0 && pa < .35) { ap = -1.95; ar = -1.05; }                                           // the blade across, to take the blow
+          else if (m.foe || melee) { ap = GUARD + Math.sin(t * 2.1 + m.i) * .18; ar = .1 + Math.sin(t * 1.7 + m.i * 2) * .12; }   // on guard, point at his man
+          else if (brandish) { ap = -2.7 + Math.sin(t * 9 + m.i) * .2; ar = .2; }                         // blades up, roaring, as they run in
+          else { ap = Math.sin(m.phase) * .4 * Math.min(1, m.v * .3) - (F === BLADES ? .2 : 0); }
+          if (st >= 0 && st < .45) { pitch -= .3 * (1 - st / .45); }                                          // rocked back by the cut
           if (u.task && u.task.at) yaw += Math.sin(t * 3 + m.i * 1.7) * .5; } // busy at the door
-        pose(MEN, m, yaw, pitch, y); }
+        pose(F, m, yaw, pitch, y); arm(F, m, ap, ar, drawn || !m.alive && F === BLADES); }
       const f = u.flag; if (f) { const show = live(u) && u.state !== 'rout'; f.setEnabled(show);
         if (show) { const x = u.cx - Math.sin(u.face) * 1, z = u.cz - Math.cos(u.face) * 1; f.position.set(x, hAt(x, z) + 1.7, z);
           f.rotation.y = Math.atan2(windTo.x, windTo.z) - Math.PI / 2 + Math.sin(t * 2.3 + u.id) * .25; f.cloth.rotation.y = Math.sin(t * 5 + u.id) * .15; } } }
-    flush2(MEN);
+    flush2(MEN); flush2(BLADES);
     for (const p of W.folk) { if (p.k == null) dress(FOLK, p, PAL.folk); if (p.k == null) continue;
       if (p.gone || p.delay > 0) { hide(FOLK, p); continue; } p.phase += dt * 3.2 * 3.2; pose(FOLK, p, p.yaw, .25, hAt(p.x, p.z) + Math.abs(Math.sin(p.phase)) * .07); }
     flush2(FOLK);
     // chests of dropped plunder
     for (const p of W.piles) if (!chests.has(p) && !p.taken) { const c = chest.clone('lc'); c.setEnabled(true); c.position.set(p.x, hAt(p.x, p.z), p.z); c.rotation.y = rnd(3); chests.set(p, c); }
     for (const [p, c] of chests) if (p.taken) { c.dispose(); chests.delete(p); }
-    // events: smoke, flashes, sound, the bell
+    // events: smoke, flashes, sound, the bell, steel
+    clangN = 0;
     for (const e of W.events) {
       if (e.kind === 'shot') { const m = e.m, fx = Math.sin(m.yaw), fz = Math.cos(m.yaw), y = hAt(m.x, m.z) + 1.45;
         flash.fq.push({ x: m.x + fx * .9, y, z: m.z + fz * .9 }); flash.manualEmitCount = Math.max(0, flash.manualEmitCount) + 1;
         queue.push({ x: m.x + fx * .9, y, z: m.z + fz * .9, dx: fx, dz: fz }, { x: m.x + fx * 1.2, y, z: m.z + fz * 1.2, dx: fx, dz: fz }); smoke.manualEmitCount = Math.max(0, smoke.manualEmitCount) + 2;
         if (Math.random() < .5) musket(m.x, m.z); }
       if (e.kind === 'alarm') bellT = 0;
+      if (e.kind === 'parry' || e.kind === 'cut') { const a = e.m, b = e.by, x = (a.x + b.x) / 2, z = (a.z + b.z) / 2, y = hAt(x, z) + 1.35 + Math.random() * .3;
+        if (e.kind === 'parry') puff(sparks, x, y, z, 7 + Math.floor(Math.random() * 6)); else puff(dust, a.x, hAt(a.x, a.z) + .9, a.z, 1);
+        clang(x, z, e.kind === 'cut'); }
     }
     if (bellT >= 0) { if (bellT === 0 || Math.floor((bellT + dt) / 1.7) > Math.floor(bellT / 1.7)) bell(0); bellT += dt; if (bellT > 40) bellT = -1; }
     // the sloop rides the swell; her shot flies in long arcs

@@ -14,6 +14,7 @@ const ICON = {
   musket: '<path d="M3.5 20.5 19.5 4.5"/><path d="M3.5 20.5l2.6.9 2.3-3"/><path d="M15 9l1.6 1.6"/>',
   longgun: '<path d="M2.5 21.5 21.5 2.5"/><path d="M2.5 21.5l2.4.6 1.8-2.6"/><circle cx="20.5" cy="3.5" r=".6"/>',
   cutlass: '<path d="M6 18C9 15 15.5 10 19.5 3.5c-1 4.8-5 10-11 15.5"/><path d="M4 15.5l4.5 4.5"/><path d="M5.2 19.8l-1.6 1.6"/>',
+  machete: '<path d="M5 19 17.5 6.5c1.5-1.5 3.5-1.3 3.5.5 0 1.2-1 2.3-2.2 3.2L8 19.5"/><path d="M3.5 17.5l3 3"/>',
   fire: '<circle cx="9" cy="13" r="4"/><circle cx="15" cy="10" r="5"/>', melee: '<path d="M5 19 19 5M9 5l10 10M5 15l4 4M15 19l4-4"/>',
   waver: '<path d="M12 4v10"/><circle cx="12" cy="19" r="1.2"/>', rout: '<path d="M6 21V4l10 3-10 3"/><path d="M14 15l5 5M19 15l-5 5"/>',
   run: '<path d="M5 6l6 6-6 6M12 6l6 6-6 6"/>', hold: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 5l12 7-12 7z"/>',
@@ -53,6 +54,7 @@ export function mount(hooks) {
       Drag a box to select several · double-click a crew for all in view · <kbd>1</kbd>–<kbd>5</kbd> crews · <kbd>Ctrl</kbd><kbd>A</kbd> all · <b>right-click</b> to let go<br>
       <b>Your sloop</b> (<kbd>6</kbd> or click her): click the sea to sail, the land or a fort to bombard · <kbd>G</kbd> round or grape · <kbd>H</kbd> cease fire<br>
       <kbd>R</kbd> rush (sprint, no firing) · <kbd>H</kbd> hold and shoot · <kbd>B</kbd> back to the boats · <kbd>X</kbd> halt · <kbd>Space</kbd> pause · <kbd>T</kbd> slow<br>
+      Your crews fight with pistol and cutlass: they fire once as they close, then it is blades. Left alone, they go for any enemy who comes near or shoots at them. Charge (<kbd>R</kbd>) to hit hardest; buccaneers stand off and shoot.<br>
       Sentries see what is in front of them: creep up from behind or through cover, then rush them. A shot wakes the town.<br>
       <b>Right-drag</b> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the screen edge to scroll · <kbd>Q</kbd><kbd>E</kbd> turn · wheel zoom · <kbd>F</kbd> follow</div>
     <div id="lend" class="panel" hidden><h2></h2><p></p><dl></dl><button id="lagain" type="button" class="primary">Raid again</button> <button id="lchart" type="button" class="quiet">To the chart</button></div>`;
@@ -78,7 +80,7 @@ function addUnit(u) { const b = document.createElement('div'); b.className = 'lb
   if (u.team) return;
   const c = document.createElement('button'); c.type = 'button'; c.className = 'lcard'; const idx = W.units.filter(o => !o.team).indexOf(u) + 1;
   c.innerHTML = `<kbd>${idx}</kbd>${svg(u.T.icon, 'ty')}<b>${u.name}</b><em></em><span class="lt">${svg('coin')}<span></span></span><i><s></s></i><span class="st"></span>`;
-  c.dataset.tip = u.type === 'bucc' ? 'Buccaneers: long guns that shoot far and true; poor at close quarters' : 'A boat’s crew: musket, pistol and cutlass; savage hand to hand';
+  c.dataset.tip = u.type === 'bucc' ? 'Buccaneers: long guns that shoot far and true; poor at close quarters' : 'A boat’s crew: a brace of pistols and a cutlass. They fire once as they close, then it is blades. They go for anyone who comes near or shoots at them';
   c.addEventListener('click', e => pick(u, e.shiftKey)); c.addEventListener('dblclick', () => focus([u])); $('lcards').append(c); u.card = c; }
 function addBuildingBanner(b) { const el = document.createElement('div'); el.className = 'lhouse ' + b.kind;
   el.innerHTML = `${svg(KIND_ICON[b.kind])}<span class="v">${fmt(b.loot)}</span><b>${b.name === 'Casa' ? '' : b.name}</b><i><s></s></i>`;
@@ -343,6 +345,7 @@ export function frame(dt) {
     else if (e.kind === 'rout') say(ours ? `${nm} break and run for the boats!` : `${nm} break and run!`, ours);
     else if (e.kind === 'rally') say(ours ? `${nm} rally.` : `${nm} rally.`, !ours);
     else if (e.kind === 'charge' && ours) say(`${nm} fall on ${e.v.name}!`);
+    else if (e.kind === 'engage' && W.t - (e.u.engSaid || -99) > 20) { e.u.engSaid = W.t; say(`${nm}: cutlasses out, they go for ${e.v.name}!`); }
     else if (e.kind === 'impact' && e.wall && e.wall.ban && !e.wall.hitSaid) { e.wall.hitSaid = true; say(`Our shot crashes into ${e.wall.name === 'Casa' ? 'a house' : e.wall.name}: the walls are stove in.`); }
     else if (e.kind === 'impact' && e.killed && e.killed.length) { const ours = e.killed.filter(m => m.unit.team === 0).length, theirs = e.killed.length - ours;
       if (ours) say(`Our own shot falls among ${e.killed.find(m => m.unit.team === 0).unit.name}! ${ours} down.`, true); else if (theirs > 1 && W.t - logT > 3) { logT = W.t; say(`The sloop's ${e.grape ? 'grape' : 'shot'} cuts down ${theirs} of them.`); } }
