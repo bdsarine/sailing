@@ -237,7 +237,7 @@ function create() {
   const rock = B.MeshBuilder.CreateIcoSphere('lrock', { radius: 1, subdivisions: 1, flat: true }, scene);
   const rm = new B.StandardMaterial('lrockM', scene); rm.diffuseColor = new C3(.55, .52, .46); rm.specularColor = new C3(.05, .05, .05); rock.material = rm;
   const clearOf = (x, z, pad) => !BUILDINGS.some(b => Math.abs(x - b.x) < b.w / 2 + pad + (b.kind === 'fort' ? 8 : 0) && Math.abs(z - b.z) < b.d / 2 + pad + (b.kind === 'fort' ? 8 : 0))
-    && !COVER.some(c => Math.hypot(x - c.x, z - c.z) < c.r + 2) && Math.hypot(x - LOOKOUT.x, z - LOOKOUT.z) > 14 && Math.hypot(x - PLAZA.x, z - PLAZA.z) > PLAZA.r + 2;
+    && !COVER.some(c => Math.hypot(x - c.x, z - c.z) < c.r + 2) && Math.hypot(x - LOOKOUT.x, z - LOOKOUT.z) > 14 && Math.hypot(x - COVE.x, z - COVE.z - 18) > 28 && Math.hypot(x - PLAZA.x, z - PLAZA.z) > PLAZA.r + 2;
   const Q = (s, sy, x, y, z, ry = r() * 6) => B.Matrix.Compose(new V3(s, sy, s), B.Quaternion.FromEulerAngles(0, ry, 0), new V3(x, y, z));
   const rx0 = BOUNDS.x0 - 120, rxw = BOUNDS.x1 - BOUNDS.x0 + 240, rz0 = BOUNDS.z0 - 120, rzw = BOUNDS.z1 - BOUNDS.z0 + 240;
   { const bl = [], bc = [], rl = [], cl = [], cc = [], tl = [];
