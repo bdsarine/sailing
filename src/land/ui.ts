@@ -56,7 +56,7 @@ export function mount(hooks) {
       <kbd>R</kbd> rush (sprint, no firing) · <kbd>H</kbd> hold and shoot · <kbd>B</kbd> back to the boats · <kbd>X</kbd> halt · <kbd>Space</kbd> pause · <kbd>T</kbd> slow<br>
       Your crews fight with pistol and cutlass: they fire once as they close, then it is blades. Left alone, they go for any enemy who comes near or shoots at them. Charge (<kbd>R</kbd>) to hit hardest; buccaneers stand off and shoot.<br>
       Sentries see what is in front of them: creep up from behind or through cover, then rush them. A shot wakes the town.<br>
-      <b>Right-drag</b> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the screen edge to scroll · <kbd>Q</kbd><kbd>E</kbd> turn · wheel zoom · <kbd>F</kbd> follow</div>
+      <b>Right-drag</b> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the screen edge to scroll · <kbd>Q</kbd><kbd>E</kbd> turn · wheel zoom · <kbd>F</kbd> follow · <kbd>V</kbd> fight camera</div>
     <div id="lend" class="panel" hidden><h2></h2><p></p><dl></dl><button id="lagain" type="button" class="primary">Raid again</button> <button id="lchart" type="button" class="quiet">To the chart</button></div>`;
   $('lpause').onclick = () => setPause(!paused); $('lslow').onclick = () => setSlow(!slow);
   $('lhelpb').onclick = () => { const h = $('lhelp'); h.hidden = !h.hidden; $('lhelpb').setAttribute('aria-pressed', !h.hidden); };
@@ -200,6 +200,7 @@ function bindInput() {
     else if (k === 'KeyX' || k === 'Backspace') { for (const u of us) orderHalt(u); ack(us); }
     else if (k === 'KeyB') { for (const u of us) orderBoats(u); if (us.length) mark(LANDING.x, LANDING.z, 'boats', us); ack(us); }
     else if (k === 'KeyF') { follow = !follow; if (follow) focus(us); }
+    else if (k === 'KeyV') { fightCam = !fightCam; say(fightCam ? 'Fight camera: down among the blades (V to leave)' : 'Fight camera off'); if (!fightCam) { cam.beta = Math.min(cam.beta, 1.05); } }
     else if (k === 'KeyC') { const t = hover && hover.team ? hover : null;
       for (const u of us) { const e2 = t || nearestFoe(u); if (e2) orderAttack(u, e2, true); } if (t) { flash(t.ban); mark(t.cx, t.cz, 'attack', us); } ack(us); } });
   addEventListener('keyup', e => { keys[e.code] = false; }); addEventListener('blur', () => { keys = {}; });
@@ -255,7 +256,7 @@ function pinchState() { const [a, b] = [...touches.values()]; return { d: Math.h
 function nearestFoe(u) { let best = null, bd = 1e9; for (const o of W.units) if (o.team !== u.team && fighting(o)) { const d = Math.hypot(o.cx - u.cx, o.cz - u.cz); if (d < bd) { bd = d; best = o; } } return best; }
 
 /* ---------- camera ---------- */
-let follow = false, flyTo = null;
+let follow = false, flyTo = null, fightCam = false;
 /** Drag the ground with a finger: (dx, dy) in screen pixels. */
 function panBy(dx, dy) { const k = cam.radius * .0022, fx = -Math.cos(cam.alpha), fz = -Math.sin(cam.alpha), rx = fz, rz = -fx;
   cam.target.x += (-rx * dx + fx * dy) * k; cam.target.z += (-rz * dx + fz * dy) * k; flyTo = null; follow = false; }
@@ -273,6 +274,11 @@ function camera(dt) {
     if (mouse.x < E) { mx += rx; mz += rz; } if (mouse.x > w - E) { mx -= rx; mz -= rz; } if (mouse.y < E) { mx += fx; mz += fz; } if (mouse.y > h - E) { mx -= fx; mz -= fz; } }
   if (!(keys.ControlLeft || keys.ControlRight || keys.MetaLeft)) { cam.target.x += mx * s; cam.target.z += mz * s; }
   if (keys.KeyQ) cam.alpha += dt * 1.2; if (keys.KeyE) cam.alpha -= dt * 1.2;
+  if (fightCam) {   // low and close over the nearest hand-to-hand fight (your selected crews' first), or over the selection
+    const tgt = cam.target, near = W.units.filter(u => live(u) && u.melee.size);
+    let best = null, bd = 1e9; for (const u of near) { const d = Math.hypot(u.cx - tgt.x, u.cz - tgt.z) * (sel.includes(u) ? .3 : 1); if (d < bd) { bd = d; best = u; } }
+    const f = best || selectable()[0]; if (f) flyTo = { x: f.cx, z: f.cz };
+    cam.radius += (26 - cam.radius) * Math.min(1, dt * 1.5); cam.beta += (1.1 - cam.beta) * Math.min(1, dt * 1.5); cam.alpha += dt * .05; }   // high enough to see over the scrub
   if (follow) { const us = selectable(); if (us.length) { let x = 0, z = 0; for (const u of us) { x += u.cx; z += u.cz; } flyTo = { x: x / us.length, z: z / us.length }; } }
   if (flyTo) { const k = Math.min(1, dt * 3); cam.target.x += (flyTo.x - cam.target.x) * k; cam.target.z += (flyTo.z - cam.target.z) * k; if (!follow && Math.hypot(flyTo.x - cam.target.x, flyTo.z - cam.target.z) < .5) flyTo = null; }
   cam.target.x = clamp(cam.target.x, BOUNDS.x0 - 60, BOUNDS.x1 + 60); cam.target.z = clamp(cam.target.z, BOUNDS.z0 - 60, BOUNDS.z1 + 40);
@@ -301,7 +307,8 @@ export function frame(dt) {
   for (const h of [...BUILDINGS, ...W.piles]) { const b = h.ban; if (!b) continue;
     if (h.taken) { b.style.display = 'none'; continue; }
     const top = hAt(h.x, h.z) + (h.h ? h.h + (h.kind === 'fort' ? 3 : Math.min(h.w, h.d) * .35) + (h.kind === 'church' ? 12 : 0) + 2 : 2), s = V.toScreen(h.x, top, h.z);
-    if (!s || s.d > 700) { b.style.display = 'none'; continue; }
+    const worth = h.kind === 'fort' || h.loot >= 1000 || h.pile, want = worth || hoverB === h || (h.prog || 0) > 0 || (selectable().length && s && s.d < 380);   // small houses only when there are crews to send
+    if (!s || s.d > 700 || !want) { b.style.display = 'none'; continue; }
     const k = clamp(1.1 - s.d / 900, .65, 1); b.style.display = ''; b.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-100%) scale(${k})`;
     b.classList.toggle('hov', hoverB === h); b.classList.toggle('busy', (h.prog || 0) > 0);
     b.querySelector('s').style.width = ((h.prog || 0) * 100) + '%'; }

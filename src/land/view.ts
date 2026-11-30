@@ -6,7 +6,7 @@
 import { B, V3, C3, engine, useGPU } from '../game/core';
 import { actx, noise, soundOn } from '../game/fx';
 import { OceanGPU } from '../render/oceanGPU';
-import { hAt, coastD, kindAt, COVER, vn, smooth, BUILDINGS, FORTS, PLAZA, QUAY, COVE, LOOKOUT, BOUNDS } from './terrain';
+import { hAt, coastD, kindAt, COVER, vn, smooth, BUILDINGS, FORTS, PLAZA, QUAY, COVE, LOOKOUT, BOUNDS, COAST } from './terrain';
 import { W, live, SHIP, SWING } from './sim';
 import { loadMen } from './men';
 
@@ -33,6 +33,13 @@ function create() {
   pipe.imageProcessing.toneMappingEnabled = true; pipe.imageProcessing.toneMappingType = B.ImageProcessingConfiguration.TONEMAPPING_ACES;
   pipe.imageProcessing.exposure = 1.3; pipe.imageProcessing.contrast = 1.08;
   pipe.imageProcessing.vignetteEnabled = true; pipe.imageProcessing.vignetteWeight = 1.4; pipe.imageProcessing.vignetteColor = new B.Color4(.08, .06, .1, 0);
+  // the grade: warm, golden highlights from the low sun, cool blue-green in the shade
+  { const cc = new B.ColorCurves(); cc.globalSaturation = 12; cc.highlightsHue = 35; cc.highlightsDensity = 18; cc.highlightsSaturation = 25;
+    cc.shadowsHue = 200; cc.shadowsDensity = 22; cc.shadowsSaturation = 18; cc.midtonesHue = 30; cc.midtonesDensity = 6;
+    pipe.imageProcessing.colorCurvesEnabled = true; pipe.imageProcessing.colorCurves = cc; }
+  // the shade where things meet the ground and one another (screen-space ambient occlusion); ?nossao turns it off
+  if (!/nossao/.test(location.search)) try { const ao = new B.SSAO2RenderingPipeline('lssao', scene, { ssaoRatio: .5, blurRatio: .5 }, [cam], false);
+    Object.assign(ao, { radius: 1.6, totalStrength: 1.1, base: .12, samples: 12, maxZ: 260, minZAspect: .3, expensiveBlur: false }); } catch (e) { console.warn('No ambient occlusion:', e); }
 
   /* ---------- sky and sea ---------- */
   const sky = B.MeshBuilder.CreateSphere('lsky', { diameter: 5000, segments: 24, sideOrientation: B.Mesh.BACKSIDE }, scene);
@@ -45,6 +52,20 @@ function create() {
     const wm = new B.StandardMaterial('lwaterM', scene); wm.diffuseColor = new C3(.1, .3, .36); wm.specularColor = new C3(.7, .55, .4); wm.specularPower = 110; wm.alpha = .92;
     water.material = wm; water.isPickable = false; }
   const windTo = new V3(-.4, 0, .9).normalize(); // a land breeze will not come until the day warms: a light onshore air
+
+  /* ---------- morning mist: soft sheets lying low in the hollows, drifting, thinning as the day comes on ---------- */
+  const mist = (() => { const N = 128, t = new B.DynamicTexture('lmistT', { width: N, height: N }, scene, true), g = t.getContext(), im = g.createImageData(N, N);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const dx = i / N - .5, dz = j / N - .5, r = Math.hypot(dx, dz) * 2, k = (j * N + i) * 4;
+      const n = vn(i * .08, j * .08) * .6 + vn(i * .2 + 3, j * .2) * .4; im.data[k] = 238; im.data[k + 1] = 232; im.data[k + 2] = 222; im.data[k + 3] = Math.max(0, (1 - r) * (n * 1.3 - .25)) * 255; }
+    g.putImageData(im, 0, 0); t.update(); t.hasAlpha = true;
+    const m = new B.StandardMaterial('lmistM', scene); m.diffuseTexture = t; m.useAlphaFromDiffuseTexture = true; m.disableLighting = true; m.emissiveColor = new C3(1, .97, .92); m.backFaceCulling = false; m.alpha = .5;
+    const plane = B.MeshBuilder.CreatePlane('lmist', { size: 1 }, scene); plane.rotation.x = Math.PI / 2; plane.bakeCurrentTransformIntoVertices(); plane.material = m; plane.isPickable = false;
+    let s3 = 5; const q = () => (s3 = (s3 * 16807) % 2147483647) / 2147483647; const L = [];
+    for (let i = 0; i < 4000 && L.length < 70; i++) { const x = BOUNDS.x0 + q() * (BOUNDS.x1 - BOUNDS.x0), z = BOUNDS.z0 + q() * (BOUNDS.z1 - BOUNDS.z0), h = hAt(x, z);
+      const low = h > -1 && h < 9 && (kindAt(x, z) === 3 || kindAt(x, z) === 4 || coastD(x, z) < 30 && coastD(x, z) > -40);
+      if (!low) continue; const sc = 60 + q() * 90; L.push({ x, z, y: Math.max(0, h) + 3 + q() * 5, s: sc, a: q() * 6.28 }); }
+    const buf = new Float32Array(L.length * 16); plane.thinInstanceSetBuffer('matrix', buf, 16, false); plane.thinInstanceCount = L.length; plane.alwaysSelectAsActiveMesh = true;
+    return { plane, m, L, buf }; })();
 
   /* ---------- the land ---------- */
   // coloured by what grows there (terrain.kindAt), blended over a few metres so the edges are soft
@@ -60,6 +81,8 @@ function create() {
         if (k === 2) kc = mix(GRASS, DRY, n * n * .8 + Math.max(0, h - 8) * .02); if (k === 1) kc = d < 3 ? mix(WET, SAND, smooth(-1, 3, d)) : SAND; if (k === 5) kc = mix(DIRT, DRY, n * .6);
         c = c.map((v, j) => v + kc[j] / O.length); }
       if (d < 0) c = mix(c, [.3, .34, .3], smooth(0, 8, -d));                       // the sea floor, darker as it deepens
+      { const sl = Math.hypot(hAt(x + 2, z) - hAt(x - 2, z), hAt(x, z + 2) - hAt(x, z - 2)) / 4;   // bare rock where the hillside is steep
+        if (d > 0) c = mix(c, mix([.6, .56, .48], [.48, .45, .4], n2), smooth(.5, .9, sl) * .75); }
       c = mix(c, [.7, .62, .48], 1 - smooth(PLAZA.r - 4, PLAZA.r + 2, Math.hypot(x - PLAZA.x, z - PLAZA.z)));
       for (const cv of COVER) { const r = Math.hypot(x - cv.x, z - cv.z) / cv.r; if (r < 1.15) c = mix(c, [.5, .48, .42], (1 - smooth(.75, 1.15, r)) * .8); }
       for (const f of FORTS) if (Math.abs(x - f.x) < f.w / 2 + 8 && Math.abs(z - f.z) < f.d / 2 + 8) c = mix(c, [.58, .52, .42], .7);   // the glacis, cleared and trodden
@@ -70,6 +93,33 @@ function create() {
   { const g = grain.getContext(), im = g.createImageData(256, 256); for (let i = 0; i < im.data.length; i += 4) { const v = 200 + Math.random() * 55; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; }
     g.putImageData(im, 0, 0); grain.update(); grain.wrapU = grain.wrapV = B.Texture.WRAP_ADDRESSMODE; grain.uScale = GW / 5; grain.vScale = GH / 5; }
   const gm = new B.StandardMaterial('lgroundM', scene); gm.diffuseTexture = grain; gm.specularColor = new C3(.03, .03, .03); ground.material = gm;
+  { // a tiled bump of clods, ruts and pebbles, so the ground catches the low sun
+    const N = 256, bt = new B.DynamicTexture('lbump', { width: N, height: N }, scene, true), g = bt.getContext(), im = g.createImageData(N, N);
+    const hgt = new Float32Array(N * N); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { let v = 0, a = 1, f = 4 / N;
+      for (let o = 0; o < 4; o++) { v += a * vn(i * f * 8 + o * 13, j * f * 8 - o * 7) ; a *= .5; f *= 2.1; } hgt[j * N + i] = v; }
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const hx = hgt[j * N + (i + 1) % N] - hgt[j * N + (i + N - 1) % N], hz = hgt[((j + 1) % N) * N + i] - hgt[((j + N - 1) % N) * N + i];
+      const nx = -hx * 2.2, nz = -hz * 2.2, L = Math.hypot(nx, nz, 1), k = (j * N + i) * 4; im.data[k] = (nx / L * .5 + .5) * 255; im.data[k + 1] = (nz / L * .5 + .5) * 255; im.data[k + 2] = (1 / L * .5 + .5) * 255; im.data[k + 3] = 255; }
+    g.putImageData(im, 0, 0); bt.update(); bt.wrapU = bt.wrapV = B.Texture.WRAP_ADDRESSMODE; bt.uScale = GW / 9; bt.vScale = GH / 9; gm.bumpTexture = bt; gm.bumpTexture.level = .3;
+    if (useGPU) gm.diffuseTexture = null; }   // WebGPU allows 16 inputs to a fragment shader: the grain gives way to the bump
+  /* ---------- surf: a band of broken white water along the shore, rolling in ---------- */
+  const surf = (() => { const pos = [], uv = [], idx = []; let acc = 0;
+    // walk the coast, a strip from 3.5 m out to the waterline, following the shore's own turns
+    const P = []; for (let i = 0; i < COAST.length - 1; i++) { const a = COAST[i], b = COAST[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(L / 3);
+      for (let k = 0; k < n; k++) P.push({ x: a.x + (b.x - a.x) * k / n, z: a.z + (b.z - a.z) * k / n }); }
+    P.forEach((p, i) => { const q = P[Math.min(P.length - 1, i + 1)], o = P[Math.max(0, i - 1)], tx = q.x - o.x, tz = q.z - o.z, tl = Math.hypot(tx, tz) || 1;
+      let nx = -tz / tl, nz = tx / tl; if (coastD(p.x + nx * 3, p.z + nz * 3) > 0) { nx = -nx; nz = -nz; }   // n points out to sea
+      if (i) acc += Math.hypot(p.x - P[i - 1].x, p.z - P[i - 1].z);
+      const w = 5 + 3 * vn(acc * .02, 3); pos.push(p.x + nx * .2, .1, p.z + nz * .2, p.x + nx * w, .07, p.z + nz * w); uv.push(acc / 23, 0, acc / 23, 1);
+      if (i) { const k = i * 2; idx.push(k - 2, k, k - 1, k - 1, k, k + 1); } });
+    const vd = new B.VertexData(); vd.positions = pos; vd.indices = idx; vd.uvs = uv; const nrm = []; B.VertexData.ComputeNormals(pos, idx, nrm); vd.normals = nrm;
+    const m = new B.Mesh('lsurf', scene); vd.applyToMesh(m); m.isPickable = false;
+    const N = 256, t = new B.DynamicTexture('lsurfT', { width: N, height: 64 }, scene, true), g = t.getContext(), im = g.createImageData(N, 64);
+    for (let j = 0; j < 64; j++) for (let i = 0; i < N; i++) { const v = j / 63, foam = vn(i * .09, j * .25) * .7 + vn(i * .31 + 5, j * .6) * .5,
+      a = Math.max(0, foam - .42 - v * .55) * (1 - smooth(.4, 1, v)) * 1.6 + (v < .1 ? (1 - v / .1) * .35 : 0), k = (j * N + i) * 4;
+      im.data[k] = im.data[k + 1] = im.data[k + 2] = 255; im.data[k + 3] = Math.min(255, a * 255); }
+    g.putImageData(im, 0, 0); t.update(); t.hasAlpha = true; t.wrapU = B.Texture.WRAP_ADDRESSMODE;
+    const sm = new B.StandardMaterial('lsurfM', scene); sm.diffuseTexture = t; sm.useAlphaFromDiffuseTexture = true; sm.emissiveColor = new C3(.55, .55, .55); sm.specularColor = new C3(0, 0, 0); sm.backFaceCulling = false; sm.zOffset = -2;
+    m.material = sm; return { m, t }; })();
   ground.receiveShadows = true; ground.isPickable = false;
 
   /* ---------- helpers ---------- */
@@ -103,22 +153,26 @@ function create() {
     const tris = [[P(-L, -S, 0), P(L, -S, 0), P(L, 0, h)], [P(-L, -S, 0), P(L, 0, h), P(-L, 0, h)],
                   [P(L, S, 0), P(-L, S, 0), P(-L, 0, h)], [P(L, S, 0), P(-L, 0, h), P(L, 0, h)],
                   [P(-L, S, 0), P(-L, -S, 0), P(-L, 0, h)], [P(L, -S, 0), P(L, S, 0), P(L, 0, h)]];
-    const pos = [], idx = []; // swapping x and z for a ridge along x mirrors the prism, so its triangles wind the other way
-    tris.forEach((tr, i) => { for (const v of tr) pos.push(...v); if (alongX) idx.push(i * 3, i * 3 + 1, i * 3 + 2); else idx.push(i * 3, i * 3 + 2, i * 3 + 1); });
-    const vd = new B.VertexData(); vd.positions = pos; vd.indices = idx; vd.uvs = new Array(pos.length / 3 * 2).fill(0); const nrm = []; B.VertexData.ComputeNormals(pos, idx, nrm); vd.normals = nrm;
+    const pos = [], idx = [], uvs = []; // swapping x and z for a ridge along x mirrors the prism, so its triangles wind the other way
+    tris.forEach((tr, i) => { for (const v of tr) { pos.push(...v); const a = alongX ? v[0] - x : v[2] - z, b = alongX ? v[2] - z : v[0] - x; uvs.push(a * 2, (S - Math.abs(b)) * 2.5 + (v[1] - y) * 0); }
+      if (alongX) idx.push(i * 3, i * 3 + 1, i * 3 + 2); else idx.push(i * 3, i * 3 + 2, i * 3 + 1); });
+    const vd = new B.VertexData(); vd.positions = pos; vd.indices = idx; vd.uvs = uvs; const nrm = []; B.VertexData.ComputeNormals(pos, idx, nrm); vd.normals = nrm;
     const m = new B.Mesh('roof', scene); vd.applyToMesh(m); return paint(m, c); }
-  const townParts = [];
+  const townParts = [], roofParts = [];
+  const SHUT = [[.22, .34, .26], [.2, .28, .42], [.4, .26, .16], [.5, .2, .16]];
   const THATCH = [.62, .52, .3], STONE = [.74, .69, .6], STONE2 = [.64, .6, .52];
   for (const b of BUILDINGS) { if (b.kind === 'fort') continue; const y0 = hAt(b.x, b.z) - .3, wall = WALLS[(b.id * 5) % WALLS.length], h = b.h, hut = b.kind === 'hut';
     const wc = b.kind === 'church' ? [.94, .91, .84] : b.kind === 'warehouse' ? [.7, .6, .48] : b.kind === 'customs' ? [.88, .82, .7] : hut ? [.55, .44, .3] : wall;
     townParts.push(box(b.w, h + .3, b.d, b.x, y0 + (h + .3) / 2, b.z, wc));
-    townParts.push(roof(b.w, b.d, hut ? 3.2 : b.kind === 'warehouse' ? 2 : Math.min(b.w, b.d) * .35, b.x, y0 + h + .3, b.z, hut ? THATCH : b.kind === 'warehouse' ? [.66, .4, .28] : ROOF));
+    roofParts.push(roof(b.w, b.d, hut ? 3.2 : b.kind === 'warehouse' ? 2 : Math.min(b.w, b.d) * .35, b.x, y0 + h + .3, b.z, hut ? THATCH : b.kind === 'warehouse' ? [.66, .4, .28] : ROOF));
     // the door, and dark windows along each wall
     const dw = b.kind === 'warehouse' ? 3.2 : b.kind === 'church' ? 2.4 : 1.3, dh = b.kind === 'warehouse' ? 3 : b.kind === 'church' ? 3.6 : hut ? 1.8 : 2.2;
     townParts.push(box(b.dx ? .12 : dw, dh, b.dz ? .12 : dw, b.x + b.dx * (b.w / 2 + .04), y0 + .3 + dh / 2, b.z + b.dz * (b.d / 2 + .04), b.kind === 'warehouse' ? WOOD : DARK));
     if (b.kind !== 'warehouse' && !hut) for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const L = sx ? b.d : b.w, n = Math.max(1, Math.floor(L / 4.5));
       for (let k = 0; k < n; k++) { const o = (k + .5) / n * L - L / 2; if (sx === b.dx && sz === b.dz && Math.abs(o) < dw) continue;
-        for (const fy of b.kind === 'governor' ? [2, 5.4] : [2.1]) townParts.push(box(sx ? .1 : .8, 1, sz ? .1 : .8, b.x + sx * (b.w / 2 + .03) + (sz ? o : 0), y0 + fy + .3, b.z + sz * (b.d / 2 + .03) + (sx ? o : 0), DARK)); } }
+        for (const fy of b.kind === 'governor' ? [2, 5.4] : [2.1]) { const wx = b.x + sx * (b.w / 2 + .03) + (sz ? o : 0), wz = b.z + sz * (b.d / 2 + .03) + (sx ? o : 0), sc = SHUT[(b.id + k) % SHUT.length];
+          townParts.push(box(sx ? .1 : .8, 1, sz ? .1 : .8, wx, y0 + fy + .3, wz, DARK));
+          if (b.kind !== 'church') for (const e of [-1, 1]) townParts.push(box(sx ? .14 : .42, 1.05, sz ? .14 : .42, wx + (sz ? e * .62 : sx * .03), y0 + fy + .3, wz + (sx ? e * .62 : sz * .03), sc)); } } }
     if (b.kind === 'church') { const tx = b.x + b.w / 2 - 2.6, tz = b.z - b.d / 2 + 2.6; townParts.push(box(5, 16, 5, tx, y0 + 8, tz, [.95, .92, .85]));
       townParts.push(box(5.6, .5, 5.6, tx, y0 + 16, tz, [.85, .8, .72]), box(2, 2.4, .2, tx, y0 + 13.5, tz - 2.55, DARK));
       const cap = B.MeshBuilder.CreateCylinder('cap', { diameterTop: 0, diameterBottom: 6.4, height: 3.2, tessellation: 4 }, scene); cap.rotation.y = Math.PI / 4; cap.position.set(tx, y0 + 17.85, tz); cap.bakeCurrentTransformIntoVertices(); townParts.push(paint(cap, ROOF));
@@ -137,12 +191,18 @@ function create() {
       if (gate) { seg(-L / 2, -G / 2); seg(G / 2, L / 2); townParts.push(box(alongX ? G : T * .4, 3.4, alongX ? T * .4 : G, cx + s[0] * T * .3, y0 + 1.7 + .6, cz + s[1] * T * .3, WOOD), box(alongX ? G + 1 : T + .2, h - 3.2, alongX ? T + .2 : G + 1, cx, y0 + 3.4 + (h - 3.4) / 2 + .6, cz, STONE)); }
       else seg(-L / 2, L / 2);
       // a parapet, and guns poking through it on a seaward wall
-      townParts.push(box(alongX ? L : .7, .9, alongX ? .7 : L, cx + s[0] * (T / 2 - .35), y0 + h + .45, cz + s[1] * (T / 2 - .35), STONE2));
+      { const n = Math.max(2, Math.floor(L / 3.2)); for (let k = 0; k < n; k++) { const o = ((k + .5) / n - .5) * L, len = L / n - 1.1;   // merlons, with the embrasures between
+        townParts.push(box(alongX ? len : .9, 1.1, alongX ? .9 : len, alongX ? f.x + o : cx + s[0] * (T / 2 - .45), y0 + h + .55, alongX ? cz + s[1] * (T / 2 - .45) : f.z + o, STONE2)); } }
       if (sea(s) && !gate) { const n = Math.max(2, Math.round(f.guns * L / (f.w + f.d))); for (let g = 0; g < n; g++) { const o = ((g + .5) / n - .5) * (L - 8);
         const gun = B.MeshBuilder.CreateCylinder('fg', { height: 2.4, diameterTop: .3, diameterBottom: .42, tessellation: 7 }, scene); gun.rotation.set(Math.PI / 2, Math.atan2(s[0], s[1]), 0);
         gun.position.set(alongX ? f.x + o : cx + s[0] * (T / 2 + .6), y0 + h + .25, alongX ? cz + s[1] * (T / 2 + .6) : f.z + o); gun.bakeCurrentTransformIntoVertices(); townParts.push(paint(gun, [.1, .1, .1])); } } }
     for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const bs = B.MeshBuilder.CreateBox('bas', { width: 5.5, height: h + .5, depth: 5.5 }, scene); bs.rotation.y = Math.PI / 4;
-      bs.position.set(f.x + a * f.w / 2, y0 + (h + .5) / 2, f.z + c * f.d / 2); bs.bakeCurrentTransformIntoVertices(); townParts.push(paint(bs, STONE)); }
+      bs.position.set(f.x + a * f.w / 2, y0 + (h + .5) / 2, f.z + c * f.d / 2); bs.bakeCurrentTransformIntoVertices(); townParts.push(paint(bs, STONE));
+      // a garita on the point of each bastion: the round stone sentry box with its domed cap
+      const gx = f.x + a * (f.w / 2 + 2.6), gz = f.z + c * (f.d / 2 + 2.6), gy = y0 + h + .5;
+      const gb = B.MeshBuilder.CreateCylinder('gar', { diameter: 1.5, height: 2.1, tessellation: 10 }, scene); gb.position.set(gx, gy + 1.05, gz); gb.bakeCurrentTransformIntoVertices(); townParts.push(paint(gb, STONE));
+      const gd = B.MeshBuilder.CreateSphere('gard', { diameter: 1.7, segments: 6, slice: .5 }, scene); gd.position.set(gx, gy + 2.1, gz); gd.bakeCurrentTransformIntoVertices(); townParts.push(paint(gd, STONE2));
+      townParts.push(box(.25, .7, .25, gx + a * .7, gy + 1.3, gz + c * .7, DARK)); }
     townParts.push(box(f.w - 2 * T, .4, f.d - 2 * T, f.x, y0 + h - 1.4, f.z, [.6, .55, .46]));                 // the terreplein, where the guns stand
     if (f.w > 15 && f.d > 15) { townParts.push(box(6, 3, 5, f.x, y0 + h + .1, f.z, [.82, .78, .7])); townParts.push(roof(6, 5, 1.6, f.x, y0 + h + 1.6, f.z, ROOF)); }
     // the King's colours over the bastion nearest the sea
@@ -155,6 +215,17 @@ function create() {
   townParts.push(box(QUAY.w, .35, QUAY.z1 - QUAY.z0 + 2, QUAY.x, 1.1, (QUAY.z0 + QUAY.z1) / 2, [.5, .38, .26]));
   { const wy = hAt(PLAZA.x, PLAZA.z); const well = B.MeshBuilder.CreateCylinder('well', { diameter: 2.4, height: 1, tessellation: 12 }, scene); well.position.set(PLAZA.x, wy + .4, PLAZA.z); well.bakeCurrentTransformIntoVertices(); townParts.push(paint(well, [.7, .66, .6])); }
   const town = solid('ltown', townParts); town.receiveShadows = true; town.material.backFaceCulling = false;
+  const roofs = solid('lroofs', roofParts); roofs.receiveShadows = true; roofs.material.backFaceCulling = false;
+  { // lime plaster: faint mottling and streaks
+    const N = 128, t = new B.DynamicTexture('lplaster', { width: N, height: N }, scene, true), g = t.getContext(), im = g.createImageData(N, N);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const v = 220 + 35 * (vn(i * .07, j * .07) * .6 + vn(i * .3, j * .05 + 9) * .4) - (j > N * .85 ? (j - N * .85) * 1.6 : 0), k = (j * N + i) * 4;
+      im.data[k] = im.data[k + 1] = im.data[k + 2] = Math.max(0, Math.min(255, v)); im.data[k + 3] = 255; }
+    g.putImageData(im, 0, 0); t.update(); town.material.diffuseTexture = t; town.material.diffuseColor = new C3(1.05, 1.05, 1.05); }
+  { // barrel tiles: rounded courses running down the slope, a shadow line at each course
+    const N = 64, t = new B.DynamicTexture('ltiles', { width: N, height: N }, scene, true), g = t.getContext(), im = g.createImageData(N, N);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const u = (i % 16) / 16, w = (j % 32) / 32, k = (j * N + i) * 4;
+      const v = 140 + 115 * Math.sin(Math.PI * u) * (w < .12 ? .55 : 1) + 18 * (vn(i * .3, j * .3) - .5); im.data[k] = im.data[k + 1] = im.data[k + 2] = Math.max(0, Math.min(255, v)); im.data[k + 3] = 255; }
+    g.putImageData(im, 0, 0); t.update(); t.wrapU = t.wrapV = B.Texture.WRAP_ADDRESSMODE; roofs.material.diffuseTexture = t; roofs.material.diffuseColor = new C3(1.15, 1.15, 1.15); }
 
   /* ---------- rocks, scrub, palms, jungle, mangrove ---------- */
   const bush = B.MeshBuilder.CreateIcoSphere('lbush', { radius: 1, subdivisions: 1, flat: true }, scene);
@@ -174,7 +245,7 @@ function create() {
       for (let i = 0; i < n; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * cv.r, x = cv.x + Math.cos(a) * d, z = cv.z + Math.sin(a) * d, y = hAt(x, z), s = .6 + r() * 1.6;
         rl.push(B.Matrix.Compose(new V3(s * (1 + r()), s * (.5 + r() * .5), s * (1 + r())), B.Quaternion.FromEulerAngles(0, r() * 6, 0), new V3(x, y - .2 * s, z))); } }
     // the jungle: a broken canopy of broadleaf crowns on short trunks, thick undergrowth beneath, darker in the hollows
-    for (let i = 0; i < 8000 && cl.length < 4200; i++) { const x = rx0 + r() * rxw, z = rz0 + r() * rzw; if (kindAt(x, z) !== 3 || !clearOf(x, z, 3)) continue;
+    for (let i = 0; i < 8000 && cl.length < 2800; i++) { const x = rx0 + r() * rxw, z = rz0 + r() * rzw; if (kindAt(x, z) !== 3 || !clearOf(x, z, 3)) continue;
       const y = hAt(x, z), s = 3 + r() * 2.6, ht = 5 + r() * 6;
       tl.push(B.Matrix.Compose(new V3(1, ht, 1), B.Quaternion.Identity(), new V3(x, y - .3, z)));
       cl.push(B.Matrix.Compose(new V3(s, s * (.55 + r() * .3), s), B.Quaternion.FromEulerAngles(0, r() * 6, 0), new V3(x, y + ht + s * .2, z)));
@@ -182,7 +253,7 @@ function create() {
     for (let i = 0; i < 8000 && bl.length < 3000; i++) { const x = rx0 + r() * rxw, z = rz0 + r() * rzw, k = kindAt(x, z); if ((k !== 3 && !(k === 2 && r() < .08)) || !clearOf(x, z, 2)) continue;
       const s = 1 + r() * 1.8; bl.push(Q(s, s * (.6 + r() * .5), x, hAt(x, z) + .3 * s, z)); const g = .7 + r() * .5; bc.push([.17 * g, .28 * g, .12 * g, 1]); }
     // mangrove: low, dense, dark thickets standing in the shallows of the lagoon
-    for (let i = 0; i < 6000 && bl.length < 3900; i++) { const x = rx0 + r() * rxw, z = rz0 + r() * rzw; if (kindAt(x, z) !== 4) continue;
+    for (let i = 0; i < 6000 && bl.length < 3300; i++) { const x = rx0 + r() * rxw, z = rz0 + r() * rzw; if (kindAt(x, z) !== 4) continue;
       const s = 1.6 + r() * 1.6; bl.push(Q(s, s * .55, x, Math.max(hAt(x, z), -.2) + s * .5, z)); const g = .7 + r() * .4; bc.push([.12 * g, .2 * g, .1 * g, 1]); }
     instances(bush, bl, bc); instances(rock, rl); instances(crown, cl, cc); instances(stem, tl); }
   const palm = (() => { const parts = [];
@@ -195,6 +266,29 @@ function create() {
       if (!(k === 1 && d > 4 && r() < .55 || k === 2 && r() < .05 || k === 5 && r() < .015) || !clearOf(x, z, 4)) continue;
       const s = .8 + r() * .45; pl.push(B.Matrix.Compose(new V3(s, s, s), B.Quaternion.FromEulerAngles((r() - .5) * .35, r() * 6, (r() - .5) * .35), new V3(x, hAt(x, z) - .2, z))); }
     instances(palm, pl); }
+  /* ---------- the modelled plants (Quaternius nature pack): palms, broadleaf trees at the jungle's edge, ferns, mangrove,
+     mossy rocks. The block crowns above fill the jungle's depths, where nobody looks closely. ---------- */
+  const edge = (x, z, k, d = 9) => [[d, 0], [-d, 0], [0, d], [0, -d]].some(([a, b]) => kindAt(x + a, z + b) !== k);
+  B.LoadAssetContainerAsync(window.PLANTS_URL || './models/plants.glb', scene, { pluginExtension: '.glb' }).then(c => {
+    c.addAllToScene(); const pm = new B.StandardMaterial('plantM', scene); pm.specularColor = new C3(.03, .03, .03); pm.backFaceCulling = false;
+    const M = {}; for (const m of c.meshes) { if (!m.getTotalVertices()) continue; m.setParent(null); m.bakeCurrentTransformIntoVertices();
+      const col = m.getVerticesData(B.VertexBuffer.ColorKind); if (col) { for (let i = 0; i < col.length; i++) if (i % 4 !== 3) col[i] = Math.pow(col[i], 1 / 2.2); m.setVerticesData(B.VertexBuffer.ColorKind, col); }
+      m.material = pm; m.isPickable = false; M[m.name] = m; }
+    let s2 = 99; const q = () => (s2 = (s2 * 16807) % 2147483647) / 2147483647; const L = {};
+    const add = (name, x, z, sc, tilt = 0) => (L[name] ||= []).push(B.Matrix.Compose(new V3(sc, sc, sc), B.Quaternion.FromEulerAngles((q() - .5) * tilt, q() * 6.283, (q() - .5) * tilt), new V3(x, hAt(x, z) - .15, z)));
+    let n = { palm: 0, tree: 0, fern: 0, man: 0, rock: 0 };
+    for (let i = 0; i < 60000; i++) { const x = rx0 + q() * rxw, z = rz0 + q() * rzw, k = kindAt(x, z);
+      if (k === 0) continue; const d = coastD(x, z);
+      if ((k === 1 && d > 5 && q() < .35 || k === 2 && q() < .03 || k === 5 && q() < .01) && n.palm < 520 && clearOf(x, z, 4)) { add('palm' + (1 + Math.floor(q() * 3)), x, z, .55 + q() * .3, .25); n.palm++; continue; }
+      if (k === 3 && n.tree < 460 && (edge(x, z, 3) ? q() < .5 : q() < .04) && clearOf(x, z, 4)) { add('tree' + (1 + Math.floor(q() * 4)), x, z, .7 + q() * .6); n.tree++; continue; }
+      if ((k === 3 && edge(x, z, 3, 14) || k === 2 && q() < .15 && !edge(x, z, 2, 20)) && n.fern < 1800 && clearOf(x, z, 2)) { add(q() < .6 ? 'fern' + (1 + Math.floor(q() * 3)) : 'bush' + (1 + Math.floor(q() * 2)), x, z, .7 + q() * .7); n.fern++; continue; }
+      if (k === 4 && n.man < 300) { add('mangrove', x, z, .7 + q() * .5); n.man++; continue; }
+      if (hAt(x, z) > 14 && k !== 6 && q() < .05 && n.rock < 220 && clearOf(x, z, 3)) { add('rock' + (1 + Math.floor(q() * 3)), x, z, .7 + q() * 1.2, .6); n.rock++; } }
+    for (const cv of COVER) for (let i = 0; i < 8; i++) { const a = q() * 6.283, rr = Math.sqrt(q()) * cv.r; add('rock' + (1 + Math.floor(q() * 3)), cv.x + Math.cos(a) * rr, cv.z + Math.sin(a) * rr, .8 + q() * 1.4, .6); }
+    for (const name in M) { const m = M[name]; if (!L[name]) { m.setEnabled(false); continue; } instances(m, L[name]);
+      m.receiveShadows = true; if (!/fern|bush|mangrove|rock/.test(name)) sg.addShadowCaster(m, false); }
+    palm.setEnabled(false);
+  }).catch(e => console.warn('Plants not loaded for the raid:', e));
   // the boats, drawn up in the cove
   // a ship's boat: a hull with pointed bow and square stern, thwarts and oars shipped
   const boat = (() => { const H = [.36, .25, .16], IN = [.5, .38, .26];
@@ -343,7 +437,7 @@ function create() {
   /* ---------- shadows ---------- */
   const sg = new B.CascadedShadowGenerator(1024, sun);
   Object.assign(sg, { numCascades: 3, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .006, normalBias: .03, darkness: .3 });
-  for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, palm, boat, town, ball, crown]) sg.addShadowCaster(m, false);
+  for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, palm, boat, town, roofs, ball, crown]) sg.addShadowCaster(m, false);
 
   /* ---------- the people: real figures once they have loaded (the block men stand in until then) ---------- */
   let FIG = null;
@@ -468,6 +562,10 @@ function create() {
     for (const ff of fortFlags) { const down = ff.f.silenced; ff.cloth.position.y += ((down ? -2.4 : 2.6) - ff.cloth.position.y) * Math.min(1, dt * .8); ff.cloth.setEnabled(ff.cloth.position.y > -2.2);
       ff.pole.rotation.y = Math.atan2(windTo.x, windTo.z) - Math.PI / 2 + Math.sin(t * 1.7 + ff.f.id) * .2; }
     if (ocean) { ocean.setWind(0, windTo); ocean.update(t, cam); }
+    { const k = Math.max(0, 1 - W.t / 900); mist.m.alpha = .45 * k; mist.plane.setEnabled(k > .02);   // burns off over a quarter of an hour
+      if (k > .02) mist.L.forEach((p, i) => { B.Matrix.ComposeToRef(new V3(p.s, 1, p.s * .6), B.Quaternion.FromEulerAngles(0, p.a + t * .004, 0), new V3(p.x + Math.sin(t * .02 + i) * 6, p.y, p.z + t * .15 % 40), _m); _m.copyToArray(mist.buf, i * 16); });
+      mist.plane.thinInstanceBufferUpdated('matrix'); }
+    surf.t.uOffset = t * .02; surf.t.vOffset = Math.sin(t * .55) * .12; surf.m.material.alpha = .5 + .2 * Math.sin(t * .55);
   }
 
   function marks(sel, hover, ghost) {

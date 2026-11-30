@@ -19,7 +19,7 @@ const S = 2, X0 = 290, Y0 = 316;               // 2 m to a sketch pixel; the pla
 const W2 = (sx, sy) => ({ x: (sx - X0) * S, z: (sy - Y0) * S });
 const pts = a => a.map(([x, y]) => W2(x, y));
 // the shore, west to east, land to the south of it; it runs into the bay and out again
-const COAST = pts([[-80, 164], [-30, 162], [-10, 166], [2, 175], [14, 180], [28, 174], [45, 168], [70, 171], [92, 178], [110, 185], [150, 205], [190, 232],
+export const COAST = pts([[-80, 164], [-30, 162], [-10, 166], [2, 175], [14, 180], [28, 174], [45, 168], [70, 171], [92, 178], [110, 185], [150, 205], [190, 232],
   [235, 265], [280, 290], [320, 287], [338, 265], [322, 240], [280, 214], [230, 184], [175, 150], [125, 128], [170, 110], [230, 100], [300, 95], [380, 92], [460, 90]]);
 const LAND = [...COAST, W2(460, 700), W2(-80, 700)];
 export const BOUNDS = { x0: W2(-30, 0).x, x1: W2(395, 0).x, z0: W2(0, 20).z, z1: W2(0, 478).z };
@@ -56,7 +56,7 @@ function build() {
     if (d < 0) h = Math.max(-9, d * .09);
     else {
       h = Math.min(d * .06, 1.6) + smooth(15, 70, d) * (1.2 + vn(x * .02, z * .02) * 3 + vn(x * .07 + 5, z * .07) * 1.2);
-      for (const H of HILLS) h += H.h * Math.exp(-1.6 * ell(x, z, H)) * smooth(5, 40, d);
+      for (const H of HILLS) { const e = ell(x, z, H); h += H.h * 1.35 * Math.exp(-1.9 * e) * smooth(5, 40, d) * (1 + .25 * Math.abs(vn(x * .045 + H.x, z * .045) * 2 - 1) * Math.exp(-e)); }
       h += Math.max(0, z - 120) * .04 * smooth(20, 80, d);
       const tw = townW(x, z) * smooth(3, 14, d); h += (2 + Math.max(0, z + 50) * .012 - h) * tw;
       const tr = Math.min(lineD(x, z, TRAIL), lineD(x, z, ROAD)); if (tr < 8) h -= (1 - tr / 8) * .4;
