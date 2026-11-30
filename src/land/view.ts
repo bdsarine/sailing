@@ -8,6 +8,7 @@ import { actx, noise, soundOn } from '../game/fx';
 import { OceanGPU } from '../render/oceanGPU';
 import { hAt, coastD, kindAt, COVER, vn, smooth, BUILDINGS, FORTS, PLAZA, QUAY, COVE, LOOKOUT, BOUNDS } from './terrain';
 import { W, live, SHIP, SWING } from './sim';
+import { loadMen } from './men';
 
 export const V: any = {};
 export function initView() { if (!V.scene) Object.assign(V, create()); return V; }
@@ -344,6 +345,36 @@ function create() {
   Object.assign(sg, { numCascades: 3, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .006, normalBias: .03, darkness: .3 });
   for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, palm, boat, town, ball, crown]) sg.addShadowCaster(m, false);
 
+  /* ---------- the people: real figures once they have loaded (the block men stand in until then) ---------- */
+  let FIG = null;
+  loadMen(scene, window.MEN_URL || './models/men.glb').then(r => { FIG = r; for (const m of r.meshes) { sg.addShadowCaster(m, false); m.receiveShadows = true; } })
+    .catch(e => console.warn('Figures not loaded for the raid:', e));
+  const LOOK = u => u.type === 'crew' ? ['pirate_a', 'pirate_b', 'pirate_c', 'pirate_d'] : u.type === 'bucc' ? ['bucc'] : u.type === 'militia' ? ['militia_a', 'militia_b'] : ['soldier'];
+  const GUN = u => u.type !== 'crew' && u.type !== 'militia';
+  /** Which clip a man is in and how far through it, from what the simulation says he is doing. */
+  function act(u, m, dt) {
+    if (!m.alive) return [m.i % 2 ? 'die2' : 'die1', (W.t - m.deadT) * (m.i % 2 ? 1.6 : 1.1), false];
+    const sw = W.t - m.swingT, pa = W.t - m.parryT, st = W.t - m.stagT, sh = W.t - (m.shotT || -9);
+    if (m.foe || u.melee.size) {
+      if (sw >= 0 && sw < .8) return [GUN(u) ? 'bayonet' : ['cut1', 'cut2', 'cut3'][(m.i + Math.floor(m.swingT)) % 3], sw * (GUN(u) ? 2 : 1.35), false];
+      if (st >= 0 && st < .6) return ['hit', st * 1.2, false];
+      if (pa >= 0 && pa < .7) return ['parry', pa * 1.6, false];
+      return [GUN(u) ? 'idle' : 'guard', W.t + m.i * .37, true]; }
+    if (GUN(u) && sh >= 0 && sh < 1.1) return ['fire', sh, false];
+    if (m.v > .5) { const run = m.v > 2.7; m.gait = (m.gait || 0) + dt * m.v / (run ? 4.2 : 1.45); return [run ? 'run' : 'walk', m.gait, true]; }
+    if (u.task && u.task.at) return ['work', W.t + m.i * .53, true];
+    if (GUN(u) && m.load < 1 && W.alarm) return ['reload', (1 - m.load) * u.T.reload * .1 + m.i * .2, true];
+    return ['idle', W.t * .9 + m.i * .61, true];
+  }
+  function drawPeople(dt) {
+    for (const F of [MEN, BLADES, FOLK]) { F.coat.thinInstanceCount = F.kit.thinInstanceCount = 0; if (F.arm) F.arm.thinInstanceCount = F.blade.thinInstanceCount = 0; }
+    for (const u of W.units) { const looks = LOOK(u);
+      for (const m of u.men) { if (m.aboard || m.left && W.result) continue;
+        const [clip, t, loop] = act(u, m, dt); FIG.put(FIG.crowds[looks[(m.i * 7 + u.id) % looks.length]], m.x, hAt(m.x, m.z), m.z, m.yaw, 0, clip, t, loop); } }
+    for (const p of W.folk) { if (p.gone || p.delay > 0) continue; p.gait = (p.gait || 0) + dt * 3.2 / 4.2; FIG.put(FIG.crowds.folk, p.x, hAt(p.x, p.z), p.z, p.yaw, 0, 'run', p.gait + p.i * .3, true); }
+    FIG.flush();
+  }
+
   /* ---------- per raid ---------- */
   let flags = [], chests = new Map();
   function build() {
@@ -372,12 +403,13 @@ function create() {
   let t = 0, bellT = -1, sinkT = 0;
   function sync(dt) {
     t += dt;
+    if (FIG) drawPeople(dt);
     for (const u of W.units) { const melee = u.melee.size > 0, rout = u.state === 'rout';
       if (u.flag === undefined) { u.flag = null; if (u.type !== 'sentry' && u.type !== 'militia') { const pole = B.MeshBuilder.CreateCylinder('lpole', { height: 3.4, diameter: .07, tessellation: 5 }, scene); pole.material = poleMat;
         const cloth = B.MeshBuilder.CreatePlane('lcloth', { width: 1, height: .68 }, scene); cloth.material = flagMats[u.team]; cloth.parent = pole; cloth.position.set(.53, 1.3, 0);
         pole.isPickable = cloth.isPickable = false; sg.addShadowCaster(cloth); pole.cloth = cloth; flags.push(pole); u.flag = pole; } }
       const F = figOf(u), drawn = F === BLADES || melee, brandish = u.charge && u.speed > 2;
-      for (const m of u.men) { if (m.k == null) dress(F, m, PAL[u.type]); if (m.k == null) continue;
+      for (const m of u.men) { if (FIG) break; if (m.k == null) dress(F, m, PAL[u.type]); if (m.k == null) continue;
         if (m.aboard || m.left && W.result) { hide(F, m); continue; }
         let yaw = m.yaw, pitch = 0, y = hAt(m.x, m.z), ap = 0, ar = .08;
         if (!m.alive) { const f = Math.min(1, (W.t - m.deadT) / .55); pitch = f * f * Math.PI / 2 * m.fallDir; y += f * .12; ap = -.3 - f * 1.2; }
@@ -394,10 +426,10 @@ function create() {
       const f = u.flag; if (f) { const show = live(u) && u.state !== 'rout'; f.setEnabled(show);
         if (show) { const x = u.cx - Math.sin(u.face) * 1, z = u.cz - Math.cos(u.face) * 1; f.position.set(x, hAt(x, z) + 1.7, z);
           f.rotation.y = Math.atan2(windTo.x, windTo.z) - Math.PI / 2 + Math.sin(t * 2.3 + u.id) * .25; f.cloth.rotation.y = Math.sin(t * 5 + u.id) * .15; } } }
-    flush2(MEN); flush2(BLADES);
-    for (const p of W.folk) { if (p.k == null) dress(FOLK, p, PAL.folk); if (p.k == null) continue;
+    if (!FIG) { flush2(MEN); flush2(BLADES); }
+    if (!FIG) for (const p of W.folk) { if (p.k == null) dress(FOLK, p, PAL.folk); if (p.k == null) continue;
       if (p.gone || p.delay > 0) { hide(FOLK, p); continue; } p.phase += dt * 3.2 * 3.2; pose(FOLK, p, p.yaw, .25, hAt(p.x, p.z) + Math.abs(Math.sin(p.phase)) * .07); }
-    flush2(FOLK);
+    if (!FIG) flush2(FOLK);
     // chests of dropped plunder
     for (const p of W.piles) if (!chests.has(p) && !p.taken) { const c = chest.clone('lc'); c.setEnabled(true); c.position.set(p.x, hAt(p.x, p.z), p.z); c.rotation.y = rnd(3); chests.set(p, c); }
     for (const [p, c] of chests) if (p.taken) { c.dispose(); chests.delete(p); }
