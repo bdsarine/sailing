@@ -102,10 +102,10 @@ export function hitShip(sh, tgt, hp, lp) {
     if (!vol.rakeSaid && (mine || onUs)) { vol.rakeSaid = true;
       say(mine ? `Raked her from ${fromStern ? 'astern' : 'ahead'}! ${fromStern ? 'Her steering is hurt.' : 'Shot tears down her length.'}`
                : `She rakes us from ${fromStern ? 'astern' : 'ahead'}! ${fromStern ? 'The tiller is damaged.' : 'Shot tears down our length.'}`, !mine); } }
-  if (pen > 14 && Math.abs(lp.x) > 1 && tgt.holesM.length < 40) { const sideX = Math.sign(lp.x), zz = Math.max(Z0 + .5, Math.min(Z1 - 1, lp.z));
+  if (pen > 14 && Math.abs(lp.x) > 1 && tgt.holesM.length < 40) { const TC = tgt.C, sideX = Math.sign(lp.x), zz = Math.max(TC.Z0 + .5, Math.min(TC.Z1 - 1, lp.z));
     const hole = B.MeshBuilder.CreateDisc('hole', { radius: .14 + Math.random() * .1, tessellation: 9, sideOrientation: B.Mesh.DOUBLESIDE }, scene);
     hole.material = blackMat; hole.parent = tgt.root; hole.rotation.y = Math.PI / 2;
-    hole.position.set(sideX * (halfW(sAt(zz)) + .04), Math.max(.15, Math.min(topY(sAt(zz)) - .2, lp.y)), zz); tgt.holesM.push(hole); }
+    hole.position.set(sideX * (TC.halfW(TC.sAt(zz)) + .04), Math.max(.15, Math.min(TC.topY(TC.sAt(zz)) - .2, lp.y)), zz); tgt.holesM.push(hole); }
   burst(splinter, hp, 18, () => sh.v.normalize().scale(-4 + Math.random() * 8).add(new V3(rnd(4), 2 + Math.random() * 5, rnd(4))));
   burst(smoke, hp, 4, () => new V3(rnd(1), 1 + Math.random(), rnd(1)));
   sound('crack', hp);
@@ -125,11 +125,11 @@ export function stepShots(dt) {
       const np = sh.p.add(sh.v.scale(h));
       for (const tgt of SHIPS) { if (tgt === sh.owner || tgt.gone) continue;
         const a = V3.TransformCoordinates(sh.p, tgt.inv), b = V3.TransformCoordinates(np, tgt.inv);
-        if (!sh.rigDone && segBox(a, b, RIG_BOX[0], RIG_BOX[1]) >= 0) { sh.rigDone = true;
+        if (!sh.rigDone && segBox(a, b, tgt.C.RIG_BOX[0], tgt.C.RIG_BOX[1]) >= 0) { sh.rigDone = true;
           if (Math.random() < sh.a.rigP) { tgt.rig = Math.max(0, tgt.rig - sh.a.rigD); sh.volley.rig++; sound('crack', np, .4); tgt.sm.hole(sh.kind !== 'grape'); if (sh.kind === 'chain') tgt.sm.hole(true); } }
-        if (segBox(a, b, CREW_BOX[0], CREW_BOX[1]) >= 0 && !sh.crewDone) { sh.crewDone = true;
+        if (segBox(a, b, tgt.C.CREW_BOX[0], tgt.C.CREW_BOX[1]) >= 0 && !sh.crewDone) { sh.crewDone = true;
           const pc = sh.kind === 'grape' ? .45 : .2; if (Math.random() < pc) { const hurt = 1 + (Math.random() < .3 ? 1 : 0); tgt.crew = Math.max(0, tgt.crew - hurt); sh.volley.crew += hurt; } }
-        const th = segBox(a, b, HULL_BOX[0], HULL_BOX[1]);
+        const th = segBox(a, b, tgt.C.HULL_BOX[0], tgt.C.HULL_BOX[1]);
         if (th >= 0) { const lp = V3.Lerp(a, b, th); hitShip(sh, tgt, V3.Lerp(sh.p, np, th), lp); dead = true; break; } }
       if (dead) break;
       if (np.y < 2.5 && sh.age > .04) { const surf = waveHeight(np.x, np.z, t);

@@ -16,9 +16,9 @@ export const ROUTE = [[-77.35, 25.06], [-76.6, 25.0], [-75.8, 24.35], [-75.0, 23
 export const VOYAGE_DAYS = 7;
 /** Where along the track (0..1) the guarda costas out of Santiago lie in wait: the Windward Passage. */
 export const AMBUSH = { at: .58, chance: .75 };
-export const MAX_CREW = { p: 90, p2: 72 };
+export const MAX_CREW = { p: /[?&]sloop\b/.test(location.search) ? 90 : 150, p2: 72 };   // the brigantine berths 150
 
-const fresh = () => ({ v: 1, at: 'nassau', gold: 300, day: 1, crew: 80, hull: 100, rig: 100,
+const fresh = () => ({ v: 1, at: 'nassau', gold: 300, day: 1, crew: /[?&]sloop\b/.test(location.search) ? 80 : 130,   // the brigantine's company (ship.ts) hull: 100, rig: 100,
   consort: { alive: true, crew: 66, hull: 100, rig: 100 }, prizes: [], voyage: null, over: false, fights: 0 });
 export let camp = load();
 function load() { try { const s = JSON.parse(localStorage.getItem('brethren.camp')); if (s && s.v === 1) return s; } catch (e) {} return fresh(); }

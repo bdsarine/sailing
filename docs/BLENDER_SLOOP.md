@@ -1,4 +1,4 @@
-# The Bermuda sloop model
+# The ship models: Bermuda sloop and brigantine
 
 The sloop is **built by a script**, not modelled by hand: `tools/blender/build_sloop.py` creates every part in
 Blender from the same hull formulas the game uses (`src/game/ship.ts`), textures it, and exports it. The game loads
@@ -23,6 +23,20 @@ It writes:
 | `tools/blender/tex/*.png` | Generated plank textures (not committed; rebuilt each run) |
 
 Or from inside Blender: `blender -b -P tools/blender/build_sloop.py`.
+
+### The brigantine
+
+The same script builds the sixteen-gun brigantine with `CLASS=brigantine`:
+
+```bash
+CLASS=brigantine .bvenv/bin/python tools/blender/build_sloop.py   # public/models/brigantine.glb, models/brigantine.blend
+```
+
+She is the sloop's hull scaled (25.6 m long instead of 17.4, beam 7.4 m, higher sides, deeper), with eight guns a
+side, a foremast with course, topsail and topgallant yards (`yard_course`, `yard_topsail`, `yard_tgallant`, under
+`top_pivot` on the foremast), a mainmast with boom and gaff (under `main_pivot`), and a long bowsprit. About 20,700
+triangles. Her numbers live in `src/game/hulls.ts` (`BRIGANTINE`) and at the top of the script; keep them in step.
+In the game every ship has a class (`s.C`): hull size, guns, masts, hit boxes, sail plan and how she sails.
 
 Then run `npm run dev`. If the model fails to load, the game logs a warning and keeps the placeholder ship.
 

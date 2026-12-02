@@ -90,13 +90,13 @@ const other = id => id === 'nassau' ? 'portroyal' : 'nassau';
 function status() {
   const c = camp.consort, prizes = camp.prizes.map(p => `<li>${p.name} <em>${p.cargo} · ${fmt(prizeValue(p))}</em></li>`).join('');
   return `<dl class="cstat"><dt>Day</dt><dd>${camp.day}</dd><dt>Purse</dt><dd><b>${fmt(camp.gold)}</b> pieces of eight</dd>
-    <dt>Your sloop</dt><dd>${camp.crew} men · hull ${Math.round(camp.hull)}%</dd>
+    <dt>Your ship</dt><dd>${camp.crew} men · hull ${Math.round(camp.hull)}%</dd>
     <dt>The Swallow</dt><dd>${c.alive ? `${c.crew} men · hull ${Math.round(c.hull)}%` : '<span class="bad">lost</span>'}</dd></dl>
     ${camp.prizes.length ? `<h3>Prizes in company</h3><ul class="prizes">${prizes}</ul>` : ''}`;
 }
 function render() {
   const pn = $('cpanel');
-  if (camp.over) { pn.innerHTML = `<h2>The voyage is over</h2><p class="blurb">${camp.overText || 'Your sloop is lost.'}</p>${status()}
+  if (camp.over) { pn.innerHTML = `<h2>The voyage is over</h2><p class="blurb">${camp.overText || 'Your ship is lost.'}</p>${status()}
       <div class="acts"><button id="cNew" class="primary">Sign new articles</button></div>`;
     $('cNew').onclick = () => { newCampaign(); render(); placeShip(); }; return; }
   if (camp.voyage) { const v = camp.voyage, to = PORTS[v.to];

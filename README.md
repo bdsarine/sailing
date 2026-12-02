@@ -57,6 +57,7 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | `src/game/fx.ts` | Particles (smoke, splashes, splinters, trails) and sound |
 | `src/game/ship.ts` | Hull, sails and rigging, building the four ships, sailing, buoyancy, flooding, collisions; `E` is your current target |
 | `src/game/wakes.ts` | Foam trails on the sea, hull positions for the sea shader (no water inside hulls, waterline foam, bow wave), bow-slam spray |
+| `src/game/hulls.ts` | Ship classes: the Bermuda sloop and the sixteen-gun brigantine (hull size, guns, masts, sail plan, hit boxes, how she sails). You sail the brigantine; add `?sloop` to the address for the sloop |
 | `src/game/model.ts` | Loads `public/models/sloop.glb` and swaps it in for the placeholder hull, spars and guns |
 | `src/game/gunnery.ts` | Firing, shot flight, hits, damage, raking, volley reports |
 | `src/game/ai.ts` | Every AI captain: target choice, manoeuvre, firing (no friendly fire), the Swallow's orders, morale |

@@ -38,14 +38,16 @@ void main(){ vec3 p=(world*vec4(position,1.)).xyz; vec3 g=p, T=vec3(1,0,0), Bn=v
   vNrm=normalize(cross(Bn,T)); vPos=g; vCrest=cr; gl_Position=viewProjection*vec4(g,1.); }`;
 B.Effect.ShadersStore.seaFragmentShader = `precision highp float;
 varying vec3 vPos; varying vec3 vNrm; varying float vCrest; uniform vec3 camPos; uniform float time; uniform float rough;
-uniform vec4 ships[4];
+uniform vec4 ships[4]; uniform vec4 shipK[4];
 ` + SKY_FN + `
-// ships[i]: x, z, heading, speed in m/s (far away when unused).
+// ships[i]: x, z, heading, speed in m/s (far away when unused). shipK[i]: her length and beam as multiples of the sloop's, and her middle
+// (hulls.ts seaK): every hull is drawn as the sloop's outline, stretched.
 // the sloop's half-beam at a station (same formula as ship.ts halfW), z from -8 (stern) to 9.4 (stem)
 float halfW(float z){ float s=clamp((z+8.)/17.4*2.-1.,-1.,1.); return s>0. ? 3.05*(1.-pow(s,2.1)) : 3.05*(1.-.3*s*s); }
 // where a hull meets the sea: keep the water out of the hull, and paint the foam it throws up
-float hullFoam(vec4 sh, vec2 q, float t, inout float inside){
+float hullFoam(vec4 sh, vec4 k, vec2 q, float t, inout float inside){
   vec2 d=q-sh.xy; float sn=sin(sh.z), cs=cos(sh.z); float lz=d.x*sn+d.y*cs, lx=d.x*cs-d.y*sn, ax=abs(lx);
+  if(k.x>0.){ lz=(lz-k.z)/k.x+.7; ax/=k.y; }
   if(abs(lz)>260.||ax>90.) return 0.;
   float w=halfW(lz), spd=clamp(sh.w/4.6,0.,1.2);
   if(lz>-7.95&&lz<9.35&&ax<w-.06) { inside=1.; return 0.; }
@@ -80,7 +82,7 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
   vec3 col=mix(body,sky,fres)+vec3(1.,.8,.55)*(pow(sp,900.)*9.+pow(sp,90.)*.35);
   float fm=smoothstep(.1,.28,vCrest*rough+(fbm(q*.18+t*.04)-.5)*.35);
   fm*=fbm(q*1.3-t*.15)*1.4; col=mix(col,vec3(.9,.93,.92),clamp(fm,0.,1.)*.55);
-  float inside=0., hf=0.; for(int i=0;i<4;i++) hf+=hullFoam(ships[i],q,t,inside);
+  float inside=0., hf=0.; for(int i=0;i<4;i++) hf+=hullFoam(ships[i],shipK[i],q,t,inside);
   if(inside>.5) discard; // never draw the sea inside a hull
   col=mix(col,vec3(.88,.92,.92)*(.75+.35*max(dot(n,sunDir),0.)),clamp(hf,0.,1.)*.85);
   vec3 fd=normalize(vPos-camPos); fd.y=max(fd.y,0.);

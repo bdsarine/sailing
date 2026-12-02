@@ -6,6 +6,7 @@ import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
 import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';
 import { AMMO, RHO, G, RELOAD, cdSphere, dragK, RANGE, rangeFor, elevFor } from '../sim/ballistics';
 import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
+import { SLOOP, BRIGANTINE } from './hulls';
 import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals } from './world';
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
@@ -52,13 +53,14 @@ export function spar(name, a, b, d0, d1, parent) { const len = V3.Distance(a, b)
   m.material = sparMat; m.parent = parent; return m; }
 /* ================= ships ================= */
 export function makeShip(o) {
+  const C = o.cls || SLOOP;
   const root = new B.TransformNode(o.id, scene);
   const hullMat = mat(o.id + 'hull', 1, 1, 1, .08, true);
   const paths = [], cols = [], portTop = [], stbTop = [];
-  for (let i = 0; i <= ST; i++) { const t = i / ST, z = Z0 + t * (Z1 - Z0), s = t * 2 - 1, w = halfW(s), ty = topY(s), d = keel(s), path = [];
+  for (let i = 0; i <= ST; i++) { const t = i / ST, z = C.Z0 + t * C.L, s = t * 2 - 1, w = C.halfW(s), ty = C.topY(s), d = C.keel(s), path = [];
     for (const [fx_, fy] of SEC) { const y = fy === 'top' ? ty : fy > 0 ? fy * ty : fy * d; path.push(new V3(fx_ * w, y, z));
       cols.push(y < -.08 ? new B.Color4(.8, .77, .68, 1) : y < .32 ? new B.Color4(.07, .06, .05, 1) : new B.Color4(...o.side, 1)); }
-    paths.push(path); portTop.push(new V3(-w * .96, ty - DECK_DROP, z)); stbTop.push(new V3(w * .96, ty - DECK_DROP, z)); }
+    paths.push(path); portTop.push(new V3(-w * .96, ty - C.DECK_DROP, z)); stbTop.push(new V3(w * .96, ty - C.DECK_DROP, z)); }
   const hull = B.MeshBuilder.CreateRibbon(o.id + 'h', { pathArray: paths, colors: cols }, scene); hull.material = hullMat; hull.parent = root;
   const st0 = paths[0], transom = B.MeshBuilder.CreateRibbon(o.id + 'tr', { pathArray: [st0, st0.map(p => new V3(0, p.y, p.z))] }, scene);
   transom.material = mat(o.id + 'trm', ...o.side, .04, true); transom.parent = root;
@@ -68,22 +70,37 @@ export function makeShip(o) {
   for (const side of [-1, 1]) { const a = [], b = [];
     paths.forEach(p => { const w = Math.abs(p[0].x) * 1.012 + .03; a.push(new V3(side * w, p[0].y - .32, p[0].z)); b.push(new V3(side * w, p[0].y - .58, p[0].z)); });
     const wale = B.MeshBuilder.CreateRibbon(o.id + 'w', { pathArray: [a, b] }, scene); wale.material = waleMat; wale.parent = root; proc.push(wale);
-    GUN_Z.forEach((z, gi) => { const s = sAt(z), m = B.MeshBuilder.CreateCylinder(o.id + 'g', { height: 1.6, diameterTop: .22, diameterBottom: .32, tessellation: 10 }, scene);
-      m.rotation.z = Math.PI / 2; const bx = halfW(s) + .35; m.position.set(side * bx, topY(s) - .2, z); m.material = blackMat; m.parent = root; proc.push(m);
-      guns.push({ side, z, bx, mesh: m, muzzle: new V3(side * (bx + .85), topY(s) - .2, z) }); }); }
-  proc.push(spar(o.id + 'mast', new V3(0, .9, MAST_Z), new V3(0, 24.5, MAST_Z), .5, .22, root));
-  proc.push(spar(o.id + 'bs', new V3(0, 2.3, 7.6), new V3(0, 3.7, 17.5), .38, .18, root));
-  const cabin = B.MeshBuilder.CreateBox(o.id + 'cab', { width: 3, height: .7, depth: 2.6 }, scene);
-  cabin.position.set(0, 1.6, -4.6); cabin.material = mat(o.id + 'cabm', .3, .2, .12); cabin.parent = root; proc.push(cabin);
-  const mainPivot = new B.TransformNode(o.id + 'mp', scene); mainPivot.parent = root; mainPivot.position.set(0, 0, MAST_Z);
-  const topPivot = new B.TransformNode(o.id + 'tp', scene); topPivot.parent = root; topPivot.position.set(0, 0, MAST_Z);
-  const boom = spar(o.id + 'boom', new V3(0, 4.1, -.3), new V3(0, 4.1, -15.2), .34, .26, mainPivot);
-  const gaff = spar(o.id + 'gaff', new V3(0, 14.6, -.3), new V3(0, 18.6, -10.2), .3, .2, mainPivot);
-  const yard = spar(o.id + 'yard', new V3(-5.4, 21.4, .45), new V3(5.4, 21.4, .45), .22, .22, topPivot);
+    C.GUN_Z.forEach((z, gi) => { const s = C.sAt(z), m = B.MeshBuilder.CreateCylinder(o.id + 'g', { height: 1.6, diameterTop: .22, diameterBottom: .32, tessellation: 10 }, scene);
+      m.rotation.z = Math.PI / 2; const bx = C.halfW(s) + .35; m.position.set(side * bx, C.topY(s) - .2, z); m.material = blackMat; m.parent = root; proc.push(m);
+      guns.push({ side, z, bx, mesh: m, muzzle: new V3(side * (bx + .85), C.topY(s) - .2, z) }); }); }
+  const brig = C.kind === 'brigantine';
+  if (brig) { proc.push(spar(o.id + 'fmast', new V3(0, .9, C.FORE_Z), new V3(0, C.FORE_TOP, C.FORE_Z), .6, .24, root));
+    proc.push(spar(o.id + 'mmast', new V3(0, .9, C.MAST_Z), new V3(0, C.MAIN_TOP, C.MAST_Z), .62, .24, root));
+    proc.push(spar(o.id + 'bs', new V3(...C.BOWSPRIT[0]), new V3(...C.BOWSPRIT[1]), .46, .2, root)); }
+  else { proc.push(spar(o.id + 'mast', new V3(0, .9, MAST_Z), new V3(0, 24.5, MAST_Z), .5, .22, root));
+    proc.push(spar(o.id + 'bs', new V3(0, 2.3, 7.6), new V3(0, 3.7, 17.5), .38, .18, root)); }
+  const [cx, cy, cz, cw, ch, cd] = C.cabin, cabin = B.MeshBuilder.CreateBox(o.id + 'cab', { width: cw, height: ch, depth: cd }, scene);
+  cabin.position.set(cx, cy, cz); cabin.material = mat(o.id + 'cabm', .3, .2, .12); cabin.parent = root; proc.push(cabin);
+  const mainPivot = new B.TransformNode(o.id + 'mp', scene); mainPivot.parent = root; mainPivot.position.set(0, 0, C.MAST_Z);
+  const topPivot = new B.TransformNode(o.id + 'tp', scene); topPivot.parent = root; topPivot.position.set(0, 0, C.FORE_Z);
+  let boom, gaff, yards = [];
+  if (brig) { boom = spar(o.id + 'boom', new V3(0, C.BOOM.y, C.BOOM.z0), new V3(0, C.BOOM.y, C.BOOM.z1), .38, .28, mainPivot);
+    gaff = spar(o.id + 'gaff', new V3(0, C.GAFF.y0, -.35), new V3(0, C.GAFF.y1, C.GAFF.z1), .32, .2, mainPivot);
+    yards = C.SQUARES.map((q, i) => spar(o.id + 'yd' + i, new V3(-q.hw, q.y, .5), new V3(q.hw, q.y, .5), .3 - i * .05, .3 - i * .05, topPivot)); }
+  else { boom = spar(o.id + 'boom', new V3(0, 4.1, -.3), new V3(0, 4.1, -15.2), .34, .26, mainPivot);
+    gaff = spar(o.id + 'gaff', new V3(0, 14.6, -.3), new V3(0, 18.6, -10.2), .3, .2, mainPivot);
+    yards = [spar(o.id + 'yard', new V3(-5.4, 21.4, .45), new V3(5.4, 21.4, .45), .22, .22, topPivot)]; }
   const sm = canvasMat(o.id + 'cv', o.canvas);
   const fm = mat(o.id + 'flag', 1, 1, 1, 0, true); fm.diffuseTexture = o.flag;
-  const RIG = [[[0, 23.8, MAST_Z], [0, 3.7, 17.4]], [[0, 18, MAST_Z], [0, 3.2, 13]], [[0, 20, MAST_Z], [-2.9, 1.9, 1.2]], [[0, 20, MAST_Z], [2.9, 1.9, 1.2]],
-    [[0, 20, MAST_Z], [-2.9, 1.9, 2.4]], [[0, 20, MAST_Z], [2.9, 1.9, 2.4]], [[0, 23, MAST_Z], [-2.6, 2.3, -3]], [[0, 23, MAST_Z], [2.6, 2.3, -3]]];
+  const RIG = brig ? (() => { const F = C.FORE_Z, M = C.MAST_Z, L = [];
+      L.push([[0, C.FORE_TOP - .6, F], [...C.BOWSPRIT[1]]], [[0, 22.9, F], [0, 4.5, 22.6]], [[0, 15.5, F], [0, 3.6, 13.6]],   // fore stays to the bowsprit
+        [[0, C.MAIN_TOP - 1, M], [0, C.FORE_TOP - 1.5, F]], [[0, 16.5, M], [0, 14.5, F]]);                                       // main stays to the fore
+      // shrouds and topmast shrouds down to the deadeyes on the channels, which sit between the gunports (build_sloop.py)
+      for (const sd of [-1, 1]) { for (const [mz, top, zz] of [[F, 15, [5.2, 6.1]], [F, 22, [5.2]], [M, 17, [-2.4, -1.4]], [M, 24, [-2.4]]])
+        for (const z of zz) { const w = C.halfW(C.sAt(z)) + .35; L.push([[0, top, mz], [sd * w, C.topY(C.sAt(z)) - .05, z]]); } }
+      return L; })()
+    : [[[0, 23.8, MAST_Z], [0, 3.7, 17.4]], [[0, 18, MAST_Z], [0, 3.2, 13]], [[0, 20, MAST_Z], [-2.9, 1.9, 1.2]], [[0, 20, MAST_Z], [2.9, 1.9, 1.2]],
+      [[0, 20, MAST_Z], [-2.9, 1.9, 2.4]], [[0, 20, MAST_Z], [2.9, 1.9, 2.4]], [[0, 23, MAST_Z], [-2.6, 2.3, -3]], [[0, 23, MAST_Z], [2.6, 2.3, -3]]];
   const rig = B.MeshBuilder.CreateLineSystem(o.id + 'rig', { lines: RIG.map(l => l.map(p => new V3(...p))) }, scene); rig.color = new C3(.08, .07, .06); rig.parent = root;
   const wakeEm = new V3(), bowEm = new V3();
   const wake = stream(o.id + 'wake', 2500, wakeEm);
@@ -95,14 +112,16 @@ export function makeShip(o) {
   Object.assign(dmg, { minSize: 3, maxSize: 6, minLifeTime: 5, maxLifeTime: 9, minEmitPower: .8, maxEmitPower: 1.6, emitRate: 0,
     color1: new B.Color4(.13, .12, .11, .7), color2: new B.Color4(.2, .19, .18, .6), colorDead: new B.Color4(.35, .34, .33, 0) });
   dmg.addSizeGradient(0, 2); dmg.addSizeGradient(1, 11);
-  proc.push(boom, gaff, yard);
-  const s = { o, root, guns, proc, mainPivot, topPivot, gaff, wake, spray, wakeEm, bowEm, dmg, dmgEm, sm, holesM: [],
-    main: makeSail(o.id + 'ms', mainPivot, sm), top: makeSail(o.id + 'ts', topPivot, sm), jib: makeSail(o.id + 'jb', root, sm),
+  proc.push(boom, gaff, ...yards);
+  const s = { o, C, root, guns, proc, mainPivot, topPivot, gaff, wake, spray, wakeEm, bowEm, dmg, dmgEm, sm, holesM: [],
+    main: makeSail(o.id + 'ms', mainPivot, sm), jib: makeSail(o.id + 'jb', root, sm),
     flag: makeSail(o.id + 'fl', root, fm, 6, true), pending: [], inv: B.Matrix.Identity(), vel: V3.Zero() };
+  if (brig) { s.squares = C.SQUARES.map((q, i) => makeSail(o.id + 'sq' + i, topPivot, sm)); s.stay = makeSail(o.id + 'st', root, sm); }
+  else s.top = makeSail(o.id + 'ts', topPivot, sm);
   resetShip(s); return s;
 }
 export function resetShip(s) { const o = s.o;
-  Object.assign(s, { x: o.x, z: o.z, hdg: o.hdg * D2R, spd: 3.5, sail: 2, hoist: [1, 1, 1], heel: 0, pitch: 0, roll: 0, y: 0, rudder: 0, steer: 0, bill: [1, 1, 1],
+  Object.assign(s, { x: o.x, z: o.z, hdg: o.hdg * D2R, spd: 3.5, sail: 2, hoist: [1, 1, 1, 1, 1], heel: 0, pitch: 0, roll: 0, y: 0, rudder: 0, steer: 0, bill: [1, 1, 1],
     hull: 100, rig: 100, crew: o.crew, crew0: o.crew, holes: 0, flood: 0, struck: false, sinking: 0, gone: false, flagY: 0,
     load: [1, 1], loaded: ['round', 'round'], ammo: 'round', elev: 1, train: 0, want: o.hdg * D2R, think: 0, pending: [],
     steerF: 1, yardFall: 0, yardGone: false, armed: [null, null], tilt: [0, 0], tiltAvg: [0, 0], tiltRate: [0, 0], tiltInit: false, warnAt: 0, tgt: null, ramAt: 0, first: [true, true], boardAt: 0 });
@@ -110,14 +129,16 @@ export function resetShip(s) { const o = s.o;
   s.holesM.forEach(m => m.dispose()); s.holesM.length = 0;
   s.root.setEnabled(true); s.wake.start(); s.spray.start(); }
 
-export const P = makeShip({ id: 'p', x: 0, z: 0, hdg: 200, crew: 80, side: [.24, .15, .09], wale: [.62, .44, .16], canvas: '#efe5cd', flag: jollyTex });
+// you sail the sixteen-gun brigantine for now (add ?sloop to the address for the old Bermuda sloop)
+const P_CLS = typeof location !== 'undefined' && /[?&]sloop\b/.test(location.search) ? SLOOP : BRIGANTINE;
+export const P = makeShip({ id: 'p', x: 0, z: 0, hdg: 200, crew: P_CLS === BRIGANTINE ? 130 : 80, cls: P_CLS, side: [.24, .15, .09], wale: [.62, .44, .16], canvas: '#efe5cd', flag: jollyTex });
 // your consort: a second Bermuda sloop, sailed by her own captain under your orders
 export const P2 = makeShip({ id: 'p2', x: -150, z: -60, hdg: 200, crew: 66, side: [.2, .19, .16], wale: [.58, .56, .5], inner: [.18, .3, .22], canvas: '#ebe1c6', flag: jollyTex });
 // two guarda costas of the Spanish coast guard
 export const E1 = makeShip({ id: 'e', x: 600, z: 560, hdg: 228, crew: 64, fast: 1.06, side: [.42, .12, .08], wale: [.85, .7, .25], canvas: '#f6f1e4', flag: burgundyTex });
 export const E2 = makeShip({ id: 'e2', x: 760, z: 640, hdg: 228, crew: 58, fast: 1.03, side: [.36, .2, .1], wale: [.8, .62, .3], inner: [.3, .22, .14], canvas: '#f1ead8', flag: burgundyTex });
 export const SHIPS = [P, P2, E1, E2];
-Object.assign(P, { name: 'your sloop', Name: 'Your sloop', team: 0 }); Object.assign(P2, { name: 'the Swallow', Name: 'The Swallow', team: 0, order: 'target' });
+Object.assign(P, { name: 'your ' + P.C.kind, Name: 'Your ' + P.C.kind, team: 0 }); Object.assign(P2, { name: 'the Swallow', Name: 'The Swallow', team: 0, order: 'target' });
 Object.assign(E1, { name: 'the San Antonio', Name: 'The San Antonio', team: 1 }); Object.assign(E2, { name: 'the Santa Rosa', Name: 'The Santa Rosa', team: 1 });
 /** E is your current target: the enemy the HUD, aim guide, battle camera, gunner view and boarding work against. Live binding. */
 export let E = E1;
@@ -127,35 +148,35 @@ export const foesOf = s => SHIPS.filter(o => o.team !== s.team);
 export const friendsOf = s => SHIPS.filter(o => o.team === s.team && o !== s);
 export function sailShip(s, dt) {
   if (s.gone) return;
+  const C = s.C;
   const rel = wrap(wf - s.hdg), off = Math.abs(rel) / D2R, lee = rel > 0 ? -1 : 1, w = WINDS[windIdx];
   if (s.struck || s.sinking) s.sail = 0;
   const sf = SAILS[s.sail].f, rigF = .3 + .7 * s.rig / 100, floodF = 1 - s.flood * .006;
   s.rudder += ((s.sinking ? 0 : s.steer) - s.rudder) * Math.min(1, dt * 3);
   const kn = s.spd / .5144;
-  s.hdg = wrap(s.hdg + s.rudder * s.steerF * dt * D2R * (3 + 7 * Math.min(kn / 6, 1)));
-  const target = polar(off) * 11 * sf * w.f * rigF * floodF * (s.o.fast || 1) * .5144;
-  s.spd += (target - s.spd) * dt * (target > s.spd ? .16 : .09);
+  s.hdg = wrap(s.hdg + s.rudder * s.steerF * C.turn * dt * D2R * (3 + 7 * Math.min(kn / 6, 1)));
+  const target = polar(Math.max(0, off - (C.irons - 52))) * C.polarK(off) * C.speed * 11 * sf * w.f * rigF * floodF * (s.o.fast || 1) * .5144;
+  s.spd += (target - s.spd) * dt * C.accel * (target > s.spd ? .16 : .09);
   const fwd = new V3(Math.sin(s.hdg), 0, Math.cos(s.hdg)), side = new V3(fwd.z, 0, -fwd.x);
   s.x += fwd.x * s.spd * dt; s.z += fwd.z * s.spd * dt; s.vel.copyFrom(fwd.scale(s.spd));
   if (board && s === P) { // lashed alongside: haul in during the grapple, then ride with her
-    const tw = V3.TransformCoordinates(new V3(board.bs * 8.3, 0, board.oz), E.root.getWorldMatrix()), k = board.phase === 'grapple' ? Math.min(1, dt * 1.1) : 1;
+    const tw = V3.TransformCoordinates(new V3(board.bs * boardGap(), 0, board.oz), E.root.getWorldMatrix()), k = board.phase === 'grapple' ? Math.min(1, dt * 1.1) : 1;
     s.x += (tw.x - s.x) * k; s.z += (tw.z - s.z) * k; s.hdg = wrap(s.hdg + wrap(E.hdg - s.hdg) * k); s.spd = E.spd; s.vel.copyFrom(E.vel); }
-  const hB = waveHeight(s.x + fwd.x * 7, s.z + fwd.z * 7, t), hS = waveHeight(s.x - fwd.x * 6, s.z - fwd.z * 6, t);
-  const hP = waveHeight(s.x - side.x * 2.6, s.z - side.z * 2.6, t), hR = waveHeight(s.x + side.x * 2.6, s.z + side.z * 2.6, t);
+  const zb = C.Z1 * .745, zs = -C.Z0 * .75, sw = C.BEAM * .85;   // where she feels the sea: near the bow, the counter, and each side
+  const hB = waveHeight(s.x + fwd.x * zb, s.z + fwd.z * zb, t), hS = waveHeight(s.x - fwd.x * zs, s.z - fwd.z * zs, t);
+  const hP = waveHeight(s.x - side.x * sw, s.z - side.z * sw, t), hR = waveHeight(s.x + side.x * sw, s.z + side.z * sw, t);
   const k = Math.min(1, dt * 2.2);
   const settle = s.flood * .018 + (s.sinking ? s.sinking * s.sinking * .02 : 0);
   s.y += ((hB + hS + hP + hR) / 4 + .12 - settle - s.y) * k;
-  s.pitch += (Math.atan2(hS - hB, 13) * .8 + (s.sinking ? -s.sinking * .012 : 0) - s.pitch) * k;
-  const heelT = lee * sf * w.f * rigF * Math.sin(Math.min(off, 120) * D2R) * 6.5 * D2R * (off < 50 ? .2 : 1) + s.flood * .004 + (s.sinking ? s.sinking * .02 : 0);
+  s.pitch += (Math.atan2(hS - hB, zb + zs) * .8 + (s.sinking ? -s.sinking * .012 : 0) - s.pitch) * k;
+  const heelT = lee * sf * w.f * rigF * C.heelK * Math.sin(Math.min(off, 120) * D2R) * 6.5 * D2R * (off < C.irons - 2 ? .2 : 1) + s.flood * .004 + (s.sinking ? s.sinking * .02 : 0);
   s.heel += (heelT - s.heel) * dt * .8;
-  s.roll += (Math.atan2(hR - hP, 5.2) * .6 - s.roll) * k;
+  s.roll += (Math.atan2(hR - hP, sw * 2) * .6 - s.roll) * k;
   s.root.position.set(s.x, s.y, s.z);
   s.root.rotationQuaternion = B.Quaternion.RotationYawPitchRoll(s.hdg, s.pitch, -(s.roll + s.heel));
   s.root.computeWorldMatrix(true); s.root.getWorldMatrix().invertToRef(s.inv);
   // sails
-  const want = [s.sail >= 1 ? (s.sail === 2 ? 1 : .72) : 0, s.sail === 2 && s.rig > 35 ? 1 : 0, s.sail >= 1 ? 1 : 0];
-  for (let i = 0; i < 3; i++) s.hoist[i] += (want[i] - s.hoist[i]) * Math.min(1, dt * 1.2);
-  const irons = off < 52, flut = irons ? .35 : off < 58 ? .12 : 0, ragged = (100 - s.rig) / 100 * .25;
+  const irons = off < C.irons, flut = irons ? .35 : off < C.irons + 6 ? .12 : 0, ragged = (100 - s.rig) / 100 * .25;
   const boom = Math.max(4, Math.min(80, (off - 38) * .62)) * D2R;
   s.mainPivot.rotation.y += (-lee * boom - s.mainPivot.rotation.y) * Math.min(1, dt * 1.5);
   s.topPivot.rotation.y += (lee * Math.max(0, Math.min(38, (180 - off) * .42)) * D2R - s.topPivot.rotation.y) * Math.min(1, dt * 1.2);
@@ -163,35 +184,55 @@ export function sailShip(s, dt) {
   const press = (irons ? .25 : 1) * w.f;
   s.bill[0] += (bsign(s.mainPivot, new V3(1, 0, 0)) - s.bill[0]) * Math.min(1, dt * 2);
   s.bill[1] += (bsign(s.topPivot, new V3(0, 0, 1)) - s.bill[1]) * Math.min(1, dt * 2);
-  const h0 = s.hoist[0], gy = 4.4 + 9.9 * h0, py = 4.4 + 13.7 * h0, pz = -1 - 8.6 * h0;
-  s.gaff.position.y = 14.6 + (h0 - 1) * 11 + 2; s.gaff.setEnabled(h0 > .05); s.main.mesh.setEnabled(h0 > .03);
-  if (h0 > .03) s.main.set(new V3(0, 4.4, -.6), new V3(0, 4.4, -14.6), new V3(0, gy, -.6), new V3(0, py, pz), new V3(s.bill[0], 0, 0), 1.6 * press * h0, flut + ragged, t);
-  const h1 = s.hoist[1]; s.top.mesh.setEnabled(h1 > .03);
-  if (h1 > .03) s.top.set(new V3(-6.2, 21.3 - 4.4 * h1, .45), new V3(6.2, 21.3 - 4.4 * h1, .45), new V3(-5.2, 21.3, .45), new V3(5.2, 21.3, .45), new V3(0, 0, s.bill[1]), 1.1 * press, flut * .6 + ragged, t + 1);
-  const h2 = s.hoist[2]; s.jib.mesh.setEnabled(h2 > .03);
-  const clew = new V3(lee * (.6 + Math.min(3.2, boom * 2.4)), 2.7, 7.6), tack = new V3(0, 3.7, 17.3), head = V3.Lerp(tack, new V3(0, 18.4, MAST_Z + .3), h2);
-  const jn = V3.Cross(head.subtract(tack), clew.subtract(tack)).normalize();
-  s.bill[2] += ((Math.sign(V3.Dot(V3.TransformNormal(jn, s.root.getWorldMatrix()), windTo)) || 1) - s.bill[2]) * Math.min(1, dt * 2);
-  if (h2 > .03) s.jib.set(tack, clew, head, head, jn.scale(s.bill[2]), press * h2, flut * .8 + ragged, t + 2);
+  if (C.kind === 'brigantine') { // fighting sail: topsail, mainsail reefed, headsails; full sail adds the course and the topgallant
+    const want = [s.sail >= 1 ? (s.sail === 2 ? 1 : .72) : 0, s.sail >= 1 ? 1 : 0, s.sail >= 1 ? 1 : 0, s.sail === 2 ? 1 : 0, s.sail === 2 && s.rig > 35 ? 1 : 0];
+    for (let i = 0; i < 5; i++) s.hoist[i] += (want[i] - s.hoist[i]) * Math.min(1, dt * 1.2);
+    const h0 = s.hoist[0], Bm = C.BOOM, Gf = C.GAFF, lift = (Gf.y0 - Bm.y - .6) * h0, liftP = (Gf.y1 - Bm.y - .6) * h0;
+    s.gaff.position.y = (Gf.y0 + Gf.y1) / 2 + (h0 - 1) * (Gf.y0 - Bm.y - 1.2); s.gaff.setEnabled(h0 > .05); s.main.mesh.setEnabled(h0 > .03);
+    if (h0 > .03) s.main.set(new V3(0, Bm.y + .35, -.7), new V3(0, Bm.y + .35, Bm.z1 + .7), new V3(0, Bm.y + .35 + lift, -.7), new V3(0, Bm.y + .35 + liftP, -.7 + (Gf.z1 + .7) * h0),
+      new V3(s.bill[0], 0, 0), 1.6 * press * h0, flut + ragged, t);
+    C.SQUARES.forEach((q, i) => { const h = s.hoist[q.hoist], sq = s.squares[i]; sq.mesh.setEnabled(h > .03);
+      if (h > .03) { const fy = q.y - (q.y - q.foot) * h; sq.set(new V3(-q.fw, fy, .55), new V3(q.fw, fy, .55), new V3(-q.hw + .3, q.y - .1, .55), new V3(q.hw - .3, q.y - .1, .55),
+        new V3(0, 0, s.bill[1]), (1.3 - i * .2) * press, flut * .6 + ragged, t + 1 + i); } });
+    const h2 = s.hoist[2]; s.jib.mesh.setEnabled(h2 > .03); s.stay.mesh.setEnabled(h2 > .03);
+    const sheet = Math.min(3, boom * 2.2);
+    for (const [sl, spec, clew] of [[s.jib, C.JIB, new V3(lee * (.8 + sheet), 5.2, C.FORE_Z + 6.2)], [s.stay, C.STAY, new V3(lee * (.4 + sheet * .7), 4.4, C.FORE_Z + 1.6)]]) {
+      const tack = new V3(...spec.tack), head = V3.Lerp(tack, new V3(0, spec.head, C.FORE_Z + .3), h2), n = V3.Cross(head.subtract(tack), clew.subtract(tack)).normalize();
+      s.bill[2] += ((Math.sign(V3.Dot(V3.TransformNormal(n, s.root.getWorldMatrix()), windTo)) || 1) - s.bill[2]) * Math.min(1, dt * 1);
+      if (h2 > .03) sl.set(tack, clew, head, head, n.scale(s.bill[2]), press * h2, flut * .8 + ragged, t + 2); }
+  } else {
+    const want = [s.sail >= 1 ? (s.sail === 2 ? 1 : .72) : 0, s.sail === 2 && s.rig > 35 ? 1 : 0, s.sail >= 1 ? 1 : 0];
+    for (let i = 0; i < 3; i++) s.hoist[i] += (want[i] - s.hoist[i]) * Math.min(1, dt * 1.2);
+    const h0 = s.hoist[0], gy = 4.4 + 9.9 * h0, py = 4.4 + 13.7 * h0, pz = -1 - 8.6 * h0;
+    s.gaff.position.y = 14.6 + (h0 - 1) * 11 + 2; s.gaff.setEnabled(h0 > .05); s.main.mesh.setEnabled(h0 > .03);
+    if (h0 > .03) s.main.set(new V3(0, 4.4, -.6), new V3(0, 4.4, -14.6), new V3(0, gy, -.6), new V3(0, py, pz), new V3(s.bill[0], 0, 0), 1.6 * press * h0, flut + ragged, t);
+    const h1 = s.hoist[1]; s.top.mesh.setEnabled(h1 > .03);
+    if (h1 > .03) s.top.set(new V3(-6.2, 21.3 - 4.4 * h1, .45), new V3(6.2, 21.3 - 4.4 * h1, .45), new V3(-5.2, 21.3, .45), new V3(5.2, 21.3, .45), new V3(0, 0, s.bill[1]), 1.1 * press, flut * .6 + ragged, t + 1);
+    const h2 = s.hoist[2]; s.jib.mesh.setEnabled(h2 > .03);
+    const clew = new V3(lee * (.6 + Math.min(3.2, boom * 2.4)), 2.7, 7.6), tack = new V3(0, 3.7, 17.3), head = V3.Lerp(tack, new V3(0, 18.4, MAST_Z + .3), h2);
+    const jn = V3.Cross(head.subtract(tack), clew.subtract(tack)).normalize();
+    s.bill[2] += ((Math.sign(V3.Dot(V3.TransformNormal(jn, s.root.getWorldMatrix()), windTo)) || 1) - s.bill[2]) * Math.min(1, dt * 2);
+    if (h2 > .03) s.jib.set(tack, clew, head, head, jn.scale(s.bill[2]), press * h2, flut * .8 + ragged, t + 2);
+  }
   const onDeck = s === P && view === 1; // gunner's view: sails and swinging spars hidden for a clear line of sight
   if (s.rig < 30 && !s.yardFall && !s.sinking) { s.yardFall = .001; say(s === P ? 'Our topsail yard comes crashing down!' : s === E ? 'Her topsail yard comes crashing down!' : `${s.Name}'s topsail yard comes down.`, s.team === 0); }
   if (s.yardFall && !s.yardGone) { s.yardFall += dt; const d = Math.min(1, s.yardFall / 1.5);
     s.topPivot.position.y = -d * d * 18; s.topPivot.rotation.z = d * .9 * (s.o.x > 0 ? 1 : -1); if (s.yardFall > 1.7) s.yardGone = true; }
-  s.mainPivot.setEnabled(!onDeck); s.topPivot.setEnabled(!onDeck && !s.yardGone); if (onDeck) s.jib.mesh.setEnabled(false);
+  s.mainPivot.setEnabled(!onDeck); s.topPivot.setEnabled(!onDeck && !s.yardGone); if (onDeck) { s.jib.mesh.setEnabled(false); if (s.stay) s.stay.mesh.setEnabled(false); }
   s.dmgEm.copyFrom(V3.TransformCoordinates(new V3(rnd(1.5), 2.2, rnd(5)), s.root.getWorldMatrix()));
   s.dmg.emitRate = s.gone ? 0 : Math.max(0, 70 - s.hull) * .9 + (s.sinking ? 30 : 0);
   s.dmg.gravity = windTo.scale(WINDS[windIdx].ms * .25).add(new V3(0, 1.2, 0));
   // colours: struck = hauled down
   s.flagY += ((s.struck ? -20 : 0) - s.flagY) * Math.min(1, dt * .5);
-  const fl = V3.TransformNormal(windTo, s.inv).normalize().scale(3.2), fy = 24.4 + s.flagY, f0 = new V3(0, fy, MAST_Z), fly = f0.add(new V3(fl.x, 0, fl.z));
-  s.flag.set(f0, fly, new V3(0, fy + 2.2, MAST_Z), fly.add(new V3(0, 2.2, 0)), new V3(fl.z, 0, -fl.x).normalize(), 0, .55 * w.f, t * 1.7 + s.o.x);
+  const fl = V3.TransformNormal(windTo, s.inv).normalize().scale(3.2), fy = C.flagY + s.flagY, f0 = new V3(0, fy, C.MAST_Z), fly = f0.add(new V3(fl.x, 0, fl.z));
+  s.flag.set(f0, fly, new V3(0, fy + 2.2, C.MAST_Z), fly.add(new V3(0, 2.2, 0)), new V3(fl.z, 0, -fl.x).normalize(), 0, .55 * w.f, t * 1.7 + s.o.x);
   // guns run out when loaded, run in when firing
   for (const g of s.guns) { const L = s.load[g.side < 0 ? 0 : 1]; g.mesh.position.x = g.side * (g.bx - (L >= 1 ? 0 : .9 * (1 - Math.min(1, L * 3)))); }
   // wake and spray
   const wm = s.root.getWorldMatrix();
-  s.wakeEm.copyFrom(V3.TransformCoordinates(new V3(0, .2, -8.4), wm)); s.wake.emitRate = s.sinking ? 0 : kn * 6; // churn under the counter; the trail itself is a ribbon on the sea (wakes.ts)
+  s.wakeEm.copyFrom(V3.TransformCoordinates(new V3(0, .2, C.Z0 - .4), wm)); s.wake.emitRate = s.sinking ? 0 : kn * 6; // churn under the counter; the trail itself is a ribbon on the sea (wakes.ts)
   s.wake.direction1 = fwd.scale(-.3).add(side.scale(1.3)); s.wake.direction2 = fwd.scale(-.3).subtract(side.scale(1.3));
-  s.bowEm.copyFrom(V3.TransformCoordinates(new V3(0, .3, 8.6), wm));
+  s.bowEm.copyFrom(V3.TransformCoordinates(new V3(0, .3, C.Z1 - .8), wm));
   s.spray.emitRate = s.sinking ? 0 : Math.max(0, kn - 4) * 5; // a little steady spray; slamming into a crest throws the real sheets (wakes.ts)
   s.spray.direction1 = side.scale(1.2).add(new V3(0, 1.4, 0)).add(fwd.scale(.6)); s.spray.direction2 = side.scale(-1.2).add(new V3(0, 1.4, 0)).add(fwd.scale(.6));
   // flooding: holes let water in, the pumps fight it
@@ -209,12 +250,13 @@ function segClosest(ax, az, bx, bz, cx, cz, dx, dz) { // closest points between 
   if (tc < 0) { tc = 0; sc = Math.max(0, Math.min(1, -d / a)); } else if (tc > 1) { tc = 1; sc = Math.max(0, Math.min(1, (b - d) / a)); }
   return [ax + ux * sc, az + uz * sc, cx + vx * tc, cz + vz * tc];
 }
-const HULL_R = 3.1, KEEL_A = -7.4, KEEL_B = 8.6;
+/** Lying alongside to board: her centreline from ours. */
+export const boardGap = () => P.C.BEAM + E.C.BEAM + 2.2;
 export function separateShips() {
   for (let i = 0; i < SHIPS.length; i++) for (let j = i + 1; j < SHIPS.length; j++) { const A = SHIPS[i], Bs = SHIPS[j];
     if (A.gone || Bs.gone || Math.abs(A.x - Bs.x) + Math.abs(A.z - Bs.z) > 40) continue;
-    const ends = s => [s.x + Math.sin(s.hdg) * KEEL_A, s.z + Math.cos(s.hdg) * KEEL_A, s.x + Math.sin(s.hdg) * KEEL_B, s.z + Math.cos(s.hdg) * KEEL_B];
-    const [p1x, p1z, p2x, p2z] = segClosest(...ends(A), ...ends(Bs)), nx = p2x - p1x, nz = p2z - p1z, d = Math.hypot(nx, nz), over = 2 * HULL_R - d;
+    const ends = s => { const a = s.C.Z0 + .6, b = s.C.Z1 - .8; return [s.x + Math.sin(s.hdg) * a, s.z + Math.cos(s.hdg) * a, s.x + Math.sin(s.hdg) * b, s.z + Math.cos(s.hdg) * b]; };
+    const [p1x, p1z, p2x, p2z] = segClosest(...ends(A), ...ends(Bs)), nx = p2x - p1x, nz = p2z - p1z, d = Math.hypot(nx, nz), over = A.C.BEAM + Bs.C.BEAM + .1 - d;
     if (over <= 0) continue;
     const ux = d > 1e-4 ? nx / d : 1, uz = d > 1e-4 ? nz / d : 0, push = over / 2;
     A.x -= ux * push; A.z -= uz * push; Bs.x += ux * push; Bs.z += uz * push;

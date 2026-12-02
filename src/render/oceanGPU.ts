@@ -26,9 +26,10 @@ fn halfW(z: f32) -> f32 { let s = clamp((z + 8.) / 17.4 * 2. - 1., -1., 1.); if 
 `;
 const HULL = /* wgsl */`
 // one ship: (x, z, heading, speed m/s). Returns foam; sets inside when the point is within the hull's outline.
-fn hullFoam(sh: vec4f, q: vec2f, t: f32, inside: ptr<function, f32>) -> f32 {
+fn hullFoam(sh: vec4f, k: vec4f, q: vec2f, t: f32, inside: ptr<function, f32>) -> f32 {
   let d = q - sh.xy; let sn = sin(sh.z); let cs = cos(sh.z);
-  let lz = d.x * sn + d.y * cs; let lx = d.x * cs - d.y * sn; let ax = abs(lx);
+  var lz = d.x * sn + d.y * cs; let lx = d.x * cs - d.y * sn; var ax = abs(lx);
+  if (k.x > 0.) { lz = (lz - k.z) / k.x + .7; ax = ax / k.y; }   // every hull is the sloop's outline, stretched (hulls.ts seaK)
   if (abs(lz) > 260. || ax > 90.) { return 0.; }
   let w = halfW(lz); let spd = clamp(sh.w / 4.6, 0., 1.2);
   if (lz > -7.95 && lz < 9.35 && ax < w - .06) { *inside = 1.; return 0.; }
@@ -108,6 +109,7 @@ uniform time: f32;
 uniform L0: f32; uniform L1: f32; uniform L2: f32;
 uniform foamBias: f32;
 uniform ship0: vec4f; uniform ship1: vec4f; uniform ship2: vec4f; uniform ship3: vec4f;
+uniform shipK0: vec4f; uniform shipK1: vec4f; uniform shipK2: vec4f; uniform shipK3: vec4f;
 var der0: texture_2d<f32>; var der0Sampler: sampler;
 var der1: texture_2d<f32>; var der1Sampler: sampler;
 var der2: texture_2d<f32>; var der2Sampler: sampler;
@@ -125,7 +127,7 @@ ${HULL}
   let der = textureSample(der0, der0Sampler, uv0) + textureSample(der1, der1Sampler, uv1) * lod.y + textureSample(der2, der2Sampler, uv2) * lod.z;
   let jac = textureSample(turb0, turb0Sampler, uv0).x + textureSample(turb1, turb1Sampler, uv1).x + textureSample(turb2, turb2Sampler, uv2).x;
   var inside = 0.;
-  var hf = hullFoam(uniforms.ship0, q, t, &inside) + hullFoam(uniforms.ship1, q, t, &inside) + hullFoam(uniforms.ship2, q, t, &inside) + hullFoam(uniforms.ship3, q, t, &inside);
+  var hf = hullFoam(uniforms.ship0, uniforms.shipK0, q, t, &inside) + hullFoam(uniforms.ship1, uniforms.shipK1, q, t, &inside) + hullFoam(uniforms.ship2, uniforms.shipK2, q, t, &inside) + hullFoam(uniforms.ship3, uniforms.shipK3, q, t, &inside);
   if (inside > .5) { discard; } // never draw the sea inside a hull
   let slope = vec2f(der.x / (1. + der.z), der.y / (1. + der.w));
   let n = normalize(vec3f(-slope.x, 1., -slope.y));
@@ -191,13 +193,13 @@ export class OceanGPU {
     this.mesh = radialMesh(scene);
     const mat = new B.ShaderMaterial('seaGPU', scene, { vertexSource: SEA_V, fragmentSource: SEA_F }, {
       attributes: ['position'],
-      uniforms: ['world', 'viewProjection', 'camPos', 'sunDir', 'time', 'L0', 'L1', 'L2', 'lodScale', 'foamBias', 'ship0', 'ship1', 'ship2', 'ship3'],
+      uniforms: ['world', 'viewProjection', 'camPos', 'sunDir', 'time', 'L0', 'L1', 'L2', 'lodScale', 'foamBias', 'ship0', 'ship1', 'ship2', 'ship3', 'shipK0', 'shipK1', 'shipK2', 'shipK3'],
       samplers: ['disp0', 'disp1', 'disp2', 'der0', 'der1', 'der2', 'turb0', 'turb1', 'turb2'],
       shaderLanguage: B.ShaderLanguage.WGSL });
     mat.backFaceCulling = false; this.mat = mat; this.mesh.material = mat;
     for (let i = 0; i < 3; i++) { const c = this.gen.getCascade(i); mat.setTexture('disp' + i, c.displacement); mat.setTexture('der' + i, c.derivatives); }
     mat.setFloat('L0', this.L[0]); mat.setFloat('L1', this.L[1]); mat.setFloat('L2', this.L[2]); mat.setFloat('lodScale', 7.13); mat.setFloat('foamBias', 2.72);
-    this.ships = [0, 1, 2, 3].map(() => new B.Vector4(1e6, 1e6, 0, 0));
+    this.ships = [0, 1, 2, 3].map(() => new B.Vector4(1e6, 1e6, 0, 0)); this.shipK = [0, 1, 2, 3].map(() => new B.Vector4(1, 1, .7, 0));
     this.wind = { idx: -1, from: 1e9 };
     this.waveMul = 1; // the test slider's multiplier on the wind's wave height
   }
@@ -224,7 +226,7 @@ export class OceanGPU {
     Object.assign(this.settings.swell, { scale: .55 * this.gain, windSpeed: ms * .9, windDirection: ang + 20, fetch: 600000, spreadBlend: 1, swell: 1, peakEnhancement: 3.3, shortWavesFade: .02 });
     this.gen.initializeCascades(); this.warm = 0;
   }
-  setShip(i, x, z, hdg, spd) { this.ships[i].set(x, z, hdg, spd); }
+  setShip(i, x, z, hdg, spd, kl = 1, kb = 1, kc = .7) { this.ships[i].set(x, z, hdg, spd); this.shipK[i].set(kl, kb, kc, 0); }
   /** Once a frame, before drawing. */
   update(time, cam) {
     // compute shaders compile asynchronously and a dispatch before they are ready does nothing: keep building the
@@ -244,7 +246,7 @@ export class OceanGPU {
     this.mesh.position.set(Math.round(cp.x / 4) * 4, 0, Math.round(cp.z / 4) * 4);
     for (let i = 0; i < 3; i++) mat.setTexture('turb' + i, this.gen.getCascade(i).turbulence);
     mat.setVector3('camPos', cp); mat.setVector3('sunDir', this.sunDir); mat.setFloat('time', time);
-    this.ships.forEach((s, i) => mat.setVector4('ship' + i, s));
+    this.ships.forEach((s, i) => mat.setVector4('ship' + i, s)); this.shipK.forEach((k, i) => mat.setVector4('shipK' + i, k));
     this.skyMat.setVector3('sunDir', this.sunDir); this.skyMat.setFloat('time', time);
   }
   /** Water height at (x, z) from the read-back of the largest cascade (horizontal displacement undone by iteration). */

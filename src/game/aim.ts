@@ -32,9 +32,9 @@ export function predict(s, side, kind, elev, tgt = E, az = 0) {
   for (let i = 0; i < 360 && !end; i++) {
     const rel = v.subtract(wv), sp = rel.length(), kk = dragK(a, sp); v.addInPlace(rel.scale(-kk * sp * h)); v.y -= G * h;
     const np = p.add(v.scale(h));
-    if (!tgt.gone) { const la = V3.TransformCoordinates(p, tgt.inv), lb = V3.TransformCoordinates(np, tgt.inv), th = segBox(la, lb, HULL_BOX[0], HULL_BOX[1]);
+    if (!tgt.gone) { const la = V3.TransformCoordinates(p, tgt.inv), lb = V3.TransformCoordinates(np, tgt.inv), th = segBox(la, lb, tgt.C.HULL_BOX[0], tgt.C.HULL_BOX[1]);
       if (th >= 0) { end = V3.Lerp(p, np, th); hit = 'hull'; }
-      else if (!hit && segBox(la, lb, RIG_BOX[0], RIG_BOX[1]) >= 0) hit = 'rig'; }
+      else if (!hit && segBox(la, lb, tgt.C.RIG_BOX[0], tgt.C.RIG_BOX[1]) >= 0) hit = 'rig'; }
     if (!end && np.y < 2.5 && i > 2 && np.y <= waveHeight(np.x, np.z, t)) end = np;
     p = end || np; pts.push(p.clone()); }
   return { pts, end: p, hit, range: Math.hypot(p.x - pts[0].x, p.z - pts[0].z) };

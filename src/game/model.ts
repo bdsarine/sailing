@@ -1,10 +1,9 @@
 // @ts-nocheck
-// Loads the Blender-built sloop (public/models/sloop.glb, made by tools/blender/build_sloop.py)
-// and swaps it in for each ship's placeholder hull, spars and guns.
+// Loads the Blender-built ships (public/models/sloop.glb and brigantine.glb, made by tools/blender/build_sloop.py)
+// and swaps each ship's class model in for its placeholder hull, spars and guns.
 // If the file is missing or fails to load, the procedural placeholder ship stays.
 import '@babylonjs/loaders/glTF/2.0';
 import { B, V3, C3, scene } from './core';
-import { MAST_Z } from './ship';
 
 /** Base colours (sRGB) and surface per glTF material; `tint` keys come from the ship's options.
  *  rough/metal are PBR roughness and metalness: painted and tarred wood is fairly rough, iron a little shiny. */
@@ -21,9 +20,9 @@ const LOOK = {
   dark:        { color: [.03, .025, .02], rough: .9 },
 };
 // parts that live under a sail pivot in the game, with the pivot's offset
-const PIVOT = { boom: 'mainPivot', gaff: 'mainPivot', topsail_yard: 'topPivot' };
+const pivotOf = name => name === 'boom' || name === 'gaff' ? 'mainPivot' : name === 'topsail_yard' || name.startsWith('yard_') ? 'topPivot' : null;
 
-let parts = null; // name -> { origin: V3, meshes: Mesh[] } in game space
+const PARTS = {}; // per model: name -> { origin: V3, meshes: Mesh[] } in game space
 
 async function loadParts(url) {
   const c = await B.LoadAssetContainerAsync(url, scene, { pluginExtension: '.glb' });
@@ -70,13 +69,13 @@ function holder(s, name, part, parentNode) {
 }
 
 /** Replace a ship's placeholder parts with clones of the loaded model. */
-function dress(s) {
+function dress(s, parts) {
   s._matFor = materialsFor(s);
   for (const [name, part] of Object.entries(parts)) {
     if (name.startsWith('gun_')) continue;
-    const pivot = PIVOT[name] ? s[PIVOT[name]] : null;
+    const pv = pivotOf(name), pivot = pv ? s[pv] : null;
     const h = holder(s, name, part, pivot || s.root);
-    h.position.copyFrom(part.origin); if (pivot) h.position.z -= MAST_Z;
+    h.position.copyFrom(part.origin); if (pivot) h.position.z -= pv === 'mainPivot' ? s.C.MAST_Z : s.C.FORE_Z;
     if (name === 'gaff') s.gaff = h;
   }
   // guns: match by side (sign of x) and fore-aft position, keep the game's recoil code working
@@ -92,13 +91,13 @@ function dress(s) {
 
 /** Load the model and dress every ship. Resolves to true when the model is in use. */
 // window.SLOOP_URL lets a host page supply the model another way (e.g. a data: URL)
-export async function useSloopModel(ships, url = window.SLOOP_URL || './models/sloop.glb') {
-  try {
-    parts ||= await loadParts(url);
-    ships.forEach(dress);
-    return true;
-  } catch (e) {
-    console.warn('Sloop model not loaded, keeping placeholder ships:', e);
-    return false;
+// (window.BRIGANTINE_URL likewise for the brigantine)
+export async function useSloopModel(ships) {
+  let ok = true;
+  for (const kind of [...new Set(ships.map(s => s.C.model))]) {
+    const url = window[kind.toUpperCase() + '_URL'] || `./models/${kind}.glb`;
+    try { PARTS[kind] ||= await loadParts(url); ships.filter(s => s.C.model === kind).forEach(s => dress(s, PARTS[kind])); }
+    catch (e) { console.warn(`${kind} model not loaded, keeping placeholder ships:`, e); ok = false; }
   }
+  return ok;
 }

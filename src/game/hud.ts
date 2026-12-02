@@ -53,7 +53,7 @@ export function updateTags() { if (!built) build();
   for (const s of SHIPS) { const el = s.tag;
     if (s.gone || (s === P && view === 1) || board) { el.style.display = 'none'; continue; }
     s.tagH ||= tagHeight(s);
-    B.Vector3.TransformCoordinatesFromFloatsToRef(0, s.tagH, MAST_Z, s.root.getWorldMatrix(), _o);
+    B.Vector3.TransformCoordinatesFromFloatsToRef(0, s.tagH, s.C.tagZ, s.root.getWorldMatrix(), _o);
     B.Vector3.ProjectToRef(_o, B.Matrix.IdentityReadOnly, m, vp, _p);
     const d = B.Vector3.Distance(_o, cp);
     if (_p.z < 0 || _p.z > 1 || d > 2600) { el.style.display = 'none'; continue; }
@@ -72,7 +72,7 @@ function tagHeight(s) { let top = 0; s.root.computeWorldMatrix(true);
   const inv = s.root.getWorldMatrix().clone().invert();
   for (const m of s.root.getChildMeshes(false)) { if (!m.isEnabled() || !m.getTotalVertices()) continue; m.computeWorldMatrix(true);
     const b = m.getBoundingInfo().boundingBox; for (const v of b.vectorsWorld) top = Math.max(top, B.Vector3.TransformCoordinates(v, inv).y); }
-  return Math.min(30, Math.max(12, top)) + 1.5; }
+  return Math.min(34, Math.max(12, top)) + 1.5; }
 
 // what the tags say: refreshed with the rest of the HUD a few times a second
 function updateTagText() {

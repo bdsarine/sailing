@@ -11,6 +11,7 @@ import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VI
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
 import { dot, stream, fx, rnd, burst, smoke, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
 import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
+import { boardGap } from './ship';
 import { gunLay, rollOf, ballMat, ballBase, trail, shots, pool, hurtFlash, gauss, fire, discharge, segBox, killShot, hitShip, stepShots, noteSplash, report, watchRoll } from './gunnery';
 import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
@@ -41,8 +42,8 @@ export function checkEnd() { if (ended) return;
   watchFleet();
   let title = '', text = '';
   const foes = [E1, E2], beaten = foes.every(s => !fighting(s)), n = prizes(), sunk = foes.filter(s => s.sinking || s.gone).length;
-  if (board && board.lost) { title = 'Your sloop is taken'; text = `The Spaniards carried your deck. ${P.crew} of your men are prisoners.`; }
-  else if (P.sinking) { title = 'Your sloop is sinking'; text = 'The pumps could not keep up. Take to the boats.'; }
+  if (board && board.lost) { title = `${P.Name} is taken`; text = `The Spaniards carried your deck. ${P.crew} of your men are prisoners.`; }
+  else if (P.sinking) { title = `${P.Name} is sinking`; text = 'The pumps could not keep up. Take to the boats.'; }
   else if (P.crew < 14) { title = 'Your crew is broken'; text = 'Too few hands to work the guns and sails. You strike your colours.'; P.struck = true; }
   else if (campaignFight && foes.filter(fighting).every(s => Math.hypot(s.x - P.x, s.z - P.z) > 1400)) { title = 'You slip away'; text = 'The Spaniards fall astern and give up the chase.'; }
   else if (beaten) { const consort = P2.gone || P2.sinking ? ' The Swallow went down with all hands.' : P2.struck ? ' The Swallow struck and is retaken.' : '';
@@ -61,10 +62,10 @@ function resetAll() { setMode('battle'); P2.root.setEnabled(true); resetWakes();
 export function boardTest() {
   campaignFight = false; resetAll();
   const h = P.hdg, sx = Math.cos(h), sz = -Math.sin(h);
-  E.x = P.x + sx * 8.3; E.z = P.z + sz * 8.3; E.hdg = h;
+  E.x = P.x + sx * boardGap(); E.z = P.z + sz * boardGap(); E.hdg = h;
   // the others stand off, out of the fight for now
   P2.x = P.x - sx * 260; P2.z = P.z - sz * 260; E2.x = P.x + sx * 900; E2.z = P.z + sz * 900;
-  for (const s of [P, E]) { s.sail = 0; s.spd = 0; s.hoist = [0, 0, 0]; sailShip(s, 0); }
+  for (const s of [P, E]) { s.sail = 0; s.spd = 0; s.hoist = [0, 0, 0, 0, 0]; sailShip(s, 0); }
   startBoard(); if (board) { board.phase = 'fight'; board.oz = 0; }
   say('Boarding test: lashed alongside. Pick a zone (1 2 3) and send the first wave (Space).');
 }

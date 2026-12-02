@@ -11,6 +11,7 @@ import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VI
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
 import { dot, stream, fx, rnd, burst, smoke, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
 import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, DECK_DROP, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
+import { boardGap } from './ship';
 import { gunLay, rollOf, ballMat, ballBase, trail, shots, pool, hurtFlash, gauss, fire, discharge, segBox, killShot, hitShip, stepShots, noteSplash, report, watchRoll } from './gunnery';
 import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
@@ -22,7 +23,7 @@ import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './input';
 // Her deck in three zones. The forecastle and quarterdeck have "close quarters" barricades facing the waist,
 // so boarders who land in the waist are shot at from both ends until they storm one.
 export const ZONES = [{ name: 'forecastle', z0: 4.6, z1: 8.2, barrZ: 4.6 }, { name: 'waist', z0: -2.4, z1: 4.6 }, { name: 'quarterdeck', z0: -7.4, z1: -2.4, barrZ: -2.4 }];
-export const deckAt = z => topY(sAt(z)) - DECK_DROP;
+export const deckAt = z => E.C.deckAt(z);   // her deck: the ship being boarded
 export const K_FIGHT = .06, WAVE = 12, CROSS = 2.2, WAVE_CD = 4, SWIVEL_CD = 10, HANDS_AT_SAILS = 8;
 export function makeMan(name, r, g, b) {
   const body = B.MeshBuilder.CreateCylinder(name + 'b', { height: 1.15, diameterTop: .36, diameterBottom: .46, tessellation: 8 }, scene);
@@ -40,12 +41,12 @@ export function boardReady() {
   if (rel > 2.6) return { ok: false, why: 'Board · match speed' };
   return { ok: true, why: 'Board her!' };
 }
-export function homeIn(zi, x) { const Z = ZONES[zi], z = Z.z0 + .5 + Math.random() * (Z.z1 - Z.z0 - 1), w = halfW(sAt(z)) * .72;
+export function homeIn(zi, x) { const Z = ZONES[zi], z = Z.z0 + .5 + Math.random() * (Z.z1 - Z.z0 - 1), w = E.C.halfW(E.C.sAt(z)) * .72;
   return new V3(x === undefined ? (Math.random() * 2 - 1) * w : Math.max(-w, Math.min(w, x)), deckAt(z) + .58, z); }
-export const DECK = 3; // our own deck, as seen from her (we lie alongside at x = bs * 8.3)
-export function homeOnP(hand) { const z = hand ? -4.5 - Math.random() * 2.5 : -5 + Math.random() * 11, w = halfW(sAt(z)) * .7;
-  return new V3(board.bs * 8.3 + (Math.random() * 2 - 1) * w, deckAt(z) + .58, z + board.oz); }
-export const zoneMid = zi => zi === DECK ? new V3(board.bs * 8.3, 2, board.oz) : new V3(0, 2, (ZONES[zi].z0 + ZONES[zi].z1) / 2);
+export const DECK = 3; // our own deck, as seen from her (we lie alongside at x = bs * boardGap())
+export function homeOnP(hand) { const PC = P.C, z = hand ? PC.Z0 * .55 - Math.random() * 2.5 : PC.Z0 * .62 + Math.random() * PC.L * .62, w = PC.halfW(PC.sAt(z)) * .7;
+  return new V3(board.bs * boardGap() + (Math.random() * 2 - 1) * w, PC.deckAt(z) + .58, z + board.oz); }
+export const zoneMid = zi => zi === DECK ? new V3(board.bs * boardGap(), 2, board.oz) : new V3(0, 2, (ZONES[zi].z0 + ZONES[zi].z1) / 2);
 export const reserveCount = () => board.men.filter(m => m.team === 0 && m.zone === DECK && !m.hand && (m.st === 'fight' || m.st === 'walk')).length;
 export function spawnMan(team, zi, pos) { const m = MAN[team].createInstance('man'); m.parent = E.root; m.position.copyFrom(pos);
   const man = { m, team, zone: zi, st: 'fight', home: pos.clone(), ph: Math.random() * 6.28, t0: t, via: 'side' }; board.men.push(man); return man; }
@@ -65,10 +66,10 @@ export function startBoard(byThem = false) {
   split.forEach((c, zi) => { for (let i = 0; i < c; i++) spawnMan(1, zi, homeIn(zi)); });
   for (let i = 0; i < P.crew; i++) { const hand = i < HANDS_AT_SAILS, m = spawnMan(0, DECK, homeOnP(hand)); m.hand = hand; } // our people, waiting on our own deck
   // close-quarters barricades
-  for (const zi of [0, 2]) { const z = ZONES[zi].barrZ, w = halfW(sAt(z)) * 1.9;
+  for (const zi of [0, 2]) { const z = ZONES[zi].barrZ, w = E.C.halfW(E.C.sAt(z)) * 1.9;
     const b = B.MeshBuilder.CreateBox('barr', { width: w, height: .95, depth: .28 }, scene); b.material = barMat; b.parent = E.root; b.position.set(0, deckAt(z) + .47, z);
     board.zones[zi].barr = b; }
-  const gr = []; for (const z of [-5, -1.5, 2, 5.5]) { const y = deckAt(z) + .9; gr.push([new V3(bs * (halfW(sAt(z)) + .1), y, z), new V3(bs * 5.4, y + .3, z + .4)]); }
+  const gr = []; for (const z of [-5, -1.5, 2, 5.5]) { const y = deckAt(z) + .9; gr.push([new V3(bs * (E.C.halfW(E.C.sAt(z)) + .1), y, z), new V3(bs * (boardGap() - P.C.BEAM + .1), y + .3, z + .4)]); }
   board.lines = B.MeshBuilder.CreateLineSystem('grap', { lines: gr }, scene); board.lines.color = new C3(.12, .1, .08); board.lines.parent = E.root;
   $('gunp').hidden = true; $('boardp').hidden = false; setView(0);
   if (byThem) say(`Grapnels! ${E.Name} is alongside and boarding us. Stand by to repel boarders!`, true); else say('Grapnels away! Haul her alongside.');

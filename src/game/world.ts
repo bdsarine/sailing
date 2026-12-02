@@ -25,13 +25,14 @@ skyMat.backFaceCulling = false; skyMat.disableDepthWrite = true; sky.material = 
 export const SEA = 2600, CELLS = 440;
 export const sea = B.MeshBuilder.CreateGround('sea', { width: SEA, height: SEA, subdivisions: CELLS }, scene);
 export const seaMat = new B.ShaderMaterial('seaM', scene, { vertex: 'sea', fragment: 'sea' },
-  { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'camPos', 'sunDir', 'rough', 'ships'] });
+  { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'camPos', 'sunDir', 'rough', 'ships', 'shipK'] });
 seaMat.backFaceCulling = false; sea.material = seaMat; sea.alwaysSelectAsActiveMesh = true;
 /** WebGPU: the FFT ocean replaces the Gerstner sea (which stays as the WebGL fallback). */
 export const ocean = useGPU ? new OceanGPU(scene, sky, sunDir) : null;
 if (ocean) { sea.dispose(); seaMat.dispose(); skyMat.dispose(); setHeightProvider((x, z) => ocean.heightAt(x, z)); }
 /** Where each hull is, for the sea shader: [x, z, heading, speed] x 4. */
-export function setSeaShips(a) { if (ocean) for (let i = 0; i < 4; i++) ocean.setShip(i, a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3]); else seaMat.setArray4('ships', Array.from(a)); }
+export function setSeaShips(a, k) { if (ocean) for (let i = 0; i < 4; i++) ocean.setShip(i, a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3], k[i * 4], k[i * 4 + 1], k[i * 4 + 2]);
+  else { seaMat.setArray4('ships', Array.from(a)); seaMat.setArray4('shipK', Array.from(k)); } }
 export const POINT_WORDS = { N: 'north', E: 'east', S: 'south', W: 'west' };
 export const pointName = rad => { const c = COMPASS[Math.round((((rad / D2R) % 360) + 360) % 360 / 22.5) % 16];
   return c.length === 3 ? `${POINT_WORDS[c[0]]}-${POINT_WORDS[c[1]]}${POINT_WORDS[c[2]]}` : c.split('').map(ch => POINT_WORDS[ch]).join('-'); };

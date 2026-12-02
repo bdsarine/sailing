@@ -1,7 +1,11 @@
-"""Build the Bermuda sloop procedurally in Blender and export it for the game.
+"""Build the Bermuda sloop, or the sixteen-gun brigantine, procedurally in Blender and export it for the game.
 
 Run (no Blender UI needed, uses the `bpy` package):
     python tools/blender/build_sloop.py            # writes public/models/sloop.glb + models/sloop.blend
+    CLASS=brigantine python tools/blender/build_sloop.py   # public/models/brigantine.glb + models/brigantine.blend
+
+The brigantine is the sloop's hull scaled (longer, wider, higher-sided, deeper), with two masts: square sails on the
+fore (course, topsail and topgallant yards), a gaff main, and eight guns a side. Her numbers match src/game/hulls.ts.
 
 Or inside Blender:  blender -b -P tools/blender/build_sloop.py
 
@@ -23,17 +27,24 @@ sys.path.insert(0, HERE)
 import textures  # noqa: E402
 
 # ---------------------------------------------------------------- game constants (ship.ts)
+CLASS = os.environ.get('CLASS', 'sloop')
 ST, Z0, Z1, BEAM = 48, -8.0, 9.4, 3.05
 MAST_Z = 3.6
 GUN_Z = [3.0, .4, -2.2, -4.8]
 DECK_DROP = .72          # deck sits this far below the rail top (ship.ts DECK_DROP)
+H = D = 1.0              # freeboard and draught, as multiples of the sloop's
+FORE_Z = MAST_Z
+if CLASS == 'brigantine':   # hulls.ts BRIGANTINE
+    ST, Z0, Z1, BEAM, H, D, DECK_DROP = 64, -12.2, 13.4, 3.7, 1.12, 1.25, .78
+    MAST_Z, FORE_Z = -2.0, 6.2
+    GUN_Z = [9.4, 6.9, 4.4, 1.9, -.6, -3.1, -5.6, -8.1]
 SEC = [(-1, 'top'), (-.99, .35), (-.93, -.3), (-.8, -.6), (-.55, -.86), (-.28, -.97), (0, -1),
        (.28, -.97), (.55, -.86), (.8, -.6), (.93, -.3), (.99, .35), (1, 'top')]
 
 
 def halfW(s): return BEAM * (1 - s ** 2.1) if s > 0 else BEAM * (1 - .3 * s * s)
-def topY(s): return 1.75 + .5 * s * s + .35 * max(s, 0) ** 3
-def keel(s): return 1.5 - .6 * s
+def topY(s): return H * (1.75 + .5 * s * s + .35 * max(s, 0) ** 3)
+def keel(s): return D * (1.5 - .6 * s)
 def sAt(z): return (z - Z0) / (Z1 - Z0) * 2 - 1
 def deckY(s): return topY(s) - DECK_DROP
 def smooth(a, b, x):
@@ -410,16 +421,16 @@ def build_rudder():
 def build_tiller():
     b = Builder('tiller')
     head = (0, topY(-1) + .2, Z0 - .17)
-    cyl(b, head, (0, deckY(-.62) + .95, -6.0), .07, .045, 'wood', 8)
+    cyl(b, head, (0, deckY(sAt(Z0 + 2.0)) + .95, Z0 + 2.0), .07, .045, 'wood', 8)
     return b.finish()
 
 
 def build_deck_fittings():
     b = Builder('deck_fittings')
     # cabin trunk (matches the old procedural cabin: centre (0, 1.6, -4.6), 3 x .7 x 2.6)
-    cz, w, L = -4.6, 3.0, 2.6
+    cz, w, L = (-9.0, 3.6, 3.4) if CLASS == 'brigantine' else (-4.6, 3.0, 2.6)
     base = deckY(sAt(cz)) - .05
-    top = 1.95
+    top = base + (.9 if CLASS == 'brigantine' else .785)
     box(b, (0, (base + top) / 2, cz), (w, top - base, L), 'wood')
     box(b, (0, top + .04, cz), (w + .14, .08, L + .14), 'deck')
     box(b, (0, top + .2, cz + .2), (.8, .24, .9), 'wood')          # skylight
@@ -431,32 +442,36 @@ def build_deck_fittings():
     box(b, (0, top - .15, cz + L / 2 + .3), (.9, .55, .6), 'wood')  # companion
     box(b, (0, top - .1, cz + L / 2 + .61), (.6, .4, .02), 'dark')
     # main hatch with grating
-    hz = 1.6; hy = deckY(sAt(hz))
-    box(b, (0, hy + .14, hz), (1.5, .28, 1.7), 'wood')
-    box(b, (0, hy + .285, hz), (1.3, .02, 1.5), 'dark')
-    for i in range(6):
-        box(b, (0, hy + .3, hz - .62 + i * .25), (1.3, .03, .06), 'wood')
-    for i in range(5):
-        box(b, (-.52 + i * .26, hy + .3, hz), (.06, .03, 1.5), 'wood')
+    for hz in ([2.0, -5.2] if CLASS == 'brigantine' else [1.6]):
+        hy = deckY(sAt(hz))
+        box(b, (0, hy + .14, hz), (1.5, .28, 1.7), 'wood')
+        box(b, (0, hy + .285, hz), (1.3, .02, 1.5), 'dark')
+        for i in range(6):
+            box(b, (0, hy + .3, hz - .62 + i * .25), (1.3, .03, .06), 'wood')
+        for i in range(5):
+            box(b, (-.52 + i * .26, hy + .3, hz), (.06, .03, 1.5), 'wood')
     # bitts and windlass forward, the bowsprit heel rests on them
-    wz = 7.1; wy = deckY(sAt(wz))
+    wz = 10.4 if CLASS == 'brigantine' else 7.1; wy = deckY(sAt(wz))
     for x in (-.5, .5):
         box(b, (x, wy + .5, wz), (.26, 1.1, .26), 'wood')
     cyl(b, (-1.25, wy + .45, wz - .25), (1.25, wy + .45, wz - .25), .19, .19, 'wood', 10)
     for x in (-1.25, 1.25):
         box(b, (x, wy + .3, wz - .25), (.14, .6, .5), 'wood')
     # mast partners and pin rail
-    my = deckY(sAt(MAST_Z))
-    cyl(b, (0, my - .02, MAST_Z), (0, my + .25, MAST_Z), .48, .42, 'wood', 12)
-    box(b, (0, my + .75, MAST_Z - .55), (1.6, .1, .14), 'wood')
-    for x in (-.6, -.2, .2, .6):
-        cyl(b, (x, my + .6, MAST_Z - .55), (x, my + 1.0, MAST_Z - .55), .025, .025, 'dark', 6)
-    # channels for the shrouds (outboard ledges with deadeyes)
+    for mz in ([FORE_Z, MAST_Z] if CLASS == 'brigantine' else [MAST_Z]):
+        my = deckY(sAt(mz))
+        cyl(b, (0, my - .02, mz), (0, my + .25, mz), .56, .5, 'wood', 12)
+        box(b, (0, my + .75, mz - .65), (1.8, .1, .14), 'wood')
+        for x in (-.6, -.2, .2, .6):
+            cyl(b, (x, my + .6, mz - .65), (x, my + 1.0, mz - .65), .025, .025, 'dark', 6)
+    # channels for the shrouds (outboard ledges with deadeyes), between the gunports
+    CH = ([(4.8, 6.5, [5.2, 6.1]), (-2.75, -.95, [-2.4, -1.4])] if CLASS == 'brigantine'
+          else [(.7, 2.9, [1.2, 2.4]), (-3.6, -2.4, [-3.0])])
     for side in (-1, 1):
-        for z0, z1, y in [(.7, 2.9, None), (-3.6, -2.4, None)]:
+        for z0, z1, dz in CH:
             zc = (z0 + z1) / 2; s = sAt(zc); w = halfW(s); yy = topY(s) - .25
             box(b, (side * (w + .22), yy, zc), (.42, .08, z1 - z0), 'wood')
-            for zz in ([1.2, 2.4] if z0 > 0 else [-3.0]):
+            for zz in dz:
                 cyl(b, (side * (w + .35), yy + .04, zz), (side * (w + .35), yy + .2, zz), .09, .09, 'dark', 8)
                 cyl(b, (side * (w + .35), yy - .02, zz), (side * (w + .1), yy - 1.1, zz), .02, .02, 'iron', 4)
     # gunport openings around each gun (dark lining seen through the bulwark)
@@ -502,7 +517,47 @@ def build_guns(parent):
     return guns
 
 
+def build_spars_brigantine(root):
+    F, M = FORE_Z, MAST_Z
+    b = Builder('foremast')   # lower mast with its top, topmast and topgallant mast
+    lathe(b, (0, .9, F), (0, 27.6, F), [(0, .3), (.45, .28), (.55, .24), (.56, .2), (.8, .16), (.81, .12), (1, .09)], 'spar', 12)
+    box(b, (0, 15.3, F - .1), (2.6, .12, 2.0), 'spar')                       # the fore top
+    for x in (-.25, .25): box(b, (x, 15.1, F), (.14, .16, 2.0), 'spar')
+    for z in (-.5, .5): box(b, (0, 22.1, F + z), (2.0, .1, .12), 'spar')    # topmast crosstrees
+    box(b, (0, 15.9, F + .25), (.5, .25, 1.0), 'spar')                       # cap
+    fore = b.finish(origin=(0, 0, F), parent=root)
+    b = Builder('mainmast')
+    lathe(b, (0, .9, M), (0, 29.6, M), [(0, .31), (.5, .28), (.58, .24), (.59, .2), (.84, .15), (1, .1)], 'spar', 12)
+    for x in (-.22, .22): box(b, (x, 17.2, M), (.12, .15, 1.6), 'spar')    # trestle trees
+    for z in (-.45, .5): box(b, (0, 17.32, M + z), (2.6, .1, .12), 'spar')
+    box(b, (0, 18.1, M + .2), (.46, .22, .95), 'spar')
+    cyl(b, (0, 29.6, M), (0, 29.72, M), .16, .16, 'spar', 10)
+    main = b.finish(origin=(0, 0, M), parent=root)
+    b = Builder('bowsprit')
+    cyl(b, (0, 2.9, 10.9), (0, 4.7, 24.4), .25, .11, 'spar', 10)
+    cyl(b, (0, 4.55, 23.4), (0, 4.65, 24.0), .14, .14, 'dark', 10)
+    bs = b.finish(origin=(0, 2.9, 10.9), parent=root)
+    main_pivot = empty('main_pivot', (0, 0, M), root, .6)
+    top_pivot = empty('top_pivot', (0, 0, F), root, .6)
+    b = Builder('boom')
+    lathe(b, (0, 4.9, M - .35), (0, 4.9, M - 13.6), [(0, .17), (.05, .19), (.7, .17), (1, .13)], 'spar', 10)
+    box(b, (-.2, 4.9, M - .08), (.08, .3, .6), 'spar'); box(b, (.2, 4.9, M - .08), (.08, .3, .6), 'spar')
+    b.finish(origin=(0, 4.9, M - 6.975), parent=main_pivot)
+    b = Builder('gaff')
+    cyl(b, (0, 15.8, M - .35), (0, 20.2, M - 10.2), .17, .11, 'spar', 10)
+    box(b, (-.2, 15.75, M - .08), (.08, .28, .55), 'spar'); box(b, (.2, 15.75, M - .08), (.08, .28, .55), 'spar')
+    b.finish(origin=(0, 18.0, M - 5.275), parent=main_pivot)
+    for name, y, hw, r in (('yard_course', 13.6, 7.4, .17), ('yard_topsail', 20.6, 5.6, .13), ('yard_tgallant', 25.6, 3.6, .09)):
+        b = Builder(name)
+        lathe(b, (-hw, y, F + .5), (hw, y, F + .5), [(0, r * .5), (.08, r * .55), (.5, r), (.92, r * .55), (1, r * .5)], 'spar', 10)
+        b.finish(origin=(0, y, F + .5), parent=top_pivot)
+    empty('flag_mast_head', (0, 30.2, M), root, .3)
+    return main, bs
+
+
 def build_spars(root):
+    if CLASS == 'brigantine':
+        return build_spars_brigantine(root)
     # mast, with partners, trestle/cross trees and cap
     b = Builder('mast')
     lathe(b, (0, .9, MAST_Z), (0, 24.5, MAST_Z), [(0, .25), (.5, .23), (.82, .17), (.83, .2), (.86, .2), (.87, .15), (1, .11)], 'spar', 12)
@@ -543,15 +598,15 @@ def build_spars(root):
 
 
 def main():
-    out_glb = os.path.join(ROOT, 'public', 'models', 'sloop.glb')
-    out_blend = os.path.join(ROOT, 'models', 'sloop.blend')
+    out_glb = os.path.join(ROOT, 'public', 'models', CLASS + '.glb')
+    out_blend = os.path.join(ROOT, 'models', CLASS + '.blend')
     os.makedirs(os.path.dirname(out_glb), exist_ok=True)
     os.makedirs(os.path.dirname(out_blend), exist_ok=True)
     textures.build(TEX)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     make_materials()
-    root = empty('sloop', (0, 0, 0), None, 1)
+    root = empty(CLASS, (0, 0, 0), None, 1)
     for ob in [build_hull(), build_wales(), build_keel(), build_rudder(), build_tiller(), build_deck_fittings()]:
         ob.parent = root
     build_guns(root)
