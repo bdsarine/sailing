@@ -24,7 +24,7 @@ hemi.intensity = .55; hemi.diffuse = new C3(.75, .85, 1); hemi.groundColor = new
 export const sun = new B.DirectionalLight('sun', sunDir.scale(-1), scene); sun.intensity = 2.1; sun.diffuse = new C3(1, .86, .66);
 export const camTarget = new B.TransformNode('camT', scene);
 export const cam = new B.ArcRotateCamera('cam', 0, 1.4, 260, camTarget.position, scene);
-cam.lowerRadiusLimit = 18; cam.upperRadiusLimit = 900; cam.lowerBetaLimit = .3; cam.upperBetaLimit = 1.52;
+cam.lowerRadiusLimit = 18; cam.upperRadiusLimit = 2600;   // far enough back to keep a scattered battle in frame cam.lowerBetaLimit = .3; cam.upperBetaLimit = 1.52;
 cam.wheelDeltaPercentage = .01; cam.minZ = .5; cam.maxZ = 7000; cam.fov = .9;
 cam.attachControl(canvas, true); cam.lockedTarget = camTarget;
 // gunner's eye: a camera standing on our own deck
@@ -49,18 +49,45 @@ canvas.addEventListener('dblclick', () => { lookYaw = lookPitch = 0; });
 export let shake = 0;
 export const kick = a => { shake = Math.min(1.6, shake + a); };
 
+/** The battle view: every ship still afloat in frame with room to spare. The camera looks across the line the ships
+ *  are spread along (so they sit side by side on the wide screen), on whichever side it is already nearest, and pulls
+ *  back or closes in so the farthest masthead or hull stays well inside the picture: as the ships draw together it
+ *  zooms in by itself. */
+const FILL = .7;   // the ships may fill this much of the picture, from the centre to the edge
+function battleFrame(dt) {
+  const live = SHIPS.filter(s => !s.gone);
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const s of live) { x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); z0 = Math.min(z0, s.z); z1 = Math.max(z1, s.z); }
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  // the line they are spread along: the long axis of their positions (for two ships, the line between them)
+  let sxx = 0, szz = 0, sxz = 0; for (const s of live) { const dx = s.x - cx, dz = s.z - cz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; }
+  const across = .5 * Math.atan2(2 * sxz, sxx - szz), c1 = across + Math.PI / 2 + .35, c2 = across - Math.PI / 2 - .35;
+  const want = Math.abs(wrap(c1 - cam.alpha)) < Math.abs(wrap(c2 - cam.alpha)) ? c1 : c2;
+  cam.alpha += wrap(want - cam.alpha) * Math.min(1, dt * .5);
+  // the higher the camera looks down, the better ships far apart in depth stay apart on screen
+  const spread = Math.hypot(x1 - x0, z1 - z0), beta = 1.36 - Math.min(.42, Math.max(0, spread - 200) / 2400);   // a scattered battle is seen from higher, looking down
+  cam.beta += (beta - cam.beta) * Math.min(1, dt * .5);
+  camTarget.position.x += (cx - camTarget.position.x) * Math.min(1, dt * 1.5); camTarget.position.z += (cz - camTarget.position.z) * Math.min(1, dt * 1.5); camTarget.position.y = 9;
+  // how far back to stand: for each hull and masthead, the distance at which it sits inside FILL of the half-picture
+  const a = cam.alpha, b = cam.beta, back = new V3(Math.cos(a) * Math.sin(b), Math.cos(b), Math.sin(a) * Math.sin(b)), fwd = back.scale(-1);
+  const right = new V3(fwd.z, 0, -fwd.x).normalize(), up = V3.Cross(fwd, right).normalize(); if (up.y < 0) up.scaleInPlace(-1);
+  const t0 = Math.tan(cam.fov / 2), tanH = t0 * FILL * engine.getAspectRatio(cam), T = camTarget.position;
+  // up the picture they may go to FILL; down only to just above the gun panel at the bottom of the screen
+  const gp = $('gunp').getBoundingClientRect(), H = canvas.clientHeight || innerHeight, hb = gp.height ? gp.top / H : 1;
+  const tUp = t0 * FILL, tDown = t0 * Math.max(.15, Math.min(FILL, (2 * hb - 1) * .9));   // hb: where the panel starts, from the top
+  let need = 60;
+  for (const s of live) { const half = (s.C.Z1 - s.C.Z0) / 2 + 4;   // her own length, and a little sea round her
+    for (const y of [0, s.C.flagY + 3]) { const p = new V3(s.x - T.x, y - T.y, s.z - T.z), d = V3.Dot(p, fwd), xs = Math.abs(V3.Dot(p, right)) + half, ys = V3.Dot(p, up);
+      need = Math.max(need, xs / tanH - d, (ys + 2) / tUp - d, (-ys + 2) / tDown - d, 40 - d); } }
+  need = Math.min(cam.upperRadiusLimit, need);
+  cam.radius += (need - cam.radius) * Math.min(1, dt * (need > cam.radius ? .9 : .4));   // back off quickly, close in gently
+}
+
 /** Place the active camera: battle overview, boarding view, gunner on deck, chase or free. */
 export function updateCamera(dt) {
   // camera
   const dist = Math.hypot(E.x - P.x, E.z - P.z);
   if (board && view !== 3) { boardCam(dt);
-  } else if (view === 0 && !E.gone) { const mx = P.x + (E.x - P.x) * .45, mz = P.z + (E.z - P.z) * .45;
-    camTarget.position.copyFromFloats(mx, 9, mz);
-    const across = Math.atan2(E.z - P.z, E.x - P.x), c1 = across + Math.PI / 2 + .35, c2 = across - Math.PI / 2 - .35;
-    const want = Math.abs(wrap(c1 - cam.alpha)) < Math.abs(wrap(c2 - cam.alpha)) ? c1 : c2;
-    cam.alpha += wrap(want - cam.alpha) * Math.min(1, dt * .5);
-    cam.radius += (Math.min(520, Math.max(60, dist * .55 + 34)) - cam.radius) * Math.min(1, dt * .6);
-    cam.beta += (1.4 - cam.beta) * Math.min(1, dt * .5);
+  } else if (view === 0 && SHIPS.filter(s => !s.gone).length > 1) { battleFrame(dt);
   } else if (view === 1) { // gunner: standing on our deck behind the guns, eyes on her
     const wm = P.root.getWorldMatrix(), side = E.gone ? 1 : (wrap(Math.atan2(E.x - P.x, E.z - P.z) - P.hdg) > 0 ? 1 : -1);
     const eye = V3.TransformCoordinates(new V3(-side * .6, 2.8, .9), wm); gunCam.position.copyFrom(eye);

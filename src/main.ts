@@ -51,7 +51,8 @@ function tick(dt) {
     for (let i = 0; i < 2; i++) if (s.load[i] < 1 && !s.sinking) s.load[i] = Math.min(1, s.load[i] + dt / RELOAD * crewF); }
   separateShips(); updateWakes(dt);
   stepShots(dt); stepBoard(dt); aiMorale(); checkEnd(); updateAim();
-  updateCamera(dt); updateWorldVisuals(P.x, P.z);
+  updateCamera(dt); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
+  updateWorldVisuals(seaAt.x, seaAt.z);
 }
 function fit() { applyQuality(); engine.resize(); const tall = engine.getRenderWidth() < engine.getRenderHeight();
   for (const c of [cam, gunCam]) c.fovMode = tall ? B.Camera.FOVMODE_HORIZONTAL_FIXED : B.Camera.FOVMODE_VERTICAL_FIXED;

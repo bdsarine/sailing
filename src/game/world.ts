@@ -25,7 +25,7 @@ skyMat.backFaceCulling = false; skyMat.disableDepthWrite = true; sky.material = 
 export const SEA = 2600, CELLS = 440;
 export const sea = B.MeshBuilder.CreateGround('sea', { width: SEA, height: SEA, subdivisions: CELLS }, scene);
 export const seaMat = new B.ShaderMaterial('seaM', scene, { vertex: 'sea', fragment: 'sea' },
-  { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'camPos', 'sunDir', 'rough', 'ships', 'shipK'] });
+  { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus'] });
 seaMat.backFaceCulling = false; sea.material = seaMat; sea.alwaysSelectAsActiveMesh = true;
 /** WebGPU: the FFT ocean replaces the Gerstner sea (which stays as the WebGL fallback). */
 export const ocean = useGPU ? new OceanGPU(scene, sky, sunDir) : null;
@@ -56,11 +56,13 @@ export function randomizeWind() {
 }
 /** The Wind button: light, trade, fresh. */
 export function cycleWind() { windIdx = (windIdx + 1) % 3; $('wind').textContent = 'Wind: ' + WINDS[windIdx].name; $('sub').textContent = windSub(); }
-/** Keep the sea mesh centred on the player and feed the sky and sea shaders. */
+/** Keep the sea mesh centred where the camera looks and feed the sky and sea shaders. */
 export function updateWorldVisuals(px, pz) {
   if (ocean) { ocean.setWind(windIdx, new V3(-Math.sin(WIND_FROM), 0, -Math.cos(WIND_FROM))); ocean.update(t, scene.activeCamera); return; } // the mean wind: the spectrum is rebuilt only when it really changes
-  const cell = SEA / CELLS; sea.position.x = Math.round(px / cell) * cell; sea.position.z = Math.round(pz / cell) * cell;
+  // pulled far back, the camera would see past the patch of sea: stretch it (coarser cells far off, where nobody can tell)
+  const k = Math.max(1, (scene.activeCamera.radius || 0) / 550); sea.scaling.x = sea.scaling.z = k;
+  const cell = SEA / CELLS * k; sea.position.x = Math.round(px / cell) * cell; sea.position.z = Math.round(pz / cell) * cell;
   skyMat.setVector3('sunDir', sunDir); skyMat.setFloat('time', t);
   seaMat.setFloat('time', t); seaMat.setArray4('waves', Array.from(waveVec));
-  seaMat.setVector3('camPos', scene.activeCamera.position); seaMat.setVector3('sunDir', sunDir); seaMat.setFloat('rough', .7 + .3 * waveScale);
+  seaMat.setVector3('camPos', scene.activeCamera.position); seaMat.setFloat('focus', Math.max(0, (scene.activeCamera.radius || 0) - 150)); seaMat.setVector3('sunDir', sunDir); seaMat.setFloat('rough', .7 + .3 * waveScale);
 }

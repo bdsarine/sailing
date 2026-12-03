@@ -110,6 +110,7 @@ uniform L0: f32; uniform L1: f32; uniform L2: f32;
 uniform foamBias: f32;
 uniform ship0: vec4f; uniform ship1: vec4f; uniform ship2: vec4f; uniform ship3: vec4f;
 uniform shipK0: vec4f; uniform shipK1: vec4f; uniform shipK2: vec4f; uniform shipK3: vec4f;
+uniform focus: f32;
 var der0: texture_2d<f32>; var der0Sampler: sampler;
 var der1: texture_2d<f32>; var der1Sampler: sampler;
 var der2: texture_2d<f32>; var der2Sampler: sampler;
@@ -151,7 +152,7 @@ ${HULL}
   col = mix(col, vec3f(.86, .9, .9) * fl, foam * .9);
   // haze toward the horizon, into the same sky
   var fd = normalize(p - uniforms.camPos); fd.y = max(fd.y, 0.);
-  let fg = 1. - exp(-pow(dist * .00085, 1.5));
+  let fg = 1. - exp(-pow(max(dist - uniforms.focus, 0.) * .00085, 1.5));   // haze begins past what the camera is looking at
   fragmentOutputs.color = vec4f(mix(col, skyCol(fd, L), fg), 1.);
 }`;
 
@@ -193,7 +194,7 @@ export class OceanGPU {
     this.mesh = radialMesh(scene);
     const mat = new B.ShaderMaterial('seaGPU', scene, { vertexSource: SEA_V, fragmentSource: SEA_F }, {
       attributes: ['position'],
-      uniforms: ['world', 'viewProjection', 'camPos', 'sunDir', 'time', 'L0', 'L1', 'L2', 'lodScale', 'foamBias', 'ship0', 'ship1', 'ship2', 'ship3', 'shipK0', 'shipK1', 'shipK2', 'shipK3'],
+      uniforms: ['world', 'viewProjection', 'camPos', 'sunDir', 'time', 'L0', 'L1', 'L2', 'lodScale', 'foamBias', 'ship0', 'ship1', 'ship2', 'ship3', 'shipK0', 'shipK1', 'shipK2', 'shipK3', 'focus'],
       samplers: ['disp0', 'disp1', 'disp2', 'der0', 'der1', 'der2', 'turb0', 'turb1', 'turb2'],
       shaderLanguage: B.ShaderLanguage.WGSL });
     mat.backFaceCulling = false; this.mat = mat; this.mesh.material = mat;
@@ -245,7 +246,7 @@ export class OceanGPU {
     // keep the disc under the camera, snapped so its rings do not crawl over the waves
     this.mesh.position.set(Math.round(cp.x / 4) * 4, 0, Math.round(cp.z / 4) * 4);
     for (let i = 0; i < 3; i++) mat.setTexture('turb' + i, this.gen.getCascade(i).turbulence);
-    mat.setVector3('camPos', cp); mat.setVector3('sunDir', this.sunDir); mat.setFloat('time', time);
+    mat.setVector3('camPos', cp); mat.setVector3('sunDir', this.sunDir); mat.setFloat('time', time); mat.setFloat('focus', Math.max(0, (cam.radius || 0) - 150));
     this.ships.forEach((s, i) => mat.setVector4('ship' + i, s)); this.shipK.forEach((k, i) => mat.setVector4('shipK' + i, k));
     this.skyMat.setVector3('sunDir', this.sunDir); this.skyMat.setFloat('time', time);
   }

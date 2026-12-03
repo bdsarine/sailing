@@ -37,7 +37,7 @@ void main(){ vec3 p=(world*vec4(position,1.)).xyz; vec3 g=p, T=vec3(1,0,0), Bn=v
     cr+=w.z*sf; }
   vNrm=normalize(cross(Bn,T)); vPos=g; vCrest=cr; gl_Position=viewProjection*vec4(g,1.); }`;
 B.Effect.ShadersStore.seaFragmentShader = `precision highp float;
-varying vec3 vPos; varying vec3 vNrm; varying float vCrest; uniform vec3 camPos; uniform float time; uniform float rough;
+varying vec3 vPos; varying vec3 vNrm; varying float vCrest; uniform vec3 camPos; uniform float time; uniform float rough; uniform float focus;
 uniform vec4 ships[4]; uniform vec4 shipK[4];
 ` + SKY_FN + `
 // ships[i]: x, z, heading, speed in m/s (far away when unused). shipK[i]: her length and beam as multiples of the sloop's, and her middle
@@ -86,6 +86,6 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
   if(inside>.5) discard; // never draw the sea inside a hull
   col=mix(col,vec3(.88,.92,.92)*(.75+.35*max(dot(n,sunDir),0.)),clamp(hf,0.,1.)*.85);
   vec3 fd=normalize(vPos-camPos); fd.y=max(fd.y,0.);
-  float fg=1.-exp(-pow(dist*.0011,1.6));
+  float fg=1.-exp(-pow(max(dist-focus,0.)*.0011,1.6));   // haze begins past what the camera is looking at
   gl_FragColor=vec4(mix(col,skyCol(fd),fg),1.); }`;
 }
