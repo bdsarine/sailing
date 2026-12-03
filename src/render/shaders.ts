@@ -2,13 +2,15 @@
 // so ships float on exactly the swell that is drawn.
 export function registerShaders(B: any): void {
 const SKY_FN = `
-uniform vec3 sunDir;
+uniform vec3 sunDir; uniform vec3 zen; uniform vec3 hor; uniform vec3 sunC; uniform vec3 disc; uniform vec3 cloud; uniform vec3 cloudLit; uniform vec3 low; uniform vec3 foamC; uniform vec4 look;
+// palette.ts: look.x haze, look.y water depth, look.z glow about the sun, look.w the band of light along the horizon under it
 vec3 skyCol(vec3 d){ float y=max(d.y,0.);
-  vec3 zen=vec3(.13,.32,.58), hor=vec3(.93,.82,.66);
   vec3 c=mix(hor,zen,pow(y,.42));
   float s=max(dot(d,sunDir),0.);
-  c+=vec3(1.,.72,.42)*(pow(s,6.)*.32+pow(s,48.)*.55);
-  if(d.y<0.) c=mix(c,vec3(.32,.42,.48),clamp(-d.y*6.,0.,1.));
+  c+=sunC*(pow(s,6.)*.32+pow(s,48.)*.55+pow(s,14.)*.25*look.w)*look.z;
+  float az=max(dot(normalize(d.xz+1e-5),normalize(sunDir.xz+1e-5)),0.);
+  c+=sunC*pow(az,3.)*exp(-y*9.)*.45*look.w;
+  if(d.y<0.) c=mix(c,low,clamp(-d.y*6.,0.,1.));
   return c; }
 float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
@@ -19,10 +21,10 @@ attribute vec3 position; uniform mat4 worldViewProjection; varying vec3 vDir;
 void main(){ vDir=position; gl_Position=worldViewProjection*vec4(position,1.); }`;
 B.Effect.ShadersStore.skyFragmentShader = `precision highp float; varying vec3 vDir; uniform float time;` + SKY_FN + `
 void main(){ vec3 d=normalize(vDir); vec3 c=skyCol(d);
-  float s=max(dot(d,sunDir),0.); c+=vec3(3.,2.4,1.6)*smoothstep(.9993,.9997,s);
+  float s=max(dot(d,sunDir),0.); c+=disc*smoothstep(.9993,.9997,s);
   if(d.y>.01){ vec2 uv=d.xz/(d.y+.12)*1.4+vec2(time*.006,time*.002);
     float cl=smoothstep(.48,.78,fbm(uv)); float lit=pow(s,3.);
-    vec3 cc=mix(vec3(.96,.9,.82),vec3(1.,.86,.66),lit)*mix(.82,1.08,fbm(uv*2.+3.));
+    vec3 cc=mix(cloud,cloudLit,lit)*mix(.82,1.08,fbm(uv*2.+3.));
     c=mix(c,cc,cl*smoothstep(.01,.22,d.y)*.85); }
   gl_FragColor=vec4(c,1.); }`;
 B.Effect.ShadersStore.seaVertexShader = `precision highp float;
@@ -75,17 +77,17 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
   float ndv=max(dot(n,v),0.); float fres=.02+.98*pow(1.-ndv,5.);
   vec3 rd=reflect(-v,n); rd.y=abs(rd.y);
   vec3 sky=skyCol(rd);
-  vec3 deep=vec3(.015,.11,.17), shal=vec3(.05,.32,.36);
+  vec3 deep=vec3(.015,.11,.17)*look.y, shal=vec3(.05,.32,.36)*look.y;
   float sss=pow(max(dot(-v,sunDir)*.5+.5,0.),4.)*clamp(vCrest*1.4+.25,0.,1.);
   vec3 body=mix(deep,shal,clamp(vCrest*.9+.25,0.,1.)*.55+sss*.6);
   float sp=max(dot(rd,sunDir),0.);
-  vec3 col=mix(body,sky,fres)+vec3(1.,.8,.55)*(pow(sp,900.)*9.+pow(sp,90.)*.35);
+  vec3 col=mix(body,sky,fres)+disc*.333*(pow(sp,900.)*9.+pow(sp,90.)*(.35+.6*look.w));
   float fm=smoothstep(.1,.28,vCrest*rough+(fbm(q*.18+t*.04)-.5)*.35);
-  fm*=fbm(q*1.3-t*.15)*1.4; col=mix(col,vec3(.9,.93,.92),clamp(fm,0.,1.)*.55);
+  fm*=fbm(q*1.3-t*.15)*1.4; col=mix(col,foamC*1.03,clamp(fm,0.,1.)*.55);
   float inside=0., hf=0.; for(int i=0;i<4;i++) hf+=hullFoam(ships[i],shipK[i],q,t,inside);
   if(inside>.5) discard; // never draw the sea inside a hull
-  col=mix(col,vec3(.88,.92,.92)*(.75+.35*max(dot(n,sunDir),0.)),clamp(hf,0.,1.)*.85);
+  col=mix(col,foamC*(.75+.35*max(dot(n,sunDir),0.)),clamp(hf,0.,1.)*.85);
   vec3 fd=normalize(vPos-camPos); fd.y=max(fd.y,0.);
-  float fg=1.-exp(-pow(max(dist-focus,0.)*.0011,1.6));   // haze begins past what the camera is looking at
+  float fg=1.-exp(-pow(max(dist-focus,0.)*.0011*look.x,1.6));   // haze begins past what the camera is looking at
   gl_FragColor=vec4(mix(col,skyCol(fd),fg),1.); }`;
 }

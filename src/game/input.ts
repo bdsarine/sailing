@@ -1,5 +1,6 @@
 // @ts-nocheck
 // Keyboard, touch and button controls.
+import { toggleLight, lightName } from './light';
 import * as BABYLON from '@babylonjs/core';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
@@ -73,6 +74,7 @@ if (matchMedia('(pointer:coarse)').matches) document.body.classList.add('is-touc
 $('boardb').addEventListener('click', () => { if (board) sendWave(); else startBoard(); }); $('btest').addEventListener('click', boardTest); $('wave').addEventListener('click', sendWave); $('swiv').addEventListener('click', swivel); $('cut').addEventListener('click', cutLoose);
 document.querySelectorAll('.zone').forEach(z => z.addEventListener('click', () => { if (board) board.sel = +z.dataset.z; }));
 $('wind').addEventListener('click', cycleWind);
+$('lightb').addEventListener('click', () => { toggleLight(); $('lightb').textContent = 'Light: ' + lightName(); });
 // test slider: wave height on the WebGPU ocean (x the wind's usual sea; shown with the significant wave height)
 if (ocean) {
   const el = $('waves'), out = $('wavesv'); let timer = 0; $('wavesl').hidden = false;

@@ -6,6 +6,7 @@
 import { B, V3, C3, engine, useGPU } from '../game/core';
 import { actx, noise, soundOn } from '../game/fx';
 import { OceanGPU } from '../render/oceanGPU';
+import { PAL_UNIFORMS, DAY_PAL, applyPal } from '../render/palette';
 import { hAt, coastD, kindAt, COVER, vn, smooth, BUILDINGS, FORTS, PLAZA, QUAY, COVE, LOOKOUT, BOUNDS, COAST } from './terrain';
 import { W, live, SHIP, SWING } from './sim';
 import { loadMen } from './men';
@@ -46,8 +47,8 @@ function create() {
   sky.infiniteDistance = true; sky.applyFog = false; sky.isPickable = false;
   const ocean = useGPU ? new OceanGPU(scene, sky, sunDir) : null;
   if (!ocean) { // WebGL: the shared GLSL sky, and a plain sheet of water
-    const sm = new B.ShaderMaterial('lskyM', scene, { vertex: 'sky', fragment: 'sky' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time'] });
-    sm.backFaceCulling = false; sm.disableDepthWrite = true; sky.material = sm; sm.setVector3('sunDir', sunDir); sm.setFloat('time', 0);
+    const sm = new B.ShaderMaterial('lskyM', scene, { vertex: 'sky', fragment: 'sky' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', ...PAL_UNIFORMS] });
+    applyPal(sm, DAY_PAL); sm.backFaceCulling = false; sm.disableDepthWrite = true; sky.material = sm; sm.setVector3('sunDir', sunDir); sm.setFloat('time', 0);
     const water = B.MeshBuilder.CreateGround('lwater', { width: 6000, height: 6000 }, scene); water.position.y = .05;
     const wm = new B.StandardMaterial('lwaterM', scene); wm.diffuseColor = new C3(.1, .3, .36); wm.specularColor = new C3(.7, .55, .4); wm.specularPower = 110; wm.alpha = .92;
     water.material = wm; water.isPickable = false; }

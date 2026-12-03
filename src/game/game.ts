@@ -1,5 +1,6 @@
 // @ts-nocheck
 // Battle flow: random setup, end screens, restart, boarding test.
+import { pickLight, lightSay } from './light';
 import * as BABYLON from '@babylonjs/core';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
@@ -55,7 +56,7 @@ export function checkEnd() { if (ended) return;
   ended = true; $('endT').textContent = title; $('endP').textContent = text; $('end').hidden = false;
   $('again').textContent = campaignFight ? 'Back to the chart' : 'Sail again'; $('tochart').hidden = campaignFight; }
 export function announce() { const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom)) < Math.PI / 2;
-  say(`${windSub()}. Two Spanish guarda costas are sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}. The Swallow keeps company.`); }
+  say(`${windSub()}. Two Spanish guarda costas are sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}. The Swallow keeps company.${lightSay()}`); }
 function resetAll() { setMode('battle'); P2.root.setEnabled(true); resetWakes(); for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
   endBoard(); randomizeWorld(); SHIPS.forEach(resetShip); setTarget(E1); seen.clear(); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = ''; }
 // testing: skip the approach and start lashed alongside, ready to board
@@ -78,7 +79,7 @@ export function campaignBattle() {
   if (camp.consort.alive) Object.assign(P2, { crew: camp.consort.crew, crew0: camp.consort.crew, hull: camp.consort.hull, rig: camp.consort.rig });
   else { P2.gone = true; P2.root.setEnabled(false); P2.wake.stop(); P2.spray.stop(); }
   const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom)) < Math.PI / 2;
-  say(`${windSub()}. The Spaniards bear down from the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}.${camp.consort.alive ? ' The Swallow keeps company.' : ''}`);
+  say(`${windSub()}. The Spaniards bear down from the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}.${camp.consort.alive ? ' The Swallow keeps company.' : ''}${lightSay()}`);
 }
 // the end of a campaign fight: carry crew, damage, the Swallow's fate and any prizes back to the chart
 function backToChart() {
@@ -96,7 +97,7 @@ function backToChart() {
 $('again').addEventListener('click', () => campaignFight ? backToChart() : restart());
 $('tochart').addEventListener('click', () => { $('end').hidden = true; campaignFight = false; setMode('chart'); });
 export function randomizeWorld() {
-  randomizeWind();
+  randomizeWind(); pickLight();
   const ph = sailable(Math.random() * Math.PI * 2, 80); P.o.x = 0; P.o.z = 0; P.o.hdg = ph / D2R;
   // the consort sails in company, a cable or so on your quarter
   const q = ph + Math.PI + (Math.random() < .5 ? -1 : 1) * .7; P2.o.x = Math.sin(q) * 170; P2.o.z = Math.cos(q) * 170; P2.o.hdg = P.o.hdg;

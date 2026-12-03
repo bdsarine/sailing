@@ -1,5 +1,6 @@
 // @ts-nocheck
 // Particle effects (smoke, flashes, splashes, splinters, trails) and synthesised sound.
+import { GLOW } from '../render/palette';
 import * as BABYLON from '@babylonjs/core';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
@@ -105,8 +106,8 @@ function foamAt(p, r0, r1, life, a0) {
   let f = foams.find(f => f.left <= 0);
   if (!f) { if (foams.length >= 40) f = foams.reduce((a, b) => a.left < b.left ? a : b); else {
     const m = foamBase.clone('foam'); const fm = new B.StandardMaterial('foamM', scene);
-    Object.assign(fm, { diffuseTexture: foamTex, useAlphaFromDiffuseTexture: true, emissiveColor: new C3(.55, .6, .62), specularColor: new C3(0, 0, 0), backFaceCulling: false });
-    fm.diffuseColor = new C3(.75, .8, .82); m.material = fm; m.isPickable = false; f = { m }; foams.push(f); } }
+    Object.assign(fm, { diffuseTexture: foamTex, useAlphaFromDiffuseTexture: true, emissiveColor: new C3(.55 * GLOW.r, .6 * GLOW.g, .62 * GLOW.b), specularColor: new C3(0, 0, 0), backFaceCulling: false });
+    fm.diffuseColor = new C3(.75, .8, .82); fm._em0 = [.55, .6, .62]; m.material = fm; m.isPickable = false; f = { m }; foams.push(f); } }
   Object.assign(f, { x: p.x, z: p.z, r0, r1, life, left: life, a0, rot: Math.random() * 6.3 });
   f.m.isVisible = true; f.m.rotation.y = f.rot;
 }

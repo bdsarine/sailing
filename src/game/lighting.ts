@@ -6,12 +6,13 @@
 import { B, V3, C3, scene } from './core';
 import { sky } from './world';
 import { hemi, sun, cam, gunCam } from './camera';
+import { reapplyLight } from './light';
 
-export let shadows = null;
+export let shadows = null, probe = null;
 
 export function setupLighting(ships) {
   // sky -> environment cube, prefiltered on the GPU for the roughness levels PBR needs
-  const probe = new B.ReflectionProbe('skyProbe', 128, scene, true, true);
+  probe = new B.ReflectionProbe('skyProbe', 128, scene, true, true);
   probe.renderList.push(sky);
   probe.refreshRate = B.RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
   probe.cubeTexture.realTimeFiltering = true;
@@ -19,6 +20,7 @@ export function setupLighting(ships) {
   scene.environmentTexture = probe.cubeTexture;
   scene.environmentIntensity = .9;
   hemi.intensity = .18; // the old fill light now only lifts the StandardMaterial bits (flags, shot)
+  reapplyLight();
 
   // sun shadows: three cascades over the near 600 m, enough for both fleets in close action
   sun.position = sun.direction.scale(-400);

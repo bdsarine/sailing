@@ -8,9 +8,11 @@ import { AMMO, RHO, G, RELOAD, cdSphere, dragK, RANGE, rangeFor, elevFor } from 
 import { $, load, B, V3, C3, D2R, canvas, engine, scene, useGPU } from './core';
 import { setHeightProvider } from '../sim/waves';
 import { OceanGPU } from '../render/oceanGPU';
+import { PAL, PAL_UNIFORMS, applyPal } from '../render/palette';
 
 /* ================= world: sun, wind, waves ================= */
 export const SUN_AZ = 228 * D2R, SUN_EL = 17 * D2R;
+/** Toward the sun. Changed in place by light.ts for the time of day. */
 export const sunDir = new V3(Math.sin(SUN_AZ) * Math.cos(SUN_EL), Math.sin(SUN_EL), Math.cos(SUN_AZ) * Math.cos(SUN_EL));
 export const WINDS = [{ name: 'Light', q: .5, f: .62, ms: 3.5, sub: 'Light airs from the east-north-east' },
                { name: 'Trade', q: .8, f: 1, ms: 7, sub: 'Trade wind from the east-north-east' },
@@ -20,15 +22,15 @@ export let WIND_FROM = 65 * D2R; // set at random for each battle
 registerShaders(B);
 export const sky = B.MeshBuilder.CreateSphere('sky', { diameter: 5000, segments: 24, sideOrientation: B.Mesh.BACKSIDE }, scene);
 sky.infiniteDistance = true;
-export const skyMat = new B.ShaderMaterial('skyM', scene, { vertex: 'sky', fragment: 'sky' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time'] });
+export const skyMat = new B.ShaderMaterial('skyM', scene, { vertex: 'sky', fragment: 'sky' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', ...PAL_UNIFORMS] });
 skyMat.backFaceCulling = false; skyMat.disableDepthWrite = true; sky.material = skyMat; sky.applyFog = false;
 export const SEA = 2600, CELLS = 440;
 export const sea = B.MeshBuilder.CreateGround('sea', { width: SEA, height: SEA, subdivisions: CELLS }, scene);
 export const seaMat = new B.ShaderMaterial('seaM', scene, { vertex: 'sea', fragment: 'sea' },
-  { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus'] });
+  { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', ...PAL_UNIFORMS] });
 seaMat.backFaceCulling = false; sea.material = seaMat; sea.alwaysSelectAsActiveMesh = true;
 /** WebGPU: the FFT ocean replaces the Gerstner sea (which stays as the WebGL fallback). */
-export const ocean = useGPU ? new OceanGPU(scene, sky, sunDir) : null;
+export const ocean = useGPU ? new OceanGPU(scene, sky, sunDir, PAL) : null;
 if (ocean) { sea.dispose(); seaMat.dispose(); skyMat.dispose(); setHeightProvider((x, z) => ocean.heightAt(x, z)); }
 /** Where each hull is, for the sea shader: [x, z, heading, speed] x 4. */
 export function setSeaShips(a, k) { if (ocean) for (let i = 0; i < 4; i++) ocean.setShip(i, a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3], k[i * 4], k[i * 4 + 1], k[i * 4 + 2]);
@@ -62,7 +64,7 @@ export function updateWorldVisuals(px, pz) {
   // pulled far back, the camera would see past the patch of sea: stretch it (coarser cells far off, where nobody can tell)
   const k = Math.max(1, (scene.activeCamera.radius || 0) / 550); sea.scaling.x = sea.scaling.z = k;
   const cell = SEA / CELLS * k; sea.position.x = Math.round(px / cell) * cell; sea.position.z = Math.round(pz / cell) * cell;
-  skyMat.setVector3('sunDir', sunDir); skyMat.setFloat('time', t);
+  skyMat.setVector3('sunDir', sunDir); skyMat.setFloat('time', t); applyPal(skyMat); applyPal(seaMat);
   seaMat.setFloat('time', t); seaMat.setArray4('waves', Array.from(waveVec));
   seaMat.setVector3('camPos', scene.activeCamera.position); seaMat.setFloat('focus', Math.max(0, (scene.activeCamera.radius || 0) - 150)); seaMat.setVector3('sunDir', sunDir); seaMat.setFloat('rough', .7 + .3 * waveScale);
 }
