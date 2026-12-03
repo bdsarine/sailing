@@ -78,7 +78,7 @@ export function campaignBattle() {
   if (camp.consort.alive) Object.assign(P2, { crew: camp.consort.crew, crew0: camp.consort.crew, hull: camp.consort.hull, rig: camp.consort.rig });
   else { P2.gone = true; P2.root.setEnabled(false); P2.wake.stop(); P2.spray.stop(); }
   const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom)) < Math.PI / 2;
-  say(`${windSub()}. The guarda costas bear down from the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}.${camp.consort.alive ? ' The Swallow keeps company.' : ''}`);
+  say(`${windSub()}. The Spaniards bear down from the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}.${camp.consort.alive ? ' The Swallow keeps company.' : ''}`);
 }
 // the end of a campaign fight: carry crew, damage, the Swallow's fate and any prizes back to the chart
 function backToChart() {
