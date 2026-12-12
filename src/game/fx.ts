@@ -54,14 +54,16 @@ smokeJet.addLimitVelocityGradient(0, 60); smokeJet.addLimitVelocityGradient(.2, 
       drift.addToRef(p._dv, want); p.direction.x += (want.x - p.direction.x) * k; p.direction.y += (want.y - p.direction.y) * k; p.direction.z += (want.z - p.direction.z) * k; }
     for (const ps of [smoke, smokeJet]) for (const p of ps.particles) {
       if (p._shape === undefined) { p._shape = ps.wisp && Math.random() < .7 ? 10 + Math.floor(Math.random() * 6) : Math.floor(Math.random() * 10); p._tw = rnd(Math.PI); p._seed = Math.random(); }
-      cp.subtractToRef(p.position, toCam); const lz = V3.Dot(sunDir, toCam.normalize());
+      cp.subtractToRef(p.position, toCam); const near = toCam.length() / p.size; const lz = V3.Dot(sunDir, toCam.normalize());
+      // a puff right around the camera wears into wisps, so you can see out of your own smoke
+      const nk = Math.min(1, Math.max(0, (near - .25) / .9)), seeOut = .3 + .7 * nk * nk * (3 - 2 * nk);
       // the painted shader's data (smokePaint.ts): where the sun is, a seed, age, and how much smoke is left
       const age = Math.min(1, p.age / p.lifeTime), tw = p._tw * .15;
       // a growing puff floats up a little as it warms
       const floor = p.size * .2 + .5; if (p.position.y < floor) p.position.y += (floor - p.position.y) * Math.min(1, dt * 1.5);
       // puffs stay upright (so the shader can fade them out at the waterline); the sun's way on screen goes in as data
       const sunTurn = (((roll - tw) / (2 * Math.PI)) % 1 + 1) % 1, wl = Math.min(.999, Math.max(0, .5 - (p.position.y - .3) / p.size));
-      p.color.set(Math.round((lz * .5 + .5) * 255) + Math.min(.999, sunTurn), Math.round(p._seed * 255) + wl, age, ps.vis(age));
+      p.color.set(Math.round((lz * .5 + .5) * 255) + Math.min(.999, sunTurn), Math.round(p._seed * 255) + wl, age, ps.vis(age) * seeOut);
       p.cellIndex = p._shape; p.angle = tw; } }); }
 export const flash = fx('flash', 400, { minSize: 1.6, maxSize: 3, minLifeTime: .06, maxLifeTime: .14, blendMode: B.ParticleSystem.BLENDMODE_ADD,
   color1: new B.Color4(1, .8, .4, 1), color2: new B.Color4(1, .55, .2, 1), colorDead: new B.Color4(1, .3, 0, 0) });
