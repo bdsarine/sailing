@@ -172,7 +172,8 @@ function cannon(at, d, vol) {
   const src = actx.createBufferSource(); src.buffer = cannonBuf; src.playbackRate.value = .93 + Math.random() * .13;
   const far = Math.min(1, Math.max(0, (d - 40) / 760)), off = CANNON_ONSET + far * .75;
   const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 16000 * Math.pow(1 - far, 2) + 900;
-  const g = actx.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol * 1.3, at + (off > CANNON_ONSET ? .02 : .002));
+  // loud, but not painful close aboard: capped near the guns, unchanged beyond about 220 m
+  const g = actx.createGain(), v = Math.min(.35, vol * 1.3); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(v, at + (off > CANNON_ONSET ? .02 : .002));
   src.connect(lp).connect(g).connect(master); src.start(at, off); }
 export function sound(kind, pos, gain = 1) { if (!actx || !soundOn) return;
   const d = V3.Distance(pos, scene.activeCamera.globalPosition), at = actx.currentTime + d / 343, vol = gain * Math.min(1, 70 / (d + 40));
