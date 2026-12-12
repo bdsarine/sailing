@@ -30,15 +30,17 @@ export function burst(ps, pos, n, dirFn) { for (let i = 0; i < n; i++) ps.q.push
   ps.manualEmitCount = Math.max(0, ps.manualEmitCount) + n; }
 /* powder smoke: the painted smoke shader (smokePaint.ts). Particles run in real units: m, m/s, s. */
 function smokeFx(name, cap, o, paint) { const ps = fx(name, cap, Object.assign({ updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD }, o)); return paintSmoke(ps, paint); }
-// the bank: big slow puffs that hang, spread and drift downwind for most of a minute, torn apart as they thin
-export const smoke = smokeFx('smoke', 5000, { minSize: 3, maxSize: 6, minLifeTime: 25, maxLifeTime: 45, jit: 2 }, { alpha: .66, thin: .55, paint: .85 }); smoke.wisp = true;
+// the bank: a thin, soft veil that spreads and drifts downwind for most of a minute (the old smoke in van de Velde's
+// Cannon Shot: you see the ships through it), wearing away as it thins
+export const smoke = smokeFx('smoke', 5000, { minSize: 3, maxSize: 6, minLifeTime: 25, maxLifeTime: 45, jit: 2 }, { alpha: .3, thin: .6, paint: .3, edge: .22, haze: .8 }); smoke.wisp = true;
 smoke.addSizeGradient(0, 4); smoke.addSizeGradient(.04, 12); smoke.addSizeGradient(.25, 30); smoke.addSizeGradient(.6, 52); smoke.addSizeGradient(1, 72);
 // how much of a puff is left as it ages (the shader erodes it to this): whole at first, shredding over its life
 smoke.vis = a => Math.min(1, a / .012) * (1 - .97 * (a < .12 ? 0 : Math.pow((a - .12) / .88, .8)));
-// the jet: dense billows blasted out of the muzzle, glowing with fire for an instant, slowed by the air in a second or two
-export const smokeJet = smokeFx('smokeJet', 2000, { minSize: 1.2, maxSize: 2.4, minLifeTime: 1.6, maxLifeTime: 3, jit: .3 }, { alpha: .96, thin: .2, fire: 1, fireAge: .09, paint: .85 });
-smokeJet.addSizeGradient(0, 1.4); smokeJet.addSizeGradient(.25, 5.5); smokeJet.addSizeGradient(1, 10);
-smokeJet.vis = a => 1 - .92 * Math.pow(a, 1.5);
+// the blast: one compact, brilliant billow out of the gun port, a fireball at its heart for an instant, then hanging
+// a few seconds before it wears away into the veil
+export const smokeJet = smokeFx('smokeJet', 2000, { minSize: 1.2, maxSize: 2.2, minLifeTime: 2.5, maxLifeTime: 4.5, jit: .3 }, { alpha: .95, thin: .25, fire: .8, fireAge: .05, paint: .85, edge: .05 });
+smokeJet.addSizeGradient(0, 2.6); smokeJet.addSizeGradient(.1, 6.5); smokeJet.addSizeGradient(1, 11);
+smokeJet.vis = a => 1 - .95 * Math.pow(a, 1.3);
 smokeJet.addLimitVelocityGradient(0, 60); smokeJet.addLimitVelocityGradient(.2, 6); smokeJet.addLimitVelocityGradient(1, 1); smokeJet.limitVelocityDamping = .8;
 // each frame, after the particles move: turn every puff so its lit side faces the sun on screen, and pick the
 // lighting row from how far the sun is behind the viewer (front-lit) or behind the puff (back-lit, bright rim)

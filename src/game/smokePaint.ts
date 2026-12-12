@@ -41,11 +41,15 @@ float back=max(-lz,0.);
 col+=smokeRim*(1.-smoothstep(0.,.65,dens))*back*1.7;
 col+=smokeRim*pow(max(nrm.y,0.),2.)*(1.-nrm.z)*.55*(.35+back);
 col*=.9+.2*n2.g;
+col=mix(col,mix(smokeAmb,smokeSun,.6)*(.95+.1*n2.g),smokeF.w*.65);
 float fire=smoothstep(smokeF.y,0.,age)*smokeF.x;
-col=mix(col,vec3(1.,.5,.16)*2.6,fire*core*(.6+.4*n1.r));
+float hot=core*fire*(.65+.35*n1.r);
+vec3 flame=mix(vec3(1.,.36,.08)*1.5,vec3(1.,.78,.45)*2.2,smoothstep(.55,.95,hot));
+col=mix(col,vec3(.32,.22,.15),fire*.3*(1.-smoothstep(.05,.45,hot)));
+col=mix(col,flame,smoothstep(.2,.7,hot)*.75);
 float e=max(1.-vis,.1);
 float field=dens*(1.+(n1.r-.5)*.9+(n2.g-.5)*.45);
-float a=smoothstep(e-.045,e+.045,field)*smokeK.y*(1.-smokeK.z*age)*smoothstep(wl,wl+.24,1.-fract(vUV.y*4.)+(n1.r-.5)*.2);
+float a=smoothstep(e-smokeF.z,e+smokeF.z,field)*smokeK.y*(1.-smokeK.z*age)*smoothstep(wl,wl+.24,1.-fract(vUV.y*4.)+(n1.r-.5)*.2);
 vec4 baseColor=vec4(col,a);
 `;
 const WGSL_DECL = `var noiseSamplerSampler: sampler;var noiseSampler: texture_2d<f32>;uniform smokeSun: vec3f;uniform smokeAmb: vec3f;uniform smokeRim: vec3f;uniform smokeK: vec4f;uniform smokeF: vec4f;`;
@@ -69,11 +73,15 @@ let back=max(-lz,0.);
 col+=uniforms.smokeRim*(1.-smoothstep(0.,.65,dens))*back*1.7;
 col+=uniforms.smokeRim*pow(max(nrm.y,0.),2.)*(1.-nrm.z)*.55*(.35+back);
 col*=.9+.2*n2.g;
+col=mix(col,mix(uniforms.smokeAmb,uniforms.smokeSun,.6)*(.95+.1*n2.g),uniforms.smokeF.w*.65);
 let fire=smoothstep(uniforms.smokeF.y,0.,age)*uniforms.smokeF.x;
-col=mix(col,vec3f(1.,.5,.16)*2.6,fire*core*(.6+.4*n1.r));
+let hot=core*fire*(.65+.35*n1.r);
+let flame=mix(vec3f(1.,.36,.08)*1.5,vec3f(1.,.78,.45)*2.2,smoothstep(.55,.95,hot));
+col=mix(col,vec3f(.32,.22,.15),fire*.3*(1.-smoothstep(.05,.45,hot)));
+col=mix(col,flame,smoothstep(.2,.7,hot)*.75);
 let e=max(1.-vis,.1);
 let field=dens*(1.+(n1.r-.5)*.9+(n2.g-.5)*.45);
-let a=smoothstep(e-.045,e+.045,field)*uniforms.smokeK.y*(1.-uniforms.smokeK.z*age)*smoothstep(wl,wl+.24,1.-fract(input.vUV.y*4.)+(n1.r-.5)*.2);
+let a=smoothstep(e-uniforms.smokeF.z,e+uniforms.smokeF.z,field)*uniforms.smokeK.y*(1.-uniforms.smokeK.z*age)*smoothstep(wl,wl+.24,1.-fract(input.vUV.y*4.)+(n1.r-.5)*.2);
 var baseColor: vec4f=vec4f(col,a);
 `;
 const swap = (src, decl, line, body, declAfter) => {
@@ -92,7 +100,8 @@ const noise = new B.Texture('./textures/smokeN.png', scene, false, true); noise.
 
 /** Put a particle system on the painted shader.
  *  o.alpha: opacity of a whole puff; o.thin: how much it thins with age as well as eroding;
- *  o.fire: glow of fire inside a fresh puff, for the first o.fireAge of its life; o.paint: how strongly the light is banded. */
+ *  o.fire: glow of fire inside a fresh puff, for the first o.fireAge of its life; o.paint: how strongly the light is banded;
+ *  o.edge: softness of the eroding edge (small: crisp painted billow, large: soft haze); o.haze: how flat and sky-coloured the light is. */
 export function paintSmoke(ps, o) {
   ps.particleTexture = smokeSheet; ps.painted = true;
   Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 15,
@@ -107,6 +116,6 @@ export function paintSmoke(ps, o) {
     ef.setTexture('noiseSampler', noise);
     ef.setVector3('smokeSun', SMOKE.sun); ef.setVector3('smokeAmb', SMOKE.amb); ef.setVector3('smokeRim', SMOKE.rim);
     ef.setFloat4('smokeK', performance.now() / 1000 % 1000, o.alpha, o.thin, o.paint ?? .7);
-    ef.setFloat4('smokeF', o.fire || 0, o.fireAge || .1, 0, 0); });
+    ef.setFloat4('smokeF', o.fire || 0, o.fireAge || .1, o.edge ?? .045, o.haze || 0); });
   return ps;
 }
