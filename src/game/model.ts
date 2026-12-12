@@ -44,6 +44,28 @@ async function loadParts(url) {
   return out;
 }
 
+/** A hull's paint, laid over the weathered planks the way it wears at sea: the grain shows through, the edges are
+ *  ragged, and thin mouldings in gold or ochre run between the bands. bands: [from, to (m above the waterline), colour];
+ *  lines: [height, colour]. The hull's v is height / 4 m (build_sloop.py), so 1024 px span 4 m. */
+let planksImg = null;
+const loadPlanks = () => planksImg ||= new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = './textures/hull_albedo.png'; });
+function paintedHull(id, scheme) {
+  // glTF textures are not flipped on upload, so this one must not be either, or the bands land upside down
+  const N = 1024, tx = new B.DynamicTexture(id + '_paint', N, scene, true, B.Texture.TRILINEAR_SAMPLINGMODE, B.Engine.TEXTUREFORMAT_RGBA, false), g = tx.getContext();
+  const row = y => N - y / 4 * N, rnd = (() => { let s = 7; for (const c of id) s = (s * 31 + c.charCodeAt(0)) >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
+  loadPlanks().then(im => { g.fillStyle = '#ddd'; g.fillRect(0, 0, N, N); if (im) g.drawImage(im, 0, 0, N, N);
+    g.globalCompositeOperation = 'multiply';
+    for (const [y0, y1, c] of scheme.bands) { g.fillStyle = c; g.beginPath(); g.moveTo(0, row(y1));
+      for (let x = 0; x <= N; x += 16) g.lineTo(x, row(y1) + (rnd() - .5) * 3); for (let x = N; x >= 0; x -= 16) g.lineTo(x, row(y0) + (rnd() - .5) * 3); g.closePath(); g.fill(); }
+    for (const [y, c] of scheme.lines || []) { g.fillStyle = c; g.fillRect(0, row(y) - 4, N, 8); }
+    // wear: the paint rubbed through in places, more near the rail and along the mouldings
+    g.globalCompositeOperation = 'source-over';
+    for (let k = 0; k < 220; k++) { const y = (scheme.bands.at(-1)?.[1] || 2.4) * Math.pow(rnd(), .5), x = rnd() * N;
+      g.fillStyle = `rgba(150,128,100,${.08 + rnd() * .16})`; g.beginPath(); g.ellipse(x, row(y), 4 + rnd() * 18, 1 + rnd() * 3, 0, 0, 7); g.fill(); }
+    tx.update(false); });
+  return tx;
+}
+
 function materialsFor(s) {
   const o = s.o, cache = {};
   return pbr => {
@@ -52,7 +74,9 @@ function materialsFor(s) {
     const look = LOOK[key] || LOOK.wood, m = new B.PBRMaterial(o.id + '_' + key, scene);
     const col = look.tint ? (o[look.tint] || [.45, .14, .09]).map(v => Math.min(1, v * look.k)) : look.color;
     m.albedoColor = new C3(...col).toLinearSpace(); m.metallic = look.metal || 0; m.roughness = look.rough;
-    if (pbr?.albedoTexture) m.albedoTexture = pbr.albedoTexture;
+    m.directIntensity = 1.6; // the planking reads in the sun (strake highlights, paint, weather) without relighting the scene
+    if (key === 'hull_side' && o.paint) { m.albedoTexture = paintedHull(o.id, o.paint); m.albedoColor = new C3(1, 1, 1); }
+    else if (pbr?.albedoTexture) m.albedoTexture = pbr.albedoTexture;
     if (pbr?.bumpTexture) { m.bumpTexture = pbr.bumpTexture; m.bumpTexture.level = .6; m.invertNormalMapX = true; }
     if (look.two) { m.backFaceCulling = false; m.twoSidedLighting = true; }
     return (cache[key] = m);

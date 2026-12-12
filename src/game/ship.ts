@@ -32,18 +32,36 @@ export const HULL_BOX = [new V3(-3.2, -1.9, -8.3), new V3(3.2, 2.7, 9.6)];
 export const CREW_BOX = [new V3(-3, 1.6, -8), new V3(3, 3.8, 8.6)];
 export const RIG_BOX = [new V3(-7.5, 3.2, -15.5), new V3(7.5, 26, 17.5)];
 
-export function makeSail(name, parent, m, N = 12, flag = false) {
+export function makeSail(name, parent, m, N = 24, flag = false) {
+  // the cloth: a belly from the wind, and the creases a painter looks for: tension lines fanning diagonally up from
+  // each clew (the lower corners, hauled down by the sheets), and small wrinkles under the head where it hangs from its spar
+  const clew = (du, dv) => Math.exp(-(du * du + dv * dv) / .09), FULL = flag ? 1 : 2.1;
   const grid = (p00, p10, p01, p11, bill, amt, flut, t) => { const pa = [];
     const cell = (u, v) => { const a = V3.Lerp(p00, p01, v), b = V3.Lerp(p10, p11, v), p = V3.Lerp(a, b, u);
-      const bulge = Math.sin(Math.PI * u) * Math.pow(Math.sin(Math.PI * Math.min(v * 1.05, 1)), .7) * (1 - .25 * v);
+      // filled by the wind: a deep round belly, fullest a little below the middle, the cloth bagging out above the foot
+      const bulge = Math.pow(Math.sin(Math.PI * u), .75) * Math.pow(Math.sin(Math.PI * Math.min(Math.pow(v, .82) * 1.04, 1)), .6) * (1 - .15 * v) * FULL;
       const fl = flut * Math.sin(t * 13 + u * 9 + v * 4) * (flag ? u : Math.sin(Math.PI * u)) * .5;
-      return p.add(bill.scale(amt * bulge + fl)); };
+      const crease = flag ? 0 : (Math.sin((u - v) * 30) * clew(u, v) + Math.sin((1 - u - v) * 30) * clew(1 - u, v)) * .16
+        + Math.sin(u * Math.PI * 22) * Math.max(0, v - .88) * .55 * Math.sin(Math.PI * u)
+        // slack canvas bagging in long vertical folds from the head, deepest where it hangs free
+        + (Math.sin(u * Math.PI * 7 + 1.3) * .55 + Math.sin(u * Math.PI * 13 + .4) * .3 + Math.sin(u * Math.PI * 21 + 2.1) * .15) * Math.pow(v, 1.2) * Math.pow(Math.sin(Math.PI * u), .6) * .2 * (1.5 - Math.min(1, amt / 2.5));
+      // ripples running along the free edges where the cloth flutters, worse when she is luffing
+      const edge = Math.pow(Math.abs(2 * u - 1), 4) * (1 - .4 * v), rip = flag ? 0 : Math.sin(v * 11 - t * 8.5 + u * 5) * edge * (.035 + flut * .25);
+      return p.add(bill.scale(amt * bulge + fl + rip + crease * Math.min(1, .35 + amt))); };
     if (flag) for (let j = 0; j <= N; j++) { const row = []; for (let i = 0; i <= N; i++) row.push(cell(i / N, j / N)); pa.push(row); }
     else for (let i = 0; i <= N; i++) { const row = []; for (let j = 0; j <= N; j++) row.push(cell(i / N, j / N)); pa.push(row); }
     return pa; };
   const z = V3.Zero(), mesh = B.MeshBuilder.CreateRibbon(name, { pathArray: grid(z, new V3(0, 0, -1), new V3(0, 1, 0), new V3(0, 1, -1), z, 0, 0, 0), updatable: true }, scene);
   mesh.material = m; mesh.parent = parent;
-  return { mesh, set(p00, p10, p01, p11, bill, amt, flut, t) { B.MeshBuilder.CreateRibbon(name, { pathArray: grid(p00, p10, p01, p11, bill, amt, flut, t), instance: mesh }); } };
+  // the cloth has weight: its belly follows the wind like a damped spring, lagging, then filling with a little
+  // overshoot (the 'pop' of a sail filling), and breathing with the gusts
+  let A = 0, AV = 0, last = 0; const seed = [...name].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) % 1000 / 159;
+  return { mesh, set(p00, p10, p01, p11, bill, amt, flut, t) {
+    const dt = last ? Math.min(.05, Math.max(0, t - last)) : 0; last = t;
+    const gust = 1 + .09 * Math.sin(t * .63 + seed) + .05 * Math.sin(t * 1.7 + seed * 2.3) + .03 * Math.sin(t * 3.1 + seed);
+    const target = amt * (flag ? 1 : gust);
+    if (!dt) A = target; else { AV += ((target - A) * 26 - AV * 4.2) * dt; A += AV * dt; }
+    B.MeshBuilder.CreateRibbon(name, { pathArray: grid(p00, p10, p01, p11, bill, flag ? amt : A, flut, t), instance: mesh }); } };
 }
 export function spar(name, a, b, d0, d1, parent) { const len = V3.Distance(a, b);
   const m = B.MeshBuilder.CreateCylinder(name, { height: len, diameterTop: d1, diameterBottom: d0, tessellation: 10 }, scene);
@@ -131,12 +149,18 @@ export function resetShip(s) { const o = s.o;
 
 // you sail the sixteen-gun brigantine for now (add ?sloop to the address for the old Bermuda sloop)
 const P_CLS = typeof location !== 'undefined' && /[?&]sloop\b/.test(location.search) ? SLOOP : BRIGANTINE;
-export const P = makeShip({ id: 'p', x: 0, z: 0, hdg: 200, crew: P_CLS === BRIGANTINE ? 130 : 80, cls: P_CLS, side: [.24, .15, .09], wale: [.62, .44, .16], canvas: '#efe5cd', flag: jollyTex });
+export const P = makeShip({ id: 'p', x: 0, z: 0, hdg: 200, crew: P_CLS === BRIGANTINE ? 130 : 80, cls: P_CLS, side: [.33, .24, .16], wale: [.6, .47, .28], canvas: '#ebe5d6',
+  // an old merchantman's dress: oiled natural wood, an ochre strake along the gunports, dark wood above
+  paint: { bands: [[.3, 1.15, '#8a6a4a'], [1.15, 1.62, '#c9a560'], [1.62, 3, '#6e5238']], lines: [[1.15, '#2a2018'], [1.62, '#2a2018']] }, flag: jollyTex });
 // your consort: a second Bermuda sloop, sailed by her own captain under your orders
-export const P2 = makeShip({ id: 'p2', x: -150, z: -60, hdg: 200, crew: 66, side: [.2, .19, .16], wale: [.58, .56, .5], inner: [.18, .3, .22], canvas: '#ebe1c6', flag: jollyTex });
+export const P2 = makeShip({ id: 'p2', x: -150, z: -60, hdg: 200, crew: 66, side: [.27, .24, .2], wale: [.56, .53, .46], inner: [.18, .3, .22], canvas: '#e6dfcc',
+  paint: { bands: [[.3, .95, '#3a332c'], [.95, 3, '#8a8478']], lines: [[.95, '#c4b48c']] }, flag: jollyTex });
 // two guarda costas of the Spanish coast guard
-export const E1 = makeShip({ id: 'e', x: 600, z: 560, hdg: 228, crew: 64, fast: 1.06, side: [.42, .12, .08], wale: [.85, .7, .25], canvas: '#f6f1e4', flag: burgundyTex });
-export const E2 = makeShip({ id: 'e2', x: 760, z: 640, hdg: 228, crew: 58, fast: 1.03, side: [.36, .2, .1], wale: [.8, .62, .3], inner: [.3, .22, .14], canvas: '#f1ead8', flag: burgundyTex });
+export const E1 = makeShip({ id: 'e', x: 600, z: 560, hdg: 228, crew: 64, fast: 1.06, side: [.4, .19, .12], wale: [.12, .1, .09], canvas: '#efeadc',
+  // Spanish: black below, a red band along the ports, blue above, picked out in gold
+  paint: { bands: [[.3, 1.0, '#2c2622'], [1.0, 1.6, '#9a3a2a'], [1.6, 3, '#3c4a6a']], lines: [[1.0, '#c9a24c'], [1.6, '#c9a24c'], [2.1, '#c9a24c']] }, flag: burgundyTex });
+export const E2 = makeShip({ id: 'e2', x: 760, z: 640, hdg: 228, crew: 58, fast: 1.03, side: [.35, .25, .16], wale: [.7, .56, .32], inner: [.3, .22, .14], canvas: '#e7e0ce',
+  paint: { bands: [[.3, 1.05, '#4a3626'], [1.05, 1.55, '#b89a5c'], [1.55, 3, '#5c3e2c']], lines: [[1.05, '#2a2018'], [1.55, '#2a2018']] }, flag: burgundyTex });
 export const SHIPS = [P, P2, E1, E2];
 Object.assign(P, { name: 'your ' + P.C.kind, Name: 'Your ' + P.C.kind, team: 0 }); Object.assign(P2, { name: 'the Swallow', Name: 'The Swallow', team: 0, order: 'target' });
 Object.assign(E1, { name: 'the San Antonio', Name: 'The San Antonio', team: 1 }); Object.assign(E2, { name: 'the Santa Rosa', Name: 'The Santa Rosa', team: 1 });
@@ -193,7 +217,7 @@ export function sailShip(s, dt) {
       new V3(s.bill[0], 0, 0), 1.6 * press * h0, flut + ragged, t);
     C.SQUARES.forEach((q, i) => { const h = s.hoist[q.hoist], sq = s.squares[i]; sq.mesh.setEnabled(h > .03);
       if (h > .03) { const fy = q.y - (q.y - q.foot) * h; sq.set(new V3(-q.fw, fy, .55), new V3(q.fw, fy, .55), new V3(-q.hw + .3, q.y - .1, .55), new V3(q.hw - .3, q.y - .1, .55),
-        new V3(0, 0, s.bill[1]), (1.3 - i * .2) * press, flut * .6 + ragged, t + 1 + i); } });
+        new V3(0, 0, s.bill[1]), (1.8 - i * .25) * press, flut * .6 + ragged, t + 1 + i); } });
     const h2 = s.hoist[2]; s.jib.mesh.setEnabled(h2 > .03); s.stay.mesh.setEnabled(h2 > .03);
     const sheet = Math.min(3, boom * 2.2);
     for (const [sl, spec, clew] of [[s.jib, C.JIB, new V3(lee * (.8 + sheet), 5.2, C.FORE_Z + 6.2)], [s.stay, C.STAY, new V3(lee * (.4 + sheet * .7), 4.4, C.FORE_Z + 1.6)]]) {
@@ -207,7 +231,7 @@ export function sailShip(s, dt) {
     s.gaff.position.y = 14.6 + (h0 - 1) * 11 + 2; s.gaff.setEnabled(h0 > .05); s.main.mesh.setEnabled(h0 > .03);
     if (h0 > .03) s.main.set(new V3(0, 4.4, -.6), new V3(0, 4.4, -14.6), new V3(0, gy, -.6), new V3(0, py, pz), new V3(s.bill[0], 0, 0), 1.6 * press * h0, flut + ragged, t);
     const h1 = s.hoist[1]; s.top.mesh.setEnabled(h1 > .03);
-    if (h1 > .03) s.top.set(new V3(-6.2, 21.3 - 4.4 * h1, .45), new V3(6.2, 21.3 - 4.4 * h1, .45), new V3(-5.2, 21.3, .45), new V3(5.2, 21.3, .45), new V3(0, 0, s.bill[1]), 1.1 * press, flut * .6 + ragged, t + 1);
+    if (h1 > .03) s.top.set(new V3(-6.2, 21.3 - 4.4 * h1, .45), new V3(6.2, 21.3 - 4.4 * h1, .45), new V3(-5.2, 21.3, .45), new V3(5.2, 21.3, .45), new V3(0, 0, s.bill[1]), 1.5 * press, flut * .6 + ragged, t + 1);
     const h2 = s.hoist[2]; s.jib.mesh.setEnabled(h2 > .03);
     const clew = new V3(lee * (.6 + Math.min(3.2, boom * 2.4)), 2.7, 7.6), tack = new V3(0, 3.7, 17.3), head = V3.Lerp(tack, new V3(0, 18.4, MAST_Z + .3), h2);
     const jn = V3.Cross(head.subtract(tack), clew.subtract(tack)).normalize();
