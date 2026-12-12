@@ -30,32 +30,28 @@ export function burst(ps, pos, n, dirFn) { for (let i = 0; i < n; i++) ps.q.push
   ps.manualEmitCount = Math.max(0, ps.manualEmitCount) + n; }
 /* powder smoke: the painted smoke shader (smokePaint.ts). Particles run in real units: m, m/s, s. */
 function smokeFx(name, cap, o, paint) { const ps = fx(name, cap, Object.assign({ updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD }, o)); return paintSmoke(ps, paint); }
-// the bank: a thin, soft veil that spreads and drifts downwind for most of a minute (the old smoke in van de Velde's
-// Cannon Shot: you see the ships through it), wearing away as it thins
-export const smoke = smokeFx('smoke', 5000, { minSize: 3, maxSize: 6, minLifeTime: 25, maxLifeTime: 45, jit: 2 }, { alpha: .3, thin: .6, paint: .3, edge: .22, haze: .8 }); smoke.wisp = true;
-smoke.addSizeGradient(0, 4); smoke.addSizeGradient(.04, 12); smoke.addSizeGradient(.25, 30); smoke.addSizeGradient(.6, 52); smoke.addSizeGradient(1, 72);
-// how much of a puff is left as it ages (the shader erodes it to this): whole at first, shredding over its life
-smoke.vis = a => Math.min(1, a / .012) * (1 - .97 * (a < .12 ? 0 : Math.pow((a - .12) / .88, .8)));
-// the blast: one compact, brilliant billow out of the gun port, a fireball at its heart for an instant, then hanging
-// a few seconds before it wears away into the veil
-export const smokeJet = smokeFx('smokeJet', 2000, { minSize: 1.2, maxSize: 2.2, minLifeTime: 2.5, maxLifeTime: 4.5, jit: .3 }, { alpha: .95, thin: .25, fire: .8, fireAge: .05, paint: .85, edge: .05 });
-smokeJet.addSizeGradient(0, 2.6); smokeJet.addSizeGradient(.1, 6.5); smokeJet.addSizeGradient(1, 11);
-smokeJet.vis = a => 1 - .95 * Math.pow(a, 1.3);
-smokeJet.addLimitVelocityGradient(0, 60); smokeJet.addLimitVelocityGradient(.2, 6); smokeJet.addLimitVelocityGradient(1, 1); smokeJet.limitVelocityDamping = .8;
+// one kind of smoke, start to finish: a puff leaves the muzzle as a dense, crisp billow (a fire glow at its heart for an
+// instant), slows from the blast, and over the next ten seconds or so softens, thins, flattens and spreads into the
+// haze that drifts downwind for most of a minute and wears away (van de Velde's Cannon Shot, both halves of it)
+export const smoke = smokeFx('smoke', 6000, { minSize: 1.6, maxSize: 2.8, minLifeTime: 25, maxLifeTime: 45, jit: .4 },
+  { alpha: .85, thin: .3, paint: .85, edge: .06, haze: .8, fire: .7, fireAge: .005, disperse: [.015, .22], edgeLate: .24, alphaLate: .22 });
+smoke.addSizeGradient(0, 2.6); smoke.addSizeGradient(.01, 6); smoke.addSizeGradient(.05, 11); smoke.addSizeGradient(.25, 24); smoke.addSizeGradient(.6, 40); smoke.addSizeGradient(1, 54);
+// how much of a puff is left as it ages (the shader erodes it to this): whole while it is fresh, shredding after
+smoke.vis = a => Math.min(1, a / .002) * (1 - .96 * Math.pow(Math.max(0, (a - .04) / .96), .8));
 // each frame, after the particles move: turn every puff so its lit side faces the sun on screen, and pick the
 // lighting row from how far the sun is behind the viewer (front-lit) or behind the puff (back-lit, bright rim)
 { const toCam = new V3(), R = new V3(), U = new V3(), drift = new V3(), want = new V3();
   scene.onAfterParticlesRenderingObservable.add(() => { const cam = scene.activeCamera; if (!cam) return;
     cam.getDirectionToRef(V3.Right(), R); cam.getDirectionToRef(V3.Up(), U);
     const roll = Math.atan2(-V3.Dot(sunDir, R), V3.Dot(sunDir, U)), cp = cam.globalPosition;
-    // the bank slows from the blast and is carried off at most of the wind's speed, rising a little as it warms
+    // the smoke slows from the blast and is carried off at most of the wind's speed, rising a little as it warms
     const dt = Math.min(.05, engine.getDeltaTime() / 1000), k = 1 - Math.exp(-dt * .9);
     windTo.scaleToRef(WINDS[windIdx].ms * .8, drift); drift.y = .25;
     // each puff also gets its own small eddy velocity, so the bank tears apart and spreads instead of moving as a block
     for (const p of smoke.particles) { if (!p._dv) p._dv = new V3(rnd(1.6), rnd(.35), rnd(1.6));
       drift.addToRef(p._dv, want); p.direction.x += (want.x - p.direction.x) * k; p.direction.y += (want.y - p.direction.y) * k; p.direction.z += (want.z - p.direction.z) * k; }
-    for (const ps of [smoke, smokeJet]) for (const p of ps.particles) {
-      if (p._shape === undefined) { p._shape = ps.wisp && Math.random() < .7 ? 10 + Math.floor(Math.random() * 6) : Math.floor(Math.random() * 10); p._tw = rnd(Math.PI); p._seed = Math.random(); }
+    for (const ps of [smoke]) for (const p of ps.particles) {
+      if (p._shape === undefined) { p._shape = Math.floor(Math.random() * 10); p._tw = rnd(Math.PI); p._seed = Math.random(); }
       cp.subtractToRef(p.position, toCam); const near = toCam.length() / p.size; const lz = V3.Dot(sunDir, toCam.normalize());
       // a puff right around the camera wears into wisps, so you can see out of your own smoke
       const nk = Math.min(1, Math.max(0, (near - .25) / .9)), seeOut = .3 + .7 * nk * nk * (3 - 2 * nk);

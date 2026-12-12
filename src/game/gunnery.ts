@@ -9,7 +9,7 @@ import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
 import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals } from './world';
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
-import { dot, stream, fx, rnd, burst, smoke, smokeJet, flash, splash, waterSplash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
+import { dot, stream, fx, rnd, burst, smoke, flash, splash, waterSplash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
 import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
 import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
@@ -75,8 +75,8 @@ export function discharge(s, g, volley) {
   const out = V3.TransformNormal(new V3(g.side, 0, 0), wm).normalize();
   burst(flash, mz.add(out.scale(.8)), 4, () => out.scale(6).add(new V3(rnd(1), rnd(1), rnd(1))));
   const wv = windTo.scale(WINDS[windIdx].ms);
-  burst(smokeJet, mz.add(out.scale(.6)), 10, i => out.scale(6 + (i / 10) * 16 + Math.random() * 3).add(new V3(rnd(1.6), rnd(1.2) + .4, rnd(1.6))));
-  burst(smoke, mz.add(out.scale(5)), 8, () => out.scale(4 + Math.random() * 7).add(wv.scale(.6)).add(new V3(rnd(2.5), Math.random() * 1.2, rnd(2.5))));
+  // one stream of puffs, blown out of the port at falling speeds so it lies along the line of fire and merges
+  burst(smoke, mz.add(out.scale(.6)), 9, i => out.scale(4 + (i / 9) * 18 + Math.random() * 3).add(wv.scale(.3)).add(new V3(rnd(1.6), rnd(1.2) + .4, rnd(1.6))));
   sound('boom', mz);
   if (s === P) kick(view === 1 ? .22 : .12); else kick(.12 * Math.max(0, 1 - V3.Distance(mz, scene.activeCamera.position) / 500));
 }
