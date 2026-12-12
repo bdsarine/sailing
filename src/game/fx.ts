@@ -157,11 +157,26 @@ export function waterSplash(p, v, kind) {
 }
 /* ================= sound: cannon, splash, splinter (delayed by distance) ================= */
 export let actx = null, noise = null, soundOn = true;
+// the recorded cannon (public/sounds/cannon.mp3), and a limiter so a whole broadside doesn't distort
+let cannonBuf = null, master = null;
 export function audio() { if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)();
-  noise = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } catch (e) { actx = null; } }
+  noise = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  master = actx.createDynamicsCompressor(); master.threshold.value = -10; master.knee.value = 8; master.ratio.value = 6; master.attack.value = .003; master.release.value = .25; master.connect(actx.destination);
+  fetch(window.CANNON_URL || './sounds/cannon.mp3').then(r => r.arrayBuffer()).then(b => actx.decodeAudioData(b)).then(b => { cannonBuf = b; }).catch(() => {});
+  } catch (e) { actx = null; } }
   if (actx && actx.state === 'suspended') actx.resume().catch(() => {}); }
+/** A cannon heard from d metres. Close to the guns the whole shot plays, crack and all; further off, playback starts
+ *  later and later in the clip, so a distant gun is only its rolling tail, and the air takes the top off it. */
+const CANNON_ONSET = .045; // the clip is silent before this
+function cannon(at, d, vol) {
+  const src = actx.createBufferSource(); src.buffer = cannonBuf; src.playbackRate.value = .93 + Math.random() * .13;
+  const far = Math.min(1, Math.max(0, (d - 40) / 760)), off = CANNON_ONSET + far * .75;
+  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 16000 * Math.pow(1 - far, 2) + 900;
+  const g = actx.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol * 1.3, at + (off > CANNON_ONSET ? .02 : .002));
+  src.connect(lp).connect(g).connect(master); src.start(at, off); }
 export function sound(kind, pos, gain = 1) { if (!actx || !soundOn) return;
-  const d = V3.Distance(pos, scene.activeCamera.position), at = actx.currentTime + d / 343, vol = gain * Math.min(1, 70 / (d + 40));
+  const d = V3.Distance(pos, scene.activeCamera.globalPosition), at = actx.currentTime + d / 343, vol = gain * Math.min(1, 70 / (d + 40));
+  if (kind === 'boom' && cannonBuf) { cannon(at, d, vol); return; }
   const src = actx.createBufferSource(); src.buffer = noise; const f = actx.createBiquadFilter(), g = actx.createGain();
   const S = { boom: ['lowpass', 520, 1.3, 1.4], splash: ['bandpass', 900, .55, .5], crack: ['highpass', 1300, .7, .16] }[kind];
   f.type = S[0]; f.frequency.value = S[1]; g.gain.setValueAtTime(vol * S[2], at); g.gain.exponentialRampToValueAtTime(.0001, at + S[3]);
