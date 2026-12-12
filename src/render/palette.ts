@@ -25,3 +25,8 @@ export function mixPal(a, b, f) { for (const k of PAL_UNIFORMS) PAL[k].fromArray
 export function applyPal(mat, pal = PAL) { for (const k of PAL_UNIFORMS) k === 'look' ? mat.setVector4(k, pal[k]) : mat.setVector3(k, pal[k]); }
 /** How unlit white things (smoke, foam, wakes) are tinted by the light: white by day, copper at dusk. light.ts sets it. */
 export const GLOW = { r: 1, g: 1, b: 1 };
+/** Powder smoke's light (smokePaint.ts): sun on the lit side, sky in the shadows, and the glow through thin smoke. */
+export const SMOKE_DAY = { sun: [1, .96, .88], amb: [.4, .45, .56], rim: [1, .93, .8] };
+export const SMOKE_DUSK = { sun: [1, .64, .38], amb: [.3, .26, .36], rim: [1, .56, .24] };
+export const SMOKE = { sun: new V3(...SMOKE_DAY.sun), amb: new V3(...SMOKE_DAY.amb), rim: new V3(...SMOKE_DAY.rim) };
+export function setSmoke(s) { for (const k of ['sun', 'amb', 'rim']) SMOKE[k].fromArray(s[k]); }

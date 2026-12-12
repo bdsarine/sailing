@@ -1,0 +1,112 @@
+// @ts-nocheck
+// Painted powder smoke: a particle shader that lights each puff like a painter would and lets it die by erosion.
+//
+// The puff sheet (tools/textures/smoke_paint.py) holds data, not colour: density and a surface normal for sixteen
+// cauliflower billows. The shader lights that surface from the real sun with soft painted bands (warm sun, cool
+// sky in the shadows), makes thin smoke glow when the sun is behind it, roughs the surface and the edges with
+// brush-streak noise, and boils it on a stepped clock (eight steps a second, like hand-drawn animation). A puff
+// thins by being eaten away from its edges in ragged shapes rather than fading as a soft blob, and a fresh
+// muzzle blast glows with fire from inside for a moment.
+//
+// Each particle carries its own data in its colour, written every frame by fx.ts:
+//   r  whole part: where the sun is, 255 behind the viewer (front-lit) to 0 behind the puff (back-lit);
+//      fraction: which way the sun lies on screen, as a fraction of a turn from straight up
+//   g  whole part: a random seed (0-255); fraction: where the waterline crosses the puff, 0 its bottom to 1 its top
+//   b  age (0 born, 1 dead)   a  how much smoke is left (1 whole, 0 gone)
+// Vertex colours are 32-bit floats, so packing two values in one is exact enough.
+import { ShaderStore } from '@babylonjs/core/Engines/shaderStore';
+import { particlesPixelShader } from '@babylonjs/core/Shaders/particles.fragment';
+import { particlesPixelShaderWGSL } from '@babylonjs/core/ShadersWGSL/particles.fragment';
+import { B, V3, scene, engine } from './core';
+import { SMOKE } from '../render/palette';
+
+const GLSL_DECL = `uniform sampler2D noiseSampler;uniform vec3 smokeSun;uniform vec3 smokeAmb;uniform vec3 smokeRim;uniform vec4 smokeK;uniform vec4 smokeF;`;
+const GLSL_BODY = `
+float lz=floor(vColor.r)/255.*2.-1., ang=fract(vColor.r)*6.2831853, seed=floor(vColor.g)/255., wl=fract(vColor.g), age=vColor.b, vis=vColor.a;
+float tb=floor(smokeK.x*8.)/8.;
+vec3 n1=texture2D(noiseSampler,vUV*5.+vec2(seed*7.13,seed*3.71)+vec2(tb*.021,-tb*.034)).rgb;
+vec3 n2=texture2D(noiseSampler,vUV*13.+vec2(seed*5.3,seed*1.9)+vec2(-tb*.017,-tb*.06)).rgb;
+vec4 textureColor=texture2D(diffuseSampler,vUV+(n1.gb-.5)*.012);
+float dens=textureColor.r;
+vec3 nrm=vec3(textureColor.g*2.-1.,textureColor.b*2.-1.,0.);
+nrm.xy+=(n2.rb-.5)*.45;
+nrm.z=sqrt(max(1.-dot(nrm.xy,nrm.xy),.04)); nrm=normalize(nrm);
+float sh=sqrt(max(1.-lz*lz,0.)); vec3 L=normalize(vec3(-sin(ang)*sh,cos(ang)*sh,lz));
+float w=dot(nrm,L)*.5+.5;
+float b3=w*3.; float band=(floor(b3)+smoothstep(.3,.7,fract(b3)))/3.;
+float lit=mix(w,band,smokeK.w);
+float core=smoothstep(.15,1.,dens);
+vec3 col=mix(smokeAmb,smokeSun,lit)*(1.-.22*core*(1.-lit));
+float back=max(-lz,0.);
+col+=smokeRim*(1.-smoothstep(0.,.65,dens))*back*1.7;
+col+=smokeRim*pow(max(nrm.y,0.),2.)*(1.-nrm.z)*.55*(.35+back);
+col*=.9+.2*n2.g;
+float fire=smoothstep(smokeF.y,0.,age)*smokeF.x;
+col=mix(col,vec3(1.,.5,.16)*2.6,fire*core*(.6+.4*n1.r));
+float e=max(1.-vis,.1);
+float field=dens*(1.+(n1.r-.5)*.9+(n2.g-.5)*.45);
+float a=smoothstep(e-.045,e+.045,field)*smokeK.y*(1.-smokeK.z*age)*smoothstep(wl,wl+.24,1.-fract(vUV.y*4.)+(n1.r-.5)*.2);
+vec4 baseColor=vec4(col,a);
+`;
+const WGSL_DECL = `var noiseSamplerSampler: sampler;var noiseSampler: texture_2d<f32>;uniform smokeSun: vec3f;uniform smokeAmb: vec3f;uniform smokeRim: vec3f;uniform smokeK: vec4f;uniform smokeF: vec4f;`;
+const WGSL_BODY = `
+let lz=floor(input.vColor.r)/255.*2.-1.; let ang=fract(input.vColor.r)*6.2831853; let seed=floor(input.vColor.g)/255.; let wl=fract(input.vColor.g); let age=input.vColor.b; let vis=input.vColor.a;
+let tb=floor(uniforms.smokeK.x*8.)/8.;
+let n1=textureSample(noiseSampler,noiseSamplerSampler,input.vUV*5.+vec2f(seed*7.13,seed*3.71)+vec2f(tb*.021,-tb*.034)).rgb;
+let n2=textureSample(noiseSampler,noiseSamplerSampler,input.vUV*13.+vec2f(seed*5.3,seed*1.9)+vec2f(-tb*.017,-tb*.06)).rgb;
+var textureColor: vec4f=textureSample(diffuseSampler,diffuseSamplerSampler,input.vUV+(n1.gb-.5)*.012);
+let dens=textureColor.r;
+var nrm=vec3f(textureColor.g*2.-1.,textureColor.b*2.-1.,0.);
+nrm=vec3f(nrm.xy+(n2.rb-.5)*.45,0.);
+nrm=normalize(vec3f(nrm.xy,sqrt(max(1.-dot(nrm.xy,nrm.xy),.04))));
+let sh=sqrt(max(1.-lz*lz,0.)); let L=normalize(vec3f(-sin(ang)*sh,cos(ang)*sh,lz));
+let w=dot(nrm,L)*.5+.5;
+let b3=w*3.; let band=(floor(b3)+smoothstep(.3,.7,fract(b3)))/3.;
+let lit=mix(w,band,uniforms.smokeK.w);
+let core=smoothstep(.15,1.,dens);
+var col=mix(uniforms.smokeAmb,uniforms.smokeSun,lit)*(1.-.22*core*(1.-lit));
+let back=max(-lz,0.);
+col+=uniforms.smokeRim*(1.-smoothstep(0.,.65,dens))*back*1.7;
+col+=uniforms.smokeRim*pow(max(nrm.y,0.),2.)*(1.-nrm.z)*.55*(.35+back);
+col*=.9+.2*n2.g;
+let fire=smoothstep(uniforms.smokeF.y,0.,age)*uniforms.smokeF.x;
+col=mix(col,vec3f(1.,.5,.16)*2.6,fire*core*(.6+.4*n1.r));
+let e=max(1.-vis,.1);
+let field=dens*(1.+(n1.r-.5)*.9+(n2.g-.5)*.45);
+let a=smoothstep(e-.045,e+.045,field)*uniforms.smokeK.y*(1.-uniforms.smokeK.z*age)*smoothstep(wl,wl+.24,1.-fract(input.vUV.y*4.)+(n1.r-.5)*.2);
+var baseColor: vec4f=vec4f(col,a);
+`;
+const swap = (src, decl, line, body, declAfter) => {
+  if (!src.includes(line) || !src.includes(declAfter)) throw new Error('smokePaint: the particle shader has changed');
+  return src.replace(declAfter, declAfter + decl).replace(line, body);
+};
+ShaderStore.ShadersStore.smokePaintPixelShader = swap(particlesPixelShader.shader, GLSL_DECL,
+  'vec4 textureColor=texture2D(diffuseSampler,vUV);vec4 baseColor=(textureColor*textureMask+(vec4(1.,1.,1.,1.)-textureMask))*vColor;', GLSL_BODY,
+  'uniform sampler2D diffuseSampler;');
+ShaderStore.ShadersStoreWGSL.smokePaintPixelShader = swap(particlesPixelShaderWGSL.shader, WGSL_DECL,
+  'var textureColor: vec4f=textureSample(diffuseSampler,diffuseSamplerSampler,input.vUV);var baseColor: vec4f=(textureColor*uniforms.textureMask+( vec4f(1.,1.,1.,1.)-uniforms.textureMask))*input.vColor;', WGSL_BODY,
+  'var diffuseSampler: texture_2d<f32>;');
+
+export const smokeSheet = new B.Texture('./textures/smokeP.png', scene, false, true);
+const noise = new B.Texture('./textures/smokeN.png', scene, false, true); noise.wrapU = noise.wrapV = B.Texture.WRAP_ADDRESSMODE;
+
+/** Put a particle system on the painted shader.
+ *  o.alpha: opacity of a whole puff; o.thin: how much it thins with age as well as eroding;
+ *  o.fire: glow of fire inside a fresh puff, for the first o.fireAge of its life; o.paint: how strongly the light is banded. */
+export function paintSmoke(ps, o) {
+  ps.particleTexture = smokeSheet; ps.painted = true;
+  Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 15,
+    spriteCellChangeSpeed: 0, spriteRandomStartCell: true });
+  // the colour is data written by fx.ts each frame: no gradients, and no drift from colour1 to colourDead
+  const c = new B.Color4(.5, .5, 0, 0); ps.color1 = c.clone(); ps.color2 = c.clone(); ps.colorDead = c.clone();
+  const defs = []; ps.fillDefines(defs, ps.blendMode);
+  const effect = engine.createEffectForParticles('smokePaint', ['smokeSun', 'smokeAmb', 'smokeRim', 'smokeK', 'smokeF'], ['noiseSampler'], defs.join('\n'),
+    undefined, undefined, e => console.error('smokePaint', e), ps, engine.isWebGPU ? 1 : 0);
+  ps.setCustomEffect(effect, 0);
+  ps.onBeforeDrawParticlesObservable.add(ef => { if (!ef) return;
+    ef.setTexture('noiseSampler', noise);
+    ef.setVector3('smokeSun', SMOKE.sun); ef.setVector3('smokeAmb', SMOKE.amb); ef.setVector3('smokeRim', SMOKE.rim);
+    ef.setFloat4('smokeK', performance.now() / 1000 % 1000, o.alpha, o.thin, o.paint ?? .7);
+    ef.setFloat4('smokeF', o.fire || 0, o.fireAge || .1, 0, 0); });
+  return ps;
+}
