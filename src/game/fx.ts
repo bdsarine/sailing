@@ -34,8 +34,8 @@ function smokeFx(name, cap, o, paint) { const ps = fx(name, cap, Object.assign({
 // instant), slows from the blast, and over the next ten seconds or so softens, thins, flattens and spreads into the
 // haze that drifts downwind for most of a minute and wears away (van de Velde's Cannon Shot, both halves of it)
 export const smoke = smokeFx('smoke', 6000, { minSize: 1.6, maxSize: 2.8, minLifeTime: 25, maxLifeTime: 45, jit: .4 },
-  { alpha: .85, thin: .3, paint: .85, edge: .06, haze: .8, fire: .7, fireAge: .005, disperse: [.015, .22], edgeLate: .24, alphaLate: .22 });
-smoke.addSizeGradient(0, 2.6); smoke.addSizeGradient(.01, 6); smoke.addSizeGradient(.05, 11); smoke.addSizeGradient(.25, 24); smoke.addSizeGradient(.6, 40); smoke.addSizeGradient(1, 54);
+  { alpha: .7, thin: .3, paint: .4, edge: .16, haze: .7, fire: .6, fireAge: .005, disperse: [.003, .14], edgeLate: .32, alphaLate: .3 });
+smoke.addSizeGradient(0, 3.8); smoke.addSizeGradient(.01, 9.5); smoke.addSizeGradient(.05, 16); smoke.addSizeGradient(.25, 24); smoke.addSizeGradient(.6, 40); smoke.addSizeGradient(1, 54);
 // how much of a puff is left as it ages (the shader erodes it to this): whole while it is fresh, shredding after
 smoke.vis = a => Math.min(1, a / .002) * (1 - .96 * Math.pow(Math.max(0, (a - .04) / .96), .8));
 // each frame, after the particles move: turn every puff so its lit side faces the sun on screen, and pick the
@@ -51,7 +51,7 @@ smoke.vis = a => Math.min(1, a / .002) * (1 - .96 * Math.pow(Math.max(0, (a - .0
     for (const p of smoke.particles) { if (!p._dv) p._dv = new V3(rnd(1.6), rnd(.35), rnd(1.6));
       drift.addToRef(p._dv, want); p.direction.x += (want.x - p.direction.x) * k; p.direction.y += (want.y - p.direction.y) * k; p.direction.z += (want.z - p.direction.z) * k; }
     for (const ps of [smoke]) for (const p of ps.particles) {
-      if (p._shape === undefined) { p._shape = Math.floor(Math.random() * 10); p._tw = rnd(Math.PI); p._seed = Math.random(); }
+      if (p._shape === undefined) { p._shape = Math.floor(Math.random() * 16); p._tw = rnd(Math.PI); p._seed = Math.random(); }
       cp.subtractToRef(p.position, toCam); const near = toCam.length() / p.size; const lz = V3.Dot(sunDir, toCam.normalize());
       // a puff right around the camera wears into wisps, so you can see out of your own smoke
       const nk = Math.min(1, Math.max(0, (near - .25) / .9)), seeOut = .3 + .7 * nk * nk * (3 - 2 * nk);
