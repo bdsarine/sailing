@@ -34,7 +34,7 @@ function smokeFx(name, cap, o, paint) { const ps = fx(name, cap, Object.assign({
 // instant), slows from the blast, and over the next ten seconds or so softens, thins, flattens and spreads into the
 // haze that drifts downwind for most of a minute and wears away (van de Velde's Cannon Shot, both halves of it)
 export const smoke = smokeFx('smoke', 6000, { minSize: 1.6, maxSize: 2.8, minLifeTime: 25, maxLifeTime: 45, jit: .4 },
-  { alpha: .7, thin: .3, paint: .4, edge: .16, haze: .7, fire: .6, fireAge: .005, disperse: [.003, .14], edgeLate: .32, alphaLate: .3 });
+  { alpha: .35, thin: .3, paint: .4, edge: .16, haze: .7, fire: .6, fireAge: .005, disperse: [.003, .14], edgeLate: .32, alphaLate: .3 });
 smoke.addSizeGradient(0, 3.8); smoke.addSizeGradient(.01, 9.5); smoke.addSizeGradient(.05, 16); smoke.addSizeGradient(.25, 24); smoke.addSizeGradient(.6, 40); smoke.addSizeGradient(1, 54);
 // how much of a puff is left as it ages (the shader erodes it to this): whole while it is fresh, shredding after
 smoke.vis = a => Math.min(1, a / .002) * (1 - .96 * Math.pow(Math.max(0, (a - .04) / .96), .8));
