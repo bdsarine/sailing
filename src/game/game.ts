@@ -1,5 +1,6 @@
 // @ts-nocheck
 // Battle flow: random setup, end screens, restart, boarding test.
+import { clearDebris } from './debris';
 import { pickLight, lightSay } from './light';
 import * as BABYLON from '@babylonjs/core';
 import { registerShaders } from '../render/shaders';
@@ -57,7 +58,7 @@ export function checkEnd() { if (ended) return;
   $('again').textContent = campaignFight ? 'Back to the chart' : 'Sail again'; $('tochart').hidden = campaignFight; }
 export function announce() { const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom)) < Math.PI / 2;
   say(`${windSub()}. Two Spanish guarda costas are sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}. The Swallow keeps company.${lightSay()}`); }
-function resetAll() { setMode('battle'); P2.root.setEnabled(true); resetWakes(); for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
+function resetAll() { clearDebris(); setMode('battle'); P2.root.setEnabled(true); resetWakes(); for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
   endBoard(); randomizeWorld(); SHIPS.forEach(resetShip); setTarget(E1); seen.clear(); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = ''; }
 // testing: skip the approach and start lashed alongside, ready to board
 export function boardTest() {

@@ -1,5 +1,6 @@
 // @ts-nocheck
 // Broadsides: firing, shot flight with drag and ricochet, hit detection, damage, raking and volley reports.
+import { shatter } from './debris';
 import * as BABYLON from '@babylonjs/core';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
@@ -9,7 +10,7 @@ import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
 import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals } from './world';
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
-import { dot, stream, fx, rnd, burst, smoke, flash, splash, waterSplash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
+import { dot, stream, fx, rnd, burst, smoke, dust, flash, splash, waterSplash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
 import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
 import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
@@ -87,6 +88,7 @@ export function segBox(a, b, mn, mx) { let t0 = 0, t1 = 1;
   return t0; }
 export function killShot(sh, i) { if (sh.streak) { sh.streak.setEnabled(false); streakPool.push(sh.streak); sh.streak = null; }
   shots.splice(i, 1); sh.mesh.setEnabled(false); pool.push(sh.mesh); sh.volley.live--; if (sh.volley.live <= 0 && sh.volley.left <= 0) report(sh.volley); }
+const rimMat = new B.StandardMaterial('holeRim', scene); rimMat.diffuseColor = new B.Color3(.34, .28, .2); rimMat.specularColor = new B.Color3(0, 0, 0); rimMat.emissiveColor = new B.Color3(.05, .04, .025);
 export function hitShip(sh, tgt, hp, lp) {
   const a = sh.a, rv = sh.v.subtract(tgt.vel).length(), E_ = .5 * a.m * rv * rv, dcm = a.d * 100;
   const pen = E_ / (dcm * dcm * 46); // cm of oak penetrated (calibrated to period trials)
@@ -102,12 +104,28 @@ export function hitShip(sh, tgt, hp, lp) {
     if (!vol.rakeSaid && (mine || onUs)) { vol.rakeSaid = true;
       say(mine ? `Raked her from ${fromStern ? 'astern' : 'ahead'}! ${fromStern ? 'Her steering is hurt.' : 'Shot tears down her length.'}`
                : `She rakes us from ${fromStern ? 'astern' : 'ahead'}! ${fromStern ? 'The tiller is damaged.' : 'Shot tears down our length.'}`, !mine); } }
-  if (pen > 14 && Math.abs(lp.x) > 1 && tgt.holesM.length < 40) { const TC = tgt.C, sideX = Math.sign(lp.x), zz = Math.max(TC.Z0 + .5, Math.min(TC.Z1 - 1, lp.z));
-    const hole = B.MeshBuilder.CreateDisc('hole', { radius: .14 + Math.random() * .1, tessellation: 9, sideOrientation: B.Mesh.DOUBLESIDE }, scene);
-    hole.material = blackMat; hole.parent = tgt.root; hole.rotation.y = Math.PI / 2;
-    hole.position.set(sideX * (TC.halfW(TC.sAt(zz)) + .04), Math.max(.15, Math.min(TC.topY(TC.sAt(zz)) - .2, lp.y)), zz); tgt.holesM.push(hole); }
-  burst(splinter, hp, 18, () => sh.v.normalize().scale(-4 + Math.random() * 8).add(new V3(rnd(4), 2 + Math.random() * 5, rnd(4))));
-  burst(smoke, hp, 4, () => new V3(rnd(1), 1 + Math.random(), rnd(1)));
+  if (pen > 14 && Math.abs(lp.x) > 1 && tgt.holesM.length < 80) { const TC = tgt.C, sideX = Math.sign(lp.x), zz = Math.max(TC.Z0 + .5, Math.min(TC.Z1 - 1, lp.z));
+    // a ragged black hole in a ring of pale torn wood where the planking was stove in
+    const r = .14 + Math.random() * .1, rr = r * (1.4 + Math.random() * .35), y = Math.max(.1 + rr, Math.min(TC.topY(TC.sAt(zz)) - rr - .1, lp.y));
+    // lay it on the planking itself: the side leans in above the waterline (tumblehome), so find the surface with a ray
+    const wmH = tgt.root.getWorldMatrix(), invH = wmH.clone().invert();
+    const o = V3.TransformCoordinates(new V3(sideX * (TC.halfW(TC.sAt(zz)) + 1.5), y, zz), wmH), dir = V3.TransformNormal(new V3(-sideX, 0, 0), wmH).normalize();
+    const pk = scene.pickWithRay(new B.Ray(o, dir, 3), m => m.isDescendantOf(tgt.root) && !m.name.startsWith('hole') && !m.name.includes('wale'));
+    let at = new V3(sideX * TC.halfW(TC.sAt(zz)), y, zz), nl = new V3(sideX, 0, 0);
+    if (pk?.hit) { at = V3.TransformCoordinates(pk.pickedPoint, invH); const nw = pk.getNormal(true, true); if (nw) { nl = V3.TransformNormal(nw, invH).normalize(); if (nl.x * sideX < 0) nl.scaleInPlace(-1); } }
+    const face = B.Quaternion.FromLookDirectionLH(nl, V3.Up()), spin = Math.random() * 6.3;
+    for (const [rad, m, off] of [[rr, rimMat, .025], [r, blackMat, .04]]) {
+      const d = B.MeshBuilder.CreateDisc('hole', { radius: rad, tessellation: 13, sideOrientation: B.Mesh.DOUBLESIDE, updatable: true }, scene);
+      const pp = d.getVerticesData('position'); for (let i = 3; i < pp.length; i += 3) { const k = .55 + Math.random() * .7; pp[i] *= k; pp[i + 1] *= k; }
+      d.updateVerticesData('position', pp); d.material = m; d.parent = tgt.root;
+      d.rotationQuaternion = face.multiply(B.Quaternion.RotationAxis(new V3(0, 0, 1), spin));
+      d.position.copyFrom(at.add(nl.scale(off))); tgt.holesM.push(d); } }
+  // wood, not fire: splinters and torn plank off the struck face (and across the deck if it went through), a spray of
+  // chips, and a little plume of wood dust
+  const wmT = tgt.root.getWorldMatrix(), nrm = Math.abs(lp.x) > .6 ? V3.TransformNormal(new V3(Math.sign(lp.x), 0, 0), wmT).normalize() : sh.v.normalizeToNew().scale(-1);
+  shatter(hp, sh.v, nrm, pen > 14, tgt, Math.min(1.2, .25 + a.m / 3.5));
+  burst(splinter, hp, 26, () => nrm.scale(2 + Math.random() * 8).add(sh.v.normalizeToNew().scale(-2)).add(new V3(rnd(3), 1 + Math.random() * 4, rnd(3))));
+  burst(dust, hp.add(nrm.scale(.4)), 6, () => nrm.scale(1.2 + Math.random() * 2).add(new V3(rnd(.6), .4 + Math.random() * .6, rnd(.6))));
   sound('crack', hp);
   if (pen > 14) { // through the planking: splinters fly across the deck
     tgt.hull -= 2 + E_ / 25000; vol.hull++;

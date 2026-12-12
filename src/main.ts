@@ -1,5 +1,7 @@
 // @ts-nocheck
 // Entry point: per-frame loop, adaptive quality and start-up.
+import { stepDebris } from './game/debris';
+import { drops } from './game/fx';
 import './errors';
 import { AMMO, RELOAD } from './sim/ballistics';
 import { wrap } from './sim/sailing';
@@ -50,7 +52,7 @@ function tick(dt) {
     const crewF = Math.max(.25, Math.min(1, s.crew / (s.crew0 * .5)));
     for (let i = 0; i < 2; i++) if (s.load[i] < 1 && !s.sinking) s.load[i] = Math.min(1, s.load[i] + dt / RELOAD * crewF); }
   separateShips(); updateWakes(dt);
-  stepShots(dt); stepBoard(dt); aiMorale(); checkEnd(); updateAim();
+  stepShots(dt); stepDebris(dt, drops); stepBoard(dt); aiMorale(); checkEnd(); updateAim();
   updateCamera(dt); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
   updateWorldVisuals(seaAt.x, seaAt.z);
 }
@@ -67,7 +69,7 @@ useSloopModel(SHIPS).finally(() => { setupLighting(SHIPS); scene.executeWhenRead
   chartHooks({ battle: campaignBattle, skirmish: restart, land }); $('landb').addEventListener('click', land);
   if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else if (location.hash === '#land') land(); else setMode('chart'); }); });
 // dev-only handle for poking at the scene from the console or test scripts
-if (import.meta.env.DEV) Object.assign(window, { __game: { B, scene, cam, gunCam, camTarget, P, P2, E1, E2, SHIPS, setView, setTarget, get E() { return E; },
+if (import.meta.env.DEV) Object.assign(window, { __game: { B, scene, cam, gunCam, camTarget, P, P2, E1, E2, SHIPS, setView, setTarget, hitShip, shots, get E() { return E; },
   get fx() { return import('./game/fx'); },
   get world() { return import('./game/world'); },
   get land() { return Promise.all([import('./land/sim'), import('./land/view').then(m => m.V), import('./land/ui')]); },
