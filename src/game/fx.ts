@@ -33,9 +33,9 @@ function smokeFx(name, cap, o, paint) { const ps = fx(name, cap, Object.assign({
 // one kind of smoke, start to finish: a puff leaves the muzzle as a dense, crisp billow (a fire glow at its heart for an
 // instant), slows from the blast, and over the next ten seconds or so softens, thins, flattens and spreads into the
 // haze that drifts downwind for most of a minute and wears away (van de Velde's Cannon Shot, both halves of it)
-export const smoke = smokeFx('smoke', 6000, { minSize: 1.6, maxSize: 2.8, minLifeTime: 25, maxLifeTime: 45, jit: .4 },
-  { alpha: .35, thin: .3, paint: .4, edge: .16, haze: .7, fire: .6, fireAge: .005, disperse: [.003, .14], edgeLate: .32, alphaLate: .3 });
-smoke.addSizeGradient(0, 3.8); smoke.addSizeGradient(.01, 9.5); smoke.addSizeGradient(.05, 16); smoke.addSizeGradient(.25, 24); smoke.addSizeGradient(.6, 40); smoke.addSizeGradient(1, 54);
+export const smoke = smokeFx('smoke', 6000, { minSize: 1.6, maxSize: 2.8, minLifeTime: 18, maxLifeTime: 30, jit: .4 },
+  { alpha: .7, thin: .3, paint: .4, edge: .16, haze: .7, fire: .6, fireAge: .007, disperse: [.003, .14], edgeLate: .32, alphaLate: .3 });
+smoke.addSizeGradient(0, 3.8); smoke.addSizeGradient(.01, 9.5); smoke.addSizeGradient(.05, 16); smoke.addSizeGradient(.25, 18); smoke.addSizeGradient(.6, 28); smoke.addSizeGradient(1, 36);
 // how much of a puff is left as it ages (the shader erodes it to this): whole while it is fresh, shredding after
 smoke.vis = a => Math.min(1, a / .002) * (1 - .96 * Math.pow(Math.max(0, (a - .04) / .96), .8));
 // each frame, after the particles move: turn every puff so its lit side faces the sun on screen, and pick the

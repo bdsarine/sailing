@@ -76,7 +76,7 @@ export function discharge(s, g, volley) {
   burst(flash, mz.add(out.scale(.8)), 4, () => out.scale(6).add(new V3(rnd(1), rnd(1), rnd(1))));
   const wv = windTo.scale(WINDS[windIdx].ms);
   // one stream of puffs, blown out of the port at falling speeds so it lies along the line of fire and merges
-  burst(smoke, mz.add(out.scale(.6)), 14, i => out.scale(2 + (i / 14) * 13 + Math.random() * 2).add(wv.scale(.3)).add(new V3(rnd(3), rnd(.8) + .2, rnd(3))));
+  burst(smoke, mz.add(out.scale(.6)), 7, i => out.scale(2 + (i / 7) * 13 + Math.random() * 2).add(wv.scale(.3)).add(new V3(rnd(3), rnd(.8) + .2, rnd(3))));
   sound('boom', mz);
   if (s === P) kick(view === 1 ? .22 : .12); else kick(.12 * Math.max(0, 1 - V3.Distance(mz, scene.activeCamera.position) / 500));
 }
