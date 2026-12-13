@@ -330,6 +330,9 @@ class Builder:
             return None
         f.material_index = self.mat_index(mat)
         f.smooth = True
+        # UVs go by vertex, not by loop position: normal_flip() below reverses the loop order, and zipping the UVs onto
+        # the flipped loops transposed them (planks standing on end, sawtooth butts at every row of one side)
+        uvmap = dict(zip(vs, uvs)) if uvs else None
         if out is not None:
             f.normal_update()
             if f.normal.length < 1e-9:
@@ -338,8 +341,8 @@ class Builder:
             if f.normal.x * g[0] + f.normal.y * g[1] + f.normal.z * g[2] < 0: f.normal_flip()
         else:
             self.solid.append(f)
-        if uvs:
-            for loop, uv in zip(f.loops, uvs): loop[self.uv].uv = uv
+        if uvmap:
+            for loop in f.loops: loop[self.uv].uv = uvmap[loop.vert]
         else:
             box_uv(f, self.uv, box)
         return f
@@ -872,8 +875,9 @@ def build_hull():
             e = [up, dn][s_]
             q = [e[i], e[i + 1], (e[i + 1][0], e[i + 1][1] - .14, e[i + 1][2]), (e[i][0], e[i][1] - .14, e[i][2])]
             b.face(b.verts(q), 'wood', out=(-1 if s_ == 0 else 1, 0, 0))
-    # ---- gunport lids (lower and upper tiers), hinged at the head of the port, raised ~70 degrees
-    ang = math.radians(70)
+    # ---- gunport lids (lower and upper tiers), hinged at the head of the port, hauled up nearly level (82 degrees) so
+    # the run-out muzzles clear them
+    ang = math.radians(82)
     for side in (1, -1):
         for p in PORTS:
             if not p['lids']: continue
@@ -947,19 +951,39 @@ def build_wales():
 MAST = J['MASTS']
 
 
+# The shrouds' and backstays' lower deadeyes. rig.ts draws each shroud from (sideX(z, chanY) + .62, chanY + .55, z) up
+# to the masthead: the upper deadeye stands there, the lower one below it on the channel's edge, lanyards between.
+# The deadeyes are spaced to fall clear of the upper-tier ports (a run-out gun must not fire through a deadeye), so
+# rig.ts must use these same z (J['CHANNELS'], if the JSON carries it, overrides them).
+CHAN_RIG = {  # chanY (rig.ts chan), shroud z (fore to aft), backstay z
+    'fore': (2.85, [16.55, 15.95, 15.35, 14.75, 13.62, 13.02, 12.42], [11.92, 10.88, 10.3]),
+    'main': (2.85, [-.31, -.9, -1.5, -2.09, -3.11, -3.7, -4.3, -4.89], [-5.92, -6.5, -7.1]),
+    'mizzen': (4.7, [-12.5, -13.0, -13.5, -14.0], []),
+}
+for _k, _v in (J.get('CHANNELS') or {}).items():
+    if _k in CHAN_RIG: CHAN_RIG[_k] = (_v.get('y', CHAN_RIG[_k][0]), _v.get('shrouds', CHAN_RIG[_k][1]), _v.get('backstays', CHAN_RIG[_k][2]))
+
+
 def channel_spec():
-    """Channels for the shrouds: (mast, list of deadeye z, channel height, chain foot height)."""
+    """Channels for the shrouds: (mast, [(z, lo, hi) of each shroud/backstay line, starboard], channel height, chain foot).
+    lo, hi are rig.ts's line ends; the lines aim at hi, so the deadeyes and lanyards lie along them."""
     out = []
-    for name, nsh in (('fore', 7), ('main', 8), ('mizzen', 5)):
+    for name in ('fore', 'main', 'mizzen'):
         m = MAST[name]; mz = m['z']
-        zs = [mz + .55 - k * .62 for k in range(nsh)]
+        chy, zs, bz = CHAN_RIG[name]
+        lines = []
+        for k, z in enumerate(zs):
+            lines.append((z, (sideX(z, chy) + .62, chy + .55, z), (.42, m['top'] - .4, mz - .05 * k)))
+        for k, z in enumerate(bz):
+            top = m['topmast'] - .5 if k < 2 else (m['truck'] - 1.6 if m['truck'] > m['topmast'] + .5 else m['topmast'] - .3)
+            lines.append((z, (sideX(z, chy) + .62, chy + .55, z), (.25, top, mz)))
         if name == 'mizzen':
             y = wale_bands(mz)[3][1]               # on the sheer rail, below the quarterdeck ports
             foot = wale_bands(mz)[3][0] - .05
         else:
             y = wale_bands(mz)[2][1]               # on the middle wale, below the upper-deck ports
             foot = wale_bands(mz)[0][1] - .1      # chains run down past the lower ports to the main wale
-        out.append((name, zs, y, foot))
+        out.append((name, lines, y, foot))
     return out
 
 
@@ -969,14 +993,32 @@ CHANNELS = channel_spec()
 def build_upperworks():
     b = Builder('upperworks')
     for side in (1, -1):
-        # ---- channels, deadeyes and chains
-        for name, zs, yc, foot in CHANNELS:
-            z0, z1 = min(zs) - .35, max(zs) + .35
-            wout = .75 if name != 'mizzen' else .6
+        # ---- channels, deadeyes, lanyards and chains
+        for name, lines, yc, foot in CHANNELS:
+            wi = 3 if name == 'mizzen' else 2
+            def chtop(z): return wale_bands(z)[wi][1] + .14
+            pairs = []
+            for z, lo, hi in lines:
+                lo = (side * lo[0], lo[1], lo[2]); hi = (side * hi[0], hi[1], hi[2])
+                d = norm(sub(hi, lo))
+                ylo = chtop(z) - .02                                   # the lower deadeye half below the channel top
+                low = sub(lo, mul(d, (lo[1] - ylo) / d[1]))
+                upp = add(lo, mul(d, (max(lo[1], ylo + .44) - lo[1]) / d[1]))
+                nx = norm(cross(d, (0, 0, 1)))
+                if nx[0] * side < 0: nx = mul(nx, -1)                   # the disc's face, out of the plane of the shroud
+                za = norm(cross(nx, d))
+                pairs.append((z, low, upp, d, nx, za))
+            # the channel: a thick plank on the wale, its outer edge just inside the lower deadeyes
+            offs = []
+            for z, low, *_ in pairs:
+                p = surf(z, wale_bands(z)[wi][1], side); n = surf_n(z, wale_bands(z)[wi][1], side); n = norm((n[0], 0, n[2]))
+                offs.append(dot(sub(low, p), n))
+            wout = min(.9, max(.45, min(offs) - .07))
+            z0, z1 = min(q[0] for q in pairs) - .35, max(q[0] for q in pairs) + .35
             prof = []
             for k in range(9):
                 zn = lerp(z0, z1, k / 8)
-                y = wale_bands(zn)[3 if name == 'mizzen' else 2][1]
+                y = wale_bands(zn)[wi][1]
                 p = surf(zn, y, side); n = surf_n(zn, y, side); n = norm((n[0], 0, n[2]))
                 prof.append([add(p, (0, .14, 0)), add(add(p, mul(n, wout)), (0, .14, 0)), add(p, mul(n, wout)), add(p, mul(n, -.02))])
             rings = [b.verts(q) for q in prof]
@@ -986,20 +1028,23 @@ def build_upperworks():
                     o = [(0, 1, 0), (side, 0, 0), (0, -1, 0), (-side, 0, 0)][k]
                     b.face([rings[i][k], rings[i][k2], rings[i + 1][k2], rings[i + 1][k]], 'wood', out=o)
             b.face(rings[0], 'wood', out=(0, 0, -1)); b.face(rings[-1], 'wood', out=(0, 0, 1))
-            for zd in zs:
-                y = wale_bands(zd)[3 if name == 'mizzen' else 2][1]
-                p = surf(zd, y, side); n = surf_n(zd, y, side); n = norm((n[0], 0, n[2]))
-                de = add(add(p, mul(n, wout - .08)), (0, .14 + .2, 0))
-                cyl(b, add(de, mul(n, -.07)), add(de, mul(n, .07)), .17, .17, 'dark', 8)
-                # chain: from under the deadeye down past the channel to the chain plate on the wale below
-                zf = zd - .25
+            for z, low, upp, d, nx, za in pairs:
+                # deadeyes: flat elm discs (0.31 m across, 0.12 thick, rounded rims) in the plane of the shroud
+                for c in (low, upp):
+                    lathe(b, add(c, mul(nx, -.06)), add(c, mul(nx, .06)), [(0, .125), (.5, .155), (1, .125)], 'spar', 12)
+                # lanyards: three parts rove between the deadeyes
+                for o in (-.065, 0, .065):
+                    e = .035 if o == 0 else -.02
+                    tube(b, [add(add(upp, mul(za, o)), mul(d, -.06 + e)), add(add(low, mul(za, o)), mul(d, .06 - e))], .017, 'dark', 3)
+                # chain: from the strap under the lower deadeye down past the channel to the chain plate on the wale below
+                zf = z - .25
                 for lp in LOWS:
                     if abs(zf - lp['z']) < lp['w'] / 2 + .12:
                         zf = lp['z'] + (lp['w'] / 2 + .14) * (1 if zf > lp['z'] else -1)
                 pf = surf(zf, foot, side); nf = surf_n(zf, foot, side)
-                top = add(de, (0, -.18, 0))
+                top = sub(low, mul(d, .1))
                 bot = add(pf, mul(nf, .1))
-                beam(b, top, bot, .05, .07, 'iron', up=n)
+                beam(b, top, bot, .05, .07, 'iron', up=nx)
                 box(b, add(pf, mul(nf, .06)), (.12, .1, .12), 'iron')
         # ---- entering port steps (battens) down the side in the waist
         if ENTRY:
@@ -1110,12 +1155,10 @@ def build_deck_fittings():
         y = dseg(MZ + .1)
         box(b, (x, y + .45, MZ + .1), (.5, .9, .7), 'wood')
         cyl(b, (x, y + .8, MZ - .25), (x, y + .8, MZ + .45), .05, .05, 'iron', 6)
-    # skids across the waist carrying the ship's boat
-    bz0, bz1 = MZ + 3.2, lerp(MZ, FZ, .72)
-    for zk in (bz0 + .7, bz1 - .7):
-        xr = surf(zk, RAIL(zk))[0] + .15
-        box(b, (0, RAIL(zk) + .17, zk), (2 * xr, .2, .26), 'wood')
-    boat(b, (bz0 + bz1) / 2, bz1 - bz0, RAIL(bz0 + .7) + .27)
+    # the longboat, stowed on chocks over the main hatch in the waist: low enough that the gunner on the gangway sees
+    # over her gunwale (no skids at the rail: they and a boat on them stood across his line of sight)
+    bz0, bz1 = MZ + .75, whi - 1.15
+    boat(b, (bz0 + bz1) / 2, bz1 - bz0, dseg((bz0 + bz1) / 2) + .5, lambda z: dseg(z))
     # companions (hooded hatchways) on the quarterdeck and poop, a grating on the quarterdeck
     for si, zc in ((1, lerp(SEGS[1][0], SEGS[1][1], .55)), (0, lerp(Z0, SEGS[0][1], .55))):
         y = dseg(zc, si)
@@ -1134,37 +1177,114 @@ def build_deck_fittings():
     return b.finish(merge=0, sharp=35)
 
 
-def boat(b, zc, L, y0):
-    """The ship's longboat, upright on the skids: a lofted open hull (planking + gunwale)."""
-    hw, dep = L * .16, L * .13
-    NS, NG = 10, 5
-    rows = []
-    for i in range(NS + 1):
-        s = i / NS * 2 - 1
-        w = hw * (1 - abs(s) ** 2.4) if s > 0 else hw * (1 - .55 * s * s)
-        w = max(w, .04)
-        d = dep * (1 - .2 * s * s)
-        top = y0 + dep + .12 * s * s
-        z = zc + s * L / 2
-        ring = []
-        for k in range(NG + 1):
-            a = math.pi * k / NG
-            ring.append((w * math.cos(a), top - d * math.sin(a) ** .7, z))
-        rows.append(ring)
-    for side_in, mat in ((0, 'wood'), (1, 'hull_inner')):
+def boat(b, zc, L, y0, deck_y):
+    """The ship's longboat (about 30 ft), upright on chocks: a clinker-built open hull with a raked stem, a small
+    transom, sheer, thwarts and stowed oars, in bare oiled wood. y0: the underside of her keel amidships."""
+    hw, D = .125 * L, .118 * L                    # half-beam at the gunwale, depth amidships
+    NS, NSTR, LAP = 12, 6, .022
+    zt, zs = zc - L / 2, zc + L / 2               # transom, stem head
+    def sta(s):
+        """(half-breadth at the gunwale, keel y, gunwale y, section fullness, z) at s 0 (transom) .. 1 (stem)."""
+        if s < .42: w = hw * (1 - .42 * ((.42 - s) / .42) ** 2)
+        else: w = hw * max(0, 1 - ((s - .42) / .58) ** 2.2) ** .55
+        yk = y0 + .1 * ((s - .45) / .55) ** 2 + (.18 * (s - .8) / .2 if s > .8 else 0)
+        yg = y0 + D + .2 * (s - .5) ** 2 * 4 * (.55 if s < .5 else 1)
+        n = lerp(2.6, 1.3, smooth(.55, 1, s))     # full round sections aft, a fine V forward
+        z = lerp(zt, zs, s)
+        return max(w, .05), yk, yg, n, z, s
+    def pt(st, t, off=0.):
+        w, yk, yg, n, z, s = st
+        th = t * math.pi / 2
+        x = .05 + (w - .05) * math.sin(th) ** (2 / n)
+        y = yk + (yg - yk) * (1 - math.cos(th) ** (2 / n))
+        # the stem rakes forward with height, the transom aft
+        f = (y - yk) / (yg - yk)
+        z += f * (.42 * smooth(.6, 1, s) - .22 * (1 - smooth(0, .25, s)))
+        return (x + off * math.sin(th) ** .5, y - off * math.cos(th) ** .5, z)
+    def half_at(st, y):
+        """Half-breadth of the planking at height y."""
+        w, yk, yg, n, z, _ = st
+        q = clamp01(1 - (y - yk) / (yg - yk))
+        th = math.acos(q ** (n / 2))
+        return .05 + (w - .05) * math.sin(th) ** (2 / n)
+    def y_at(st, x):
+        """Height of the planking's underside at half-breadth x."""
+        w, yk, yg, n, z, _ = st
+        q = clamp01((x - .05) / (w - .05))
+        th = math.asin(q ** (n / 2))
+        return yk + (yg - yk) * (1 - math.cos(th) ** (2 / n))
+    S = [i / NS for i in range(NS + 1)]
+    ST = [sta(s) for s in S]
+    # strakes: each laps outside the one below it, so every land is a little step that catches a shadow line
+    ts = [k / NSTR for k in range(NSTR + 1)]
+    outer_t = [(ts[0], 0.)]
+    for k in range(1, NSTR + 1):
+        outer_t.append((ts[k], 0.))
+        if k < NSTR: outer_t.append((ts[k], LAP))
+    for sd in (1, -1):
+        rows = [[pt(st, t, o) for t, o in outer_t] for st in ST]
+        rows = [[(sd * p[0], p[1], p[2]) for p in r] for r in rows]
         vr = [b.verts(r) for r in rows]
+        vv = [(j // 2) * .1 + (j % 2) * .098 for j in range(len(outer_t))]     # one texture plank per strake
         for i in range(NS):
-            for k in range(NG):
-                ctr = (0, y0 + dep * 1.4, zc)
-                p = rows[i][k]
-                o = sub(p, ctr) if side_in == 0 else sub(ctr, p)
-                b.face([vr[i][k], vr[i][k + 1], vr[i + 1][k + 1], vr[i + 1][k]], mat, out=o)
-    for x in (-1, 1):
-        pts = [(r[0][0] * x if x > 0 else r[-1][0], r[0][1] + .03, r[0][2]) for r in rows]
-        tube(b, pts, .05, 'wood', 4)
-    for i in (3, 5, 7):
-        r = rows[i]
-        box(b, (0, r[0][1] - .25, r[0][2]), (2 * r[0][0] - .1, .05, .25), 'wood')
+            for k in range(len(outer_t) - 1):
+                pa = rows[i][k]
+                ctr = (0, y0 + D * .9, ST[i][4])
+                ua, uc = rows[i][k][2] / 2.4, rows[i + 1][k][2] / 2.4
+                b.face([vr[i][k], vr[i + 1][k], vr[i + 1][k + 1], vr[i][k + 1]], 'wood',
+                       [(ua, vv[k]), (uc, vv[k]), (uc, vv[k + 1]), (ua, vv[k + 1])], out=sub(pa, ctr))
+        # the inside: ceiling planks, smooth, a plank's thickness in
+        inner_t = [k / 4 for k in range(5)]
+        ri = [[pt(st, t, -.035) for t in inner_t] for st in ST]
+        ri = [[(sd * p[0], p[1] + (.035 if j == 0 else 0), p[2]) for j, p in enumerate(r)] for r in ri]
+        vi = [b.verts(r) for r in ri]
+        for i in range(NS):
+            for k in range(4):
+                q = [ri[i][k], ri[i + 1][k], ri[i + 1][k + 1], ri[i][k + 1]]
+                b.face([vi[i][k], vi[i + 1][k], vi[i + 1][k + 1], vi[i][k + 1]], 'deck',
+                       [(p[2] / 4, (k + p[0] * 0) * .12) for p in q], out=(-sd * .4, 1, 0))
+        # the gunwale: a capping rail over the sheer strake, outer edge to inner
+        go = [rows[i][-1] for i in range(NS + 1)]; gi = [ri[i][-1] for i in range(NS + 1)]
+        top = [add(p, (sd * .03, .045, 0)) for p in go]; topi = [add(p, (-sd * .02, .045, 0)) for p in gi]
+        vgo, vtop, vtopi, vgi = b.verts(go), b.verts(top), b.verts(topi), b.verts(gi)
+        for i in range(NS):
+            b.face([vgo[i], vgo[i + 1], vtop[i + 1], vtop[i]], 'spar', out=(sd, .3, 0))
+            b.face([vtop[i], vtop[i + 1], vtopi[i + 1], vtopi[i]], 'spar', out=(0, 1, 0))
+            b.face([vtopi[i], vtopi[i + 1], vgi[i + 1], vgi[i]], 'spar', out=(-sd, .3, 0))
+    # transom: outside and inside faces across the after station
+    st0 = ST[0]
+    half = [pt(st0, t) for t in [k / 6 for k in range(7)]]
+    loop = [(-p[0], p[1], p[2] - .01) for p in half[::-1]] + [(p[0], p[1], p[2] - .01) for p in half[1:]]
+    top = max(p[1] for p in loop) + .045
+    poly = loop + [(loop[-1][0], top, loop[-1][2]), (loop[0][0], top, loop[0][2])]
+    b.face(b.verts(poly), 'wood', [(p[0] / 1.6, p[1] / 1.6) for p in poly], out=(0, 0, -1))
+    poly_i = [(p[0] * .97, p[1] + .02, p[2] + .05) for p in poly]
+    b.face(b.verts(poly_i), 'deck', [(p[0] / 4, p[1] / 4) for p in poly_i], out=(0, 0, 1))
+    # keel and stem: one timber under her from the transom round the forefoot up to the stem head
+    kp = [(ST[i][1], ST[i][4]) for i in range(NS + 1)]
+    kp += [(lerp(ST[-1][1], ST[-1][2], f), zs + .42 * f + .03) for f in (.35, .7, 1.0)]
+    kp[-1] = (kp[-1][0] + .1, kp[-1][1] + .05)
+    for i in range(len(kp) - 1):
+        (ya, za_), (yc_, zc_) = kp[i], kp[i + 1]
+        beam(b, (0, ya - .06, za_), (0, yc_ - .06, zc_), .12, .14, 'spar', up=(0, 0, 1) if i >= NS else (0, 1, 0))
+    # thwarts, and the oars stowed along them
+    for s in (.2, .36, .52, .68, .82):
+        i = s * NS; i0 = int(i); f = i - i0
+        st = tuple(lerp(ST[i0][k], ST[min(i0 + 1, NS)][k], f) for k in range(6))
+        yt = ST[NS // 2][2] - .3
+        box(b, (0, yt, st[4]), (2 * half_at(st, yt) - .04, .05, .24), 'spar')
+    # chocks under her keel and bilges, on the deck (and the hatch grating)
+    for s in (.22, .5, .74):
+        i = s * NS; i0 = int(i); f = i - i0
+        st = tuple(lerp(ST[i0][k], ST[min(i0 + 1, NS)][k], f) for k in range(6))
+        dy = deck_y(st[4])
+        box(b, (0, (dy + st[1] - .12) / 2, st[4]), (.36, st[1] - .12 - dy, .3), 'wood')
+        for sd in (1, -1):
+            xb_ = .55; yb_ = y_at(st, xb_)
+            box(b, (sd * xb_, (dy + yb_) / 2, st[4]), (.3, yb_ - dy + .02, .3), 'wood')
+    for xo in (-.35, -.12, .12, .35):
+        yo = ST[NS // 2][2] - .255
+        beam(b, (xo, yo, zt + 1.2), (xo, yo, zs - 1.4), .07, .04, 'spar')
 
 
 # ---------------------------------------------------------------- rudder
@@ -1332,24 +1452,31 @@ GUN_SPEC = {  # barrel length, breech radius, muzzle radius (m) by shot weight
     9: (2.75, .2, .14), 6: (2.5, .17, .12), 5: (2.45, .16, .115), 4: (2.2, .14, .1), 3: (2.0, .13, .09)}
 
 
+# how far each tier's muzzle face stands outside the planking (x minus C.sideX(z, y) at the port centre), run out
+# (loaded): the game slides a whole side inboard by up to 0.9 m while it reloads
+MUZZLE_OUT = {'lower': .8, 'upper': .8, 'quarterdeck': .5, 'poop': .5}
+
+
 def build_guns(root):
     out = []
     for side, tag in ((1, 'S'), (-1, 'P')):
         b = Builder('guns_' + tag)
         for p in PORTS:
             L, rb, rm = GUN_SPEC.get(p['lb'], GUN_SPEC[min(GUN_SPEC, key=lambda k: abs(k - p['lb']))])
-            y = p['y'] - .02 * 0
-            xm = sideX(p['z'], y) + .38             # the muzzle .38 m outside the planking
-            xb = xm - L
+            y = p['y']
             z = p['z']
+            xm = sideX(z, y) + MUZZLE_OUT.get(p['tier'], .6)
+            xb = xm - L
             def P(lx, ly=0., lz=0.): return (side * lx, y + ly, z + lz)
             # barrel: breech to muzzle with reinforce rings and the swelling at the muzzle
             lathe(b, P(xb - .14), P(xm), [(0, 0), (.025, rb * .45), (.05, rb), (.3, rb * .96), (.31, rb * 1.05), (.33, rb * .9),
-                                          (.9, rm * .95), (.96, rm * 1.15), (1, rm * 1.1)], 'iron', 8)
-            cyl(b, P(xm - .02), P(xm + .006), rm * .55, rm * .55, 'dark', 6)        # the bore
+                                          (.9, rm * .95), (.96, rm * 1.15), (1, rm * 1.1)], 'iron', 10)
+            cyl(b, P(xm - .02), P(xm + .006), rm * .55, rm * .55, 'dark', 8)        # the bore
             # truck carriage on the gun deck
-            dk = p['deck']; hh = y - dk
-            cl = L * .5; xc0 = xb + .05; xc1 = xc0 + cl
+            # run out: the fore end of the carriage hard up against the inside of the side (the side tumbles home, so
+            # the inner face is measured at the top of the carriage)
+            dk = p['deck']
+            cl = L * .52; xc1 = sideX(z, y - .05) - T - .02; xc0 = xc1 - cl
             for sz in (-1, 1):
                 prism_x = [(xc0, dk + .14), (xc1, dk + .14), (xc1, y - .05), (xc0 + cl * .55, y - .05), (xc0 + cl * .4, y - .2), (xc0, y - .28)]
                 vs0 = b.verts([P(x, yy - y, sz * (rb + .02)) for x, yy in prism_x])
@@ -1414,8 +1541,8 @@ def main():
             print(f'  {o.name:16s} {t:7d} tris')
     print(f'objects: {len(bpy.data.objects)}  triangles: {total}')
     if ENTRY: print('entry port z', round(ENTRY['z'], 2))
-    for name, zs, yc, foot in CHANNELS:
-        print(f'  channel {name}: deadeyes z {zs[0]:.2f}..{zs[-1]:.2f}, channel y {yc:.2f}')
+    for name, lines, yc, foot in CHANNELS:
+        print(f'  channel {name}: deadeyes z {lines[0][0]:.2f}..{lines[-1][0]:.2f}, channel y {yc:.2f}')
 
     bpy.ops.file.pack_all()
     bpy.ops.wm.save_as_mainfile(filepath=out_blend, compress=True)

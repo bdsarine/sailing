@@ -21,6 +21,23 @@ const mat = new B.StandardMaterial('wakeM', scene);
 Object.assign(mat, { diffuseTexture: tex, useAlphaFromDiffuseTexture: true, emissiveColor: new C3(.62, .67, .68), specularColor: new C3(0, 0, 0), backFaceCulling: false, disableLighting: false });
 mat.diffuseColor = new C3(.55, .6, .6); mat.zOffset = -2; // drawn just over the sea, never fighting it
 
+// the churn under the counter is a particle stream at the transom (ship.ts s.wake). On a great ship it sits under her
+// overhanging counter, against the dark of her run, where the young puffs, all born at one point and near-opaque, pile
+// up into a white glow. Spread them across her broad stern and let each fade in and out faintly, at half the rate, so
+// her wash reads as subtly as the brigantine's. (The trail itself is the ribbon below.)
+const bigHull = s => s.C.seaK[0] > 1.8;
+function tameChurn(s) {
+  const w = s.wake; if (!w || w._tamed) return; w._tamed = true;
+  for (const g of [...(w.getColorGradients() || [])]) w.removeColorGradient(g.gradient);
+  const G = [[0, 0], [.18, .1], [.6, .05], [1, 0]], c0 = w._c0?.c1;
+  // light.ts has tinted the stream by the light already (and tints again from w._c0 when the light changes)
+  const tint = c0 ? [w.color1.r / (c0[0] || 1), w.color1.g / (c0[1] || 1), w.color1.b / (c0[2] || 1)] : [1, 1, 1];
+  for (const [at, a] of G) w.addColorGradient(at, new B.Color4(tint[0], tint[1], tint[2], a));
+  if (w._c0) w._c0.gr = G.map(([, a]) => [[1, 1, 1, a], null]);
+  const hw = s.C.BEAM * .55; w.minEmitBox = new V3(-hw, 0, -hw); w.maxEmitBox = new V3(hw, 0, hw);   // world axes, about her stern
+  w.minSize = 1.2; w.maxSize = 2.6;
+}
+
 const trails = new Map();
 function trailFor(s) {
   let tr = trails.get(s); if (tr) return tr;
@@ -43,6 +60,7 @@ export function updateWakes(dt) {
   ships.fill(0); for (let i = 0; i < 4; i++) { const s = near[i]; ships.set(s ? [s.x, s.z, s.hdg, s.sinking ? 0 : s.spd] : [1e6, 1e6, 0, 0], i * 4); shipsK.set(s ? [...s.C.seaK, 0] : [1, 1, .7, 0], i * 4); }
   SHIPS.forEach((s, i) => {
     const on = !s.gone;
+    if (bigHull(s)) { tameChurn(s); s.wake.emitRate *= .5; }   // ship.ts set the rate this tick (kn * 6)
     const st = -s.C.Z0 - .2, bw = s.C.Z1 - .8;
     const tr = trailFor(s), fx = Math.sin(s.hdg), fz = Math.cos(s.hdg);
     // lay a new point under the transom every STEP metres sailed

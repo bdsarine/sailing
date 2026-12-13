@@ -39,11 +39,15 @@ export function shadowLOD(dt, cam) {
   const list = shadows.getShadowMap().renderList, cp = cam.globalPosition;
   for (const s of shipList) { const near = !s.gone && V3.Distance(cp, s.root.position) < 380;
     if (s._shadow === near) continue; s._shadow = near;
-    for (const m of s.root.getChildMeshes(false)) { const i = list.indexOf(m); if (near && i < 0 && m.getTotalVertices?.()) list.push(m); else if (!near && i >= 0) list.splice(i, 1); } }
+    for (const m of s.root.getChildMeshes(false)) { const i = list.indexOf(m); if (near && i < 0 && casts(m)) list.push(m); else if (!near && i >= 0) list.splice(i, 1); } }
 }
+
+/** What may cast the sun's shadow: not ropes (a line system's 1-px lines drawn into a 1024 shadow map come out as
+ *  fat soft bars that lay a lattice over the sails), nor what is marked metadata.noShadow (pennant, ensign, jack). */
+const casts = m => !!m.getTotalVertices?.() && !(m instanceof B.LinesMesh) && !m.metadata?.noShadow;
 
 /** Cast and receive the sun's shadow (for meshes made after setup, e.g. sails rebuilt). */
 export function addShadow(m) {
-  if (!m.getTotalVertices?.()) return;
-  shadows?.addShadowCaster(m, false); m.receiveShadows = true;
+  if (!m.getTotalVertices?.() || m instanceof B.LinesMesh) return;
+  if (casts(m)) shadows?.addShadowCaster(m, false); m.receiveShadows = true;
 }

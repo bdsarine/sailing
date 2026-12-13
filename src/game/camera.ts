@@ -91,8 +91,13 @@ export const sizeK = C => Math.max(1, Math.pow(C.L / 17.4, .9));
  *  would hide everything but the sky), so he looks over her side and across the water at the enemy. */
 export function gunEye(C, side) {
   if (C.rig !== 'ship') return new V3(-side * .6, 2.8, .9);
-  const z = (C.MAST_Z + C.FORE_Z) / 2 - 2.5, rail = C.topY(C.sAt(z)), y = Math.max(C.deckAt(z) + 1.7, rail + .85);
-  return new V3(side * Math.max(0, C.sideX(z, rail) - 2.2), y, z); }
+  // in the fore part of the waist (z about 7: the waist runs -2.9..10.2), 3 m forward of the entering port's gilt
+  // pediment (by the mainmast, build_manofwar.py choose_entry) and 3.5 m short of the forecastle's breast rail
+  const z = (C.MAST_Z + C.FORE_Z) / 2 - .5, rail = C.topY(C.sAt(z)), y = Math.max(C.deckAt(z) + 1.7, rail + .85);
+  return new V3(side * Math.max(0, C.sideX(z, rail) - 1.4), y, z); }
+/** A great ship's gunner looks out over her side, within this much (radians) of the beam: an enemy fine on the bow or
+ *  quarter would otherwise turn his eye along her own deck, at the bulkheads, the boats and the rigging. */
+const GUN_ARC = .55;
 /** Place the active camera: battle overview, boarding view, gunner on deck, chase or free. */
 export function updateCamera(dt) {
   // camera
@@ -103,7 +108,10 @@ export function updateCamera(dt) {
     const wm = P.root.getWorldMatrix(), side = E.gone ? 1 : (wrap(Math.atan2(E.x - P.x, E.z - P.z) - P.hdg) > 0 ? 1 : -1);
     const eye = V3.TransformCoordinates(gunEye(P.C, side), wm); gunCam.position.copyFrom(eye);
     const look = E.gone ? V3.TransformNormal(new V3(side, 0, 0), wm) : new V3(E.x, E.y + 3, E.z).subtract(eye);
-    look.y = Math.max(-.2, Math.min(.2, look.y / Math.max(1, Math.hypot(look.x, look.z)))) * Math.hypot(look.x, look.z); look.normalize();
+    look.y = Math.max(-.2, Math.min(.2, look.y / Math.max(1, Math.hypot(look.x, look.z)))) * Math.hypot(look.x, look.z);
+    if (P.C.rig === 'ship') { const h = Math.hypot(look.x, look.z), rel = wrap(Math.atan2(look.x, look.z) - P.hdg), beam = side * Math.PI / 2;
+      const a = P.hdg + beam + Math.max(-GUN_ARC, Math.min(GUN_ARC, wrap(rel - beam))); look.x = Math.sin(a) * h; look.z = Math.cos(a) * h; }
+    look.normalize();
     gunDir = gunDir ? V3.Lerp(gunDir, look, Math.min(1, dt * 3)).normalize() : look;
     const yaw = Math.atan2(gunDir.x, gunDir.z) + lookYaw, pitch = Math.asin(gunDir.y) + lookPitch;
     gunCam.setTarget(eye.add(new V3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).scale(60)));

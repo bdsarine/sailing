@@ -25,8 +25,17 @@ const LOOK = {
   gilt:        { color: [.78, .6, .3], rough: .38, metal: .7 },
   frieze:      { tint: 'frieze', k: 1, def: [.13, .17, .32], rough: .7 },   // (colour only if the model has no texture)
   port_red:    { tint: 'portRed', k: 1, def: [.5, .13, .08], rough: .78, two: true },
-  glass:       { color: [.05, .06, .07], rough: .12, metal: .2 },
+  // old crown glass, small leaded panes, dark behind: a soft sheen of the sky, never a white glare like a lit window
+  glass:       { color: [.05, .06, .07], rough: .42, metal: 0, env: .3, spec: .45 },
 };
+/** The man-of-war's topsides: her texture is the colour, but under the sun's direct boost (directIntensity) its varnish
+ *  went copper-orange and glossy and the shaded side near black. A multiply that takes a little red out pulls the copper toward
+ *  the painting's honey and umber (less red, the same warmth), a rougher varnish kills the streaks, and a little more of
+ *  the sky's light on the shaded side keeps the ports and wales readable at a distance. The sky probe holds no sea, and
+ *  more of its light alone barely moved the shaded side (env 4 lifted it one level in 255), so a faint fill of her own
+ *  colour stands for the light the sea throws back up onto her side (fill: emissive, times her texture). Scene lights
+ *  untouched. */
+const MOW_SIDE = { tint: [.9, .96, .96], rough: .78, env: 1.3, spec: .6, fill: [.15, .14, .13] };
 // parts that live under a sail pivot in the game: the sloop's and brigantine's boom, gaff and yards; the man-of-war's
 // three sets of yards, each swung about its own mast (the pivots come from rig.ts buildShipRig)
 const pivotOf = (name, C) => C?.rig === 'ship'
@@ -121,11 +130,15 @@ function materialsFor(s) {
     m.directIntensity = 1.6; // the planking reads in the sun (strake highlights, paint, weather) without relighting the scene
     // the man-of-war's topsides are painted in the model's own texture (varnished wood, friezes, wreaths): no bands
     // laid over them, only an optional per-ship multiply tint
-    if (key === 'hull_side' && s.C.rig === 'ship') { m.albedoTexture = pbr?.albedoTexture || null; m.albedoColor = new C3(...(o.hullTint || [1, 1, 1])).toLinearSpace(); }
+    if (key === 'hull_side' && s.C.rig === 'ship') { m.albedoTexture = pbr?.albedoTexture || null; m.albedoColor = new C3(...(o.hullTint || MOW_SIDE.tint)).toLinearSpace(); }
     else if (key === 'hull_side' && o.paint) { m.albedoTexture = paintedHull(o.id, o.paint); m.albedoColor = new C3(1, 1, 1); }
     else if (pbr?.albedoTexture) m.albedoTexture = pbr.albedoTexture;
     // the man-of-war's painted textures (textures_mow.py) carry their final colour: no tint over them
-    if (s.C.rig === 'ship' && pbr?.albedoTexture && FINAL.has(key)) m.albedoColor = key === 'hull_side' && o.hullTint ? new C3(...o.hullTint).toLinearSpace() : new C3(1, 1, 1);
+    if (s.C.rig === 'ship' && pbr?.albedoTexture && FINAL.has(key)) m.albedoColor = key === 'hull_side' ? new C3(...(o.hullTint || MOW_SIDE.tint)).toLinearSpace() : new C3(1, 1, 1);
+    if (s.C.rig === 'ship' && key === 'hull_side') { m.roughness = MOW_SIDE.rough; m.environmentIntensity = MOW_SIDE.env; m.specularIntensity = MOW_SIDE.spec;
+      if (m.albedoTexture) { m.emissiveTexture = m.albedoTexture; m.emissiveColor = new C3(...MOW_SIDE.fill); } }
+    if (look.env !== undefined) m.environmentIntensity = look.env;
+    if (look.spec !== undefined) m.specularIntensity = look.spec;
     // a ship may swap a texture for her own dress: the Spaniard's friezes are red (o.tex: { frieze: url })
     // (swapped in once it has loaded; if it is missing she keeps the model's own)
     if (o.tex?.[key]) { const tx = new B.Texture(o.tex[key], scene, false, false, B.Texture.TRILINEAR_SAMPLINGMODE, () => {
@@ -133,7 +146,9 @@ function materialsFor(s) {
         m.albedoTexture = tx; m.albedoColor = new C3(1, 1, 1); }, () => { console.warn(`${o.id}: ${o.tex[key]} not found, keeping the model's ${key}`); tx.dispose(); }); }
     // worn gold leaf: a glTF metallic-roughness map (G roughness, B metal), so the rubbed bole and grime are not metal
     if (pbr?.metallicTexture && (key === 'gilt' || key === 'glass')) { m.metallicTexture = pbr.metallicTexture; m.metallic = 1; m.roughness = 1;
-      m.useRoughnessFromMetallicTextureAlpha = false; m.useRoughnessFromMetallicTextureGreen = true; m.useMetallnessFromMetallicTextureBlue = true; }
+      m.useRoughnessFromMetallicTextureAlpha = false; m.useRoughnessFromMetallicTextureGreen = true; m.useMetallnessFromMetallicTextureBlue = true;
+      // leaf worn thin over bole: never full metal, and less of the bright sky in it, or under the sun it goes chrome
+      if (key === 'gilt') { m.metallic = .72; m.environmentIntensity = .8; m.directIntensity = 1.3; } }
     if (pbr?.bumpTexture) { m.bumpTexture = pbr.bumpTexture; m.bumpTexture.level = .6; m.invertNormalMapX = true; }
     if (look.two) { m.backFaceCulling = false; m.twoSidedLighting = true; }
     return (cache[key] = m);

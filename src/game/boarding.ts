@@ -7,7 +7,7 @@ import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';
 import { AMMO, RHO, G, RELOAD, cdSphere, dragK, RANGE, rangeFor, elevFor } from '../sim/ballistics';
 import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
 import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals } from './world';
-import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
+import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera, sizeK } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
 import { dot, stream, fx, rnd, burst, smoke, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
 import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, DECK_DROP, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip, enemies } from './ship';
@@ -214,12 +214,18 @@ export function stepBoard(dt) {
     say(`The Spaniards throw down their arms! ${menOf(defenders)} prisoners taken.`); return; }
   if (!ours && reserveCount() < 4 && board.waves && !count(1, DECK)) { say('Our boarders are thrown back! Cut loose!', true); endBoard(); P.sail = 2; }
 }
-export function boardCam(dt) { const dir = new V3(P.x - E.x, 0, P.z - E.z); if (dir.length() < .1) return; dir.normalize();
-  camTarget.position.copyFromFloats(E.x + dir.x * 3, E.y + 2, E.z + dir.z * 3);
-  cam.alpha += wrap(Math.atan2(dir.z, dir.x) + .5 - cam.alpha) * Math.min(1, dt * 1.2);
-  const want = 40 * Math.max(1, Math.max(P.C.L, E.C.L) / 17.4 * .8);   // stand back further from a great ship
-  camTarget.position.y = E.y + Math.max(2, E.C.deckAt(0) - .5);
-  cam.radius += (want - cam.radius) * Math.min(1, dt * 1.2); cam.beta += (.95 - cam.beta) * Math.min(1, dt * 1.2); }
+export function boardCam(dt) { const dir = new V3(P.x - E.x, 0, P.z - E.z), gap = dir.length(); if (gap < .1) return; dir.normalize();
+  // Looking over our own ship into hers: the camera stands beyond ours, a little off the line between them. When ours
+  // is the great ship, her tall side would hide the enemy and the fight on her deck, so the camera crosses to the
+  // enemy's side, higher and further round toward her quarter, and looks across her deck at ours, the two hulls and the
+  // men crossing between them all in the picture.
+  const big = sizeK(P.C) > sizeK(E.C) * 1.3, from = big ? -1 : 1;
+  const k = big ? .3 : 0;   // the target: on her, or a third of the way across toward us
+  camTarget.position.copyFromFloats(E.x + dir.x * (3 + gap * k), E.y + 2, E.z + dir.z * (3 + gap * k));
+  cam.alpha += wrap(Math.atan2(from * dir.z, from * dir.x) + (big ? .75 : .5) - cam.alpha) * Math.min(1, dt * 1.2);
+  const want = big ? 30 + 34 * sizeK(P.C) * .5 + gap * .6 : 40 * Math.max(1, Math.max(P.C.L, E.C.L) / 17.4 * .8);   // stand back further from a great ship
+  camTarget.position.y = big ? (E.y + Math.max(2, E.C.deckAt(0) - .5) + P.y + P.C.deckAt(0)) / 2 : E.y + Math.max(2, E.C.deckAt(0) - .5);
+  cam.radius += (want - cam.radius) * Math.min(1, dt * 1.2); cam.beta += ((big ? .9 : .95) - cam.beta) * Math.min(1, dt * 1.2); }
 export function updateBoardHud() {
   const r = boardReady(), bb = $('boardb'), near = !E.gone && Math.hypot(E.x - P.x, E.z - P.z) < 120;
   // the boarding prompt appears only when it matters: ready, or close enough to be worth a hint

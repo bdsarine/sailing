@@ -7,7 +7,7 @@ import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';
 import { AMMO, RHO, G, RELOAD, cdSphere, dragK, RANGE, rangeFor, elevFor } from '../sim/ballistics';
 import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
 import { SLOOP, BRIGANTINE, MANOFWAR } from './hulls';
-import { buildShipRig, stepShipRig } from './rig';
+import { buildShipRig, stepShipRig, ropeLook } from './rig';
 import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals } from './world';
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
@@ -120,7 +120,7 @@ export function makeShip(o) {
     const wale = B.MeshBuilder.CreateRibbon(o.id + 'w', { pathArray: [a, b] }, scene); wale.material = waleMat; wale.parent = root; proc.push(wale);
     if (C.GUN_LIST) C.GUN_LIST.forEach(gd => { const bx = C.sideX(gd.z, gd.y) + .1, m = B.MeshBuilder.CreateCylinder(o.id + 'g', { height: 1.6, diameterTop: .24, diameterBottom: .36, tessellation: 10 }, scene);
       m.rotation.z = Math.PI / 2; m.position.set(side * bx, gd.y, gd.z); m.material = blackMat; m.parent = root; proc.push(m);
-      guns.push({ side, z: gd.z, y: gd.y, tier: gd.tier, lb: gd.lb, bx, base: bx, mesh: m, muzzle: new V3(side * (bx + .25), gd.y, gd.z) }); });  // muzzle .35 m outside the planking
+      guns.push({ side, z: gd.z, y: gd.y, tier: gd.tier, lb: gd.lb, bx, base: bx, mesh: m, muzzle: new V3(side * (bx + (gd.tier === 'lower' || gd.tier === 'upper' ? .70 : .40)), gd.y, gd.z) }); });  // run out: muzzle .8 m (.5 m for sakers) outside the planking, as modelled
     else C.GUN_Z.forEach((z, gi) => { const s = C.sAt(z), m = B.MeshBuilder.CreateCylinder(o.id + 'g', { height: 1.6, diameterTop: .22, diameterBottom: .32, tessellation: 10 }, scene);
       m.rotation.z = Math.PI / 2; const bx = C.halfW(s) + .35; m.position.set(side * bx, C.topY(s) - .2, z); m.material = blackMat; m.parent = root; proc.push(m);
       guns.push({ side, z, bx, mesh: m, muzzle: new V3(side * (bx + .85), C.topY(s) - .2, z) }); }); }
@@ -158,7 +158,7 @@ export function makeShip(o) {
       return L; })()
     : [[[0, 23.8, MAST_Z], [0, 3.7, 17.4]], [[0, 18, MAST_Z], [0, 3.2, 13]], [[0, 20, MAST_Z], [-2.9, 1.9, 1.2]], [[0, 20, MAST_Z], [2.9, 1.9, 1.2]],
       [[0, 20, MAST_Z], [-2.9, 1.9, 2.4]], [[0, 20, MAST_Z], [2.9, 1.9, 2.4]], [[0, 23, MAST_Z], [-2.6, 2.3, -3]], [[0, 23, MAST_Z], [2.6, 2.3, -3]]];
-  if (RIG.length) { const rig = B.MeshBuilder.CreateLineSystem(o.id + 'rig', { lines: RIG.map(l => l.map(p => new V3(...p))) }, scene); rig.color = new C3(.08, .07, .06); rig.parent = root; }
+  if (RIG.length) { const rig = ropeLook(B.MeshBuilder.CreateLineSystem(o.id + 'rig', { lines: RIG.map(l => l.map(p => new V3(...p))) }, scene), 'standing'); rig.parent = root; }
   const wakeEm = new V3(), bowEm = new V3();
   const wake = stream(o.id + 'wake', 2500, wakeEm);
   Object.assign(wake, { minSize: 1, maxSize: 2.4, minLifeTime: 2, maxLifeTime: 4.5, minEmitPower: .6, maxEmitPower: 1.6, gravity: V3.Zero() });
@@ -174,8 +174,9 @@ export function makeShip(o) {
     main: shipRig ? null : makeSail(o.id + 'ms', mainPivot, sm), jib: shipRig ? null : makeSail(o.id + 'jb', root, sm),
     flag: makeSail(o.id + 'fl', root, fm, 6, true), pending: [], inv: B.Matrix.Identity(), vel: V3.Zero() };
   if (shipRig) buildShipRig(s);   // rig.ts: masts and yards (placeholders until the model loads), sails, rigging
-  else if (brig) { s.squares = C.SQUARES.map((q, i) => makeSail(o.id + 'sq' + i, topPivot, sm)); s.stay = makeSail(o.id + 'st', root, sm); }
-  else s.top = makeSail(o.id + 'ts', topPivot, sm);
+  // cloth (materials.ts canvasMat): topsails wear the reef bands, the rest the plain cloth
+  else if (brig) { s.squares = C.SQUARES.map((q, i) => makeSail(o.id + 'sq' + i, topPivot, q.name === 'topsail' ? sm.reef : sm)); s.stay = makeSail(o.id + 'st', root, sm); }
+  else s.top = makeSail(o.id + 'ts', topPivot, sm.reef);
   resetShip(s); return s;
 }
 export function resetShip(s) { const o = s.o;
