@@ -7,21 +7,29 @@ import * as BABYLON from '@babylonjs/core';
 import { WavesGenerator } from './fft/wavesGenerator';
 import { WavesSettings } from './fft/wavesSettings';
 import { ComputeHelper } from './fft/computeHelper';
-import { PAL_UNIFORMS, DAY_PAL, applyPal } from './palette';
+import { PAL_UNIFORMS, DAY_PAL, applyPal, isV4 } from './palette';
 
 const B = BABYLON;
 
 /* ---------- shared WGSL: sky colour, noise, the sloop's half-beam, the hull foam ---------- */
 /** The palette's uniforms (palette.ts), declared in each shader that uses skyCol. */
-const PALU = PAL_UNIFORMS.map(k => `uniform ${k}: ${k === 'look' ? 'vec4f' : 'vec3f'};`).join(' ');
+const PALU = PAL_UNIFORMS.map(k => `uniform ${k}: ${isV4(k) ? 'vec4f' : 'vec3f'};`).join(' ');
 const COMMON = /* wgsl */`
 // the palette (palette.ts) comes in as uniforms: both shaders that include this declare them
+// storm.x cloud cover, y darkness, z the lightning's flash, w its bearing (> 9: all round); stormB.xy cloud drift, zw wind
+const FLASH = vec3f(.68, .78, 1.);
+// how much of a flash this direction gets: the whole sky some, toward the bolt most
+fn flashW(d: vec3f) -> f32 { let b = uniforms.storm.w; if (b > 9.) { return 1.; }
+  return .3 + 1.1 * pow(max(dot(normalize(d.xz + vec2f(1e-5)), vec2f(sin(b), cos(b))) * .5 + .5, 0.), 4.); }
 fn skyCol(d: vec3f, sunDir: vec3f) -> vec3f { let y = max(d.y, 0.);
   var c = mix(uniforms.hor, uniforms.zen, pow(y, .42));
   let s = max(dot(d, sunDir), 0.);
   c += uniforms.sunC * (pow(s, 6.) * .32 + pow(s, 48.) * .55 + pow(s, 14.) * .25 * uniforms.look.w) * uniforms.look.z;
   let az = max(dot(normalize(d.xz + vec2f(1e-5)), normalize(sunDir.xz + vec2f(1e-5))), 0.);
   c += uniforms.sunC * pow(az, 3.) * exp(-y * 9.) * .45 * uniforms.look.w;
+  if (uniforms.storm.x > 0.) { // the overcast's low masses darken the sky above the horizon band (what the sea reflects), and the flash
+    c = mix(c, uniforms.cloud * 1.15, uniforms.storm.x * .45 * smoothstep(.03, .3, y)) * (1. - .15 * uniforms.storm.y);
+    c += FLASH * uniforms.storm.z * flashW(d) * (.12 + .2 * smoothstep(0., .2, y)); }
   if (d.y < 0.) { c = mix(c, uniforms.low, clamp(-d.y * 6., 0., 1.)); }
   return c; }
 fn hash2(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453); }
@@ -52,6 +60,41 @@ fn hullFoam(sh: vec4f, k: vec4f, q: vec2f, t: f32, inside: ptr<function, f32>) -
   return f;
 }`;
 
+/* ---------- the storm's clouds (sky only) ---------- */
+// After Backhuysen's and van de Velde's gales: heavy rolling masses of slate with umber and olive in them, darker
+// underneath, lit at the edges where a rift opens toward the sun; ragged scud driving low and fast with the wind; rain
+// curtains hanging to the sea; the horizon lost in grey rain. d: the view direction, c: the sky behind, sd: d . sun.
+// The lightning lights the clouds from inside. Same as shaders.ts (GLSL).
+const STORM_CLOUDS = /* wgsl */`
+fn stormClouds(d: vec3f, c: vec3f, sd: f32) -> vec3f {
+  let S = uniforms.storm.x; let y = max(d.y, 0.); let dk = 1. - .15 * uniforms.storm.y; let hl = length(d.xz);
+  let n2 = d.xz / (hl + 1e-5); let w = uniforms.stormB.zw; let sxz = normalize(uniforms.sunDir.xz + vec2f(1e-5));
+  let p = d.xz / (y + .1); let uv = p * 1.2 - uniforms.stormB.xy;
+  let u = uv + (vec2f(fbm(uv * .45 + vec2f(1.7)), fbm(uv * .45 + vec2f(9.2))) - vec2f(.5)) * .9;
+  let m = fbm(u); let mu = fbm(u - n2 * .11 * smoothstep(0., .6, hl) + sxz * .06);
+  let rd = normalize(uniforms.sunDir + vec3f(0., .12, 0.)); let rr = dot(d, rd);
+  let rz = smoothstep(.88, .99, rr + (fbm(u * .6 + vec2f(5.3)) - .5) * .25) * S;
+  let th = mix(.8, .37, S) + dot(n2, w) * .14 * (1. - S) + rz * .3;
+  let cov = smoothstep(th, th + .16, m); let rf = rz * (1. - smoothstep(th - .15, th + .05, m));
+  let sh = clamp(.55 + (m - mu) * 5., 0., 1.); let core = smoothstep(th + .08, th + .4, m);
+  let bl = smoothstep(.35, .95, rr); let hi = smoothstep(.12, .7, y); let tn = vnoise(u * .7 + vec2f(9.));
+  let tint = mix(mix(vec3f(1.05, .98, .88), vec3f(.95, 1., 1.04), smoothstep(.3, .5, tn)), vec3f(.99, 1.01, .91), smoothstep(.62, .78, tn));
+  var cc = uniforms.cloud * tint * (mix(.55, 1.25, sh) * mix(1., .65, core) * mix(1., .62, bl * core) * mix(1., .62, hi) * mix(.88, 1.1, vnoise(u * 5. + vec2f(3.))));
+  let edge = smoothstep(th - .02, th + .05, m) * (1. - smoothstep(th + .05, th + .22, m));
+  let lit = (1. - core) * (.2 * sh * sd * sd + 1.2 * edge * bl * S + .35 * sh * (1. - bl) * (1. - hi));
+  cc = mix(cc, uniforms.cloudLit, clamp(lit, 0., 1.) * .85) * dk;
+  var o = mix(c * (1. + .12 * S) * mix(1.05, .82, hi) + uniforms.sunC * .6 * rf * dk, cc, cov);
+  let ps = p * 1.3 - uniforms.stormB.xy * 3.6; let sw = vec2f(dot(ps, w), dot(ps, vec2f(-w.y, w.x)));
+  let sc = smoothstep(.55, .75, fbm(vec2f(sw.x * .95, sw.y * 1.05) + (u - uv) * .8 + vec2f(17.))) * smoothstep(0., .04, y) * (1. - smoothstep(.12, .35, y)) * S;
+  o = mix(o, uniforms.cloud * vec3f(.8, .78, .74) * dk, sc * .7);
+  let pr = vec2f(n2.y, -n2.x); let a = n2 + pr * y * dot(pr, w) * 1.4;
+  let rc = smoothstep(.42, .72, vnoise(n2 * 2.6 + uniforms.stormB.xy * .25 + vec2f(3.)));
+  let st = vnoise(a * 70. + vec2f(0., y * 3.)) * .5 + vnoise(a * 190.) * .5;
+  let band = smoothstep(0., .012, y) * (1. - smoothstep(.06, .2, y));
+  o = mix(o, o * .6 + uniforms.cloud * .12 * dk, rc * band * (.4 + .6 * st) * .7 * S);
+  o = mix(o, c, exp(-y * 24.) * .85);
+  return o + FLASH * uniforms.storm.z * flashW(d) * (.08 + .5 * cov * (1. - .6 * core) + .25 * sc); }`;
+
 /* ---------- sky ---------- */
 const SKY_V = /* wgsl */`
 attribute position: vec3f;
@@ -67,13 +110,15 @@ uniform time: f32;
 ${PALU}
 varying vDir: vec3f;
 ${COMMON}
+${STORM_CLOUDS}
 @fragment fn main(input: FragmentInputs) -> FragmentOutputs {
   let d = normalize(input.vDir); var c = skyCol(d, uniforms.sunDir);
   let s = max(dot(d, uniforms.sunDir), 0.); c += uniforms.disc * smoothstep(.9993, .9997, s);
-  if (d.y > .01) { let uv = d.xz / (d.y + .12) * 1.4 + vec2f(uniforms.time * .006, uniforms.time * .002);
+  if (d.y > .01 && uniforms.storm.x < .999) { let uv = d.xz / (d.y + .12) * 1.4 + vec2f(uniforms.time * .006, uniforms.time * .002);
     let cl = smoothstep(.48, .78, fbm(uv)); let lit = pow(s, 3.);
     let cc = mix(uniforms.cloud, uniforms.cloudLit, lit) * mix(.82, 1.08, fbm(uv * 2. + 3.));
-    c = mix(c, cc, cl * smoothstep(.01, .22, d.y) * .85); }
+    c = mix(c, cc, cl * smoothstep(.01, .22, d.y) * .85 * (1. - uniforms.storm.x)); }
+  if (uniforms.storm.x > 0. && d.y > -.05) { c = stormClouds(d, c, s); }
   fragmentOutputs.color = vec4f(c, 1.);
 }`;
 
@@ -117,7 +162,7 @@ uniform L0: f32; uniform L1: f32; uniform L2: f32;
 uniform foamBias: f32;
 uniform ship0: vec4f; uniform ship1: vec4f; uniform ship2: vec4f; uniform ship3: vec4f;
 uniform shipK0: vec4f; uniform shipK1: vec4f; uniform shipK2: vec4f; uniform shipK3: vec4f;
-uniform focus: f32;
+uniform focus: f32; uniform rainK: vec4f;
 ${PALU}
 var der0: texture_2d<f32>; var der0Sampler: sampler;
 var der1: texture_2d<f32>; var der1Sampler: sampler;
@@ -129,6 +174,26 @@ varying vWorld: vec3f;
 varying vLod: vec4f;
 ${COMMON}
 ${HULL}
+
+fn rainHash(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453); }
+// rain on the sea (rain.ts sets rainK: x how hard it rains 0..1, y a clock): rings spreading from drops close to the
+// camera, as a slope to add to the normal (xy), and the white of the freshest splashes (z)
+fn rainRings(q: vec2f, dist: f32) -> vec3f {
+  var o = vec3f(0.); let amt = uniforms.rainK.x; if (amt < .01 || dist > 90.) { return o; }
+  for (var l = 0; l < 2; l++) { let sc = select(2.9, 1.7, l == 0); let p = q * sc + f32(l) * 31.7; let id = floor(p); let f = fract(p);
+    for (var j = -1; j <= 1; j++) { for (var i = -1; i <= 1; i++) {
+      let g = vec2f(f32(i), f32(j)); let c = id + g; let h = rainHash(c); let h2 = rainHash(c + 17.3);
+      if (h2 > amt * .85 + .1) { continue; }
+      let ph = uniforms.rainK.y * (.8 + .6 * h) + h * 7.; let cyc = floor(ph); let age = fract(ph);
+      let d = f - g - (.15 + .7 * vec2f(rainHash(c + cyc * .37), rainHash(c + cyc * .71 + 5.)));
+      let r = length(d); let x = (r - age * .6) * 26.;
+      let env = (1. - age) * (1. - age) * exp(-x * x * .09);
+      o = vec3f(o.xy + d / max(r, .001) * sin(x) * env * sc, o.z + (1. - smoothstep(0., .15, age)) * (1. - smoothstep(.02, .09, r)));
+    } } }
+  let fade = amt * (1. - smoothstep(15., 90., dist));
+  return vec3f(o.xy * .07 * fade, min(o.z, 1.) * fade);
+}
+
 @fragment fn main(input: FragmentInputs) -> FragmentOutputs {
   let p = input.vWorld; let q = p.xz; let t = uniforms.time; let lod = input.vLod;
   let uv0 = q / uniforms.L0; let uv1 = q / uniforms.L1; let uv2 = q / uniforms.L2;
@@ -139,8 +204,8 @@ ${HULL}
   var hf = hullFoam(uniforms.ship0, uniforms.shipK0, q, t, &inside) + hullFoam(uniforms.ship1, uniforms.shipK1, q, t, &inside) + hullFoam(uniforms.ship2, uniforms.shipK2, q, t, &inside) + hullFoam(uniforms.ship3, uniforms.shipK3, q, t, &inside);
   if (inside > .5) { discard; } // never draw the sea inside a hull
   let slope = vec2f(der.x / (1. + der.z), der.y / (1. + der.w));
-  let n = normalize(vec3f(-slope.x, 1., -slope.y));
-  let toCam = uniforms.camPos - p; let dist = length(toCam); let v = toCam / dist;
+  var n = normalize(vec3f(-slope.x, 1., -slope.y));
+  let toCam = uniforms.camPos - p; let dist = length(toCam); let v = toCam / dist; let rr = rainRings(q, dist); n = normalize(n + vec3f(rr.x, 0., rr.y));
   var foam = clamp((-jac + uniforms.foamBias) * 2.4, 0., 1.);
   foam = clamp(foam * (.55 + .9 * vnoise(q * 1.3 + vec2f(t * .2, 0.))) + hf * .9, 0., 1.);
   // water body: deep blue-green, lit from within where a crest stands up against the sun
@@ -148,18 +213,26 @@ ${HULL}
   let H = normalize(-n + L);
   let sss = pow(clamp(dot(v, -H), 0., 1.), 5.) * 30. * .15;
   let deep = vec3f(.011, .056, .099) * 2.1 * uniforms.look.y;
-  let body = mix(deep, clamp(deep + vec3f(.154, .886, .99) * sss * lod.w * .55 * uniforms.look.y, vec3f(0.), vec3f(1.)), lod.z);
+  var body = mix(deep, clamp(deep + vec3f(.154, .886, .99) * sss * lod.w * .55 * uniforms.look.y, vec3f(0.), vec3f(1.)), lod.z);
+  if (uniforms.storm.x > 0.) { let l = dot(body, vec3f(.3, .55, .15)); body = mix(body, vec3f(.8, 1.05, .92) * l * .8 + vec3f(.008, .014, .011), uniforms.storm.x * .9); } // a dark grey-green under the overcast
   // reflection of the sky, Fresnel weighted; the sun's glitter, sharper close to, blurrier far off
-  let ndv = max(dot(n, v), 0.); let fres = .02 + .98 * pow(1. - ndv, 5.);
+  let ndv = max(dot(n, v), 0.); let fres = (.02 + .98 * pow(1. - ndv, 5.)) * (1. - .3 * uniforms.storm.x);
   var rd = reflect(-v, n); rd.y = abs(rd.y);
   let sky = skyCol(rd, L);
   let rough = mix(1400., 160., clamp(dist / 900., 0., 1.));
   let sp = max(dot(rd, L), 0.);
   var col = mix(body, sky, fres) + uniforms.disc * .333 * (pow(sp, rough) * 7. + pow(sp, 60.) * (.12 + .5 * uniforms.look.w)) * (1. - foam);
   let fl = .6 + .4 * max(dot(n, L), 0.);
-  col = mix(col, uniforms.foamC * fl, foam * .9);
+  if (uniforms.storm.x > 0.) { // spindrift: foam blown off the crests lies in streaks along the wind
+    let w = uniforms.stormB.zw; let wq = vec2f(dot(q, w), dot(q, vec2f(-w.y, w.x)));
+    let sq = vec2f(wq.x - t * 1.2, wq.y);
+    let sk = smoothstep(.7, .92, vnoise(sq * vec2f(.03, .5)) * .6 + vnoise(sq * vec2f(.12, 1.7) + vec2f(5.)) * .4) * smoothstep(.45, .75, vnoise(q * .05 + vec2f(t * .02)));
+    foam = max(foam, sk * .35 * uniforms.storm.x * exp(-dist * .004)); }
+  col = mix(col, uniforms.foamC * fl, foam * (.9 + .1 * uniforms.storm.x));
   // haze toward the horizon, into the same sky
+  col = mix(col, vec3f(dot(col, vec3f(.3, .45, .25))) * 1.08 + .015, uniforms.rainK.x * .35); col = mix(col, uniforms.foamC * .8, rr.z * .45);
   var fd = normalize(p - uniforms.camPos); fd.y = max(fd.y, 0.);
+  col += FLASH * uniforms.storm.z * flashW(fd) * (.04 + .4 * foam);   // the flash on the water and its foam
   let fg = 1. - exp(-pow(max(dist - uniforms.focus, 0.) * .00085 * uniforms.look.x, 1.5));   // haze begins past what the camera is looking at
   fragmentOutputs.color = vec4f(mix(col, skyCol(fd, L), fg), 1.);
 }`;
@@ -203,7 +276,7 @@ export class OceanGPU {
     this.mesh = radialMesh(scene);
     const mat = new B.ShaderMaterial('seaGPU', scene, { vertexSource: SEA_V, fragmentSource: SEA_F }, {
       attributes: ['position'],
-      uniforms: ['world', 'viewProjection', 'camPos', 'sunDir', 'time', 'L0', 'L1', 'L2', 'lodScale', 'foamBias', 'ship0', 'ship1', 'ship2', 'ship3', 'shipK0', 'shipK1', 'shipK2', 'shipK3', 'focus', ...PAL_UNIFORMS],
+      uniforms: ['world', 'viewProjection', 'camPos', 'sunDir', 'time', 'L0', 'L1', 'L2', 'lodScale', 'foamBias', 'ship0', 'ship1', 'ship2', 'ship3', 'shipK0', 'shipK1', 'shipK2', 'shipK3', 'focus', "rainK", ...PAL_UNIFORMS],
       samplers: ['disp0', 'disp1', 'disp2', 'der0', 'der1', 'der2', 'turb0', 'turb1', 'turb2'],
       shaderLanguage: B.ShaderLanguage.WGSL });
     mat.backFaceCulling = false; this.mat = mat; this.mesh.material = mat;

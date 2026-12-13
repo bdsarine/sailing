@@ -19,6 +19,7 @@ import { ZONES, deckAt, K_FIGHT, WAVE, CROSS, WAVE_CD, SWIVEL_CD, HANDS_AT_SAILS
 import { say, pct, updateHud, helpOn, setHelp } from './hud';
 import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld } from './game';
 import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './input';
+import { W } from './weather';
 
 /* ================= shared hull geometry (bow points +z, waterline y=0) ================= */
 export const ST = 28, Z0 = -8, Z1 = 9.4, BEAM = 3.05;
@@ -271,13 +272,13 @@ export function sailShip(s, dt) {
   s.y += ((hB + hS + hP + hR) / 4 + .12 - settle - s.y) * k;
   s.pitch += (Math.atan2(hS - hB, zb + zs) * .8 + (s.sinking ? -s.sinking * .012 : 0) - s.pitch) * k;
   const heelT = lee * sf * w.f * rigF * C.heelK * Math.sin(Math.min(off, 120) * D2R) * 6.5 * D2R * (off < C.irons - 2 ? .2 : 1) + s.flood * .004 + (s.sinking ? s.sinking * .02 : 0);
-  s.heel += (heelT - s.heel) * dt * .8;
+  s.heel += (heelT * (1 + .3 * W.gust) - s.heel) * dt * .8;   // a gust lays her over (the wind's push goes as its speed squared)
   s.roll += (Math.atan2(hR - hP, sw * 2) * .6 - s.roll) * k;
   s.root.position.set(s.x, s.y, s.z);
   s.root.rotationQuaternion = B.Quaternion.RotationYawPitchRoll(s.hdg, s.pitch, -(s.roll + s.heel));
   s.root.computeWorldMatrix(true); s.root.getWorldMatrix().invertToRef(s.inv);
   // sails
-  const irons = off < C.irons, flut = irons ? .35 : off < C.irons + 6 ? .12 : 0, ragged = (100 - s.rig) / 100 * .25;
+  const irons = off < C.irons, flut = (irons ? .35 : off < C.irons + 6 ? .12 : 0) + .08 * W.gust * W.gale, ragged = (100 - s.rig) / 100 * .25;
   const boom = Math.max(4, Math.min(80, (off - 38) * .62)) * D2R;
   s.mainPivot.rotation.y += (-lee * boom - s.mainPivot.rotation.y) * Math.min(1, dt * 1.5);
   s.topPivot.rotation.y += (lee * Math.max(0, Math.min(38, (180 - off) * .42)) * D2R - s.topPivot.rotation.y) * Math.min(1, dt * 1.2);
@@ -336,6 +337,7 @@ export function sailShip(s, dt) {
   s.wake.direction1 = fwd.scale(-.3).add(side.scale(1.3)); s.wake.direction2 = fwd.scale(-.3).subtract(side.scale(1.3));
   s.bowEm.copyFrom(V3.TransformCoordinates(new V3(0, .3, C.Z1 - .8), wm));
   s.spray.emitRate = s.sinking ? 0 : Math.max(0, kn - 4) * 5; // a little steady spray; slamming into a crest throws the real sheets (wakes.ts)
+  s.spray.gravity.set(windTo.x * w.ms * .6 * W.gale, -9, windTo.z * w.ms * .6 * W.gale); // in a gale the spray is blown off downwind
   s.spray.direction1 = side.scale(1.2).add(new V3(0, 1.4, 0)).add(fwd.scale(.6)); s.spray.direction2 = side.scale(-1.2).add(new V3(0, 1.4, 0)).add(fwd.scale(.6));
   // flooding: holes let water in, the pumps fight it
   const inflow = s.holes * .32, pumps = (s.sinking ? 0 : 1) * .55 * Math.min(1, s.crew / (s.crew0 * .5));

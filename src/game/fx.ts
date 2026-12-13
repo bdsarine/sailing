@@ -160,7 +160,8 @@ export let actx = null, noise = null, soundOn = true;
 // recorded cannon (public/sounds): four takes each heard from aboard the firing ship ('near'), from close by ('mid')
 // and from far off ('far'); and a limiter so a whole broadside doesn't distort
 const CANNON = { near: [], mid: [], far: [] };
-let cannonBuf = null, master = null;
+let cannonBuf = null;
+export let master = null;
 export function audio() { if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)();
   noise = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   master = actx.createDynamicsCompressor(); master.threshold.value = -10; master.knee.value = 8; master.ratio.value = 6; master.attack.value = .003; master.release.value = .25; master.connect(actx.destination);

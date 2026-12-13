@@ -112,6 +112,7 @@ function thinkShip(S, dt) {
   if (follow) S.sail = near < 60 ? 1 : 2;
   else { const away = (T.vel.x * (T.x - S.x) + T.vel.z * (T.z - S.z)) / Math.max(1, dist) > 0; // is she running from us?
     S.sail = dist < (boarding ? 110 : 230) && !away ? 1 : 2; } // chase under full sail; fighting sail only once alongside
+  if (windIdx === 3) S.sail = Math.min(S.sail, 1);   // in a gale no prudent master carries his courses and topgallants
   if (boarding) { if (S.boardSaid !== P.crew && dist < 220) { S.boardSaid = P.crew; say(`${S.Name} is running down on us to board!`, true); }
     // grapnels: close aboard and near enough the same speed
     if (dist < 34 && S.vel.subtract(P.vel).length() < 3.8 && t > S.boardAt) { S.boardAt = t + 20; setTarget(S); startBoard(true); return; } }

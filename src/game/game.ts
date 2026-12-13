@@ -3,6 +3,7 @@
 import { RESERVE, enemies, allies, bench, P3, P4, E3, E4, E5, E6 } from './ship';
 import { clearDebris } from './debris';
 import { pickLight, lightSay } from './light';
+import { setStorm, stormWanted, weatherSay } from './weather';
 import * as BABYLON from '@babylonjs/core';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
@@ -63,9 +64,9 @@ export function checkEnd() { if (ended) return;
   ended = true; $('endT').textContent = title; $('endP').textContent = text; $('end').hidden = false;
   $('again').textContent = campaignFight ? 'Back to the chart' : 'Sail again'; $('tochart').hidden = campaignFight; }
 export function announce() { const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom)) < Math.PI / 2;
-  if (fleet) say(`${windSub()}. A Spanish squadron of six sail is sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}, the Santiago leading. The Swallow, the Kestrel and the Fortune keep company.${lightSay()}`);
-  else if (greatFight()) say(`${windSub()}. Two Spanish guarda costas are sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}, and the Santiago, a great ship of war, astern of them. The Swallow keeps company.${lightSay()}`);
-  else say(`${windSub()}. Two Spanish guarda costas are sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}. The Swallow keeps company.${lightSay()}`); }
+  if (fleet) say(`${windSub()}. A Spanish squadron of six sail is sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}, the Santiago leading. The Swallow, the Kestrel and the Fortune keep company.${weatherSay()}${lightSay()}`);
+  else if (greatFight()) say(`${windSub()}. Two Spanish guarda costas are sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}, and the Santiago, a great ship of war, astern of them. The Swallow keeps company.${weatherSay()}${lightSay()}`);
+  else say(`${windSub()}. Two Spanish guarda costas are sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}. The Swallow keeps company.${weatherSay()}${lightSay()}`); }
 /** Who sits out this fight. A fleet action brings in every ship. When you sail the man-of-war in an ordinary fight the
  *  Spaniards bring their own great ship, the Santiago, to stand with the two guarda costas (otherwise 58 guns against
  *  two sloops is no fight). Campaign fights keep their own numbers. */
@@ -93,7 +94,7 @@ export function campaignBattle() {
   if (camp.consort.alive) Object.assign(P2, { crew: camp.consort.crew, crew0: camp.consort.crew, hull: camp.consort.hull, rig: camp.consort.rig });
   else { P2.gone = true; P2.root.setEnabled(false); P2.wake.stop(); P2.spray.stop(); }
   const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom)) < Math.PI / 2;
-  say(`${windSub()}. The Spaniards bear down from the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}.${camp.consort.alive ? ' The Swallow keeps company.' : ''}${lightSay()}`);
+  say(`${windSub()}. The Spaniards bear down from the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}.${camp.consort.alive ? ' The Swallow keeps company.' : ''}${weatherSay()}${lightSay()}`);
 }
 // the end of a campaign fight: carry crew, damage, the Swallow's fate and any prizes back to the chart
 function backToChart() {
@@ -111,7 +112,7 @@ function backToChart() {
 $('again').addEventListener('click', () => campaignFight ? backToChart() : restart());
 $('tochart').addEventListener('click', () => { $('end').hidden = true; campaignFight = false; setMode('chart'); });
 export function randomizeWorld() {
-  randomizeWind(); pickLight();
+  setStorm(stormWanted(), true); randomizeWind(); pickLight();   // the weather chosen (?storm or the drawer) is there from the start
   const ph = sailable(Math.random() * Math.PI * 2, 80); P.o.x = 0; P.o.z = 0; P.o.hdg = ph / D2R;
   // the consort sails in company, a cable or so on your quarter
   const q = ph + Math.PI + (Math.random() < .5 ? -1 : 1) * .7; P2.o.x = Math.sin(q) * 170; P2.o.z = Math.cos(q) * 170; P2.o.hdg = P.o.hdg;

@@ -4,6 +4,11 @@ import { RESERVE, bench, P3, P4, E3, E4, E5, E6 } from './game/ship';
 import { fleet, benchReserves } from './game/game';
 import { shadowLOD } from './game/lighting';
 import { stepDebris } from './game/debris';
+import { stepWeather, W, setStorm } from './game/weather';
+import { stepWindFx } from './game/windfx';
+import { stepRain } from './game/rain';
+import { stepLightning } from './game/lightning';
+import { stormLight } from './game/light';
 import { drops } from './game/fx';
 import './errors';
 import { AMMO, RELOAD } from './sim/ballistics';
@@ -48,7 +53,7 @@ function frame() {
 }
 // one step of the simulation (also driven directly by the dev-only sim() hook for fast tests)
 function tick(dt) {
-  advanceWorld(dt);
+  stepWeather(dt); advanceWorld(dt);
   P.steer = (keys.left ? -1 : 0) + (keys.right ? 1 : 0);
   thinkAI(dt); watchRoll(dt);
   for (const s of SHIPS) { sailShip(s, dt);
@@ -56,7 +61,8 @@ function tick(dt) {
     for (let i = 0; i < 2; i++) if (s.load[i] < 1 && !s.sinking) s.load[i] = Math.min(1, s.load[i] + dt / (s.C.reload || RELOAD) * crewF); }
   separateShips(); updateWakes(dt);
   stepShots(dt); stepDebris(dt, drops); stepBoard(dt); shadowLOD(dt, scene.activeCamera); aiMorale(); checkEnd(); updateAim();
-  updateCamera(dt); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
+  updateCamera(dt); stepWindFx(dt, SHIPS); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
+  stepRain(dt); stepLightning(dt); stormLight(dt);
   updateWorldVisuals(seaAt.x, seaAt.z);
 }
 function fit() { applyQuality(); engine.resize(); const tall = engine.getRenderWidth() < engine.getRenderHeight();
@@ -73,6 +79,7 @@ useSloopModel(SHIPS).finally(() => { setupLighting(SHIPS); scene.executeWhenRead
   if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else if (location.hash === '#land') land(); else setMode('chart'); }); });
 // dev-only handle for poking at the scene from the console or test scripts
 if (import.meta.env.DEV) Object.assign(window, { __game: { B, scene, engine, cam, gunCam, camTarget, P, P2, E1, E2, P3, P4, E3, E4, E5, E6, SHIPS, fire, startBoard, sendWave, ZONES, get board() { return board; }, boardTest, restart, get view() { return view; }, setView, setTarget, hitShip, shots, get E() { return E; },
+W, setStorm, get weather() { return import('./game/weather'); }, get windfx() { return import('./game/windfx'); }, get lightning() { return import('./game/lightning'); }, get rain() { return import('./game/rain'); },
   get fx() { return import('./game/fx'); },
   get world() { return import('./game/world'); },
   get land() { return Promise.all([import('./land/sim'), import('./land/view').then(m => m.V), import('./land/ui')]); },

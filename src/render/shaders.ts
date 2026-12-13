@@ -3,29 +3,72 @@
 export function registerShaders(B: any): void {
 const SKY_FN = `
 uniform vec3 sunDir; uniform vec3 zen; uniform vec3 hor; uniform vec3 sunC; uniform vec3 disc; uniform vec3 cloud; uniform vec3 cloudLit; uniform vec3 low; uniform vec3 foamC; uniform vec4 look;
+uniform vec4 storm; uniform vec4 stormB;
 // palette.ts: look.x haze, look.y water depth, look.z glow about the sun, look.w the band of light along the horizon under it
+// storm.x cloud cover, y darkness, z the lightning's flash, w its bearing (> 9: all round); stormB.xy cloud drift, zw wind
+const vec3 FLASH=vec3(.68,.78,1.);
+// how much of a flash this direction gets: the whole sky some, toward the bolt most
+float flashW(vec3 d){ if(storm.w>9.) return 1.;
+  return .3+1.1*pow(max(dot(normalize(d.xz+1e-5),vec2(sin(storm.w),cos(storm.w)))*.5+.5,0.),4.); }
 vec3 skyCol(vec3 d){ float y=max(d.y,0.);
   vec3 c=mix(hor,zen,pow(y,.42));
   float s=max(dot(d,sunDir),0.);
   c+=sunC*(pow(s,6.)*.32+pow(s,48.)*.55+pow(s,14.)*.25*look.w)*look.z;
   float az=max(dot(normalize(d.xz+1e-5),normalize(sunDir.xz+1e-5)),0.);
   c+=sunC*pow(az,3.)*exp(-y*9.)*.45*look.w;
+  if(storm.x>0.){ // the overcast's low masses darken the sky above the horizon band (what the sea reflects), and the flash
+    c=mix(c,cloud*1.15,storm.x*.45*smoothstep(.03,.3,y))*(1.-.15*storm.y);
+    c+=FLASH*storm.z*flashW(d)*(.12+.2*smoothstep(0.,.2,y)); }
   if(d.y<0.) c=mix(c,low,clamp(-d.y*6.,0.,1.));
   return c; }
 float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
 float fbm(vec2 p){ float v=0., a=.5; for(int i=0;i<5;i++){ v+=a*noise(p); p*=2.03; a*=.5; } return v; }`;
+// The storm's clouds over the sky colour c, after Backhuysen's and van de Velde's gales: heavy rolling masses of slate
+// with umber and olive in them, darker underneath, lit at the edges where a rift opens toward the sun; ragged scud
+// driving low and fast with the wind; rain curtains hanging to the sea; the horizon lost in grey rain. d: the view
+// direction, sd: its dot with the sun. The lightning lights the clouds from inside.
+const STORM_CLOUDS = `
+vec3 stormClouds(vec3 d, vec3 c, float sd){
+  float S=storm.x, y=max(d.y,0.), dk=1.-.15*storm.y, hl=length(d.xz);
+  vec2 n2=d.xz/(hl+1e-5), w=stormB.zw, sxz=normalize(sunDir.xz+1e-5);
+  vec2 p=d.xz/(y+.1), uv=p*1.2-stormB.xy;
+  vec2 u=uv+(vec2(fbm(uv*.45+1.7),fbm(uv*.45+9.2))-.5)*.9;
+  float m=fbm(u), mu=fbm(u-n2*.11*smoothstep(0.,.6,hl)+sxz*.06);
+  vec3 rd=normalize(sunDir+vec3(0.,.12,0.)); float rr=dot(d,rd);
+  float rz=smoothstep(.88,.99,rr+(fbm(u*.6+5.3)-.5)*.25)*S;
+  float th=mix(.8,.37,S)+dot(n2,w)*.14*(1.-S)+rz*.3;
+  float cov=smoothstep(th,th+.16,m), rf=rz*(1.-smoothstep(th-.15,th+.05,m));
+  float sh=clamp(.55+(m-mu)*5.,0.,1.), core=smoothstep(th+.08,th+.4,m);
+  float bl=smoothstep(.35,.95,rr), hi=smoothstep(.12,.7,y), tn=noise(u*.7+9.);
+  vec3 tint=mix(mix(vec3(1.05,.98,.88),vec3(.95,1.,1.04),smoothstep(.3,.5,tn)),vec3(.99,1.01,.91),smoothstep(.62,.78,tn));
+  vec3 cc=cloud*tint*(mix(.55,1.25,sh)*mix(1.,.65,core)*mix(1.,.62,bl*core)*mix(1.,.62,hi)*mix(.88,1.1,noise(u*5.+3.)));
+  float edge=smoothstep(th-.02,th+.05,m)*(1.-smoothstep(th+.05,th+.22,m));
+  float lit=(1.-core)*(.2*sh*sd*sd+1.2*edge*bl*S+.35*sh*(1.-bl)*(1.-hi));
+  cc=mix(cc,cloudLit,clamp(lit,0.,1.)*.85)*dk;
+  vec3 o=mix(c*(1.+.12*S)*mix(1.05,.82,hi)+sunC*.6*rf*dk,cc,cov);
+  vec2 ps=p*1.3-stormB.xy*3.6, sw=vec2(dot(ps,w),dot(ps,vec2(-w.y,w.x)));
+  float sc=smoothstep(.55,.75,fbm(vec2(sw.x*.95,sw.y*1.05)+(u-uv)*.8+17.))*smoothstep(0.,.04,y)*(1.-smoothstep(.12,.35,y))*S;
+  o=mix(o,cloud*vec3(.8,.78,.74)*dk,sc*.7);
+  vec2 pr=vec2(n2.y,-n2.x), a=n2+pr*y*dot(pr,w)*1.4;
+  float rc=smoothstep(.42,.72,noise(n2*2.6+stormB.xy*.25+3.));
+  float st=noise(a*70.+vec2(0.,y*3.))*.5+noise(a*190.)*.5;
+  float band=smoothstep(0.,.012,y)*(1.-smoothstep(.06,.2,y));
+  o=mix(o,o*.6+cloud*.12*dk,rc*band*(.4+.6*st)*.7*S);
+  o=mix(o,c,exp(-y*24.)*.85);
+  return o+FLASH*storm.z*flashW(d)*(.08+.5*cov*(1.-.6*core)+.25*sc); }`;
 B.Effect.ShadersStore.skyVertexShader = `precision highp float;
 attribute vec3 position; uniform mat4 worldViewProjection; varying vec3 vDir;
 void main(){ vDir=position; gl_Position=worldViewProjection*vec4(position,1.); }`;
-B.Effect.ShadersStore.skyFragmentShader = `precision highp float; varying vec3 vDir; uniform float time;` + SKY_FN + `
+B.Effect.ShadersStore.skyFragmentShader = `precision highp float; varying vec3 vDir; uniform float time;` + SKY_FN + STORM_CLOUDS + `
 void main(){ vec3 d=normalize(vDir); vec3 c=skyCol(d);
   float s=max(dot(d,sunDir),0.); c+=disc*smoothstep(.9993,.9997,s);
-  if(d.y>.01){ vec2 uv=d.xz/(d.y+.12)*1.4+vec2(time*.006,time*.002);
+  if(d.y>.01&&storm.x<.999){ vec2 uv=d.xz/(d.y+.12)*1.4+vec2(time*.006,time*.002);
     float cl=smoothstep(.48,.78,fbm(uv)); float lit=pow(s,3.);
     vec3 cc=mix(cloud,cloudLit,lit)*mix(.82,1.08,fbm(uv*2.+3.));
-    c=mix(c,cc,cl*smoothstep(.01,.22,d.y)*.85); }
+    c=mix(c,cc,cl*smoothstep(.01,.22,d.y)*.85*(1.-storm.x)); }
+  if(storm.x>0.&&d.y>-.05) c=stormClouds(d,c,s);
   gl_FragColor=vec4(c,1.); }`;
 B.Effect.ShadersStore.seaVertexShader = `precision highp float;
 attribute vec3 position; uniform mat4 world; uniform mat4 viewProjection; uniform float time; uniform vec4 waves[5];
@@ -41,6 +84,24 @@ void main(){ vec3 p=(world*vec4(position,1.)).xyz; vec3 g=p, T=vec3(1,0,0), Bn=v
 B.Effect.ShadersStore.seaFragmentShader = `precision highp float;
 varying vec3 vPos; varying vec3 vNrm; varying float vCrest; uniform vec3 camPos; uniform float time; uniform float rough; uniform float focus;
 uniform vec4 ships[4]; uniform vec4 shipK[4];
+uniform vec4 rainK;
+float rainHash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+// rain on the sea (rain.ts sets rainK: x how hard it rains 0..1, y a clock): rings spreading from drops close to the
+// camera, as a slope to add to the normal (xy), and the white of the freshest splashes (z)
+vec3 rainRings(vec2 q, float dist){
+  vec3 o=vec3(0.); float amt=rainK.x; if(amt<.01||dist>90.) return o;
+  for(int l=0;l<2;l++){ float sc=l==0?1.7:2.9; vec2 p=q*sc+float(l)*31.7, id=floor(p), f=fract(p);
+    for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){ vec2 g=vec2(float(i),float(j)), c=id+g; float h=rainHash(c), h2=rainHash(c+17.3);
+      if(h2>amt*.85+.1) continue;
+      float ph=rainK.y*(.8+.6*h)+h*7., cyc=floor(ph), age=fract(ph);
+      vec2 d=f-g-(.15+.7*vec2(rainHash(c+cyc*.37),rainHash(c+cyc*.71+5.))); float r=length(d), x=(r-age*.6)*26.;
+      float env=(1.-age)*(1.-age)*exp(-x*x*.09);
+      o.xy+=d/max(r,.001)*sin(x)*env*sc;
+      o.z+=(1.-smoothstep(0.,.15,age))*(1.-smoothstep(.02,.09,r)); } }
+  float fade=amt*(1.-smoothstep(15.,90.,dist));
+  return vec3(o.xy*.07*fade,min(o.z,1.)*fade);
+}
+
 ` + SKY_FN + `
 // ships[i]: x, z, heading, speed in m/s (far away when unused). shipK[i]: her length and beam as multiples of the sloop's, and her middle
 // (hulls.ts seaK): every hull is drawn as the sloop's outline, stretched.
@@ -73,21 +134,28 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
   r+=vec2(-.7,.7)*cos(dot(q,vec2(-.7,.7))*3.3-t*3.9)*.7;
   r+=vec2(.95,-.3)*cos(dot(q,vec2(.95,-.3))*5.2-t*4.7)*.5;
   r+=vec2(noise(q*.9+t*.3)-.5,noise(q*.9-t*.25+7.)-.5)*1.6;
-  vec3 n=normalize(vNrm+vec3(r.x,0.,r.y)*.07*rough*exp(-dist*.006));
+  vec3 n=normalize(vNrm+vec3(r.x,0.,r.y)*.07*rough*exp(-dist*.006));vec3 rr=rainRings(q,dist); n=normalize(n+vec3(rr.x,0.,rr.y));
   float ndv=max(dot(n,v),0.); float fres=.02+.98*pow(1.-ndv,5.);
   vec3 rd=reflect(-v,n); rd.y=abs(rd.y);
   vec3 sky=skyCol(rd);
   vec3 deep=vec3(.015,.11,.17)*look.y, shal=vec3(.05,.32,.36)*look.y;
   float sss=pow(max(dot(-v,sunDir)*.5+.5,0.),4.)*clamp(vCrest*1.4+.25,0.,1.);
   vec3 body=mix(deep,shal,clamp(vCrest*.9+.25,0.,1.)*.55+sss*.6);
+  if(storm.x>0.){ float l=dot(body,vec3(.3,.55,.15)); body=mix(body,vec3(.8,1.05,.92)*l*.8+vec3(.008,.014,.011),storm.x*.9); fres*=1.-.3*storm.x; } // a dark grey-green under the overcast
   float sp=max(dot(rd,sunDir),0.);
   vec3 col=mix(body,sky,fres)+disc*.333*(pow(sp,900.)*9.+pow(sp,90.)*(.35+.6*look.w));
   float fm=smoothstep(.1,.28,vCrest*rough+(fbm(q*.18+t*.04)-.5)*.35);
-  fm*=fbm(q*1.3-t*.15)*1.4; col=mix(col,foamC*1.03,clamp(fm,0.,1.)*.55);
+  fm*=fbm(q*1.3-t*.15)*1.4; col=mix(col,foamC*1.03,clamp(fm,0.,1.)*(.55+.3*storm.x));
+  if(storm.x>0.){ // spindrift: foam blown off the crests lies in streaks along the wind
+    vec2 w=stormB.zw, wq=vec2(dot(q,w),dot(q,vec2(-w.y,w.x)));
+    vec2 sq=vec2(wq.x-t*1.2,wq.y);
+    float sk=smoothstep(.7,.92,noise(sq*vec2(.03,.5))*.6+noise(sq*vec2(.12,1.7)+5.)*.4)*smoothstep(.45,.75,noise(q*.05+t*.02));
+    col=mix(col,foamC*.92,sk*.3*storm.x*exp(-dist*.004)); }
   float inside=0., hf=0.; for(int i=0;i<4;i++) hf+=hullFoam(ships[i],shipK[i],q,t,inside);
   if(inside>.5) discard; // never draw the sea inside a hull
   col=mix(col,foamC*(.75+.35*max(dot(n,sunDir),0.)),clamp(hf,0.,1.)*.85);
-  vec3 fd=normalize(vPos-camPos); fd.y=max(fd.y,0.);
+  col=mix(col,vec3(dot(col,vec3(.3,.45,.25)))*1.08+.015,rainK.x*.35); col=mix(col,foamC*.8,rr.z*.45);vec3 fd=normalize(vPos-camPos); fd.y=max(fd.y,0.);
+  col+=FLASH*storm.z*flashW(fd)*(.04+.4*clamp(fm+hf,0.,1.));   // the flash on the water and its foam
   float fg=1.-exp(-pow(max(dist-focus,0.)*.0011*look.x,1.6));   // haze begins past what the camera is looking at
   gl_FragColor=vec4(mix(col,skyCol(fd),fg),1.); }`;
 }

@@ -3,6 +3,7 @@
 import { enemies, SHIP_KEY } from './ship';
 import { fleet, setFleet } from './game';
 import { toggleLight, lightName } from './light';
+import { W, setStorm, weatherName, stormWanted } from './weather';
 import * as BABYLON from '@babylonjs/core';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
@@ -93,6 +94,11 @@ $('fleetb').textContent = 'Battle: ' + (fleet ? '4 v 6' : '2 v 2');
     const q = new URLSearchParams(location.search); for (const k of ['sloop', 'brig', 'brigantine', 'mow']) q.delete(k); q.set('ship', next);
     location.search = q.toString().replace(/=(?=&|$)/g, ''); }); }
 $('lightb').addEventListener('click', () => { toggleLight(); $('lightb').textContent = 'Light: ' + lightName(); });
+// the weather: a storm front comes over (or blows through) in half a minute or so, mid-battle
+{ const show = () => { $('weatherb').textContent = 'Weather: ' + weatherName; };
+  $('weatherb').addEventListener('click', () => { const on = !stormWanted(); setStorm(on, false); show();
+    if (mode === 'battle') say(on ? 'The sky is going black to windward. A storm is coming down on us.' : 'The storm is blowing itself out; the sky is clearing to windward.'); });
+  show(); }
 // test slider: wave height on the WebGPU ocean (x the wind's usual sea; shown with the significant wave height)
 if (ocean) {
   const el = $('waves'), out = $('wavesv'); let timer = 0; $('wavesl').hidden = false;
