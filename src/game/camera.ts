@@ -24,7 +24,8 @@ hemi.intensity = .55; hemi.diffuse = new C3(.75, .85, 1); hemi.groundColor = new
 export const sun = new B.DirectionalLight('sun', sunDir.scale(-1), scene); sun.intensity = 2.1; sun.diffuse = new C3(1, .86, .66);
 export const camTarget = new B.TransformNode('camT', scene);
 export const cam = new B.ArcRotateCamera('cam', 0, 1.4, 260, camTarget.position, scene);
-cam.lowerRadiusLimit = 18; cam.upperRadiusLimit = 2600;   // far enough back to keep a scattered battle in frame cam.lowerBetaLimit = .3; cam.upperBetaLimit = 1.52;
+cam.lowerRadiusLimit = 18; cam.upperRadiusLimit = 2600;   // far enough back to keep a scattered battle in frame
+cam.lowerBetaLimit = .3; cam.upperBetaLimit = 1.52;        // never tilt below the horizon
 cam.wheelDeltaPercentage = .01; cam.minZ = .5; cam.maxZ = 7000; cam.fov = .9;
 cam.attachControl(canvas, true); cam.lockedTarget = camTarget;
 // gunner's eye: a camera standing on our own deck
@@ -121,4 +122,14 @@ export function updateCamera(dt) {
       cam.radius += (55 * k - cam.radius) * Math.min(1, dt * .8); } }
   if (shake > .01) { const j = new V3(rnd(1), rnd(1), rnd(1)).scale(shake * (view === 1 ? .12 : .9));
     if (view === 1) gunCam.position.addInPlace(j); else camTarget.position.addInPlace(j); shake *= Math.exp(-dt * 5); }
+  keepAboveSea();
+}
+/** The orbit camera never goes under the water: if its height over the target would put it below the wave under it
+ *  (plus a margin), tilt it back up. Runs after every view has placed it, so dragging, zooming and the battle framing
+ *  all stop at the surface. */
+function keepAboveSea() {
+  if (scene.activeCamera !== cam) return;
+  const tp = cam.target, r = cam.radius, x = tp.x + r * Math.cos(cam.alpha) * Math.sin(cam.beta), z = tp.z + r * Math.sin(cam.alpha) * Math.sin(cam.beta);
+  const floor = waveHeight(x, z, t) + 2.5;
+  if (tp.y + r * Math.cos(cam.beta) < floor) cam.beta = Math.acos(Math.max(-1, Math.min(1, (floor - tp.y) / r)));
 }
