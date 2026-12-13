@@ -1,5 +1,8 @@
 // @ts-nocheck
 // Entry point: per-frame loop, adaptive quality and start-up.
+import { RESERVE, bench } from './game/ship';
+import { fleet } from './game/game';
+import { shadowLOD } from './game/lighting';
 import { stepDebris } from './game/debris';
 import { drops } from './game/fx';
 import './errors';
@@ -52,7 +55,7 @@ function tick(dt) {
     const crewF = Math.max(.25, Math.min(1, s.crew / (s.crew0 * .5)));
     for (let i = 0; i < 2; i++) if (s.load[i] < 1 && !s.sinking) s.load[i] = Math.min(1, s.load[i] + dt / RELOAD * crewF); }
   separateShips(); updateWakes(dt);
-  stepShots(dt); stepDebris(dt, drops); stepBoard(dt); aiMorale(); checkEnd(); updateAim();
+  stepShots(dt); stepDebris(dt, drops); stepBoard(dt); shadowLOD(dt, scene.activeCamera); aiMorale(); checkEnd(); updateAim();
   updateCamera(dt); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
   updateWorldVisuals(seaAt.x, seaAt.z);
 }
@@ -61,7 +64,7 @@ function fit() { applyQuality(); engine.resize(); const tall = engine.getRenderW
   cam.fov = tall ? 1.25 : .9; gunCam.fov = tall ? 1.45 : 1.05; }
 addEventListener('resize', fit); fit();
 windTo.set(-Math.sin(wf), 0, -Math.cos(wf));
-randomizeWorld(); SHIPS.forEach(resetShip);
+randomizeWorld(); SHIPS.forEach(resetShip); RESERVE.forEach(s => bench(s, !fleet));
 for (const s of SHIPS) sailShip(s, 0);
 engine.runRenderLoop(() => { if (mode !== 'battle') return; try { scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
 useSloopModel(SHIPS).finally(() => { setupLighting(SHIPS); scene.executeWhenReady(() => { load.classList.add('gone'); setTimeout(() => load.remove(), 900);

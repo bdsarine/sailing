@@ -78,13 +78,18 @@ export function makeSail(name, parent, m, N = 24, flag = false) {
   mesh.material = m; mesh.parent = parent;
   // the cloth has weight: its belly follows the wind like a damped spring, lagging, then filling with a little
   // overshoot (the 'pop' of a sail filling), and breathing with the gusts
-  let A = 0, AV = 0, last = 0;
+  let A = 0, AV = 0, last = 0, frame = Math.floor(Math.random() * 6), lastBuilt = 0;
   return { mesh, set(p00, p10, p01, p11, bill, amt, flut, t) {
     const dt = last ? Math.min(.05, Math.max(0, t - last)) : 0; last = t;
+    // detail by distance: near sails get the full cloth; beyond 300 m no membrane and a new shape every third frame,
+    // beyond 700 m every sixth (it is a few pixels across by then)
+    const cam = scene.activeCamera, wp = parent?.getAbsolutePosition?.(), dist = cam && wp ? V3.Distance(cam.globalPosition, wp) : 0;
+    const every = flag ? (dist > 400 ? 4 : 1) : dist > 700 ? 6 : dist > 300 ? 3 : 1;
     const gust = 1 + .09 * Math.sin(t * .63 + seed) + .05 * Math.sin(t * 1.7 + seed * 2.3) + .03 * Math.sin(t * 3.1 + seed);
     const target = amt * (flag ? 1 : gust);
     if (!dt) A = target; else { AV += ((target - A) * 26 - AV * 4.2) * dt; A += AV * dt; }
-    if (!flag && dt) membrane(dt, t, A, flut);
+    if (!flag && dt && dist < 300) membrane(dt, t, A, flut);
+    if (++frame % every && lastBuilt && t - lastBuilt < .5) return; lastBuilt = t;
     B.MeshBuilder.CreateRibbon(name, { pathArray: grid(p00, p10, p01, p11, bill, flag ? amt : A, flut, t), instance: mesh }); } };
 }
 export function spar(name, a, b, d0, d1, parent) { const len = V3.Distance(a, b);
@@ -185,9 +190,32 @@ export const E1 = makeShip({ id: 'e', x: 600, z: 560, hdg: 228, crew: 64, fast: 
   paint: { bands: [[.3, 1.0, '#2c2622'], [1.0, 1.6, '#9a3a2a'], [1.6, 3, '#3c4a6a']], lines: [[1.0, '#c9a24c'], [1.6, '#c9a24c'], [2.1, '#c9a24c']] }, flag: burgundyTex });
 export const E2 = makeShip({ id: 'e2', x: 760, z: 640, hdg: 228, crew: 58, fast: 1.03, side: [.35, .25, .16], wale: [.7, .56, .32], inner: [.3, .22, .14], canvas: '#e7e0ce',
   paint: { bands: [[.3, 1.05, '#4a3626'], [1.05, 1.55, '#b89a5c'], [1.55, 3, '#5c3e2c']], lines: [[1.05, '#2a2018'], [1.55, '#2a2018']] }, flag: burgundyTex });
-export const SHIPS = [P, P2, E1, E2];
+// the rest of a fleet action: two more consorts for you, four more Spaniards (a brigantine flagship among them).
+// They sit out ordinary fights (benched); a fleet action brings them all in, ten sail in all.
+export const P3 = makeShip({ id: 'p3', x: -300, z: -120, hdg: 200, crew: 60, side: [.3, .26, .2], wale: [.5, .42, .3], canvas: '#e8e1cf',
+  paint: { bands: [[.3, 1.0, '#4a4036'], [1.0, 1.45, '#a89060'], [1.45, 3, '#6a5a48']], lines: [[1.0, '#2a2018'], [1.45, '#2a2018']] }, flag: jollyTex });
+export const P4 = makeShip({ id: 'p4', x: -450, z: -180, hdg: 200, crew: 58, side: [.25, .22, .18], wale: [.6, .3, .2], canvas: '#e3dbc8',
+  paint: { bands: [[.3, .95, '#2e2a26'], [.95, 1.5, '#7a2e22'], [1.5, 3, '#5a4c40']], lines: [[.95, '#b89c5c']] }, flag: jollyTex });
+export const E3 = makeShip({ id: 'e3', x: 920, z: 720, hdg: 228, crew: 110, cls: BRIGANTINE, fast: 1.0, side: [.38, .2, .13], wale: [.12, .1, .09], canvas: '#f0ebde',
+  paint: { bands: [[.3, 1.1, '#2a2420'], [1.1, 1.65, '#8e3426'], [1.65, 3, '#2e3c5a']], lines: [[1.1, '#c9a24c'], [1.65, '#c9a24c'], [2.2, '#c9a24c']] }, flag: burgundyTex });
+export const E4 = makeShip({ id: 'e4', x: 1080, z: 800, hdg: 228, crew: 60, fast: 1.04, side: [.36, .24, .15], wale: [.66, .54, .3], canvas: '#e9e2cf',
+  paint: { bands: [[.3, 1.0, '#3e2e22'], [1.0, 1.5, '#a8905a'], [1.5, 3, '#4e3828']], lines: [[1.0, '#2a2018'], [1.5, '#2a2018']] }, flag: burgundyTex });
+export const E5 = makeShip({ id: 'e5', x: 1240, z: 880, hdg: 228, crew: 56, fast: 1.02, side: [.33, .22, .14], wale: [.12, .1, .09], canvas: '#ebe4d2',
+  paint: { bands: [[.3, 1.0, '#2c2622'], [1.0, 1.55, '#6e3a2a'], [1.55, 3, '#3a3026']], lines: [[1.0, '#b89a54'], [1.55, '#b89a54']] }, flag: burgundyTex });
+export const E6 = makeShip({ id: 'e6', x: 1400, z: 960, hdg: 228, crew: 54, fast: 1.05, side: [.37, .25, .17], wale: [.7, .58, .34], canvas: '#e6dfcb',
+  paint: { bands: [[.3, 1.05, '#46362a'], [1.05, 1.5, '#b69c62'], [1.5, 3, '#5a4232']], lines: [[1.05, '#2a2018'], [1.5, '#2a2018']] }, flag: burgundyTex });
+export const SHIPS = [P, P2, E1, E2, P3, P4, E3, E4, E5, E6];
+export const RESERVE = [P3, P4, E3, E4, E5, E6];
+/** Every ship of a side in this fight (benched reserves are not in it). */
+export const enemies = () => SHIPS.filter(s => s.team === 1 && !s.benched);
+export const allies = () => SHIPS.filter(s => s.team === 0 && !s.benched);
+/** Take a ship out of this fight entirely: hidden, silent, ignored. */
+export function bench(s, on) { s.benched = on; if (on) { s.gone = true; s.root.setEnabled(false); s.wake.stop(); s.spray.stop(); } }
 Object.assign(P, { name: 'your ' + P.C.kind, Name: 'Your ' + P.C.kind, team: 0 }); Object.assign(P2, { name: 'the Swallow', Name: 'The Swallow', team: 0, order: 'target' });
 Object.assign(E1, { name: 'the San Antonio', Name: 'The San Antonio', team: 1 }); Object.assign(E2, { name: 'the Santa Rosa', Name: 'The Santa Rosa', team: 1 });
+Object.assign(P3, { name: 'the Kestrel', Name: 'The Kestrel', team: 0, order: 'target' }); Object.assign(P4, { name: 'the Fortune', Name: 'The Fortune', team: 0, order: 'target' });
+Object.assign(E3, { name: 'the Santiago', Name: 'The Santiago', team: 1 }); Object.assign(E4, { name: 'the Concepción', Name: 'The Concepción', team: 1 });
+Object.assign(E5, { name: 'the San José', Name: 'The San José', team: 1 }); Object.assign(E6, { name: 'the Carmen', Name: 'The Carmen', team: 1 });
 /** E is your current target: the enemy the HUD, aim guide, battle camera, gunner view and boarding work against. Live binding. */
 export let E = E1;
 export function setTarget(s) { if (s && s.team === 1) E = s; }

@@ -1,5 +1,6 @@
 // @ts-nocheck
 // Battle flow: random setup, end screens, restart, boarding test.
+import { RESERVE, enemies, allies, bench, P3, P4, E3, E4, E5, E6 } from './ship';
 import { clearDebris } from './debris';
 import { pickLight, lightSay } from './light';
 import * as BABYLON from '@babylonjs/core';
@@ -29,7 +30,10 @@ export let ended = false, endAt = 0;
 export let mode = 'battle', campaignFight = false;
 export function setMode(m) { mode = m; if (m === 'chart') showChart(); else hideChart(); }
 const seen = new Map(); // what we last announced about each ship
-const prizes = () => [E1, E2].filter(s => s.struck && !s.sinking).length;
+const prizes = () => enemies().filter(s => s.struck && !s.sinking).length;
+/** A fleet action: four of yours against six Spaniards, ten sail in all (?fleet in the address, or the menu). */
+export let fleet = typeof location !== 'undefined' && /[?&]fleet\b/.test(location.search);
+export function setFleet(on) { fleet = on; }
 // news from around the battle, and keep your target on a ship that is still fighting
 function watchFleet() {
   for (const s of SHIPS) { if (s === P) continue; const st = s.gone || s.sinking ? 'sunk' : s.struck ? 'struck' : 'up';
@@ -37,29 +41,32 @@ function watchFleet() {
     const ours = s.team === 0;
     if (st === 'struck') say(ours ? `${s.Name} strikes her colours!` : `${s.Name} strikes! Her colours are coming down.`, ours);
     if (st === 'sunk') say(ours ? `${s.Name} is sinking!` : `${s.Name} is going down!`, ours); }
-  if (!board && !fighting(E)) { const next = [E1, E2].filter(fighting).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z))[0];
+  if (!board && !fighting(E)) { const next = enemies().filter(fighting).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z))[0];
     if (next) { setTarget(next); say(`Target: ${next.name}.`); } }
 }
 export function checkEnd() { if (ended) return;
   watchFleet();
   let title = '', text = '';
-  const foes = [E1, E2], beaten = foes.every(s => !fighting(s)), n = prizes(), sunk = foes.filter(s => s.sinking || s.gone).length;
+  const foes = enemies(), beaten = foes.every(s => !fighting(s)), n = prizes(), sunk = foes.filter(s => s.sinking || s.gone).length, m = foes.length;
   if (board && board.lost) { title = `${P.Name} is taken`; text = `The Spaniards carried your deck. ${P.crew} of your men are prisoners.`; }
   else if (P.sinking) { title = `${P.Name} is sinking`; text = 'The pumps could not keep up. Take to the boats.'; }
   else if (P.crew < 14) { title = 'Your crew is broken'; text = 'Too few hands to work the guns and sails. You strike your colours.'; P.struck = true; }
   else if (campaignFight && foes.filter(fighting).every(s => Math.hypot(s.x - P.x, s.z - P.z) > 1400)) { title = 'You slip away'; text = 'The Spaniards fall astern and give up the chase.'; }
   else if (beaten) { const consort = P2.gone || P2.sinking ? ' The Swallow went down with all hands.' : P2.struck ? ' The Swallow struck and is retaken.' : '';
-    title = n === 2 ? 'Both guarda costas are yours' : n === 1 ? 'The day is yours' : 'Both guarda costas founder';
-    text = (n === 2 ? 'Both Spaniards have struck. Two prizes to take into port.' : n === 1 ? `One Spaniard has struck, the other ${sunk ? 'went down' : 'is beaten'}. One prize to take into port.` : 'Too many holes between wind and water. There will be no prize today.') + consort; }
+    if (m === 2) { title = n === 2 ? 'Both guarda costas are yours' : n === 1 ? 'The day is yours' : 'Both guarda costas founder';
+      text = (n === 2 ? 'Both Spaniards have struck. Two prizes to take into port.' : n === 1 ? `One Spaniard has struck, the other ${sunk ? 'went down' : 'is beaten'}. One prize to take into port.` : 'Too many holes between wind and water. There will be no prize today.') + consort; }
+    else { title = n === m ? 'The whole squadron is yours' : n ? 'The day is yours' : 'The Spanish squadron is destroyed';
+      text = (n ? `${n} of the ${m} Spaniards have struck${sunk ? `, ${sunk} went down` : ''}. ${n === 1 ? 'One prize' : n + ' prizes'} to take into port.` : 'Every one of them went down. There will be no prize today.') + consort; } }
   if (!title) return;
   if (!endAt) { endAt = t + 4; return; }
   if (t < endAt) return;
   ended = true; $('endT').textContent = title; $('endP').textContent = text; $('end').hidden = false;
   $('again').textContent = campaignFight ? 'Back to the chart' : 'Sail again'; $('tochart').hidden = campaignFight; }
 export function announce() { const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom)) < Math.PI / 2;
-  say(`${windSub()}. Two Spanish guarda costas are sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}. The Swallow keeps company.${lightSay()}`); }
+  if (fleet) say(`${windSub()}. A Spanish squadron of six sail is sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}, the Santiago leading. The Swallow, the Kestrel and the Fortune keep company.${lightSay()}`);
+  else say(`${windSub()}. Two Spanish guarda costas are sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}. The Swallow keeps company.${lightSay()}`); }
 function resetAll() { clearDebris(); setMode('battle'); P2.root.setEnabled(true); resetWakes(); for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
-  endBoard(); randomizeWorld(); SHIPS.forEach(resetShip); setTarget(E1); seen.clear(); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = ''; }
+  endBoard(); randomizeWorld(); SHIPS.forEach(resetShip); RESERVE.forEach(s => bench(s, !fleet || campaignFight)); setTarget(E1); seen.clear(); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = ''; }
 // testing: skip the approach and start lashed alongside, ready to board
 export function boardTest() {
   campaignFight = false; resetAll();
@@ -90,7 +97,7 @@ function backToChart() {
     Object.assign(camp, { crew: P.crew, hull: Math.max(5, Math.round(P.hull)), rig: Math.max(10, Math.round(P.rig)) });
     if (camp.consort.alive) { if (P2.gone || P2.sinking || P2.struck) camp.consort.alive = false;
       else Object.assign(camp.consort, { crew: P2.crew, hull: Math.max(5, Math.round(P2.hull)), rig: Math.max(10, Math.round(P2.rig)) }); }
-    for (const s of [E1, E2]) if (s.struck && !s.sinking && !s.gone) camp.prizes.push(makePrize(s.Name.replace(/^The /, 'the ')));
+    for (const s of enemies()) if (s.struck && !s.sinking && !s.gone) camp.prizes.push(makePrize(s.Name.replace(/^The /, 'the ')));
     camp.fights++; camp.day += 1; if (camp.voyage) camp.voyage.fought = true;
   }
   save(); campaignFight = false; $('end').hidden = true; setMode('chart');
@@ -108,4 +115,7 @@ export function randomizeWorld() {
   // her consort in line astern of her
   const a = E1.o.hdg * D2R + Math.PI + (Math.random() * 2 - 1) * .5; E2.o.x = E1.o.x + Math.sin(a) * 180; E2.o.z = E1.o.z + Math.cos(a) * 180; E2.o.hdg = E1.o.hdg;
   E1.sightedFrom = brg;
+  // a fleet action: the rest of the Spanish squadron in line astern of her, and your two more consorts in line on your quarter
+  [E3, E4, E5, E6].forEach((s, i) => { const k = 2 + i, b = a + (Math.random() * 2 - 1) * .15; s.o.x = E1.o.x + Math.sin(b) * 180 * k; s.o.z = E1.o.z + Math.cos(b) * 180 * k; s.o.hdg = E1.o.hdg; });
+  [P3, P4].forEach((s, i) => { const k = 2 + i; s.o.x = Math.sin(q) * 170 * k; s.o.z = Math.cos(q) * 170 * k; s.o.hdg = P.o.hdg; });
 }

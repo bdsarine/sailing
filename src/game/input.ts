@@ -1,5 +1,7 @@
 // @ts-nocheck
 // Keyboard, touch and button controls.
+import { enemies } from './ship';
+import { fleet, setFleet } from './game';
 import { toggleLight, lightName } from './light';
 import * as BABYLON from '@babylonjs/core';
 import { registerShaders } from '../render/shaders';
@@ -53,7 +55,7 @@ export const ORDER = ['round', 'chain', 'grape', 'double'];
 export const ORDERS = ['target', 'free', 'follow'];
 const ORDER_SAY = { target: 'The Swallow will engage your target.', free: 'The Swallow will engage at will.', follow: 'The Swallow will keep station on our weather quarter.' };
 export function setOrder(o) { if (P2.order === o) return; P2.order = o; P2.think = 0; if (fighting(P2)) say(ORDER_SAY[o]); }
-export function nextTarget() { if (board) return; const live = [E1, E2].filter(fighting); if (!live.length) return;
+export function nextTarget() { if (board) return; const live = enemies().filter(fighting); if (!live.length) return;
   const n = live[(live.indexOf(E) + 1) % live.length]; if (n !== E) { setTarget(n); say(`Target: ${n.name}.`); } }
 $('orderb').addEventListener('click', () => setOrder(ORDERS[(ORDERS.indexOf(P2.order) + 1) % ORDERS.length]));
 // settings drawer: opens from the menu button, closes on a click elsewhere or Escape
@@ -74,6 +76,8 @@ if (matchMedia('(pointer:coarse)').matches) document.body.classList.add('is-touc
 $('boardb').addEventListener('click', () => { if (board) sendWave(); else startBoard(); }); $('btest').addEventListener('click', boardTest); $('wave').addEventListener('click', sendWave); $('swiv').addEventListener('click', swivel); $('cut').addEventListener('click', cutLoose);
 document.querySelectorAll('.zone').forEach(z => z.addEventListener('click', () => { if (board) board.sel = +z.dataset.z; }));
 $('wind').addEventListener('click', cycleWind);
+$('fleetb').addEventListener('click', () => { setFleet(!fleet); $('fleetb').textContent = 'Battle: ' + (fleet ? '4 v 6' : '2 v 2'); restart(); });
+$('fleetb').textContent = 'Battle: ' + (fleet ? '4 v 6' : '2 v 2');
 $('lightb').addEventListener('click', () => { toggleLight(); $('lightb').textContent = 'Light: ' + lightName(); });
 // test slider: wave height on the WebGPU ocean (x the wind's usual sea; shown with the significant wave height)
 if (ocean) {

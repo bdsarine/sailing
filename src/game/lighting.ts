@@ -29,6 +29,17 @@ export function setupLighting(ships) {
     usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_MEDIUM, bias: .004, normalBias: .02, darkness: .25 });
   sg.cascadeBlendPercentage = .1; shadows = sg;
   for (const s of ships) for (const m of s.root.getChildMeshes(false)) addShadow(m);
+  shipList = ships;
+}
+/** Only ships near the camera cast shadows: a ship is drawn again for every cascade it falls in, so in a fleet action
+ *  this saves most of the shadow work, and beyond a few hundred metres the shadows are too small to see. */
+let shipList = [], shadowT = 0;
+export function shadowLOD(dt, cam) {
+  if (!shadows || (shadowT -= dt) > 0) return; shadowT = .5;
+  const list = shadows.getShadowMap().renderList, cp = cam.globalPosition;
+  for (const s of shipList) { const near = !s.gone && V3.Distance(cp, s.root.position) < 380;
+    if (s._shadow === near) continue; s._shadow = near;
+    for (const m of s.root.getChildMeshes(false)) { const i = list.indexOf(m); if (near && i < 0 && m.getTotalVertices?.()) list.push(m); else if (!near && i >= 0) list.splice(i, 1); } }
 }
 
 /** Cast and receive the sun's shadow (for meshes made after setup, e.g. sails rebuilt). */
