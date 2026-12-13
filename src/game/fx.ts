@@ -157,24 +157,34 @@ export function waterSplash(p, v, kind) {
 }
 /* ================= sound: cannon, splash, splinter (delayed by distance) ================= */
 export let actx = null, noise = null, soundOn = true;
-// the recorded cannon (public/sounds/cannon.mp3), and a limiter so a whole broadside doesn't distort
+// recorded cannon (public/sounds): four takes each heard from aboard the firing ship ('near'), from close by ('mid')
+// and from far off ('far'); and a limiter so a whole broadside doesn't distort
+const CANNON = { near: [], mid: [], far: [] };
 let cannonBuf = null, master = null;
 export function audio() { if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)();
   noise = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   master = actx.createDynamicsCompressor(); master.threshold.value = -10; master.knee.value = 8; master.ratio.value = 6; master.attack.value = .003; master.release.value = .25; master.connect(actx.destination);
-  fetch(window.CANNON_URL || './sounds/cannon.mp3').then(r => r.arrayBuffer()).then(b => actx.decodeAudioData(b)).then(b => { cannonBuf = b; }).catch(() => {});
+  for (const band of ['near', 'mid', 'far']) for (let k = 1; k <= 4; k++)
+    fetch(`./sounds/cannon_${band}_${k}.mp3`).then(r => r.arrayBuffer()).then(b => actx.decodeAudioData(b)).then(b => { CANNON[band].push(b); cannonBuf = b; }).catch(() => {});
   } catch (e) { actx = null; } }
   if (actx && actx.state === 'suspended') actx.resume().catch(() => {}); }
-/** A cannon heard from d metres. Close to the guns the whole shot plays, crack and all; further off, playback starts
- *  later and later in the clip, so a distant gun is only its rolling tail, and the air takes the top off it. */
-const CANNON_ONSET = .045; // the clip is silent before this
+/** A cannon heard from d metres. Aboard the ship that fires it (the gunner's view, or the camera on her deck) one of
+ *  the 'near' takes plays; otherwise a 'mid' take close by, a 'far' take further off, crossfading between them around
+ *  250-400 m. Each take is picked at random and pitched a hair differently, so a broadside is never one sound repeated.
+ *  The recordings are quieter than the old one: GAIN brings them to the same loudness, capped near the guns. */
+const GAIN = 6.5;
+function take(band) { const L = CANNON[band].length ? CANNON[band] : CANNON.mid.length ? CANNON.mid : CANNON.far.length ? CANNON.far : CANNON.near; return L[Math.floor(Math.random() * L.length)]; }
+function playTake(buf, at, v, lpHz) { if (!buf || v <= .001) return;
+  const src = actx.createBufferSource(); src.buffer = buf; src.playbackRate.value = .95 + Math.random() * .09;
+  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = lpHz;
+  const g = actx.createGain(); g.gain.setValueAtTime(v, at); src.connect(lp).connect(g).connect(master); src.start(at); }
 function cannon(at, d, vol) {
-  const src = actx.createBufferSource(); src.buffer = cannonBuf; src.playbackRate.value = .93 + Math.random() * .13;
-  const far = Math.min(1, Math.max(0, (d - 40) / 760)), off = CANNON_ONSET + far * .75;
-  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 16000 * Math.pow(1 - far, 2) + 900;
-  // loud, but not painful close aboard: capped near the guns, unchanged beyond about 220 m
-  const g = actx.createGain(), v = Math.min(.35, vol * 1.3); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(v, at + (off > CANNON_ONSET ? .02 : .002));
-  src.connect(lp).connect(g).connect(master); src.start(at, off); }
+  const aboard = (scene.activeCamera?.name === 'gunCam' && d < 45) || d < 22;
+  const v = Math.min(.35, vol * 1.3) * GAIN, air = 900 + 17000 * Math.pow(Math.max(0, 1 - Math.max(0, d - 500) / 1200), 2);
+  if (aboard) { playTake(take('near'), at, v, 20000); return; }
+  const f = Math.min(1, Math.max(0, (d - 250) / 150)); // 0 close, 1 far
+  if (f < 1) playTake(take('mid'), at, v * Math.cos(f * Math.PI / 2), air);
+  if (f > 0) playTake(take('far'), at, v * Math.sin(f * Math.PI / 2), air); }
 export function sound(kind, pos, gain = 1) { if (!actx || !soundOn) return;
   const d = V3.Distance(pos, scene.activeCamera.globalPosition), at = actx.currentTime + d / 343, vol = gain * Math.min(1, 70 / (d + 40));
   if (kind === 'boom' && cannonBuf) { cannon(at, d, vol); return; }

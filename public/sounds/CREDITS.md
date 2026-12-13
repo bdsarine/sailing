@@ -1,4 +1,5 @@
 # Sound credits
 
-- `cannon.mp3`: "Cannon Shot" by Universfield (file universfield-cannon-shot-352459), supplied by the project owner.
-  Played whole close to the guns; further off, playback starts later in the clip (see `sound()` in src/game/fx.ts).
+- `cannon_near_1-4.mp3`, `cannon_mid_1-4.mp3`, `cannon_far_1-4.mp3`: cannon shots supplied by the project owner, as heard
+  aboard the firing ship, from close by and from far off (four takes each, cut from their recordings). Chosen by
+  distance and at random in `cannon()` in src/game/fx.ts.
