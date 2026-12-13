@@ -19,10 +19,9 @@ import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld } 
 import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './input';
 
 /* ================= aim guide: the same ballistics, run ahead without scatter ================= */
-// The path is a ribbon of brass light that always faces the camera, with chevrons flowing along it toward where the
-// shot will fall; there a reticle lies on the water (turning ring of ticks, a dashed inner circle), and when the shot
-// would strike her hull the whole guide turns red and brackets close in round the mark. The further the fall of shot
-// is from the target, the fainter the guide: bold when you are laid on her, a faint trace when you are well off.
+// The path is a plain line of brass light that always faces the camera, ending in a circle on the water where the shot
+// will fall; when the shot would strike her hull both turn red. The further the fall of shot is from the target, the
+// fainter the guide: bold when you are laid on her, a faint trace when you are well off.
 export const aimMat = new B.StandardMaterial('aimM', scene); aimMat.disableLighting = true; aimMat.emissiveColor = new C3(1, .8, .38);
 export const onMat = new B.StandardMaterial('onM', scene); onMat.disableLighting = true; onMat.emissiveColor = new C3(1, .38, .26);
 export const dotBase = B.MeshBuilder.CreateSphere('aimDot', { diameter: .7, segments: 6 }, scene); dotBase.material = aimMat; dotBase.position.y = -2000; dotBase.isPickable = false; dotBase.setEnabled(false);
@@ -31,32 +30,24 @@ const GOLD = new C3(1.7, .98, .34), RED = new C3(1.8, .42, .26);
 // colour comes from the material, the texture only says where it is (opacity): no dark fringes where the pattern fades out
 function glowMat(name, tex) { const m = new B.StandardMaterial(name, scene); m.disableLighting = true; m.opacityTexture = tex;
   m.diffuseColor = new C3(0, 0, 0); m.emissiveColor = GOLD.clone(); m.backFaceCulling = false; m.fogEnabled = false; m.alphaMode = B.Engine.ALPHA_COMBINE; return m; }
-// the ribbon's pattern: a soft glowing core with chevrons pointing down the path
+// the line: a bright core in a soft glow
 const pathTex = new B.DynamicTexture('aimPathT', { width: 256, height: 64 }, scene, true); pathTex.hasAlpha = true; pathTex.wrapU = B.Texture.WRAP_ADDRESSMODE;
 { const g = pathTex.getContext(); g.clearRect(0, 0, 256, 64);
   let gr = g.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.5, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = gr; g.fillRect(0, 0, 256, 64);
-  g.fillStyle = 'rgba(255,255,255,.95)'; g.fillRect(0, 29, 256, 6);
-  g.lineWidth = 7; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,255,255,1)';
-  for (const x of [60, 188]) { g.beginPath(); g.moveTo(x - 22, 10); g.lineTo(x + 6, 32); g.lineTo(x - 22, 54); g.stroke(); }
+  g.fillStyle = 'rgba(255,255,255,.95)'; g.fillRect(0, 28, 256, 8);
   pathTex.update(); }
 const pathMat = glowMat('aimPathM', pathTex);
 const K = 60, ribbon = new B.Mesh('aimPath', scene), rPos = new Float32Array(K * 2 * 3), rUV = new Float32Array(K * 2 * 2), rCol = new Float32Array(K * 2 * 4), rIdx = [];
 for (let i = 0; i < K - 1; i++) { const a = i * 2; rIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
 { const vd = new B.VertexData(); vd.positions = rPos; vd.indices = rIdx; vd.uvs = rUV; vd.colors = rCol; vd.applyToMesh(ribbon, true); }
 ribbon.material = pathMat; ribbon.hasVertexAlpha = true; ribbon.isPickable = false; ribbon.alwaysSelectAsActiveMesh = true;
-// the reticle on the water
+// the circle on the water
 function reticleTex(name, locked) { const N = 512, t = new B.DynamicTexture(name, { width: N, height: N }, scene, true), g = t.getContext(), c = N / 2; t.hasAlpha = true;
   g.clearRect(0, 0, N, N);
-  let gr = g.createRadialGradient(c, c, 0, c, c, c); gr.addColorStop(0, 'rgba(255,255,255,.18)'); gr.addColorStop(.55, 'rgba(255,255,255,.06)'); gr.addColorStop(.86, 'rgba(255,255,255,.22)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  let gr = g.createRadialGradient(c, c, c * .6, c, c, c); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.55, 'rgba(255,255,255,.2)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = gr; g.fillRect(0, 0, N, N); g.strokeStyle = '#fff'; g.fillStyle = '#fff';
-  g.lineWidth = 9; g.beginPath(); g.arc(c, c, c * .82, 0, 7); g.stroke();
-  for (let i = 0; i < 48; i++) { const a = i / 48 * Math.PI * 2, l = i % 6 === 0 ? .16 : .07; g.lineWidth = i % 6 === 0 ? 9 : 5;
-    g.beginPath(); g.moveTo(c + Math.cos(a) * c * .82, c + Math.sin(a) * c * .82); g.lineTo(c + Math.cos(a) * c * (.82 - l), c + Math.sin(a) * c * (.82 - l)); g.stroke(); }
-  g.lineWidth = 6; g.setLineDash([22, 16]); g.beginPath(); g.arc(c, c, c * .46, 0, 7); g.stroke(); g.setLineDash([]);
-  g.beginPath(); g.arc(c, c, 10, 0, 7); g.fill();
-  if (locked) { g.lineWidth = 12; for (let q = 0; q < 4; q++) { const a = q * Math.PI / 2 + Math.PI / 4, x = c + Math.cos(a) * c * .62, y = c + Math.sin(a) * c * .62, dx = -Math.sign(Math.cos(a)) * 46, dy = -Math.sign(Math.sin(a)) * 46;
-    g.beginPath(); g.moveTo(x + dx, y); g.lineTo(x, y); g.lineTo(x, y + dy); g.stroke(); } }
+  g.lineWidth = 12; g.beginPath(); g.arc(c, c, c * .82, 0, 7); g.stroke();
   t.update(); return t; }
 const retTex = reticleTex('aimRetT', false), lockTex = reticleTex('aimLockT', true), retMat = glowMat('aimRetM', retTex);
 export const ring = B.MeshBuilder.CreateGround('aimRing', { width: 2, height: 2 }, scene); ring.material = retMat; ring.isPickable = false;
@@ -109,7 +100,7 @@ export function updateAim() {
   ring.setEnabled(true); ring.position.copyFrom(r.end);
   const spread = Math.max(2.5, r.range * Math.tan((AMMO[kind].spread + .18) * D2R)), pulse = 1 + .05 * Math.sin(now * 4) + (1 - lockT) * 0;
   const rad = Math.max(7, spread * (1.05 + .35 * (1 - lockT))) * pulse;
-  ring.scaling.set(rad, 1, rad); ring.rotation.y = now * .35;
+  ring.scaling.set(rad, 1, rad);
   if (!on) ring.position.y = waveHeight(r.end.x, r.end.z, t) + .2; else ring.position.y = Math.max(ring.position.y, waveHeight(r.end.x, r.end.z, t) + .2);
   retMat.opacityTexture = lockT > .5 ? lockTex : retTex; retMat.alpha = fade;
   const name = side < 0 ? 'Port' : 'Starboard';
