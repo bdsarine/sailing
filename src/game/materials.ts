@@ -23,6 +23,27 @@ deckMat.diffuseTexture = dynTex('deckT', 256, 256, (g, w, h) => { g.fillStyle = 
 //   the returned material (plain: courses, topgallants, spritsails, lateen, gaff sails, jibs and staysails; .course is it),
 //   .reef  (topsails: two reef bands with their reef points, laid over by a small shared overlay, multiplied over the lit
 //   colour as a lightmap used as a shadow map, so it costs no painting).
+/** Every sail material, with the light it was made with (light.ts dims them under a storm's overcast). */
+export const SAIL_MATS = [];
+/** The cloth's light through itself, without a seam where the billow turns edge-on to the sun. PBR translucency lights
+ *  the sunny face by NdotL and the shaded face by the light coming through (|NdotL|): both fall to nothing where the
+ *  curved cloth turns edge-on to the sun, so a dark (by day) or burning orange (at dusk) ring ran round every billowed
+ *  sail. Here both faces take a wrapped falloff, as light spreading in a thick weave: the turn is a soft half-light,
+ *  the sails keep their glow against the light and their painted cloth, with no ring. */
+class SailWrap extends B.MaterialPluginBase {
+  constructor(m) { super(m, 'SailWrap', 310, { SAILWRAP: false }); this._enable(true); }
+  prepareDefines(defines) { defines.SAILWRAP = true; }
+  getClassName() { return 'SailWrap'; }
+  isCompatible() { return true; }
+  getCustomCode(type, lang) {
+    if (type !== 'fragment') return null;
+    const wgsl = lang === B.ShaderLanguage.WGSL, f = wgsl ? 'let' : 'float', W = .4;
+    return { ['!info\\.diffuse=computeDiffuseLighting\\(preInfo,diffuse(\\d+)\\.rgb\\)\\*\\(1\\.0-subSurfaceOut\\.translucencyIntensity\\);info\\.diffuseTransmission=computeDiffuseTransmittedLighting\\(preInfo,diffuse\\d+\\.rgb,subSurfaceOut\\.transmittance\\);']:
+      `{${f} swx=preInfo.NdotLUnclamped;${f} swf=saturate((swx+${W})/${1 + W});${f} swb=saturate((${W}-swx)/${1 + W});` +
+      `info.diffuse=diffuse$1.rgb*(preInfo.attenuation*swf*swf*(1.0-subSurfaceOut.translucencyIntensity)/PI);` +
+      `info.diffuseTransmission=diffuse$1.rgb*subSurfaceOut.transmittance*(preInfo.attenuation*swb*swb/PI);}` };
+  }
+}
 export function canvasMat(name, base) {
   const W = CW, tx = new B.DynamicTexture(name + 'T', { width: W, height: W }, scene, true); tx.hasAlpha = true;
   // paint the cloth once and keep a copy; a new fight only puts the copy back (no repainting: that froze the page)
@@ -44,7 +65,11 @@ export function canvasMat(name, base) {
     m.detailMap.texture = canvasWeave(); m.detailMap.isEnabled = true; m.detailMap.texture.uScale = 90; m.detailMap.texture.vScale = 90;
     m.detailMap.diffuseBlendLevel = .25; m.detailMap.bumpLevel = .5; m.detailMap.roughnessBlendLevel = .3;
     if (ov) { m.lightmapTexture = ov; m.useLightmapAsShadowmap = true; }
-    m.emissiveColor = new C3(.02, .017, .012); return m; };
+    m.emissiveColor = new C3(.02, .017, .012);
+    m.sailWrap = new SailWrap(m);
+    m._sail0 = { env: m.environmentIntensity, dir: m.directIntensity, tr: m.subSurface.translucencyIntensity };
+    SAIL_MATS.push(m); m.onDisposeObservable.add(() => { const i = SAIL_MATS.indexOf(m); if (i >= 0) SAIL_MATS.splice(i, 1); });
+    return m; };
   const m = make(name, null, false);
   m.reef = make(name + 'R', reefOverlay(), true);
   // courses wear the plain cloth: their bonnet's lacing drew a line across the sail, and the sails are to show no seams

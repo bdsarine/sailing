@@ -4,7 +4,8 @@
 // dusk is the sun a hand's breadth above the western sea, the sky copper under violet, the haze thick and warm,
 // ships backlit against the glare and a road of fire on the water.
 import { B, V3, C3, D2R, scene } from './core';
-import { sunDir } from './world';
+import { sunDir, sea, ocean } from './world';
+import { SAIL_MATS } from './materials';
 import { hemi, sun, pipe } from './camera';
 import { probe, shadows } from './lighting';
 import { DAY, DUSK, STORM, STORM_DUSK, PAL, setPal, mixPal, GLOW, SMOKE, SMOKE_DAY, SMOKE_DUSK, SMOKE_STORM, setSmoke } from '../render/palette';
@@ -19,9 +20,9 @@ const LIGHTS = {
  *  the overcast, cooler; a grey sky's light all round; a close grey-green haze; lower contrast but deep darks; no glare. */
 const STORM_LIGHTS = {
   day: { pal: STORM, sun: [.8, .84, .84], sunI: .38, hemiD: [.62, .68, .68], hemiG: [.1, .12, .11], hemiI: .36, env: 1.25,
-    fogD: .0017, exp: 1.02, con: 1.04, vig: [.02, .03, .03], vigW: 2.4, bloomT: 1.4, bloomW: .1, glow: [.7, .74, .73], shadow: .88, smoke: SMOKE_STORM },
+    fogD: .0017, exp: 1.02, con: 1.04, vig: [.02, .03, .03], vigW: 2.4, bloomT: 1.6, bloomW: .05, glow: [.7, .74, .73], shadow: .88, smoke: SMOKE_STORM },
   dusk: { pal: STORM_DUSK, sun: [.8, .62, .5], sunI: .28, hemiD: [.42, .4, .44], hemiG: [.06, .05, .05], hemiI: .38, env: 1.3,
-    fogD: .0019, exp: 1.02, con: 1.08, vig: [.04, .03, .03], vigW: 2.6, bloomT: 1.1, bloomW: .16, glow: [.5, .45, .43], shadow: .88, smoke: SMOKE_STORM },
+    fogD: .0019, exp: 1.02, con: 1.08, vig: [.04, .03, .03], vigW: 2.6, bloomT: 1.4, bloomW: .08, glow: [.5, .45, .43], shadow: .88, smoke: SMOKE_STORM },
 };
 export let light = 'day';
 /** Multiply a particle system's colours (and its colour gradients) by the light's tint, from the colours it was made with. */
@@ -40,6 +41,7 @@ export function setLight(which) {
   const el = L.el * D2R, az = L.az * D2R;
   sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
   sun.direction = sunDir.scale(-1); sun.position = sun.direction.scale(-400); sun.diffuse = new C3(...L.sun); sun.intensity = L.sunI;
+  st.sunLit = false; sailLight(1);
   hemi.diffuse = new C3(...L.hemiD); hemi.groundColor = new C3(...L.hemiG); hemi.intensity = L.hemiI;
   setPal(L.pal); setSmoke(L.smoke);
   scene.fogColor = new C3(...L.fog); scene.fogDensity = L.fogD;
@@ -50,7 +52,8 @@ export function setLight(which) {
   [GLOW.r, GLOW.g, GLOW.b] = L.glow;
   for (const ps of scene.particleSystems) if (ps.blendMode !== B.ParticleSystem.BLENDMODE_ADD && !ps.painted) tintParticles(ps, L.glow);
   for (const m of scene.materials) { if (m.name !== 'wakeM' && m.name !== 'foamM') continue;
-    m._em0 ??= [m.emissiveColor.r, m.emissiveColor.g, m.emissiveColor.b]; m.emissiveColor = new C3(m._em0[0] * L.glow[0], m._em0[1] * L.glow[1], m._em0[2] * L.glow[2]); }
+    m._em0 ??= [m.emissiveColor.r, m.emissiveColor.g, m.emissiveColor.b]; m.emissiveColor = new C3(m._em0[0] * L.glow[0], m._em0[1] * L.glow[1], m._em0[2] * L.glow[2]);
+    if (m._dc0) { m.diffuseColor.set(...m._dc0); m.alpha = 1; } }
   // the ships' ambient light and reflections come from a picture of the sky: take it again
   if (probe) { scene.environmentIntensity = L.env; probe.cubeTexture.resetRefreshCounter(); }
   st.applied = -1; st.probeS = 0; // the storm, if there is one, is laid over this afresh
@@ -70,7 +73,24 @@ const lerp = (a, b, f) => a + (b - a) * f;
 const mix3 = (o, a, b, f) => { o.r = a[0] + (b[0] - a[0]) * f; o.g = a[1] + (b[1] - a[1]) * f; o.b = a[2] + (b[2] - a[2]) * f; return o; };
 /** applied: the storm level the light was last laid at (-1: not yet); probeS / probeT: the level the sky probe was
  *  last taken at, and when; glowS: the level the smoke and foam were last tinted at; drift: the clouds' travel. */
-const st = { applied: -1, probeS: 0, probeT: 0, glowS: 0, drift: [0, 0], bearing: 99 };
+const st = { applied: -1, probeS: 0, probeT: 0, glowS: 0, drift: [0, 0], bearing: 99, sunLit: false, sailK: 1, eyeHook: false };
+const _fd = new V3(), _sd = new V3();
+/** The sails' own light (materials.ts canvasMat: strong sky fill and sun so cloth reads among the lightest things in a
+ *  painting) scaled by k: under the overcast there is no sun to make them glow, and the sky is grey. */
+function sailLight(k) { if (Math.abs(k - st.sailK) < .004 && k !== 1) return; st.sailK = k;
+  for (const m of SAIL_MATS) { const b = m._sail0; if (!b) continue;
+    m.environmentIntensity = b.env * k; m.directIntensity = b.dir * (.35 + .65 * k); m.subSurface.translucencyIntensity = b.tr * (.4 + .6 * k); } }
+/** Where the camera is, for the WebGL sky's far sea (palette.ts eye): its height, where the haze begins, and how far
+ *  the drawn patch of sea reaches (nearest edge). The reflection probe sees the sky as before (eye.z 0 while it draws). */
+function eyeUpdate() {
+  const c = scene.activeCamera, e = PAL.eye; if (!c) return;
+  const p = c.globalPosition || c.position;
+  e.x = Math.max(.5, p.y); e.y = Math.max(0, (c.radius || 0) - 150);
+  if (ocean || !sea || sea.isDisposed()) { e.z = 0; return; }
+  const half = 1300 * sea.scaling.x; e.z = Math.max(1, half - Math.max(Math.abs(p.x - sea.position.x), Math.abs(p.z - sea.position.z)));
+  if (!st.eyeHook && probe) { st.eyeHook = true; let keep = 0;
+    probe.cubeTexture.onBeforeRenderObservable.add(() => { keep = PAL.eye.z; PAL.eye.z = 0; });
+    probe.cubeTexture.onAfterRenderObservable.add(() => { PAL.eye.z = keep; }); } }
 const FLASH_HEMI = [.93, .95, 1];
 const _glow = [1, 1, 1];
 
@@ -83,11 +103,12 @@ export function flashAt(dirX, dirZ) { st.bearing = dirX === undefined || (dirX =
  *  light) and W.dark (how dark), and add the lightning's flash (W.flash). Costs nothing in fair weather. */
 export function stormLight(dt) {
   if (import.meta.env.DEV && window.__stormForce) Object.assign(W, window.__stormForce);   // test scripts: hold the weather
+  eyeUpdate();
   const s = W.storm < .002 ? 0 : Math.min(1, W.storm), f = Math.max(0, Math.min(1.5, W.flash || 0)), dark = Math.max(0, Math.min(1, W.dark || 0));
   // the clouds drive with the wind (the shaders read the travel; faster in a gale)
   st.drift[0] += windTo.x * dt * (.004 + .012 * s + .006 * (W.gale || 0)); st.drift[1] += windTo.z * dt * (.004 + .012 * s + .006 * (W.gale || 0));
   if (s === 0 && f === 0) {
-    if (st.applied !== 0 && st.applied !== -1) setLight(light);  // back to fair weather: the time of day as it was (and its sky probe)
+    if ((st.applied !== 0 && st.applied !== -1) || st.sunLit) setLight(light);  // back to fair weather: the time of day as it was (and its sky probe)
     st.applied = 0; PAL.storm.set(0, 0, 0, 99); return; }
   const L = LIGHTS[light], X = STORM_LIGHTS[light];
   // the sky and sea
@@ -100,17 +121,26 @@ export function stormLight(dt) {
   mix3(sun.diffuse, L.sun, X.sun, s); sun.intensity = lerp(L.sunI, X.sunI, s) * dk;
   mix3(hemi.diffuse, L.hemiD, X.hemiD, s); mix3(hemi.groundColor, L.hemiG, X.hemiG, s);
   hemi.intensity = lerp(L.hemiI, X.hemiI, s) * dk;
-  if (fl > 0) { const k = fl / (1 + fl); hemi.diffuse.r = lerp(hemi.diffuse.r, FLASH_HEMI[0], k); hemi.diffuse.g = lerp(hemi.diffuse.g, FLASH_HEMI[1], k); hemi.diffuse.b = lerp(hemi.diffuse.b, FLASH_HEMI[2], k);
-    hemi.intensity += .75 * fl; hemi.groundColor.r += .05 * fl; hemi.groundColor.g += .06 * fl; hemi.groundColor.b += .08 * fl; }
+  // the flash: mostly a hard cold light from the bolt's side of the sky (the sun's light is borrowed for it: no new light,
+  // so no shader changes), a little from the whole sky, so ships stand out lit on one side and dark on the other
+  if (fl > 0) { const k = fl / (1 + fl) * .6; hemi.diffuse.r = lerp(hemi.diffuse.r, FLASH_HEMI[0], k); hemi.diffuse.g = lerp(hemi.diffuse.g, FLASH_HEMI[1], k); hemi.diffuse.b = lerp(hemi.diffuse.b, FLASH_HEMI[2], k);
+    hemi.intensity += .22 * fl; hemi.groundColor.r += .02 * fl; hemi.groundColor.g += .025 * fl; hemi.groundColor.b += .03 * fl;
+    const b = st.bearing > 9 ? Math.atan2(sunDir.x, sunDir.z) : st.bearing, el = st.bearing > 9 ? .9 : .42;
+    _fd.set(-Math.sin(b) * Math.cos(el), -Math.sin(el), -Math.cos(b) * Math.cos(el)); _sd.copyFrom(sunDir).scaleInPlace(-1);
+    const m = Math.min(1, fl * 1.5); V3.LerpToRef(_sd, _fd, m, sun.direction); sun.direction.normalize(); sun.direction.scaleToRef(-400, sun.position);
+    sun.diffuse.r = lerp(sun.diffuse.r, FLASH_HEMI[0], m); sun.diffuse.g = lerp(sun.diffuse.g, FLASH_HEMI[1], m); sun.diffuse.b = lerp(sun.diffuse.b, FLASH_HEMI[2], m);
+    sun.intensity += 2.4 * fl; st.sunLit = true; }
+  else if (st.sunLit) { sunDir.scaleToRef(-1, sun.direction); sun.direction.scaleToRef(-400, sun.position); st.sunLit = false; }
   // the haze over the ships matches the sea's haze: the horizon of the sky
   const fogK = (1 - .22 * dark * s);
-  scene.fogColor.r = lerp(L.fog[0], PAL.hor.x * fogK, s) + .1 * fl; scene.fogColor.g = lerp(L.fog[1], PAL.hor.y * fogK, s) + .12 * fl; scene.fogColor.b = lerp(L.fog[2], PAL.hor.z * fogK, s) + .15 * fl;
+  scene.fogColor.r = lerp(L.fog[0], PAL.hor.x * fogK, s) + .05 * fl; scene.fogColor.g = lerp(L.fog[1], PAL.hor.y * fogK, s) + .06 * fl; scene.fogColor.b = lerp(L.fog[2], PAL.hor.z * fogK, s) + .08 * fl;
   scene.fogDensity = lerp(L.fogD, X.fogD, s) * (1 + .25 * dark * s);
-  const ip = pipe.imageProcessing; ip.exposure = lerp(L.exp, X.exp, s) * (1 - .06 * dark * s) + .22 * fl; ip.contrast = lerp(L.con, X.con, s);
+  const ip = pipe.imageProcessing; ip.exposure = lerp(L.exp, X.exp, s) * (1 - .06 * dark * s) + .08 * fl; ip.contrast = lerp(L.con, X.con, s);
   mix3(ip.vignetteColor, L.vig, X.vig, s); ip.vignetteWeight = lerp(L.vigW, X.vigW, s);
   pipe.bloomThreshold = lerp(L.bloomT, X.bloomT, s); pipe.bloomWeight = lerp(L.bloomW, X.bloomW, s);
-  if (shadows) shadows.darkness = lerp(L.shadow, X.shadow, s);
-  if (probe) scene.environmentIntensity = lerp(L.env, X.env, s) * dk + .6 * fl;
+  if (shadows) shadows.darkness = Math.max(0, lerp(L.shadow, X.shadow, s) - .4 * Math.min(1, fl));   // the flash throws shadows
+  if (probe) scene.environmentIntensity = lerp(L.env, X.env, s) * dk + .25 * fl;
+  sailLight(1 - .55 * s * (1 + .2 * dark));
   for (const k of ['sun', 'amb', 'rim']) { const a = L.smoke[k], b = X.smoke[k]; SMOKE[k].set(lerp(a[0], b[0], s), lerp(a[1], b[1], s), lerp(a[2], b[2], s)); }
   // smoke, foam and wakes take the storm's grey: walking every particle system is not free, so only in steps
   if (Math.abs(s - st.glowS) > .04 || (s >= .999 && st.glowS < .999) || st.applied === -1) { st.glowS = s;
@@ -118,7 +148,10 @@ export function stormLight(dt) {
     [GLOW.r, GLOW.g, GLOW.b] = _glow;
     for (const ps of scene.particleSystems) if (ps.blendMode !== B.ParticleSystem.BLENDMODE_ADD && !ps.painted) tintParticles(ps, _glow);
     for (const m of scene.materials) { if (m.name !== 'wakeM' && m.name !== 'foamM') continue;
-      m._em0 ??= [m.emissiveColor.r, m.emissiveColor.g, m.emissiveColor.b]; m.emissiveColor.set(m._em0[0] * _glow[0], m._em0[1] * _glow[1], m._em0[2] * _glow[2]); } }
+      // the wakes and spray lie on dark water under a grey sky: dimmer and greyer than the smoke's tint
+      const wk = m.name === 'wakeM' ? 1 - .55 * s : 1 - .15 * s;
+      m._em0 ??= [m.emissiveColor.r, m.emissiveColor.g, m.emissiveColor.b]; m.emissiveColor.set(m._em0[0] * _glow[0] * wk, m._em0[1] * _glow[1] * wk, m._em0[2] * _glow[2] * wk);
+      if (m.name === 'wakeM') { m._dc0 ??= [m.diffuseColor.r, m.diffuseColor.g, m.diffuseColor.b]; m.diffuseColor.set(m._dc0[0] * wk, m._dc0[1] * wk, m._dc0[2] * wk); m.alpha = 1 - .3 * s; } } }
   // the ships' ambient light and reflections come from a picture of the sky: take it again when the storm has moved on
   // enough (never during a flash, never more than every 2 s; once more when it settles)
   st.probeT += dt;

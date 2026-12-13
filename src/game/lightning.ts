@@ -320,14 +320,19 @@ export function stepLightning(dt) {
   const s = W.storm, r = W.rain;
   if (s > .2 && !warmed && scene.activeCamera) { warmed = 1; warm(); }
   if (scene.activeCamera && !hold) {
+    // q: between the squalls the lightning comes about half as often (a flash every 15-20 s, a bolt every minute or
+    // so); under a squall's black cloud it is as busy as ever. Applied to the time to the next one, as it is drawn.
+    const q = .5 + .5 * clamp(W.squall || 0);
     // distant silent flicker while the storm is coming on (and now and then once it is here)
-    if (s > .3) { nextFar -= dt; if (nextFar <= 0) { strike({ kind: 'far' }); const m = s < .65 ? 9 - 5 * smooth(.3, .55, s) : 12; nextFar = rand(1.5, 2) + -Math.log(1 - Math.random()) * m; } }
+    if (s > .3) { nextFar -= dt; if (nextFar <= 0) { strike({ kind: 'far' }); const m = s < .65 ? 9 - 5 * smooth(.3, .55, s) : 12; nextFar = (rand(1.5, 2) + -Math.log(1 - Math.random()) * m) / q; } }
     // the storm's own lightning: more of it the heavier the storm and the rain; sheet flashes outnumber bolts two to one
     const k = Math.pow(smooth(.5, 1, s), 1.5) * (.6 + .4 * r);
     if (k > .02) { nextLocal -= dt;
+      // a squall coming on cuts short a long wait drawn in the lull before it
+      if (q > .9 && nextLocal > 10) nextLocal = 1 + Math.random() * 4;
       if (nextLocal <= 0) { const forceBolt = k > .7 && T - lastBolt > 38;
         if (forceBolt || Math.random() < .34) strike({ kind: 'bolt', near: Math.random() < .1 }); else strike({ kind: 'cloud' });
-        nextLocal = 1.5 + -Math.log(1 - Math.random()) * Math.min(60, 5.5 / k - 1.5); } }
+        nextLocal = (1.5 + -Math.log(1 - Math.random()) * Math.min(60, 5.5 / k - 1.5)) / q; } }
   }
   // the light of everything lit now
   let fl = 0;

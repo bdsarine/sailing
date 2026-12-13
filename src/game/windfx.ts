@@ -1,7 +1,7 @@
 // @ts-nocheck
 // The wind you hear and the spindrift you see. Sound: the roar of the sea and a moan in the rigging, synthesised from
 // filtered noise (a resonant band-pass that rises with the gusts, a thin whistle over it in the hardest ones), loud
-// as the wind is: a murmur in fair weather, a howl in a gale. Sight: in a gale the crests are torn off as spray and
+// as the wind is, a howl in a gale; a storm's alone (fair weather sounds as it always did: no wind here at all). Sight: in a gale the crests are torn off as spray and
 // blown downwind in streaks, near the camera and around the ships (a small, bounded particle system).
 import * as FX from './fx';
 import { B, V3, scene } from './core';
@@ -31,20 +31,23 @@ function build(ac) {
     howl2: chain('bandpass', 610, 13),      // a second voice, a fifth or so above
     whistle: chain('bandpass', 1450, 38),   // the thin whistle of a hard gust in the rigging
   };
-  src.start(); return a;
+  a.src = src; src.start(); return a;
 }
 // fall silent off the battle (the chart, a hidden tab): nothing steps the wind then
 setInterval(() => { if (A && performance.now() - lastStep > 400) A.bus.gain.setTargetAtTime(0, FX.actx.currentTime, .3); }, 250);
-let acc = 0;
+let acc = 0, calm = 0;
 function stepSound(dt) {
   const ac = FX.actx; if (!ac) return;            // the audio starts with the player's first key or tap (fx.ts audio())
-  if (!A) { try { A = build(ac); } catch (e) { A = null; return; } }
+  // only in a storm: built as a front comes on, faded with W.storm, and taken down a few seconds after it has gone
+  calm = W.storm > 0 ? 0 : calm + dt;
+  if (!A) { if (W.storm < .005) return; try { A = build(ac); } catch (e) { A = null; return; } }
+  else if (calm > 4) { try { A.src.stop(); } catch (e) {} A.bus.disconnect(); A = null; return; }
   lastStep = performance.now();
   if ((acc += dt) < .06) return; acc = 0;           // a few updates a second are plenty; the ramps smooth them
   const now = ac.currentTime, k = .25, ms = WINDS[windIdx].ms;
   // s: how hard it blows, 0 calm .. ~1 a gust in a gale
   const s = Math.max(0, Math.min(1.1, (ms - 2.5) / 23)), g = W.gust, wob = Math.sin(t * .37) * .5 + Math.sin(t * 1.13) * .3;
-  A.bus.gain.setTargetAtTime(FX.soundOn ? 1 : 0, now, .3);
+  A.bus.gain.setTargetAtTime(FX.soundOn ? Math.min(1, W.storm * 1.25) : 0, now, .3);
   A.roar.g.gain.setTargetAtTime(.02 + .45 * Math.pow(s, 1.5), now, .6);
   A.roar.fl.frequency.setTargetAtTime(300 + 400 * s, now, .8);
   A.hiss.g.gain.setTargetAtTime(.004 + .06 * s * s + .03 * g * W.gale, now, k);
@@ -69,11 +72,18 @@ const streak = new B.DynamicTexture('spindrift', { width: 32, height: 128 }, sce
   streak.hasAlpha = true; streak.update(); }
 const ps = new B.ParticleSystem('spindrift', CAP, scene);
 Object.assign(ps, { particleTexture: streak, emitter: V3.Zero(), emitRate: 0, blendMode: B.ParticleSystem.BLENDMODE_STANDARD,
-  billboardMode: B.ParticleSystem.BILLBOARDMODE_STRETCHED, minSize: .5, maxSize: 1, minScaleX: .25, maxScaleX: .45, minScaleY: 2.5, maxScaleY: 5.5,
+  billboardMode: B.ParticleSystem.BILLBOARDMODE_STRETCHED, minSize: .5, maxSize: 1, minScaleX: .25, maxScaleX: .4, minScaleY: 2, maxScaleY: 3.4,
   minLifeTime: .8, maxLifeTime: 2, minEmitPower: 1, maxEmitPower: 1, gravity: new V3(0, -3, 0), updateSpeed: 1 / 60, isLocal: false });
 ps.painted = true;   // light.ts leaves its colours alone: they are set here each frame from the light and the storm
-ps.addColorGradient(0, new B.Color4(1, 1, 1, 0)); ps.addColorGradient(.15, new B.Color4(1, 1, 1, .7)); ps.addColorGradient(.6, new B.Color4(1, 1, 1, .45)); ps.addColorGradient(1, new B.Color4(1, 1, 1, 0));
-const BASE_A = [0, .7, .45, 0];
+ps.addColorGradient(0, new B.Color4(1, 1, 1, 0)); ps.addColorGradient(.2, new B.Color4(1, 1, 1, .45)); ps.addColorGradient(.6, new B.Color4(1, 1, 1, .3)); ps.addColorGradient(1, new B.Color4(1, 1, 1, 0));
+const BASE_A = [0, .45, .3, 0];
+// near the eye a streak is metres long on screen and reads as a glowing blade: fade the drift out inside ~15 m (gone
+// by 6 m). After Babylon's own update (which sets each colour afresh from the gradients), a few hundred multiplies.
+const eye = new V3(); let eyeOn = false;
+{ const base = ps.updateFunction;
+  ps.updateFunction = parts => { base(parts); if (!eyeOn) return;
+    for (let i = 0; i < parts.length; i++) { const p = parts[i].position, dx = p.x - eye.x, dy = p.y - eye.y, dz = p.z - eye.z, d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < 225) { const k = Math.max(0, (Math.sqrt(d2) - 6) / 9); parts[i].color.a *= k * k * (3 - 2 * k); } } }; }
 let ships = [], live = [], cx = 0, cz = 0, cR = 30;
 // where a streak is torn off: a crest on the patch of sea the camera looks at, or around a ship near the camera
 ps.startPositionFunction = (wm, pos) => {
@@ -100,6 +110,7 @@ function stepSpindrift(dt) {
   // out of a gale, once the last streak is gone, the system sleeps (no per-frame cost)
   if (want && !ps.isStarted()) ps.start(); else if (!want && ps.isStarted() && !ps.particles.length) ps.stop();
   const cam = scene.activeCamera;
+  eyeOn = !!cam; if (cam) eye.copyFrom(cam.globalPosition);
   if (want && cam) { const cp = cam.globalPosition; cam.getDirectionToRef(V3.Forward(), dir);
     live = ships.filter(s => !s.gone && !s.benched && Math.abs(s.x - cp.x) + Math.abs(s.z - cp.z) < 220);   // ships close enough for a streak to show
     // the sea the camera looks at: where its line of sight meets the water, but near (from low down that is a patch
@@ -109,8 +120,8 @@ function stepSpindrift(dt) {
   // the air drags the drops along downwind as they fall
   ps.gravity.set(windTo.x * ms * .35, -3, windTo.z * ms * .35);
   // the light's own tint for white things (GLOW: the time of day and the storm's grey, light.ts), lit up by a flash
-  const G = [GLOW.r, GLOW.g, GLOW.b], dk = 1 + .6 * W.flash, key = (G[0] + G[1] * 3 + G[2] * 7) * dk;
-  if (Math.abs(key - tint) > .005) { tint = key; ps.getColorGradients().forEach((c, i) => { c.color1.set(Math.min(1, 1.2 * G[0] * dk), Math.min(1, 1.23 * G[1] * dk), Math.min(1, 1.25 * G[2] * dk), BASE_A[i]); }); }
+  const G = [GLOW.r, GLOW.g, GLOW.b], dk = 1 + .3 * W.flash, key = (G[0] + G[1] * 3 + G[2] * 7) * dk;
+  if (Math.abs(key - tint) > .005) { tint = key; ps.getColorGradients().forEach((c, i) => { c.color1.set(Math.min(1, 1.02 * G[0] * dk), Math.min(1, 1.05 * G[1] * dk), Math.min(1, 1.08 * G[2] * dk), BASE_A[i]); }); }
 }
 
 /** Every frame from main.ts (battle only), after the camera has moved. */

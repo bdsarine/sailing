@@ -27,8 +27,11 @@ export const STORM_DUSK = { zen: [.14, .14, .16], hor: [.33, .29, .27], sunC: [.
  *  (radians, atan2(x, z); > 9 = all round). stormB: xy how far the clouds have driven (integrated wind), zw the
  *  direction the wind blows toward (unit x, z). All zero in fair weather: the shaders skip the storm then. */
 export const STORM_UNIFORMS = ['storm', 'stormB'];
-export const PAL_UNIFORMS = ['zen', 'hor', 'sunC', 'disc', 'cloud', 'cloudLit', 'low', 'foamC', 'look', ...STORM_UNIFORMS];
-const V4K = new Set(['look', ...STORM_UNIFORMS]);
+/** eye (light.ts writes it every frame; the WebGL sky and sea read it): x the camera's height, y where the sea's haze
+ *  begins (its focus), z the nearest distance from the camera to the edge of the drawn patch of sea (0: no far sea). The
+ *  sky paints the open sea beyond the patch below the horizon, hazed alike, so the patch never shows an edge. */
+export const PAL_UNIFORMS = ['zen', 'hor', 'sunC', 'disc', 'cloud', 'cloudLit', 'low', 'foamC', 'look', ...STORM_UNIFORMS, 'eye'];
+const V4K = new Set(['look', ...STORM_UNIFORMS, 'eye']);
 export const isV4 = k => V4K.has(k);
 const make = p => Object.fromEntries(PAL_UNIFORMS.map(k => [k, V4K.has(k) ? new V4(...(p[k] || [0, 0, 0, 0])) : new V3(...p[k])]));
 /** The palette the battle sky and sea draw with (Vector3/Vector4, changed in place). */

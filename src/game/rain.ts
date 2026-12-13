@@ -22,8 +22,13 @@ const LAYERS = [
   { S: 11, n: 2400, w: .004, a: .42, len: 1 },
   { S: 34, n: 2600, w: .012, a: .32, len: 1.3 },
   { S: 110, n: 2000, w: .05, a: .2, len: 1.8 },
-  { S: 520, n: 320, w: 14, a: .03, len: 110 },   // veils: broad, very faint strokes some 50 m long, drifting with the wind
+  // veils: broad, very faint strokes some 40 m long, drifting with the wind. Few and not too broad: each is a big quad,
+  // and on a software renderer their overdraw was most of the rain's cost (320 x 14 m wide cost ~100 ms a frame)
+  { S: 520, n: 140, w: 8, a: .06, len: 90 },
 ];
+/** How much of a lightning flash each layer catches: little near the eye (a near streak lit white reads as a stick),
+ *  most in the far rain and the veils, which light up as the grey hatching of the squall against the flash. */
+const FLASH_K = [.12, .22, .55, 1];
 const EXPOSURE = .03;   // base streak length in seconds of fall (about 0.3 m at 9 m/s)
 
 const GLSL_V = `precision highp float;
@@ -32,13 +37,13 @@ uniform mat4 viewProjection;
 uniform vec3 camPos; uniform vec3 camFwd; uniform vec3 vel; uniform vec3 camVel;
 uniform vec4 lay0; uniform vec4 lay1; uniform vec4 lay2; uniform vec4 lay3;
 uniform vec4 off0; uniform vec4 off1; uniform vec4 off2; uniform vec4 off3;
-uniform vec4 scr;
-varying vec2 vUV; varying float vA;
+uniform vec4 scr; uniform vec4 flk;
+varying vec2 vUV; varying float vA; varying float vF;
 vec3 wrapv(vec3 x, float s){ return x - s * floor(x / s); }
 void main(){
   float L = uv2.x, r = uv2.y;
-  vec4 lay = lay3, off = off3;
-  if (L < 2.5) { lay = lay2; off = off2; } if (L < 1.5) { lay = lay1; off = off1; } if (L < .5) { lay = lay0; off = off0; }
+  vec4 lay = lay3, off = off3; float fk = flk.w;
+  if (L < 2.5) { lay = lay2; off = off2; fk = flk.z; } if (L < 1.5) { lay = lay1; off = off1; fk = flk.y; } if (L < .5) { lay = lay0; off = off0; fk = flk.x; }
   float S = lay.x, k = (8. + floor(fract(r * 97.31) * 5.)) / 10.;
   vec3 c0 = camPos + camFwd * S * .35 - S * .5;
   vec3 p = c0 + wrapv(position * S + off.xyz * k - c0, S);
@@ -54,19 +59,19 @@ void main(){
   float wpx = lay.z * scr.z * scr.y / max(ch.w, .2), wd = max(wpx, 2.);
   // a drop's light is smeared along its streak: a long streak close to the eye is faint, not a bright stick; and a drop
   // never shows fatter than a few pixels (nearer than that, the finer layer draws the rain)
-  a *= min(1., wpx / wd) * min(1., 70. / max(lp, 1.)) * (L > 2.5 ? 1. : 1. - smoothstep(2.2, 4., wpx));
+  a *= min(1., wpx / wd) * min(1., 70. / max(lp, 1.)) * (L > 2.5 ? 1. : 1. - smoothstep(1.8, 3.2, wpx));
   vec4 cc = mix(ct, ch, uv.y);
   cc.xy += (nr * wd * .5 * uv.x + dir * (uv.y * 2. - 1.) * wd * .5) / scr.xy * cc.w;
-  vUV = uv; vA = a * keep;
+  vUV = uv; vA = a * keep; vF = fk;
   gl_Position = keep > .5 ? cc : vec4(2., 2., 2., 1.);
 }`;
 const GLSL_F = `precision highp float;
-uniform vec4 col;
-varying vec2 vUV; varying float vA;
+uniform vec4 col; uniform vec4 fcol;
+varying vec2 vUV; varying float vA; varying float vF;
 void main(){
   float x2 = 1. - vUV.x * vUV.x; float a = vA * x2 * x2 * smoothstep(0., .3, vUV.y) * (1. - smoothstep(.7, 1., vUV.y));
   if (a < .002) discard;
-  gl_FragColor = vec4(col.rgb, a * col.a);
+  gl_FragColor = vec4(col.rgb + fcol.rgb * vF, a * col.a);
 }`;
 const WGSL_V = /* wgsl */`
 attribute position: vec3f; attribute uv: vec2f; attribute uv2: vec2f;
@@ -74,13 +79,13 @@ uniform viewProjection: mat4x4f;
 uniform camPos: vec3f; uniform camFwd: vec3f; uniform vel: vec3f; uniform camVel: vec3f;
 uniform lay0: vec4f; uniform lay1: vec4f; uniform lay2: vec4f; uniform lay3: vec4f;
 uniform off0: vec4f; uniform off1: vec4f; uniform off2: vec4f; uniform off3: vec4f;
-uniform scr: vec4f;
-varying vUV: vec2f; varying vA: f32;
+uniform scr: vec4f; uniform flk: vec4f;
+varying vUV: vec2f; varying vA: f32; varying vF: f32;
 fn wrapv(x: vec3f, s: f32) -> vec3f { return x - s * floor(x / s); }
 @vertex fn main(input: VertexInputs) -> FragmentInputs {
   let L = vertexInputs.uv2.x; let r = vertexInputs.uv2.y;
-  var lay = uniforms.lay3; var off = uniforms.off3;
-  if (L < 2.5) { lay = uniforms.lay2; off = uniforms.off2; } if (L < 1.5) { lay = uniforms.lay1; off = uniforms.off1; } if (L < .5) { lay = uniforms.lay0; off = uniforms.off0; }
+  var lay = uniforms.lay3; var off = uniforms.off3; var fk = uniforms.flk.w;
+  if (L < 2.5) { lay = uniforms.lay2; off = uniforms.off2; fk = uniforms.flk.z; } if (L < 1.5) { lay = uniforms.lay1; off = uniforms.off1; fk = uniforms.flk.y; } if (L < .5) { lay = uniforms.lay0; off = uniforms.off0; fk = uniforms.flk.x; }
   let S = lay.x; let k = (8. + floor(fract(r * 97.31) * 5.)) / 10.;
   let c0 = uniforms.camPos + uniforms.camFwd * S * .35 - vec3f(S * .5);
   let p = c0 + wrapv(vertexInputs.position * S + off.xyz * k - c0, S);
@@ -96,23 +101,23 @@ fn wrapv(x: vec3f, s: f32) -> vec3f { return x - s * floor(x / s); }
   var dir = vec2f(0., 1.); if (lp > .01) { dir = dv / lp; }
   let nr = vec2f(-dir.y, dir.x);
   let wpx = lay.z * uniforms.scr.z * uniforms.scr.y / max(ch.w, .2); let wd = max(wpx, 2.);
-  a *= min(1., wpx / wd) * min(1., 70. / max(lp, 1.)) * select(1. - smoothstep(2.2, 4., wpx), 1., L > 2.5);
+  a *= min(1., wpx / wd) * min(1., 70. / max(lp, 1.)) * select(1. - smoothstep(1.8, 3.2, wpx), 1., L > 2.5);
   var cc = mix(ct, ch, vertexInputs.uv.y);
   let o = (nr * wd * .5 * vertexInputs.uv.x + dir * (vertexInputs.uv.y * 2. - 1.) * wd * .5) / uniforms.scr.xy * cc.w;
   cc = vec4f(cc.xy + o, cc.zw);
-  vertexOutputs.vUV = vertexInputs.uv; vertexOutputs.vA = a * keep;
+  vertexOutputs.vUV = vertexInputs.uv; vertexOutputs.vA = a * keep; vertexOutputs.vF = fk;
   vertexOutputs.position = select(vec4f(2., 2., 2., 1.), cc, keep > .5);
 }`;
 const WGSL_F = /* wgsl */`
-uniform col: vec4f;
-varying vUV: vec2f; varying vA: f32;
+uniform col: vec4f; uniform fcol: vec4f;
+varying vUV: vec2f; varying vA: f32; varying vF: f32;
 @fragment fn main(input: FragmentInputs) -> FragmentOutputs {
   let x2 = 1. - input.vUV.x * input.vUV.x; let a = input.vA * x2 * x2 * smoothstep(0., .3, input.vUV.y) * (1. - smoothstep(.7, 1., input.vUV.y));
   if (a < .002) { discard; }
-  fragmentOutputs.color = vec4f(uniforms.col.rgb, a * uniforms.col.a);
+  fragmentOutputs.color = vec4f(uniforms.col.rgb + uniforms.fcol.rgb * input.vF, a * uniforms.col.a);
 }`;
 
-const UNI = ['viewProjection', 'camPos', 'camFwd', 'vel', 'camVel', 'lay0', 'lay1', 'lay2', 'lay3', 'off0', 'off1', 'off2', 'off3', 'scr', 'col'];
+const UNI = ['viewProjection', 'camPos', 'camFwd', 'vel', 'camVel', 'lay0', 'lay1', 'lay2', 'lay3', 'off0', 'off1', 'off2', 'off3', 'scr', 'col', 'fcol', 'flk'];
 const gpu = engine.isWebGPU;
 const rainMat = new B.ShaderMaterial('rainM', scene, gpu ? { vertexSource: WGSL_V, fragmentSource: WGSL_F } : { vertexSource: GLSL_V, fragmentSource: GLSL_F },
   { attributes: ['position', 'uv', 'uv2'], uniforms: UNI, needAlphaBlending: true, ...(gpu ? { shaderLanguage: B.ShaderLanguage.WGSL } : {}) });
@@ -135,10 +140,10 @@ const rain = (() => {
   return m;
 })();
 
-const U = { camPos: new V3(), camFwd: new V3(), vel: new V3(), camVel: new V3(), scr: new B.Vector4(), col: new B.Vector4(),
+const U = { camPos: new V3(), camFwd: new V3(), vel: new V3(), camVel: new V3(), scr: new B.Vector4(), col: new B.Vector4(), fcol: new B.Vector4(), flk: new B.Vector4(),
   lay: LAYERS.map(() => new B.Vector4()), off: LAYERS.map(() => new B.Vector4()) };
 for (const k of ['camPos', 'camFwd', 'vel', 'camVel']) rainMat.setVector3(k, U[k]);
-rainMat.setVector4('scr', U.scr); rainMat.setVector4('col', U.col);
+rainMat.setVector4('scr', U.scr); rainMat.setVector4('col', U.col); rainMat.setVector4('fcol', U.fcol); rainMat.setVector4('flk', U.flk);
 LAYERS.forEach((l, i) => { rainMat.setVector4('lay' + i, U.lay[i]); rainMat.setVector4('off' + i, U.off[i]); });
 const drift = LAYERS.map(() => [0, 0, 0]);   // how far each layer's pattern has moved, wrapped (kept in doubles here)
 let only = -1;   // tests: draw one layer alone
@@ -146,11 +151,14 @@ const lastCam = new V3(), camV = new V3(), tmp = new V3();
 let lastCamObj = null;
 
 /** The rain's colour: the light of the sky it falls through (the haze colour), a little lighter, so against dark hulls
- *  and sea it shows pale and against the sky it nearly vanishes; brightened by a lightning flash. */
+ *  and sea it shows pale and against the sky it nearly vanishes. A lightning flash (fcol) lights each layer by FLASH_K:
+ *  mostly the far rain and the veils. */
 function rainColour(out) {
   const f = scene.fogColor, fl = Math.min(1, W.flash || 0);
-  out.set(f.r * .8 + .14 + fl * .5, f.g * .8 + .15 + fl * .5, f.b * .8 + .17 + fl * .55, 1);
+  out.set(f.r * .8 + .14, f.g * .8 + .15, f.b * .8 + .17, 1);
+  U.fcol.set(fl * .5, fl * .5, fl * .55, 0);
 }
+const smooth = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
 
 /** Wind speed now (m/s): the battle's wind, pushed toward a gale and by the gusts. */
 const windMs = () => WINDS[windIdx].ms * (1 + .9 * (W.gale || 0)) * (1 + .45 * (W.gust || 0));
@@ -171,16 +179,19 @@ function stepStreaks(dt, cam, R) {
   const H = engine.getRenderHeight(), Wd = engine.getRenderWidth(), p11 = cam.getProjectionMatrix().m[5];
   U.scr.set(Wd / 2, H / 2, p11, 0);
   const exp = EXPOSURE * (.75 + .5 * R);
+  // seen from high up (the battle camera) the near boxes of drops all point away from the eye like a starfield: they
+  // fade out as the camera climbs, the fine ones first; the veils and the haze carry the rain from up there
+  const hy = cp.y, hk = [1 - smooth(25, 45, hy), 1 - smooth(30, 50, hy), 1 - smooth(45, 75, hy), 1];
   LAYERS.forEach((l, i) => {
     // the veils drift with the wind and sink slowly; the drops fall
     const d = drift[i], vy = i === 3 ? U.vel.y * .12 : U.vel.y, M = 10 * l.S;
     d[0] = (d[0] + U.vel.x * dt) % M; d[1] = (d[1] + vy * dt) % M; d[2] = (d[2] + U.vel.z * dt) % M;
     // denser in a squall: the near layers fill first, the veils only come in heavy rain
-    const dens = (only >= 0 && only !== i) ? 0 : i === 3 ? Math.max(0, (R - .35) / .65) : Math.min(1, R * (i === 0 ? 1.15 : 1));
-    U.lay[i].set(l.S, dens, l.w * (i === 3 ? 1 : .8 + .4 * R), l.a);
+    const dens = (only >= 0 && only !== i) || hk[i] <= 0 ? 0 : i === 3 ? Math.max(0, (R - .15) / .85) : Math.min(1, R * (i === 0 ? 1.15 : 1));
+    U.lay[i].set(l.S, dens, l.w * (i === 3 ? 1 : .8 + .4 * R), l.a * hk[i]);
     U.off[i].set(d[0], d[1], d[2], exp * l.len);
   });
-  rainColour(U.col);
+  rainColour(U.col); U.flk.set(...FLASH_K);
 }
 
 /* ================= splashes on the sea and the decks ================= */
@@ -244,7 +255,7 @@ function stepSplashes(dt, cam, R) {
  *  shader declares the uniform 'rainK' (sky agent: see the snippet in the rain report). */
 export const rainK = new B.Vector4(0, 0, 0, 0);
 function feedSea(R) {
-  rainK.set(R, t % 3600, 0, 0);
+  rainK.set(R * seaK, t % 3600, 0, 0);
   const m = ocean ? ocean.mat : seaMat;
   if (m && !m.isDisposed?.() && m.options?.uniforms?.includes('rainK')) m.setVector4('rainK', rainK);
 }
@@ -273,7 +284,7 @@ function wetPass() {
     if (m instanceof B.PBRMaterial) {
       // (re)take the originals if this is new or something else has changed the colour since we set it
       if (!e.a || !same(m.albedoColor, e.set) || Math.abs(m.roughness - e.rset) > 1e-4) { e.a = [m.albedoColor.r, m.albedoColor.g, m.albedoColor.b]; e.r = m.roughness; }
-      const dk = 1 - (e.kind === 'sail' ? .13 : .22) * f, rk = e.kind === 'sail' ? 1 - .2 * f : 1 - .32 * f;
+      const dk = 1 - (e.kind === 'sail' ? .13 : .22) * f, rk = e.kind === 'sail' ? 1 - .055 * f : 1 - .32 * f;   // wet canvas: a touch glossier (.9 -> ~.85), no more, or it shows liquid glints
       m.albedoColor.set(e.a[0] * dk, e.a[1] * dk, e.a[2] * dk); m.roughness = Math.max(.2, e.r * rk);
       e.set = [m.albedoColor.r, m.albedoColor.g, m.albedoColor.b]; e.rset = m.roughness;
     } else if (m instanceof B.StandardMaterial) {
@@ -351,8 +362,8 @@ function stepSound(dt, cam, R) {
 }
 
 /** For tests: soak the ships at once (0..1). */
-let forced = null;
-export const _test = { soak(v) { wet = v; wetClock = 1; }, force(v) { forced = v; }, spawn(k) { spawnK = k; }, only(i) { only = i; },
+let forced = null, seaK = 1;
+export const _test = { soak(v) { wet = v; wetClock = 1; }, force(v) { forced = v; }, spawn(k) { spawnK = k; }, only(i) { only = i; }, seaRain(k) { seaK = k; },
   sound: () => SND && { hiss: SND.hiss.gain.value, roar: SND.roar.gain.value, pat: SND.pat.gain.value, deck: SND.deck.gain.value, out: SND.out.gain.value } };
 
 /* ================= every frame ================= */

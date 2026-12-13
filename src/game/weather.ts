@@ -46,9 +46,11 @@ function squall(dt) {
 let sqVeer = 0;
 
 /* ---------- gusts: random puffs of 3-10 s, the wind hardening then easing off; stronger and more often in squalls ---------- */
+// A storm's alone: in fair weather W.gust and veer stay exactly 0, so the wind, heel and push are as they always were.
 let gust = null, gustIn = 2;              // gust: { t, len, peak, veer }
 function gusts(dt) {
   const st = W.storm, s = W.squall;
+  if (st <= 0) { gust = null; gustIn = 1 + Math.random() * 3; W.gust = 0; veer = 0; return; }
   if (gust) { gust.t += dt; const x = gust.t / gust.len;
     if (x >= 1) { gust = null; gustIn = (1 + Math.random() * 6) * (1 - .5 * s) * (1.6 - .6 * st); }
     else gust.env = Math.sin(Math.PI * Math.pow(x, .55));   // a quick rise, a long tail
@@ -58,13 +60,14 @@ function gusts(dt) {
   }
   // the gust, over a restless ripple that only a storm has
   const ripple = st * (.05 * Math.sin(tt * 1.9) + .04 * Math.sin(tt * 3.3 + 1) + .03 * Math.sin(tt * 5.7 + 2));
-  const g = (gust ? gust.peak * gust.env : 0) + ripple + .12 * s;
+  // (scaled by the storm, so they die away with it as a front blows through)
+  const g = ((gust ? gust.peak * gust.env : 0) + ripple + .12 * s) * Math.min(1, st * 1.5);
   W.gust += (Math.max(0, Math.min(1, g)) - W.gust) * Math.min(1, dt * 4);
-  const v = (gust ? gust.veer * gust.env : 0) + sqVeer * W.squall;
+  const v = ((gust ? gust.veer * gust.env : 0) + sqVeer * W.squall) * Math.min(1, st * 1.5);
   veer += (v - veer) * Math.min(1, dt * 1.5);
 }
 let tt = 0;
-function settle() { W.storm = smooth(front); W.gale = smooth(front * 1.25); if (!W.storm) { W.squall = 0; veer = 0; }
+function settle() { W.storm = smooth(front); W.gale = smooth(front * 1.25); if (!W.storm) { W.squall = 0; W.gust = 0; veer = 0; }
   W.rain = W.storm * (.2 + .8 * W.squall); W.dark = W.storm * (.62 + .38 * W.squall); }
 
 /** Every frame from main.ts, before the other storm systems. */
