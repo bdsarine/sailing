@@ -3,12 +3,9 @@
 //
 // What a painter puts into a sail, and what this texture holds:
 //  - broken colour: no two cloths quite the same tone, some warmer, some greyer (bolts woven at different times);
-//  - seams: each cloth overlaps the next; the overlap catches the light along one edge and casts a hair of shadow on the
-//    other, with two rows of stitching;
 //  - tablings and boltrope: the doubled cloth round the edges and the rope sewn to them read darker;
 //  - reef bands with their reef points, and a patch or two of newer or older cloth;
-//  - weather: bleached by the sun aloft, grimier toward the foot where spray, tar and hands reach it, a few tide-marks
-//    where it dried after a wetting, and specks of mildew;
+//  - weather: bleached by the sun aloft, grimier toward the foot where spray, tar and hands reach it, and specks of mildew;
 //  - a coarse weave you see up close (a tiling detail map, so it stays sharp).
 // The light itself (warm in the sun, cool where the sky fills the shadows, glowing when the sun is behind it, a soft sheen
 // at grazing angles) comes from the material; the texture only carries the cloth.
@@ -26,9 +23,9 @@ export function paintCanvas(g, base, seed) {
   g.globalCompositeOperation = 'source-over'; g.filter = 'none'; g.clearRect(0, 0, W, H);
   g.fillStyle = base; g.fillRect(0, 0, W, H);
   // broken colour: each cloth its own tone and temperature
+  // (only a whisper: at any distance a real sail's cloths and seams all but vanish)
   for (let i = 0; i < CLOTHS; i++) { const v = r();
-    g.fillStyle = v < .5 ? `rgba(196,160,104,${.06 + r() * .1})` : `rgba(128,128,132,${.04 + r() * .09})`; g.fillRect(0, i * cw, W, cw);
-    g.fillStyle = `rgba(255,250,236,${r() * .08})`; g.fillRect(0, i * cw, W, cw); }
+    g.fillStyle = v < .5 ? `rgba(196,160,104,${.015 + r() * .025})` : `rgba(128,128,132,${.01 + r() * .02})`; g.fillRect(0, i * cw, W, cw); }
   // weather: sun-bleached aloft, grimy toward the foot
   let gr = g.createLinearGradient(0, 0, W, 0);
   gr.addColorStop(0, 'rgba(92,72,46,.2)'); gr.addColorStop(.22, 'rgba(110,88,58,.08)'); gr.addColorStop(.5, 'rgba(0,0,0,0)');
@@ -43,22 +40,10 @@ export function paintCanvas(g, base, seed) {
   for (let k = 0; k < 26; k++) { const y = r() * H, x0 = W * (.35 + r() * .65), len = 60 + r() * 260;
     gr = g.createLinearGradient(x0, 0, x0 - len, 0); gr.addColorStop(0, `rgba(90,70,44,${.08 + r() * .1})`); gr.addColorStop(1, 'rgba(90,70,44,0)');
     g.fillStyle = gr; g.fillRect(x0 - len, y, len, 3 + r() * 6); }
-  // tide-marks: the edge of a dried wetting, a ragged darker line
-  g.filter = 'blur(1.5px)'; g.lineWidth = 2;
-  for (let k = 0; k < 7; k++) { const cx = r() * W * .45, cy = r() * H, rx = 50 + r() * 120, ry = 30 + r() * 80;
-    g.strokeStyle = `rgba(96,74,46,${.12 + r() * .12})`; g.beginPath();
-    for (let a = 0; a <= 6.3; a += .25) { const k2 = .85 + r() * .3; g.lineTo(cx + Math.cos(a) * rx * k2, cy + Math.sin(a) * ry * k2); } g.stroke(); }
   g.filter = 'none';
   // patches: a piece of newer (paler) or older (browner) cloth sewn over a tear
   for (let k = 0; k < 2 + Math.floor(r() * 2); k++) { const pw = 60 + r() * 90, ph = cw * (1 + Math.floor(r() * 2)) - 6, x = W * (.1 + r() * .7), y = Math.floor(r() * (CLOTHS - 2)) * cw + 3;
-    g.fillStyle = r() < .5 ? 'rgba(170,160,140,.28)' : 'rgba(130,104,70,.26)'; g.fillRect(x, y, pw, ph);
-    g.strokeStyle = 'rgba(70,54,34,.4)'; g.lineWidth = 1; g.setLineDash([3, 4]); g.strokeRect(x + 3, y + 3, pw - 6, ph - 6); g.setLineDash([]);
-    g.fillStyle = 'rgba(60,46,30,.18)'; g.fillRect(x, y + ph - 2, pw, 2); }
-  // seams: the overlap lit on one edge, a hair of shadow on the other, two rows of stitches
-  for (let i = 1; i < CLOTHS; i++) { const y = i * cw;
-    g.fillStyle = 'rgba(70,54,34,.2)'; g.fillRect(0, y - 1, W, 2);
-    g.fillStyle = 'rgba(255,250,235,.1)'; g.fillRect(0, y + 1, W, 2);
-    g.fillStyle = 'rgba(80,62,40,.16)'; for (let x = r() * 6; x < W; x += 6) { g.fillRect(x, y - 5, 3, 1); g.fillRect(x + 2, y + 5, 3, 1); } }
+    g.filter = 'blur(2px)'; g.fillStyle = r() < .5 ? 'rgba(170,160,140,.1)' : 'rgba(130,104,70,.1)'; g.fillRect(x, y, pw, ph); g.filter = 'none'; }
   // reef bands near the head, with reef points
   for (const f of [.74, .86]) { const x = W * f;
     g.fillStyle = 'rgba(90,70,44,.16)'; g.fillRect(x - 7, 0, 14, H); g.fillStyle = 'rgba(255,250,235,.14)'; g.fillRect(x - 7, 0, 2, H);
@@ -76,13 +61,12 @@ export function paintCanvas(g, base, seed) {
   g.putImageData(id, 0, 0);
 }
 
-/** Shared normal map for the cloth's seams, tablings and reef bands (the overlaps stand proud of the cloth). */
+/** Shared normal map for the cloth's tablings, reef bands and wrinkles (no seams: at any distance they vanish). */
 let _normal = null;
 export function canvasNormal() {
   if (_normal) return _normal;
   const W = 512, H = 512, cw = H / CLOTHS, h = new Float32Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let v = 0;
-    const sy = ((y % cw) + cw) % cw; v += Math.max(0, 1 - Math.abs(sy - 1.5) / 2.5) * .8;             // seam overlap
     v += (y < 8 || y > H - 8 || x < 10 || x > W - 10) ? .6 : 0;                                         // tablings
     v += (Math.abs(x - W * .74) < 4 || Math.abs(x - W * .86) < 4) ? .5 : 0;                              // reef bands
     h[y * W + x] = v; }

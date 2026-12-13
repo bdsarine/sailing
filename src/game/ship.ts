@@ -66,8 +66,8 @@ export function makeSail(name, parent, m, N = 24, flag = false) {
       const crease = (Math.sin((u - v) * 30 + drift) * clew(u, v) + Math.sin((1 - u - v) * 30 + drift2) * clew(1 - u, v)) * .2
         + Math.sin(u * Math.PI * 22) * Math.max(0, v - .88) * .55 * Math.sin(Math.PI * u)
         // slack canvas bagging in long vertical folds from the head, deepest where it hangs free
-        + (Math.sin(u * Math.PI * 7 + 1.3 + drift) * .55 + Math.sin(u * Math.PI * 13 + .4 + drift2) * .3 + Math.sin(u * Math.PI * 21 + 2.1) * .15)
-          * Math.pow(v, 1.2) * Math.pow(Math.sin(Math.PI * u), .6) * .3 * (1.5 - Math.min(1, amt / 2.5));
+        + (Math.sin(u * Math.PI * 5 + 1.3 + drift) * .7 + Math.sin(u * Math.PI * 3 + .4 + drift2) * .3)
+          * Math.pow(v, 1.2) * Math.pow(Math.sin(Math.PI * u), .6) * .22 * (1.5 - Math.min(1, amt / 2.5));
       // ripples running along the free edges where the cloth flutters, worse when she is luffing
       const edge = Math.pow(Math.abs(2 * u - 1), 4) * (1 - .4 * v), rip = Math.sin(v * 11 - t * 8.5 + u * 5) * edge * (.04 + flut * .3);
       return p.add(bill.scale(amt * bulge + fl + rip + crease * Math.min(1, .35 + amt) + D[i * M + j])); };
