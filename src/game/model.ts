@@ -6,7 +6,8 @@ import '@babylonjs/loaders/glTF/2.0';
 import { B, V3, C3, scene } from './core';
 
 /** Base colours (sRGB) and surface per glTF material; `tint` keys come from the ship's options.
- *  rough/metal are PBR roughness and metalness: painted and tarred wood is fairly rough, iron a little shiny. */
+ *  rough/metal are PBR roughness and metalness: painted and tarred wood is fairly rough, iron a little shiny.
+ *  keepTex: use the model's own albedo texture (multiplied by the colour). */
 const LOOK = {
   hull_side:   { tint: 'side', k: 1.25, rough: .62 },
   wale:        { tint: 'wale', k: .9, rough: .5 },
@@ -18,9 +19,24 @@ const LOOK = {
   spar:        { color: [.62, .48, .32], rough: .6 },
   iron:        { color: [.08, .08, .09], rough: .42, metal: .7 },
   dark:        { color: [.03, .025, .02], rough: .9 },
+  // the man-of-war's dress: gold leaf worn thin over the carving (warm, half-metal, soft sheen, never chrome), painted
+  // frieze panels (deep blue, or o.tex.frieze), red ochre in the ports, and dark old glass in the lights; where the model
+  // has its own texture (gilt, frieze, deck, hull_side) that texture is the colour and these colours are not used
+  gilt:        { color: [.78, .6, .3], rough: .38, metal: .7 },
+  frieze:      { tint: 'frieze', k: 1, def: [.13, .17, .32], rough: .7 },   // (colour only if the model has no texture)
+  port_red:    { tint: 'portRed', k: 1, def: [.5, .13, .08], rough: .78, two: true },
+  glass:       { color: [.05, .06, .07], rough: .12, metal: .2 },
 };
-// parts that live under a sail pivot in the game, with the pivot's offset
-const pivotOf = name => name === 'boom' || name === 'gaff' ? 'mainPivot' : name === 'topsail_yard' || name.startsWith('yard_') ? 'topPivot' : null;
+// parts that live under a sail pivot in the game: the sloop's and brigantine's boom, gaff and yards; the man-of-war's
+// three sets of yards, each swung about its own mast (the pivots come from rig.ts buildShipRig)
+const pivotOf = (name, C) => C?.rig === 'ship'
+  ? ({ yard_fore: 'topPivot', yard_main: 'mainPivot', yard_mizzen: 'mizPivot', yard_miztop: 'mizTopPivot' })[name] || null
+  : name === 'boom' || name === 'gaff' ? 'mainPivot' : name === 'topsail_yard' || name.startsWith('yard_') ? 'topPivot' : null;
+// the man-of-war's parts that never move: merged per material once, after loading, so each ship draws a dozen meshes
+// instead of a hundred (the hull itself stays apart: shot holes are found by casting rays at it)
+// materials whose man-of-war texture is final colour
+const FINAL = new Set(['hull_side', 'gilt', 'deck', 'frieze']);
+const STATIC = new Set(['wales', 'upperworks', 'stern', 'decor', 'deck_fittings', 'rudder', 'masts']);
 
 const PARTS = {}; // per model: name -> { origin: V3, meshes: Mesh[] } in game space
 
@@ -41,6 +57,34 @@ async function loadParts(url) {
     (out[name] ||= { origin, meshes: [] }).meshes.push(m);
   }
   for (const n of c.transformNodes) if (!out[n.name]) n.dispose();
+  return out;
+}
+/** Merge parts per material into fewer meshes, once per model, after loading: every ship then draws a handful of
+ *  meshes where it drew dozens. Into '_static' go the parts that never move (all but the hull, which stays apart because
+ *  shot holes are found by casting rays at it, and the parts on sail pivots); into 'guns_S' / 'guns_P' go a side's guns
+ *  (the sloop's and brigantine's gun_S1.. parts; the man-of-war's come merged already), all of which run in and out
+ *  together anyway. Every merged part has its origin at the ship's origin. Meshes whose vertex layouts differ (one has
+ *  UVs, another not) cannot share a buffer, so they are grouped by layout too; anything that fails to merge is kept as
+ *  it was. The result looks exactly the same. */
+function mergeParts(parts, kind) {
+  const shipRig = kind === 'manofwar', into = name => name === 'hull' || pivotOf(name, { rig: shipRig ? 'ship' : '' }) ? null
+    : /^gun_S/.test(name) ? 'guns_S' : /^gun_P/.test(name) ? 'guns_P' : /^guns_/.test(name) ? null : shipRig && !STATIC.has(name) ? null : '_static';
+  const groups = new Map();
+  for (const [name, part] of Object.entries(parts)) { const dst = into(name); if (!dst) continue;
+    for (const m of part.meshes) { const key = dst + '|' + (m.material?.name || '') + '|' + m.getVerticesDataKinds().sort().join(',');
+      (groups.get(key) || groups.set(key, []).get(key)).push({ m, origin: part.origin }); } }
+  if (!groups.size) return parts;
+  const out = {}, used = new Set();
+  for (const [key, list] of groups) { const [dst, matName] = key.split('|');
+    try {
+      const copies = list.map(({ m, origin }) => { const c = m.clone(m.name + '_mc', null); c.makeGeometryUnique(); c.bakeTransformIntoVertices(B.Matrix.Translation(origin.x, origin.y, origin.z)); return c; });
+      const mm = copies.length > 1 ? B.Mesh.MergeMeshes(copies, true, true) : copies[0];
+      if (!mm) { copies.forEach(c => c.dispose()); continue; }
+      mm.name = (dst === '_static' ? 'static_' : dst + '_') + matName; mm.material = list[0].m.material; mm.setEnabled(false); mm.isPickable = false;
+      (out[dst] ||= { origin: V3.Zero(), meshes: [] }).meshes.push(mm); list.forEach(({ m }) => used.add(m));
+    } catch (e) { console.warn(`${kind}: could not merge`, key, e); }
+  }
+  for (const [name, part] of Object.entries(parts)) { const rest = part.meshes.filter(m => !used.has(m)); if (rest.length) out[name] = { origin: part.origin, meshes: rest }; }
   return out;
 }
 
@@ -72,11 +116,24 @@ function materialsFor(s) {
     const key = pbr?.name || 'wood';
     if (cache[key]) return cache[key];
     const look = LOOK[key] || LOOK.wood, m = new B.PBRMaterial(o.id + '_' + key, scene);
-    const col = look.tint ? (o[look.tint] || [.45, .14, .09]).map(v => Math.min(1, v * look.k)) : look.color;
+    const col = look.tint ? (o[look.tint] || look.def || [.45, .14, .09]).map(v => Math.min(1, v * look.k)) : look.color;
     m.albedoColor = new C3(...col).toLinearSpace(); m.metallic = look.metal || 0; m.roughness = look.rough;
     m.directIntensity = 1.6; // the planking reads in the sun (strake highlights, paint, weather) without relighting the scene
-    if (key === 'hull_side' && o.paint) { m.albedoTexture = paintedHull(o.id, o.paint); m.albedoColor = new C3(1, 1, 1); }
+    // the man-of-war's topsides are painted in the model's own texture (varnished wood, friezes, wreaths): no bands
+    // laid over them, only an optional per-ship multiply tint
+    if (key === 'hull_side' && s.C.rig === 'ship') { m.albedoTexture = pbr?.albedoTexture || null; m.albedoColor = new C3(...(o.hullTint || [1, 1, 1])).toLinearSpace(); }
+    else if (key === 'hull_side' && o.paint) { m.albedoTexture = paintedHull(o.id, o.paint); m.albedoColor = new C3(1, 1, 1); }
     else if (pbr?.albedoTexture) m.albedoTexture = pbr.albedoTexture;
+    // the man-of-war's painted textures (textures_mow.py) carry their final colour: no tint over them
+    if (s.C.rig === 'ship' && pbr?.albedoTexture && FINAL.has(key)) m.albedoColor = key === 'hull_side' && o.hullTint ? new C3(...o.hullTint).toLinearSpace() : new C3(1, 1, 1);
+    // a ship may swap a texture for her own dress: the Spaniard's friezes are red (o.tex: { frieze: url })
+    // (swapped in once it has loaded; if it is missing she keeps the model's own)
+    if (o.tex?.[key]) { const tx = new B.Texture(o.tex[key], scene, false, false, B.Texture.TRILINEAR_SAMPLINGMODE, () => {
+        if (pbr?.albedoTexture) { tx.coordinatesIndex = pbr.albedoTexture.coordinatesIndex; tx.wrapU = pbr.albedoTexture.wrapU; tx.wrapV = pbr.albedoTexture.wrapV; }
+        m.albedoTexture = tx; m.albedoColor = new C3(1, 1, 1); }, () => { console.warn(`${o.id}: ${o.tex[key]} not found, keeping the model's ${key}`); tx.dispose(); }); }
+    // worn gold leaf: a glTF metallic-roughness map (G roughness, B metal), so the rubbed bole and grime are not metal
+    if (pbr?.metallicTexture && (key === 'gilt' || key === 'glass')) { m.metallicTexture = pbr.metallicTexture; m.metallic = 1; m.roughness = 1;
+      m.useRoughnessFromMetallicTextureAlpha = false; m.useRoughnessFromMetallicTextureGreen = true; m.useMetallnessFromMetallicTextureBlue = true; }
     if (pbr?.bumpTexture) { m.bumpTexture = pbr.bumpTexture; m.bumpTexture.level = .6; m.invertNormalMapX = true; }
     if (look.two) { m.backFaceCulling = false; m.twoSidedLighting = true; }
     return (cache[key] = m);
@@ -87,7 +144,7 @@ function holder(s, name, part, parentNode) {
   const h = new B.TransformNode(s.o.id + '_' + name, scene), matFor = s._matFor;
   h.parent = parentNode;
   for (const m of part.meshes) {
-    const c = m.clone(s.o.id + '_' + m.name, h); c.setEnabled(true); c.material = matFor(m.material); c.isPickable = false;
+    const c = m.clone(s.o.id + '_' + m.name, h); c.setEnabled(true); c.material = matFor(m.material); c.isPickable = false; c.metadata = { part: name };
   }
   return h;
 }
@@ -95,15 +152,28 @@ function holder(s, name, part, parentNode) {
 /** Replace a ship's placeholder parts with clones of the loaded model. */
 function dress(s, parts) {
   s._matFor = materialsFor(s);
+  const shipRig = s.C.rig === 'ship';
+  // an older model with the mizzen topsail yard and crossjack merged into yard_mizzen: let them all follow the lateen
+  if (shipRig && parts.yard_mizzen && !parts.yard_miztop) s.mizTopFollow = true;
+  // the rig's flag staffs stay unless the model brings its own
+  if (shipRig && parts.staffs && s.staffs) { s.staffs.dispose(); s.staffs = null; }
   for (const [name, part] of Object.entries(parts)) {
-    if (name.startsWith('gun_')) continue;
-    const pv = pivotOf(name), pivot = pv ? s[pv] : null;
+    if (name.startsWith('gun_') || name.startsWith('guns_')) continue;
+    const pv = pivotOf(name, s.C), pivot = pv ? s[pv] : null;
+    if (pv && !pivot) console.warn(`${s.o.id}: no ${pv} for ${name}; it stays fixed to the hull`);
     const h = holder(s, name, part, pivot || s.root);
-    h.position.copyFrom(part.origin); if (pivot) h.position.z -= pv === 'mainPivot' ? s.C.MAST_Z : s.C.FORE_Z;
+    h.position.copyFrom(part.origin); if (pivot) h.position.z -= pivot.position.z;   // the pivot stands at its mast (z), on the waterline
     if (name === 'gaff') s.gaff = h;
+    if (shipRig) (s.dressed ||= {})[name] = h;
   }
+  // the guns: every gun of a side is one merged part with its origin at the ship's origin, so the whole
+  // battery runs in and out together (ship.ts: position.x = side * (base - recoil), with base 0)
+  for (const [key, side] of [['guns_S', 1], ['guns_P', -1]]) { if (!parts[key]) continue;
+    const h = holder(s, key, parts[key], s.root); h.position.copyFrom(parts[key].origin);
+    for (const g of s.guns) if (g.side === side) { g.mesh = h; g.base = 0; } }
   // guns: match by side (sign of x) and fore-aft position, keep the game's recoil code working
   for (const g of s.guns) {
+    if (g.base === 0) continue;   // already on a merged battery
     const key = Object.keys(parts).find(k => k.startsWith('gun_') && Math.sign(parts[k].origin.x) === g.side && Math.abs(parts[k].origin.z - g.z) < .3);
     if (!key) continue;
     const h = holder(s, key, parts[key], s.root); h.position.copyFrom(parts[key].origin);
@@ -115,12 +185,12 @@ function dress(s, parts) {
 
 /** Load the model and dress every ship. Resolves to true when the model is in use. */
 // window.SLOOP_URL lets a host page supply the model another way (e.g. a data: URL)
-// (window.BRIGANTINE_URL likewise for the brigantine)
+// (window.BRIGANTINE_URL and window.MANOFWAR_URL likewise for the brigantine and the man-of-war)
 export async function useSloopModel(ships) {
   let ok = true;
   for (const kind of [...new Set(ships.map(s => s.C.model))]) {
     const url = window[kind.toUpperCase() + '_URL'] || `./models/${kind}.glb`;
-    try { PARTS[kind] ||= await loadParts(url); ships.filter(s => s.C.model === kind).forEach(s => dress(s, PARTS[kind])); }
+    try { PARTS[kind] ||= await loadParts(url).then(p => mergeParts(p, kind)); ships.filter(s => s.C.model === kind).forEach(s => dress(s, PARTS[kind])); }
     catch (e) { console.warn(`${kind} model not loaded, keeping placeholder ships:`, e); ok = false; }
   }
   return ok;

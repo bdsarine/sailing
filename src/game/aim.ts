@@ -52,8 +52,14 @@ function reticleTex(name, locked) { const N = 512, t = new B.DynamicTexture(name
 const retTex = reticleTex('aimRetT', false), lockTex = reticleTex('aimLockT', true), retMat = glowMat('aimRetM', retTex);
 export const ring = B.MeshBuilder.CreateGround('aimRing', { width: 2, height: 2 }, scene); ring.material = retMat; ring.isPickable = false;
 
+/** The gun the guide (and the captains' gun-laying) works from: the second gun of the side; on a ship with gun decks,
+ *  the upper-deck gun nearest amidships, which is where the broadside's fall of shot centres. */
+export function aimGun(s, side) { if (s._aimG?.[side]) return s._aimG[side];
+  const list = s.guns.filter(q => q.side === side), mid = (s.C.Z0 + s.C.Z1) / 2;
+  const g = list.some(q => q.tier === 'upper') ? list.filter(q => q.tier === 'upper').sort((a, b) => Math.abs(a.z - mid) - Math.abs(b.z - mid))[0] : list[1] || list[0];
+  (s._aimG ||= {})[side] = g; return g; }
 export function predict(s, side, kind, elev, tgt = E, az = 0) {
-  const a = AMMO[kind], g = s.guns.filter(q => q.side === side)[1], wm = s.root.getWorldMatrix(), e = (elev + gunLay(s, side)) * D2R;
+  const a = AMMO[kind], g = aimGun(s, side), wm = s.root.getWorldMatrix(), e = (elev + gunLay(s, side)) * D2R;
   let p = V3.TransformCoordinates(g.muzzle, wm);
   const v = V3.TransformNormal(new V3(side * Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az)), wm).normalize().scale(a.v0).add(s.vel);
   const pts = [p.clone()], h = 1 / 60, wv = windTo.scale(WINDS[windIdx].ms); let hit = null, end = null;

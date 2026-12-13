@@ -1,7 +1,7 @@
 // @ts-nocheck
 // Entry point: per-frame loop, adaptive quality and start-up.
-import { RESERVE, bench } from './game/ship';
-import { fleet } from './game/game';
+import { RESERVE, bench, P3, P4, E3, E4, E5, E6 } from './game/ship';
+import { fleet, benchReserves } from './game/game';
 import { shadowLOD } from './game/lighting';
 import { stepDebris } from './game/debris';
 import { drops } from './game/fx';
@@ -64,7 +64,7 @@ function fit() { applyQuality(); engine.resize(); const tall = engine.getRenderW
   cam.fov = tall ? 1.25 : .9; gunCam.fov = tall ? 1.45 : 1.05; }
 addEventListener('resize', fit); fit();
 windTo.set(-Math.sin(wf), 0, -Math.cos(wf));
-randomizeWorld(); SHIPS.forEach(resetShip); RESERVE.forEach(s => bench(s, !fleet));
+randomizeWorld(); SHIPS.forEach(resetShip); benchReserves();
 for (const s of SHIPS) sailShip(s, 0);
 engine.runRenderLoop(() => { if (mode !== 'battle') return; try { scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
 useSloopModel(SHIPS).finally(() => { setupLighting(SHIPS); scene.executeWhenReady(() => { load.classList.add('gone'); setTimeout(() => load.remove(), 900);
@@ -72,7 +72,7 @@ useSloopModel(SHIPS).finally(() => { setupLighting(SHIPS); scene.executeWhenRead
   chartHooks({ battle: campaignBattle, skirmish: restart, land }); $('landb').addEventListener('click', land);
   if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else if (location.hash === '#land') land(); else setMode('chart'); }); });
 // dev-only handle for poking at the scene from the console or test scripts
-if (import.meta.env.DEV) Object.assign(window, { __game: { B, scene, cam, gunCam, camTarget, P, P2, E1, E2, SHIPS, setView, setTarget, hitShip, shots, get E() { return E; },
+if (import.meta.env.DEV) Object.assign(window, { __game: { B, scene, engine, cam, gunCam, camTarget, P, P2, E1, E2, P3, P4, E3, E4, E5, E6, SHIPS, fire, startBoard, sendWave, ZONES, get board() { return board; }, boardTest, restart, get view() { return view; }, setView, setTarget, hitShip, shots, get E() { return E; },
   get fx() { return import('./game/fx'); },
   get world() { return import('./game/world'); },
   get land() { return Promise.all([import('./land/sim'), import('./land/view').then(m => m.V), import('./land/ui')]); },

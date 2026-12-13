@@ -1,0 +1,612 @@
+{
+ "_doc": [
+  "The man-of-war: a two-decked third rate of about 1660 (58 guns). SINGLE SOURCE OF TRUTH for the game (hulls.ts, rig.ts, ship.ts)",
+  "and the Blender build (tools/blender/build_manofwar.py). Game coordinates, metres: x starboard, y up (waterline y=0), z toward the bow.",
+  "Tables are piecewise-linear [z, value] lists, sorted by z, clamped at the ends; a step is two points close together.",
+  "plan: half-breadth of the hull at its widest (the maximum breadth line, about y=2.6). rail: top of the side/bulwark (the sheer, stepped).",
+  "deck: the weather deck people stand on (forecastle, waist, quarterdeck, poop; the beakhead platform forward). keel: draught below the waterline.",
+  "railHW: half-width of the side at the rail (tumblehome: the side leans in above the maximum breadth).",
+  "Topside surface (MUST match, hulls.ts C.sideX): for y >= maxBreadthY (2.0), x(z,y) = plan(z) - (plan(z) - railHW(z)) * min(1, (y - maxBreadthY) / max(.5, rail(z) - maxBreadthY)) ^ 1.4; below maxBreadthY the Blender hull rounds down to the keel."
+ ],
+ "Z0": -20.5,
+ "Z1": 21.0,
+ "BEAM": 5.3,
+ "plan": [
+  [
+   -20.5,
+   4.2
+  ],
+  [
+   -18.2,
+   4.75
+  ],
+  [
+   -14.3,
+   5.1
+  ],
+  [
+   -7.7,
+   5.3
+  ],
+  [
+   2.2,
+   5.3
+  ],
+  [
+   7.7,
+   5.2
+  ],
+  [
+   12.1,
+   4.9
+  ],
+  [
+   16,
+   4.25
+  ],
+  [
+   18.7,
+   3.25
+  ],
+  [
+   20.4,
+   1.9
+  ],
+  [
+   21.0,
+   0.5
+  ]
+ ],
+ "railHW": [
+  [
+   -20.5,
+   3.4
+  ],
+  [
+   -18.2,
+   3.8
+  ],
+  [
+   -14.3,
+   4.1
+  ],
+  [
+   -7.7,
+   4.3
+  ],
+  [
+   2.2,
+   4.3
+  ],
+  [
+   7.7,
+   4.2
+  ],
+  [
+   12.1,
+   3.95
+  ],
+  [
+   16,
+   3.45
+  ],
+  [
+   18.2,
+   3.0
+  ],
+  [
+   18.7,
+   2.1
+  ],
+  [
+   21.0,
+   0.4
+  ]
+ ],
+ "rail": [
+  [
+   -20.5,
+   9.2
+  ],
+  [
+   -16.5,
+   8.3
+  ],
+  [
+   -14.1,
+   7.9
+  ],
+  [
+   -13.7,
+   6.1
+  ],
+  [
+   -3.3,
+   5.95
+  ],
+  [
+   -2.9,
+   4.35
+  ],
+  [
+   3.3,
+   4.2
+  ],
+  [
+   10.2,
+   4.45
+  ],
+  [
+   10.6,
+   6.0
+  ],
+  [
+   18.2,
+   6.2
+  ],
+  [
+   18.6,
+   4.0
+  ],
+  [
+   21.0,
+   4.3
+  ]
+ ],
+ "deck": [
+  [
+   -20.5,
+   7.0
+  ],
+  [
+   -14.1,
+   6.7
+  ],
+  [
+   -13.7,
+   4.85
+  ],
+  [
+   -3.3,
+   4.75
+  ],
+  [
+   -2.9,
+   3.0
+  ],
+  [
+   3.3,
+   2.85
+  ],
+  [
+   10.2,
+   3.1
+  ],
+  [
+   10.6,
+   4.8
+  ],
+  [
+   18.2,
+   4.95
+  ],
+  [
+   18.6,
+   3.55
+  ],
+  [
+   26.0,
+   3.65
+  ]
+ ],
+ "keel": [
+  [
+   -20.5,
+   4.9
+  ],
+  [
+   0,
+   5.35
+  ],
+  [
+   15.4,
+   5.3
+  ],
+  [
+   19.2,
+   4.0
+  ],
+  [
+   21.0,
+   1.8
+  ]
+ ],
+ "lowerDeck": 0.85,
+ "stemRake": 1.8,
+ "stern": {
+  "_doc": "round tuck below tuckY; above it a flat upper transom leaning aft. transom: [y, z] of its centre line; halfW: [y, half-width]. galleries: the open stern walk(s) at these deck heights; quarterGallery: the box on each quarter (z range, y range, how far it stands out from the side).",
+  "tuckY": 2.9,
+  "transom": [
+   [
+    2.9,
+    -20.9
+   ],
+   [
+    9.2,
+    -21.8
+   ]
+  ],
+  "halfW": [
+   [
+    2.9,
+    3.9
+   ],
+   [
+    7.0,
+    3.55
+   ],
+   [
+    9.2,
+    3.1
+   ]
+  ],
+  "galleries": [
+   4.85,
+   6.75
+  ],
+  "windowsY": [
+   [
+    3.6,
+    4.6
+   ],
+   [
+    5.3,
+    6.5
+   ],
+   [
+    7.2,
+    8.4
+   ]
+  ],
+  "lanterns": [
+   [
+    -2.0,
+    9.9,
+    -21.8
+   ],
+   [
+    0,
+    10.4,
+    -22.0
+   ],
+   [
+    2.0,
+    9.9,
+    -21.8
+   ]
+  ],
+  "quarterGallery": {
+   "z": [
+    -20.0,
+    -16.6
+   ],
+   "y": [
+    4.6,
+    8.8
+   ],
+   "out": 0.7
+  }
+ },
+ "beakhead": {
+  "z0": 18.6,
+  "z1": 25.5,
+  "y": 3.6,
+  "figurehead": [
+   0,
+   4.2,
+   25.9
+  ]
+ },
+ "GUNS": {
+  "_doc": "per side (mirrored). y: centre of the port above the waterline; port size w x h (m); lids: top-hinged lids raised open (lower/upper); wreaths: carved gilt wreaths round the port (quarterdeck/poop). The muzzle sits .35-.45 m outside the hull surface. lb: shot weight (demi-cannon 32, demi-culverin 9, saker 5).",
+  "lower": {
+   "y": 1.65,
+   "w": 0.8,
+   "h": 0.7,
+   "lb": 32,
+   "lids": true,
+   "z": [
+    15.6,
+    12.8,
+    10.0,
+    7.2,
+    4.4,
+    1.6,
+    -1.2,
+    -4.0,
+    -6.8,
+    -9.6,
+    -12.4,
+    -15.2,
+    -18.0
+   ]
+  },
+  "upper": {
+   "y": 3.55,
+   "w": 0.66,
+   "h": 0.6,
+   "lb": 9,
+   "lids": true,
+   "z": [
+    14.2,
+    11.4,
+    8.6,
+    5.8,
+    3.0,
+    0.2,
+    -2.6,
+    -5.4,
+    -8.2,
+    -11.0,
+    -13.8,
+    -16.6
+   ]
+  },
+  "quarterdeck": {
+   "y": 5.4,
+   "w": 0.5,
+   "h": 0.48,
+   "lb": 5,
+   "wreaths": true,
+   "z": [
+    -5.4,
+    -8.2,
+    -11.0
+   ]
+  },
+  "poop": {
+   "y": 7.3,
+   "w": 0.45,
+   "h": 0.45,
+   "lb": 5,
+   "wreaths": true,
+   "z": [
+    -16.0
+   ]
+  }
+ },
+ "MASTS": {
+  "_doc": "z: where the mast stands. heel: lowest visible point (the deck). top: height of the platform of the (round) top. cap: lower-mast cap. topmast: its cap/crosstrees height; truck: the very top. yards: hoisted height y, half length hw, and the sail's foot (lower edge height) and foot half-width fw. Yards hang .6 m forward of the mast (z + 0.6).",
+  "fore": {
+   "z": 16.0,
+   "rake": 0,
+   "top": 18.0,
+   "topR": 1.9,
+   "cap": 19.2,
+   "topmast": 29.0,
+   "truck": 35.0,
+   "yards": [
+    {
+     "name": "course",
+     "y": 17.0,
+     "hw": 10.1,
+     "foot": 6.8,
+     "fw": 10.6,
+     "hoist": "courses"
+    },
+    {
+     "name": "topsail",
+     "y": 27.6,
+     "hw": 5.05,
+     "foot": 17.6,
+     "fw": 9.4,
+     "hoist": "topsails"
+    },
+    {
+     "name": "tgallant",
+     "y": 33.6,
+     "hw": 2.5,
+     "foot": 28.2,
+     "fw": 4.8,
+     "hoist": "tgallants"
+    }
+   ]
+  },
+  "main": {
+   "z": -1.0,
+   "rake": 0,
+   "top": 19.5,
+   "topR": 2.0,
+   "cap": 20.8,
+   "topmast": 31.5,
+   "truck": 38.9,
+   "yards": [
+    {
+     "name": "course",
+     "y": 18.6,
+     "hw": 11.3,
+     "foot": 5.6,
+     "fw": 11.8,
+     "hoist": "courses"
+    },
+    {
+     "name": "topsail",
+     "y": 29.8,
+     "hw": 5.7,
+     "foot": 19.2,
+     "fw": 10.5,
+     "hoist": "topsails"
+    },
+    {
+     "name": "tgallant",
+     "y": 36.8,
+     "hw": 2.85,
+     "foot": 30.4,
+     "fw": 5.4,
+     "hoist": "tgallants"
+    }
+   ]
+  },
+  "mizzen": {
+   "z": -13.0,
+   "rake": 0,
+   "top": 15.5,
+   "topR": 1.4,
+   "cap": 16.5,
+   "topmast": 24.0,
+   "truck": 24.0,
+   "lateen": {
+    "fore": [
+     0,
+     9.1,
+     -7.6
+    ],
+    "peak": [
+     0,
+     22.5,
+     -21.0
+    ],
+    "tack": [
+     0,
+     6.2,
+     -7.4
+    ],
+    "clew": [
+     0,
+     8.0,
+     -21.5
+    ],
+    "hoist": "mizzen"
+   },
+   "yards": [
+    {
+     "name": "topsail",
+     "y": 22.8,
+     "hw": 3.2,
+     "foot": 16.0,
+     "fw": 4.75,
+     "hoist": "topsails"
+    }
+   ],
+   "crossjack": {
+    "y": 14.6,
+    "hw": 4.75
+   }
+  }
+ },
+ "BOWSPRIT": {
+  "heel": [
+   0,
+   4.6,
+   17.0
+  ],
+  "end": [
+   0,
+   17.1,
+   37.0
+  ],
+  "r0": 0.42,
+  "r1": 0.2,
+  "spritTopmast": {
+   "heel": [
+    0,
+    16.6,
+    36.4
+   ],
+   "truck": [
+    0,
+    21.6,
+    37.0
+   ]
+  },
+  "spritsail": {
+   "y": 11.6,
+   "z": 29.4,
+   "hw": 4.75,
+   "foot": 4.2,
+   "fw": 5.4,
+   "hoist": "sprit"
+  },
+  "spritTopsail": {
+   "y": 21.0,
+   "z": 36.9,
+   "hw": 2.4,
+   "foot": 17.4,
+   "fw": 3.4,
+   "hoist": "sprit"
+  }
+ },
+ "_hoist_doc": "sail states: 0 = none; 1 = fighting sail (topsails, mizzen, spritsail: courses clewed up, as ships fought); 2 = all plain sail.",
+ "HOIST": {
+  "1": [
+   "topsails",
+   "mizzen",
+   "sprit"
+  ],
+  "2": [
+   "courses",
+   "topsails",
+   "tgallants",
+   "mizzen",
+   "sprit"
+  ]
+ },
+ "FLAG": {
+  "at": [
+   0,
+   39.3,
+   -1.0
+  ],
+  "ensign": [
+   0,
+   10.4,
+   -21.6
+  ]
+ },
+ "HULL_BOX": [
+  [
+   -5.5,
+   -5.4,
+   -21.6
+  ],
+  [
+   5.5,
+   9.4,
+   26.0
+  ]
+ ],
+ "CREW_BOX": [
+  [
+   -4.8,
+   2.8,
+   -20.8
+  ],
+  [
+   4.8,
+   9.0,
+   18.6
+  ]
+ ],
+ "RIG_BOX": [
+  [
+   -12.0,
+   6.0,
+   -23.0
+  ],
+  [
+   12.0,
+   39.0,
+   38.0
+  ]
+ ],
+ "cabin": [
+  0,
+  7.6,
+  -17.0,
+  6.8,
+  1.4,
+  6.5
+ ],
+ "_source": "Speaker class (1650) / Marston Moor (1654): keel 35.4 m, gun deck ~42 m, beam 10.6 m, draught 5.3 m; ports 13 lower, 12 upper, 3 quarterdeck, 1 poop a side (58 guns); masting by Miller (1676) and Lees: main mast 2.5x beam, topmasts 1/2 lower, main yard 6/7 main mast, topsail yards 1/2 course yard (deep, narrow-headed topsails), lateen ~ fore yard.",
+ "maxBreadthY": 2.0
+}

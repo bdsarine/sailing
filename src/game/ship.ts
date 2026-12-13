@@ -6,7 +6,8 @@ import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
 import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';
 import { AMMO, RHO, G, RELOAD, cdSphere, dragK, RANGE, rangeFor, elevFor } from '../sim/ballistics';
 import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
-import { SLOOP, BRIGANTINE } from './hulls';
+import { SLOOP, BRIGANTINE, MANOFWAR } from './hulls';
+import { buildShipRig, stepShipRig } from './rig';
 import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals } from './world';
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
@@ -117,11 +118,15 @@ export function makeShip(o) {
   for (const side of [-1, 1]) { const a = [], b = [];
     paths.forEach(p => { const w = Math.abs(p[0].x) * 1.012 + .03; a.push(new V3(side * w, p[0].y - .32, p[0].z)); b.push(new V3(side * w, p[0].y - .58, p[0].z)); });
     const wale = B.MeshBuilder.CreateRibbon(o.id + 'w', { pathArray: [a, b] }, scene); wale.material = waleMat; wale.parent = root; proc.push(wale);
-    C.GUN_Z.forEach((z, gi) => { const s = C.sAt(z), m = B.MeshBuilder.CreateCylinder(o.id + 'g', { height: 1.6, diameterTop: .22, diameterBottom: .32, tessellation: 10 }, scene);
+    if (C.GUN_LIST) C.GUN_LIST.forEach(gd => { const bx = C.sideX(gd.z, gd.y) + .1, m = B.MeshBuilder.CreateCylinder(o.id + 'g', { height: 1.6, diameterTop: .24, diameterBottom: .36, tessellation: 10 }, scene);
+      m.rotation.z = Math.PI / 2; m.position.set(side * bx, gd.y, gd.z); m.material = blackMat; m.parent = root; proc.push(m);
+      guns.push({ side, z: gd.z, y: gd.y, tier: gd.tier, lb: gd.lb, bx, base: bx, mesh: m, muzzle: new V3(side * (bx + .25), gd.y, gd.z) }); });  // muzzle .35 m outside the planking
+    else C.GUN_Z.forEach((z, gi) => { const s = C.sAt(z), m = B.MeshBuilder.CreateCylinder(o.id + 'g', { height: 1.6, diameterTop: .22, diameterBottom: .32, tessellation: 10 }, scene);
       m.rotation.z = Math.PI / 2; const bx = C.halfW(s) + .35; m.position.set(side * bx, C.topY(s) - .2, z); m.material = blackMat; m.parent = root; proc.push(m);
       guns.push({ side, z, bx, mesh: m, muzzle: new V3(side * (bx + .85), C.topY(s) - .2, z) }); }); }
-  const brig = C.kind === 'brigantine';
-  if (brig) { proc.push(spar(o.id + 'fmast', new V3(0, .9, C.FORE_Z), new V3(0, C.FORE_TOP, C.FORE_Z), .6, .24, root));
+  const brig = C.kind === 'brigantine', shipRig = C.rig === 'ship';
+  if (shipRig) { /* masts, spars and sails: rig.ts buildShipRig, below */ }
+  else if (brig) { proc.push(spar(o.id + 'fmast', new V3(0, .9, C.FORE_Z), new V3(0, C.FORE_TOP, C.FORE_Z), .6, .24, root));
     proc.push(spar(o.id + 'mmast', new V3(0, .9, C.MAST_Z), new V3(0, C.MAIN_TOP, C.MAST_Z), .62, .24, root));
     proc.push(spar(o.id + 'bs', new V3(...C.BOWSPRIT[0]), new V3(...C.BOWSPRIT[1]), .46, .2, root)); }
   else { proc.push(spar(o.id + 'mast', new V3(0, .9, MAST_Z), new V3(0, 24.5, MAST_Z), .5, .22, root));
@@ -131,7 +136,8 @@ export function makeShip(o) {
   const mainPivot = new B.TransformNode(o.id + 'mp', scene); mainPivot.parent = root; mainPivot.position.set(0, 0, C.MAST_Z);
   const topPivot = new B.TransformNode(o.id + 'tp', scene); topPivot.parent = root; topPivot.position.set(0, 0, C.FORE_Z);
   let boom, gaff, yards = [];
-  if (brig) { boom = spar(o.id + 'boom', new V3(0, C.BOOM.y, C.BOOM.z0), new V3(0, C.BOOM.y, C.BOOM.z1), .38, .28, mainPivot);
+  if (shipRig) { /* rig.ts */ }
+  else if (brig) { boom = spar(o.id + 'boom', new V3(0, C.BOOM.y, C.BOOM.z0), new V3(0, C.BOOM.y, C.BOOM.z1), .38, .28, mainPivot);
     gaff = spar(o.id + 'gaff', new V3(0, C.GAFF.y0, -.35), new V3(0, C.GAFF.y1, C.GAFF.z1), .32, .2, mainPivot);
     yards = C.SQUARES.map((q, i) => spar(o.id + 'yd' + i, new V3(-q.hw, q.y, .5), new V3(q.hw, q.y, .5), .3 - i * .05, .3 - i * .05, topPivot)); }
   else { boom = spar(o.id + 'boom', new V3(0, 4.1, -.3), new V3(0, 4.1, -15.2), .34, .26, mainPivot);
@@ -139,7 +145,11 @@ export function makeShip(o) {
     yards = [spar(o.id + 'yard', new V3(-5.4, 21.4, .45), new V3(5.4, 21.4, .45), .22, .22, topPivot)]; }
   const sm = canvasMat(o.id + 'cv', o.canvas);
   const fm = mat(o.id + 'flag', 1, 1, 1, 0, true); fm.diffuseTexture = o.flag;
-  const RIG = brig ? (() => { const F = C.FORE_Z, M = C.MAST_Z, L = [];
+  // bunting is thin: lit from behind it glows rather than going black (a little of its own colour shows through)
+  if (!o.flag._glow) { const sz = o.flag.getSize(), gt = new B.DynamicTexture(o.flag.name + '_glow', { width: sz.width, height: sz.height }, scene, true);
+    gt.getContext().drawImage(o.flag.getContext().canvas, 0, 0); gt.update(); gt.level = .32; o.flag._glow = gt; }
+  fm.emissiveTexture = o.flag._glow; fm.diffuseColor = new C3(.85, .85, .85);
+  const RIG = shipRig ? [] : brig ? (() => { const F = C.FORE_Z, M = C.MAST_Z, L = [];
       L.push([[0, C.FORE_TOP - .6, F], [...C.BOWSPRIT[1]]], [[0, 22.9, F], [0, 4.5, 22.6]], [[0, 15.5, F], [0, 3.6, 13.6]],   // fore stays to the bowsprit
         [[0, C.MAIN_TOP - 1, M], [0, C.FORE_TOP - 1.5, F]], [[0, 16.5, M], [0, 14.5, F]]);                                       // main stays to the fore
       // shrouds and topmast shrouds down to the deadeyes on the channels, which sit between the gunports (build_sloop.py)
@@ -148,7 +158,7 @@ export function makeShip(o) {
       return L; })()
     : [[[0, 23.8, MAST_Z], [0, 3.7, 17.4]], [[0, 18, MAST_Z], [0, 3.2, 13]], [[0, 20, MAST_Z], [-2.9, 1.9, 1.2]], [[0, 20, MAST_Z], [2.9, 1.9, 1.2]],
       [[0, 20, MAST_Z], [-2.9, 1.9, 2.4]], [[0, 20, MAST_Z], [2.9, 1.9, 2.4]], [[0, 23, MAST_Z], [-2.6, 2.3, -3]], [[0, 23, MAST_Z], [2.6, 2.3, -3]]];
-  const rig = B.MeshBuilder.CreateLineSystem(o.id + 'rig', { lines: RIG.map(l => l.map(p => new V3(...p))) }, scene); rig.color = new C3(.08, .07, .06); rig.parent = root;
+  if (RIG.length) { const rig = B.MeshBuilder.CreateLineSystem(o.id + 'rig', { lines: RIG.map(l => l.map(p => new V3(...p))) }, scene); rig.color = new C3(.08, .07, .06); rig.parent = root; }
   const wakeEm = new V3(), bowEm = new V3();
   const wake = stream(o.id + 'wake', 2500, wakeEm);
   Object.assign(wake, { minSize: 1, maxSize: 2.4, minLifeTime: 2, maxLifeTime: 4.5, minEmitPower: .6, maxEmitPower: 1.6, gravity: V3.Zero() });
@@ -159,11 +169,12 @@ export function makeShip(o) {
   Object.assign(dmg, { minSize: 3, maxSize: 6, minLifeTime: 5, maxLifeTime: 9, minEmitPower: .8, maxEmitPower: 1.6, emitRate: 0,
     color1: new B.Color4(.13, .12, .11, .7), color2: new B.Color4(.2, .19, .18, .6), colorDead: new B.Color4(.35, .34, .33, 0) });
   dmg.addSizeGradient(0, 2); dmg.addSizeGradient(1, 11);
-  proc.push(boom, gaff, ...yards);
+  if (!shipRig) proc.push(boom, gaff, ...yards);
   const s = { o, C, root, guns, proc, mainPivot, topPivot, gaff, wake, spray, wakeEm, bowEm, dmg, dmgEm, sm, holesM: [],
-    main: makeSail(o.id + 'ms', mainPivot, sm), jib: makeSail(o.id + 'jb', root, sm),
+    main: shipRig ? null : makeSail(o.id + 'ms', mainPivot, sm), jib: shipRig ? null : makeSail(o.id + 'jb', root, sm),
     flag: makeSail(o.id + 'fl', root, fm, 6, true), pending: [], inv: B.Matrix.Identity(), vel: V3.Zero() };
-  if (brig) { s.squares = C.SQUARES.map((q, i) => makeSail(o.id + 'sq' + i, topPivot, sm)); s.stay = makeSail(o.id + 'st', root, sm); }
+  if (shipRig) buildShipRig(s);   // rig.ts: masts and yards (placeholders until the model loads), sails, rigging
+  else if (brig) { s.squares = C.SQUARES.map((q, i) => makeSail(o.id + 'sq' + i, topPivot, sm)); s.stay = makeSail(o.id + 'st', root, sm); }
   else s.top = makeSail(o.id + 'ts', topPivot, sm);
   resetShip(s); return s;
 }
@@ -176,9 +187,16 @@ export function resetShip(s) { const o = s.o;
   s.holesM.forEach(m => m.dispose()); s.holesM.length = 0;
   s.root.setEnabled(true); s.wake.start(); s.spray.start(); }
 
-// you sail the sixteen-gun brigantine for now (add ?sloop to the address for the old Bermuda sloop)
-const P_CLS = typeof location !== 'undefined' && /[?&]sloop\b/.test(location.search) ? SLOOP : BRIGANTINE;
-export const P = makeShip({ id: 'p', x: 0, z: 0, hdg: 200, crew: P_CLS === BRIGANTINE ? 130 : 80, cls: P_CLS, side: [.33, .24, .16], wale: [.6, .47, .28], canvas: '#ebe5d6',
+// your ship: ?ship=sloop|brigantine|manofwar in the address (or ?sloop, ?brig, ?mow), else the last choice made with the
+// Ship button in the drawer (localStorage), else the man-of-war (for now, while she is being tried out)
+export const SHIP_KEY = 'sailing.ship';
+const P_CLS = (() => { const q = typeof location !== 'undefined' ? location.search : '';
+  if (/[?&](sloop|ship=sloop)\b/.test(q)) return SLOOP;
+  if (/[?&](brig|brigantine|ship=brigantine)\b/.test(q)) return BRIGANTINE;
+  if (/[?&](mow|ship=manofwar)\b/.test(q)) return MANOFWAR;
+  let saved = null; try { saved = localStorage.getItem(SHIP_KEY); } catch (e) {}
+  return saved === 'sloop' ? SLOOP : saved === 'brigantine' ? BRIGANTINE : MANOFWAR; })();
+export const P = makeShip({ id: 'p', x: 0, z: 0, hdg: 200, crew: P_CLS === MANOFWAR ? 300 : P_CLS === BRIGANTINE ? 130 : 80, cls: P_CLS, side: [.33, .24, .16], wale: [.6, .47, .28], canvas: '#ebe5d6',
   // an old merchantman's dress: oiled natural wood, an ochre strake along the gunports, dark wood above
   paint: { bands: [[.3, 1.15, '#8a6a4a'], [1.15, 1.62, '#c9a560'], [1.62, 3, '#6e5238']], lines: [[1.15, '#2a2018'], [1.62, '#2a2018']] }, flag: jollyTex });
 // your consort: a second Bermuda sloop, sailed by her own captain under your orders
@@ -196,7 +214,10 @@ export const P3 = makeShip({ id: 'p3', x: -300, z: -120, hdg: 200, crew: 60, sid
   paint: { bands: [[.3, 1.0, '#4a4036'], [1.0, 1.45, '#a89060'], [1.45, 3, '#6a5a48']], lines: [[1.0, '#2a2018'], [1.45, '#2a2018']] }, flag: jollyTex });
 export const P4 = makeShip({ id: 'p4', x: -450, z: -180, hdg: 200, crew: 58, side: [.25, .22, .18], wale: [.6, .3, .2], canvas: '#e3dbc8',
   paint: { bands: [[.3, .95, '#2e2a26'], [.95, 1.5, '#7a2e22'], [1.5, 3, '#5a4c40']], lines: [[.95, '#b89c5c']] }, flag: jollyTex });
-export const E3 = makeShip({ id: 'e3', x: 920, z: 720, hdg: 228, crew: 110, cls: BRIGANTINE, fast: 1.0, side: [.38, .2, .13], wale: [.12, .1, .09], canvas: '#f0ebde',
+// the Spanish flagship: a great ship of war (her friezes red where an English ship's are blue: o.tex swaps the texture).
+// 'side' and 'paint' are unused by her model (her topsides carry their own texture); o.hullTint, if given, multiplies it.
+export const E3 = makeShip({ id: 'e3', x: 920, z: 720, hdg: 228, crew: 300, cls: MANOFWAR, fast: 1.0, side: [.38, .2, .13], wale: [.12, .1, .09], canvas: '#f0ebde',
+  tex: { frieze: (typeof window !== 'undefined' && window.MOW_FRIEZE_RED_URL) || './textures/mow_frieze_red.png' },
   paint: { bands: [[.3, 1.1, '#2a2420'], [1.1, 1.65, '#8e3426'], [1.65, 3, '#2e3c5a']], lines: [[1.1, '#c9a24c'], [1.65, '#c9a24c'], [2.2, '#c9a24c']] }, flag: burgundyTex });
 export const E4 = makeShip({ id: 'e4', x: 1080, z: 800, hdg: 228, crew: 60, fast: 1.04, side: [.36, .24, .15], wale: [.66, .54, .3], canvas: '#e9e2cf',
   paint: { bands: [[.3, 1.0, '#3e2e22'], [1.0, 1.5, '#a8905a'], [1.5, 3, '#4e3828']], lines: [[1.0, '#2a2018'], [1.5, '#2a2018']] }, flag: burgundyTex });
@@ -211,7 +232,10 @@ export const enemies = () => SHIPS.filter(s => s.team === 1 && !s.benched);
 export const allies = () => SHIPS.filter(s => s.team === 0 && !s.benched);
 /** Take a ship out of this fight entirely: hidden, silent, ignored. */
 export function bench(s, on) { s.benched = on; if (on) { s.gone = true; s.root.setEnabled(false); s.wake.stop(); s.spray.stop(); } }
-Object.assign(P, { name: 'your ' + P.C.kind, Name: 'Your ' + P.C.kind, team: 0 }); Object.assign(P2, { name: 'the Swallow', Name: 'The Swallow', team: 0, order: 'target' });
+export const KIND_NAME = { sloop: 'sloop', brigantine: 'brigantine', manofwar: 'man-of-war' };
+Object.assign(P, { name: 'your ' + KIND_NAME[P.C.kind], Name: 'Your ' + KIND_NAME[P.C.kind], team: 0 });
+// the man-of-war's own name on her tag: a lion at her beakhead, as on most English great ships of the day
+if (P.C.kind === 'manofwar') P.tagName = 'Golden Lion'; Object.assign(P2, { name: 'the Swallow', Name: 'The Swallow', team: 0, order: 'target' });
 Object.assign(E1, { name: 'the San Antonio', Name: 'The San Antonio', team: 1 }); Object.assign(E2, { name: 'the Santa Rosa', Name: 'The Santa Rosa', team: 1 });
 Object.assign(P3, { name: 'the Kestrel', Name: 'The Kestrel', team: 0, order: 'target' }); Object.assign(P4, { name: 'the Fortune', Name: 'The Fortune', team: 0, order: 'target' });
 Object.assign(E3, { name: 'the Santiago', Name: 'The Santiago', team: 1 }); Object.assign(E4, { name: 'the Concepción', Name: 'The Concepción', team: 1 });
@@ -260,7 +284,8 @@ export function sailShip(s, dt) {
   const press = (irons ? .25 : 1) * w.f;
   s.bill[0] += (bsign(s.mainPivot, new V3(1, 0, 0)) - s.bill[0]) * Math.min(1, dt * 2);
   s.bill[1] += (bsign(s.topPivot, new V3(0, 0, 1)) - s.bill[1]) * Math.min(1, dt * 2);
-  if (C.kind === 'brigantine') { // fighting sail: topsail, mainsail reefed, headsails; full sail adds the course and the topgallant
+  if (C.rig === 'ship') stepShipRig(s, dt, { off, lee, irons, flut, ragged, press, boom, w, onDeck: s === P && view === 1 });
+  else if (C.kind === 'brigantine') { // fighting sail: topsail, mainsail reefed, headsails; full sail adds the course and the topgallant
     const want = [s.sail >= 1 ? (s.sail === 2 ? 1 : .72) : 0, s.sail >= 1 ? 1 : 0, s.sail >= 1 ? 1 : 0, s.sail === 2 ? 1 : 0, s.sail === 2 && s.rig > 35 ? 1 : 0];
     for (let i = 0; i < 5; i++) s.hoist[i] += (want[i] - s.hoist[i]) * Math.min(1, dt * 1.2);
     const h0 = s.hoist[0], Bm = C.BOOM, Gf = C.GAFF, lift = (Gf.y0 - Bm.y - .6) * h0, liftP = (Gf.y1 - Bm.y - .6) * h0;
@@ -294,7 +319,7 @@ export function sailShip(s, dt) {
   if (s.rig < 30 && !s.yardFall && !s.sinking) { s.yardFall = .001; say(s === P ? 'Our topsail yard comes crashing down!' : s === E ? 'Her topsail yard comes crashing down!' : `${s.Name}'s topsail yard comes down.`, s.team === 0); }
   if (s.yardFall && !s.yardGone) { s.yardFall += dt; const d = Math.min(1, s.yardFall / 1.5);
     s.topPivot.position.y = -d * d * 18; s.topPivot.rotation.z = d * .9 * (s.o.x > 0 ? 1 : -1); if (s.yardFall > 1.7) s.yardGone = true; }
-  s.mainPivot.setEnabled(!onDeck); s.topPivot.setEnabled(!onDeck && !s.yardGone); if (onDeck) { s.jib.mesh.setEnabled(false); if (s.stay) s.stay.mesh.setEnabled(false); }
+  s.mainPivot.setEnabled(!onDeck); s.topPivot.setEnabled(!onDeck && !s.yardGone); if (onDeck) { s.jib?.mesh.setEnabled(false); if (s.stay) s.stay.mesh.setEnabled(false); }
   s.dmgEm.copyFrom(V3.TransformCoordinates(new V3(rnd(1.5), 2.2, rnd(5)), s.root.getWorldMatrix()));
   s.dmg.emitRate = s.gone ? 0 : Math.max(0, 70 - s.hull) * .9 + (s.sinking ? 30 : 0);
   s.dmg.gravity = windTo.scale(WINDS[windIdx].ms * .25).add(new V3(0, 1.2, 0));
@@ -303,7 +328,7 @@ export function sailShip(s, dt) {
   const fl = V3.TransformNormal(windTo, s.inv).normalize().scale(3.2), fy = C.flagY + s.flagY, f0 = new V3(0, fy, C.MAST_Z), fly = f0.add(new V3(fl.x, 0, fl.z));
   s.flag.set(f0, fly, new V3(0, fy + 2.2, C.MAST_Z), fly.add(new V3(0, 2.2, 0)), new V3(fl.z, 0, -fl.x).normalize(), 0, .55 * w.f, t * 1.7 + s.o.x);
   // guns run out when loaded, run in when firing
-  for (const g of s.guns) { const L = s.load[g.side < 0 ? 0 : 1]; g.mesh.position.x = g.side * (g.bx - (L >= 1 ? 0 : .9 * (1 - Math.min(1, L * 3)))); }
+  for (const g of s.guns) { const L = s.load[g.side < 0 ? 0 : 1]; g.mesh.position.x = g.side * ((g.base ?? g.bx) - (L >= 1 ? 0 : .9 * (1 - Math.min(1, L * 3)))); }
   // wake and spray
   const wm = s.root.getWorldMatrix();
   s.wakeEm.copyFrom(V3.TransformCoordinates(new V3(0, .2, C.Z0 - .4), wm)); s.wake.emitRate = s.sinking ? 0 : kn * 6; // churn under the counter; the trail itself is a ribbon on the sea (wakes.ts)
@@ -339,7 +364,7 @@ export function separateShips() {
     const closing = (A.vel.x - Bs.vel.x) * ux + (A.vel.z - Bs.vel.z) * uz; // m/s toward each other
     A.spd *= .985; Bs.spd *= .985;
     if (closing > 1.5 && t > (A.ramAt || 0) && t > (Bs.ramAt || 0)) { A.ramAt = Bs.ramAt = t + 2;
-      const dmg = closing * 2.5; A.hull = Math.max(0, A.hull - dmg); Bs.hull = Math.max(0, Bs.hull - dmg);
+      const dmg = closing * 2.5; A.hull = Math.max(0, A.hull - dmg / (A.C.tough || 1)); Bs.hull = Math.max(0, Bs.hull - dmg / (Bs.C.tough || 1));   // a great ship shrugs off a sloop
       sound('crack', new V3((p1x + p2x) / 2, 2, (p1z + p2z) / 2), 1);
       if (A === P || Bs === P) say(`We run foul of ${(A === P ? Bs : A).name}!`, true); } }
 }

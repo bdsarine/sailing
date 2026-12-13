@@ -82,6 +82,17 @@ function battleFrame(dt) {
   cam.radius += (need - cam.radius) * Math.min(1, dt * (need > cam.radius ? .9 : .4));   // back off quickly, close in gently
 }
 
+/** How much bigger than the sloop a ship is, for camera distances (the man-of-war: about twice her length, three
+ *  times her height of mast): 1 for the sloop. */
+export const sizeK = C => Math.max(1, Math.pow(C.L / 17.4, .9));
+/** Where the gunner stands (ship coordinates), side: the side the enemy is on. On the sloop and brigantine, a little to
+ *  the other side of the deck, eyes 2.8 m above the waterline. On a great ship, amidships in the waist on the engaged
+ *  side's gangway, his eye about 0.85 m above the rail (deck + 1.7 is at the rail itself on her tall bulwarks, which
+ *  would hide everything but the sky), so he looks over her side and across the water at the enemy. */
+export function gunEye(C, side) {
+  if (C.rig !== 'ship') return new V3(-side * .6, 2.8, .9);
+  const z = (C.MAST_Z + C.FORE_Z) / 2 - 2.5, rail = C.topY(C.sAt(z)), y = Math.max(C.deckAt(z) + 1.7, rail + .85);
+  return new V3(side * Math.max(0, C.sideX(z, rail) - 2.2), y, z); }
 /** Place the active camera: battle overview, boarding view, gunner on deck, chase or free. */
 export function updateCamera(dt) {
   // camera
@@ -90,16 +101,16 @@ export function updateCamera(dt) {
   } else if (view === 0 && SHIPS.filter(s => !s.gone).length > 1) { battleFrame(dt);
   } else if (view === 1) { // gunner: standing on our deck behind the guns, eyes on her
     const wm = P.root.getWorldMatrix(), side = E.gone ? 1 : (wrap(Math.atan2(E.x - P.x, E.z - P.z) - P.hdg) > 0 ? 1 : -1);
-    const eye = V3.TransformCoordinates(new V3(-side * .6, 2.8, .9), wm); gunCam.position.copyFrom(eye);
+    const eye = V3.TransformCoordinates(gunEye(P.C, side), wm); gunCam.position.copyFrom(eye);
     const look = E.gone ? V3.TransformNormal(new V3(side, 0, 0), wm) : new V3(E.x, E.y + 3, E.z).subtract(eye);
     look.y = Math.max(-.2, Math.min(.2, look.y / Math.max(1, Math.hypot(look.x, look.z)))) * Math.hypot(look.x, look.z); look.normalize();
     gunDir = gunDir ? V3.Lerp(gunDir, look, Math.min(1, dt * 3)).normalize() : look;
     const yaw = Math.atan2(gunDir.x, gunDir.z) + lookYaw, pitch = Math.asin(gunDir.y) + lookPitch;
     gunCam.setTarget(eye.add(new V3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).scale(60)));
     gunCam.upVector = V3.Lerp(V3.Up(), V3.TransformNormal(V3.Up(), wm), .75).normalize(); // the horizon tilts with the deck
-  } else { camTarget.position.copyFromFloats(P.x, P.y + 7, P.z);
+  } else { const k = sizeK(P.C); camTarget.position.copyFromFloats(P.x, P.y + 7 * k, P.z);
     if (view === 2 || view === 1) { const want = Math.atan2(-Math.cos(P.hdg), -Math.sin(P.hdg)) + .55; cam.alpha += wrap(want - cam.alpha) * Math.min(1, dt * .8);
-      cam.radius += (55 - cam.radius) * Math.min(1, dt * .8); } }
+      cam.radius += (55 * k - cam.radius) * Math.min(1, dt * .8); } }
   if (shake > .01) { const j = new V3(rnd(1), rnd(1), rnd(1)).scale(shake * (view === 1 ? .12 : .9));
     if (view === 1) gunCam.position.addInPlace(j); else camTarget.position.addInPlace(j); shake *= Math.exp(-dt * 5); }
 }

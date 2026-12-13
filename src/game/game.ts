@@ -64,9 +64,15 @@ export function checkEnd() { if (ended) return;
   $('again').textContent = campaignFight ? 'Back to the chart' : 'Sail again'; $('tochart').hidden = campaignFight; }
 export function announce() { const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom)) < Math.PI / 2;
   if (fleet) say(`${windSub()}. A Spanish squadron of six sail is sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}, the Santiago leading. The Swallow, the Kestrel and the Fortune keep company.${lightSay()}`);
+  else if (greatFight()) say(`${windSub()}. Two Spanish guarda costas are sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}, and the Santiago, a great ship of war, astern of them. The Swallow keeps company.${lightSay()}`);
   else say(`${windSub()}. Two Spanish guarda costas are sighted to the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}. The Swallow keeps company.${lightSay()}`); }
+/** Who sits out this fight. A fleet action brings in every ship. When you sail the man-of-war in an ordinary fight the
+ *  Spaniards bring their own great ship, the Santiago, to stand with the two guarda costas (otherwise 58 guns against
+ *  two sloops is no fight). Campaign fights keep their own numbers. */
+export const greatFight = () => P.C.rig === 'ship' && !fleet && !campaignFight;
+export function benchReserves() { RESERVE.forEach(s => bench(s, (!fleet || campaignFight) && !(s === E3 && greatFight()))); }
 function resetAll() { clearDebris(); setMode('battle'); P2.root.setEnabled(true); resetWakes(); for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
-  endBoard(); randomizeWorld(); SHIPS.forEach(resetShip); RESERVE.forEach(s => bench(s, !fleet || campaignFight)); setTarget(E1); seen.clear(); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = ''; }
+  endBoard(); randomizeWorld(); SHIPS.forEach(resetShip); benchReserves(); setTarget(E1); seen.clear(); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = ''; }
 // testing: skip the approach and start lashed alongside, ready to board
 export function boardTest() {
   campaignFight = false; resetAll();

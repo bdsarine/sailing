@@ -174,8 +174,12 @@ export function audio() { if (!actx) { try { actx = new (window.AudioContext || 
  *  The recordings are quieter than the old one: GAIN brings them to the same loudness, capped near the guns. */
 const GAIN = 6.5;
 function take(band) { const L = CANNON[band].length ? CANNON[band] : CANNON.mid.length ? CANNON.mid : CANNON.far.length ? CANNON.far : CANNON.near; return L[Math.floor(Math.random() * L.length)]; }
-function playTake(buf, at, v, lpHz) { if (!buf || v <= .001) return;
+// at most this many cannon takes sound at once (each rings on for seconds): a great ship's broadside, or a fleet action,
+// is a rolling thunder, not forty recordings stacked into a roar
+const MAX_TAKES = 16; let takesOn = 0;
+function playTake(buf, at, v, lpHz) { if (!buf || v <= .001 || takesOn >= MAX_TAKES) return;
   const src = actx.createBufferSource(); src.buffer = buf; src.playbackRate.value = .95 + Math.random() * .09;
+  takesOn++; src.onended = () => { takesOn--; };
   const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = lpHz;
   const g = actx.createGain(); g.gain.setValueAtTime(v, at); src.connect(lp).connect(g).connect(master); src.start(at); }
 function cannon(at, d, vol) {

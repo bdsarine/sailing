@@ -25,7 +25,7 @@ export function say(text, bad) { const el = document.createElement('div'); el.te
 /* ================= HUD ================= */
 const COL = s => s.team === 0 ? '#e2c46a' : '#d0573f';
 const others = () => SHIPS.filter(s => s !== P);
-const short = s => s.Name.replace(/^The /, '');
+const short = s => (s.tagName || s.Name).replace(/^The /, '');
 let built = false; // built on first use: hud.ts loads before ship.ts in the module cycle
 const ORDER_WORDS = { target: 'your target', free: 'at will', follow: 'following' };
 const ORDER_SHORT = { target: 'your target', free: 'at will', follow: 'follow' };
@@ -72,7 +72,7 @@ function tagHeight(s) { let top = 0; s.root.computeWorldMatrix(true);
   const inv = s.root.getWorldMatrix().clone().invert();
   for (const m of s.root.getChildMeshes(false)) { if (!m.isEnabled() || !m.getTotalVertices()) continue; m.computeWorldMatrix(true);
     const b = m.getBoundingInfo().boundingBox; for (const v of b.vectorsWorld) top = Math.max(top, B.Vector3.TransformCoordinates(v, inv).y); }
-  return Math.min(34, Math.max(12, top)) + 1.5; }
+  return Math.min(Math.max(34, (s.C.flagY || 0) + 2), Math.max(12, top)) + 1.5; }   // (a great ship's masthead stands higher)
 
 // what the tags say: refreshed with the rest of the HUD a few times a second
 function updateTagText() {

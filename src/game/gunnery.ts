@@ -54,9 +54,23 @@ export function fire(s, side) {
   if (s.load[si] < 1 || s.sinking || s.struck || board) return false;
   const kind = s.loaded[si], volley = { s, side, kind, first: s.first[si], live: 0, left: 4, hull: 0, rig: 0, crew: 0, short: 0, over: 0, target: s === P ? E : (s.tgt || P) };
   s.load[si] = 0; s.loaded[si] = s.ammo; s.first[si] = false;
-  s.guns.filter(g => g.side === side).forEach((g, i) => s.pending.push({ at: t + i * (s === P ? .13 : .24) + Math.random() * (s === P ? .05 : .1), g, volley }));
+  const guns = s.guns.filter(g => g.side === side);
+  if (guns.length <= 16) guns.forEach((g, i) => s.pending.push({ at: t + i * (s === P ? .13 : .24) + Math.random() * (s === P ? .05 : .1), g, volley }));
+  else { // a great ship's broadside: both gun decks ripple from bow to stern together, each gun fired as the captain's
+    // word runs aft, the upper deck a beat behind the lower; the quarterdeck and poop guns go with the guns beneath
+    // them. About three seconds from first gun to last: quick, but a rolling thunder, not one bang.
+    const C = s.C, dur = s === P ? 3.0 : 3.4, lag = { lower: 0, upper: .14, quarterdeck: .3, forecastle: .3, poop: .35 };
+    guns.forEach(g => s.pending.push({ at: t + (C.Z1 - g.z) / C.L * dur + (lag[g.tier] || 0) + Math.random() * .12, g, volley })); }
+  volley.left = guns.length;
   return true;
 }
+/** How hard a gun's shot hits, against the six-pounder the ballistics are worked out for: a 32-pounder ball carries
+ *  over five times the iron and smashes through far more oak. Kept well under the true ratio so a lower-deck broadside
+ *  wrecks a sloop without simply deleting her. */
+export const shotK = g => g?.lb ? Math.pow(g.lb / 6, .3) : 1;
+/** A ship's balls are scored against a sloop's four-gun broadside: a battery of 29 guns has each ball count for less,
+ *  so a great ship's broadside cripples a sloop rather than erasing her, and two great ships slug it out for a while. */
+const batteryK = s => Math.min(1, 16 / Math.max(1, s.guns.length / 2));
 export function discharge(s, g, volley) {
   const a = AMMO[volley.kind], wm = s.root.getWorldMatrix(), mz = V3.TransformCoordinates(g.muzzle, wm);
   // Why long shots miss: loose-fitting balls (windage), uneven powder, the deck moving as the match goes down.
@@ -67,9 +81,9 @@ export function discharge(s, g, volley) {
     const e = (s.elev + gunLay(s, g.side) + gauss() * sig) * D2R, az = s.train + gauss() * sig * 1.2 * D2R;
     const local = new V3(g.side * Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az));
     const dir = V3.TransformNormal(local, wm).normalize();
-    const m = pool.pop() || ballBase.createInstance('b'); m.setEnabled(true); m.scaling.setAll(volley.kind === 'grape' ? .45 : volley.kind === 'chain' ? 1.3 : 1);
+    const m = pool.pop() || ballBase.createInstance('b'); m.setEnabled(true); m.scaling.setAll((volley.kind === 'grape' ? .45 : volley.kind === 'chain' ? 1.3 : 1) * (g.lb ? Math.cbrt(g.lb / 6) : 1));
     m.position.copyFrom(mz);
-    shots.push({ p: mz.clone(), v: dir.scale(a.v0 * (1 + gauss() * vSig)).add(s.vel), a, kind: volley.kind, owner: s, volley, mesh: m, age: 0, rigDone: false,
+    shots.push({ p: mz.clone(), v: dir.scale(a.v0 * (1 + gauss() * vSig)).add(s.vel), a, kind: volley.kind, owner: s, volley, mesh: m, age: 0, rigDone: false, k: shotK(g), bk: batteryK(s),
       streak: volley.kind === 'grape' ? null : (streakPool.pop() || streakBase.createInstance('st')) });
     volley.live++;
   }
@@ -77,8 +91,12 @@ export function discharge(s, g, volley) {
   burst(flash, mz.add(out.scale(.8)), 4, () => out.scale(6).add(new V3(rnd(1), rnd(1), rnd(1))));
   const wv = windTo.scale(WINDS[windIdx].ms);
   // one stream of puffs, blown out of the port at falling speeds so it lies along the line of fire and merges
-  burst(smoke, mz.add(out.scale(.6)), 7, i => out.scale(2 + (i / 7) * 13 + Math.random() * 2).add(wv.scale(.3)).add(new V3(rnd(3), rnd(.8) + .2, rnd(3))));
-  sound('boom', mz);
+  // a great ship's broadside (29 guns) gives fewer puffs per gun: they merge into one bank anyway, and it keeps the
+  // smoke within its particle budget in a fleet action
+  const np = s.guns.length > 32 ? 5 : 7;
+  burst(smoke, mz.add(out.scale(.6)), np, i => out.scale(2 + (i / np) * 13 + Math.random() * 2).add(wv.scale(.3)).add(new V3(rnd(3), rnd(.8) + .2, rnd(3))));
+  // and every other gun of it is heard: the takes ring for seconds and overlap into one long roll anyway
+  if (s.guns.length <= 32 || (volley.sn = (volley.sn || 0) + 1) % 2) sound('boom', mz, g.lb ? Math.min(1.25, .8 + g.lb / 80) : 1);
   if (s === P) kick(view === 1 ? .22 : .12); else kick(.12 * Math.max(0, 1 - V3.Distance(mz, scene.activeCamera.position) / 500));
 }
 export function segBox(a, b, mn, mx) { let t0 = 0, t1 = 1;
@@ -90,8 +108,10 @@ export function killShot(sh, i) { if (sh.streak) { sh.streak.setEnabled(false); 
   shots.splice(i, 1); sh.mesh.setEnabled(false); pool.push(sh.mesh); sh.volley.live--; if (sh.volley.live <= 0 && sh.volley.left <= 0) report(sh.volley); }
 const rimMat = new B.StandardMaterial('holeRim', scene); rimMat.diffuseColor = new B.Color3(.34, .28, .2); rimMat.specularColor = new B.Color3(0, 0, 0); rimMat.emissiveColor = new B.Color3(.05, .04, .025);
 export function hitShip(sh, tgt, hp, lp) {
-  const a = sh.a, rv = sh.v.subtract(tgt.vel).length(), E_ = .5 * a.m * rv * rv, dcm = a.d * 100;
-  const pen = E_ / (dcm * dcm * 46); // cm of oak penetrated (calibrated to period trials)
+  const a = sh.a, rv = sh.v.subtract(tgt.vel).length(), wk = sh.k || 1, E_ = .5 * a.m * rv * rv * wk, dcm = a.d * 100;
+  const pen = E_ / (dcm * dcm * 46); // cm of oak penetrated (calibrated to period trials); heavier shot goes deeper
+  // a great ship's sides are two feet of oak and her frames close-set: the same hit hurts her hull and rig far less
+  const tough = (tgt.C.tough || 1) / (sh.bk || 1), rigTough = tgt.C.rigTough || 1;   // (bk: batteryK)
   const vol = sh.volley, mine = sh.owner === P, onUs = tgt === P;
   // raking: a ball travelling along her length rather than across it
   const dl = V3.TransformNormal(sh.v, tgt.inv); const along = Math.abs(dl.z) / Math.max(1e-6, Math.hypot(dl.x, dl.z));
@@ -99,8 +119,9 @@ export function hitShip(sh, tgt, hp, lp) {
   if (tgt === P) { kick(rake ? .9 : .55); hurtFlash();
     if (view === 1) burst(splinter, gunCam.position.add(gunCam.getForwardRay(3).direction.scale(3)), 14, () => new V3(rnd(5), 2 + Math.random() * 4, rnd(5))); }
   if (rake) { vol.rake = (vol.rake || 0) + 1;
-    tgt.hull -= 4; const extra = 2 + Math.round(Math.random() * 4); tgt.crew = Math.max(0, tgt.crew - extra); vol.crew += extra;
-    if (fromStern) tgt.steerF = Math.max(.35, tgt.steerF - .2); else tgt.rig = Math.max(0, tgt.rig - 8);
+    tgt.hull -= 4 * wk / tough; const extra = 2 + Math.round(Math.random() * 4 * wk); tgt.crew = Math.max(0, tgt.crew - extra); vol.crew += extra;
+    // raking still tells on a great ship: down her length, through the stern windows, at her tiller and her masts
+    if (fromStern) tgt.steerF = Math.max(.35, tgt.steerF - .2 / Math.sqrt(tough)); else tgt.rig = Math.max(0, tgt.rig - 8 * wk / rigTough);
     if (!vol.rakeSaid && (mine || onUs)) { vol.rakeSaid = true;
       say(mine ? `Raked her from ${fromStern ? 'astern' : 'ahead'}! ${fromStern ? 'Her steering is hurt.' : 'Shot tears down her length.'}`
                : `She rakes us from ${fromStern ? 'astern' : 'ahead'}! ${fromStern ? 'The tiller is damaged.' : 'Shot tears down our length.'}`, !mine); } }
@@ -110,7 +131,9 @@ export function hitShip(sh, tgt, hp, lp) {
     // lay it on the planking itself: the side leans in above the waterline (tumblehome), so find the surface with a ray
     const wmH = tgt.root.getWorldMatrix(), invH = wmH.clone().invert();
     const o = V3.TransformCoordinates(new V3(sideX * (TC.halfW(TC.sAt(zz)) + 1.5), y, zz), wmH), dir = V3.TransformNormal(new V3(-sideX, 0, 0), wmH).normalize();
-    const pk = scene.pickWithRay(new B.Ray(o, dir, 3), m => m.isDescendantOf(tgt.root) && !m.name.startsWith('hole') && !m.name.includes('wale'));
+    // (on a great ship only her hull part is tried: the merged carving and upperworks are big meshes, slow to ray-test)
+    const great = TC.rig === 'ship';
+    const pk = scene.pickWithRay(new B.Ray(o, dir, 3), m => (great ? m.metadata?.part === 'hull' && m.isDescendantOf(tgt.root) : m.isDescendantOf(tgt.root)) && !m.name.startsWith('hole') && !m.name.includes('wale'));
     let at = new V3(sideX * TC.halfW(TC.sAt(zz)), y, zz), nl = new V3(sideX, 0, 0);
     if (pk?.hit) { at = V3.TransformCoordinates(pk.pickedPoint, invH); const nw = pk.getNormal(true, true); if (nw) { nl = V3.TransformNormal(nw, invH).normalize(); if (nl.x * sideX < 0) nl.scaleInPlace(-1); } }
     const face = B.Quaternion.FromLookDirectionLH(nl, V3.Up()), spin = Math.random() * 6.3;
@@ -128,10 +151,10 @@ export function hitShip(sh, tgt, hp, lp) {
   burst(dust, hp.add(nrm.scale(.4)), 6, () => nrm.scale(1.2 + Math.random() * 2).add(new V3(rnd(.6), .4 + Math.random() * .6, rnd(.6))));
   sound('crack', hp);
   if (pen > 14) { // through the planking: splinters fly across the deck
-    tgt.hull -= 2 + E_ / 25000; vol.hull++;
-    const hurt = Math.round(Math.random() * Math.min(4, E_ / 50000 + .6)); tgt.crew = Math.max(0, tgt.crew - hurt); vol.crew += hurt;
-    if (lp.y < .45 && !tgt.sinking) { tgt.holes++; if (mine || onUs) say(mine ? 'A shot holes her between wind and water.' : 'We are holed below the waterline! Man the pumps.', !mine); }
-  } else { tgt.hull -= .4; vol.hull++; }
+    tgt.hull -= (2 + E_ / 25000) / tough; vol.hull++;
+    const hurt = Math.round(Math.random() * Math.min(4 * wk, E_ / 50000 + .6)); tgt.crew = Math.max(0, tgt.crew - hurt); vol.crew += hurt;
+    if (lp.y < .45 && !tgt.sinking) { tgt.holes += 1 / tough; if (mine || onUs) say(mine ? 'A shot holes her between wind and water.' : 'We are holed below the waterline! Man the pumps.', !mine); }
+  } else { tgt.hull -= .4 / tough; vol.hull++; }
   tgt.hull = Math.max(0, tgt.hull);
 }
 export function stepShots(dt) {
@@ -144,7 +167,7 @@ export function stepShots(dt) {
       for (const tgt of SHIPS) { if (tgt === sh.owner || tgt.gone) continue;
         const a = V3.TransformCoordinates(sh.p, tgt.inv), b = V3.TransformCoordinates(np, tgt.inv);
         if (!sh.rigDone && segBox(a, b, tgt.C.RIG_BOX[0], tgt.C.RIG_BOX[1]) >= 0) { sh.rigDone = true;
-          if (Math.random() < sh.a.rigP) { tgt.rig = Math.max(0, tgt.rig - sh.a.rigD); sh.volley.rig++; sound('crack', np, .4); tgt.sm.hole(sh.kind !== 'grape'); if (sh.kind === 'chain') tgt.sm.hole(true); } }
+          if (Math.random() < sh.a.rigP) { tgt.rig = Math.max(0, tgt.rig - sh.a.rigD * (sh.k || 1) * (sh.bk || 1) / (tgt.C.rigTough || 1)); sh.volley.rig++; sound('crack', np, .4); tgt.sm.hole(sh.kind !== 'grape'); if (sh.kind === 'chain') tgt.sm.hole(true); } }
         if (segBox(a, b, tgt.C.CREW_BOX[0], tgt.C.CREW_BOX[1]) >= 0 && !sh.crewDone) { sh.crewDone = true;
           const pc = sh.kind === 'grape' ? .45 : .2; if (Math.random() < pc) { const hurt = 1 + (Math.random() < .3 ? 1 : 0); tgt.crew = Math.max(0, tgt.crew - hurt); sh.volley.crew += hurt; } }
         const th = segBox(a, b, tgt.C.HULL_BOX[0], tgt.C.HULL_BOX[1]);
@@ -162,7 +185,9 @@ export function stepShots(dt) {
     sh.age += dt; sh.mesh.position.copyFrom(sh.p);
     if (sh.streak) { sh.streak.setEnabled(true); placeStreak(sh.streak, sh.p, sh.v); }
     // wisps spaced by distance, not by frame, so the trail stays an even thread at any frame rate
-    const puffs = Math.min(40, Math.ceil(V3.Distance(prev, sh.p) / (sh.kind === 'grape' ? 6 : 2.5))), eyeAt = scene.activeCamera.position;
+    // (with many balls in the air at once, as after a great ship's broadside, the wisps are spaced wider)
+    const gap = (sh.kind === 'grape' ? 6 : 2.5) * Math.max(1, shots.length / 24);
+    const puffs = Math.min(40, Math.ceil(V3.Distance(prev, sh.p) / gap)), eyeAt = scene.activeCamera.position;
     for (let k = 1; k <= puffs; k++) { const q = V3.Lerp(prev, sh.p, k / puffs); if (V3.DistanceSquared(q, eyeAt) > 900) burst(trail, q, 1, () => V3.Zero()); }
     if (dead || sh.age > 12) killShot(sh, i);
   }

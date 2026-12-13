@@ -1,6 +1,6 @@
 // @ts-nocheck
 // Keyboard, touch and button controls.
-import { enemies } from './ship';
+import { enemies, SHIP_KEY } from './ship';
 import { fleet, setFleet } from './game';
 import { toggleLight, lightName } from './light';
 import * as BABYLON from '@babylonjs/core';
@@ -76,8 +76,22 @@ if (matchMedia('(pointer:coarse)').matches) document.body.classList.add('is-touc
 $('boardb').addEventListener('click', () => { if (board) sendWave(); else startBoard(); }); $('btest').addEventListener('click', boardTest); $('wave').addEventListener('click', sendWave); $('swiv').addEventListener('click', swivel); $('cut').addEventListener('click', cutLoose);
 document.querySelectorAll('.zone').forEach(z => z.addEventListener('click', () => { if (board) board.sel = +z.dataset.z; }));
 $('wind').addEventListener('click', cycleWind);
-$('fleetb').addEventListener('click', () => { setFleet(!fleet); $('fleetb').textContent = 'Battle: ' + (fleet ? '4 v 6' : '2 v 2'); restart(); });
+$('fleetb').addEventListener('click', () => { setFleet(!fleet); $('fleetb').textContent = 'Battle: ' + (fleet ? '4 v 6' : '2 v 2');
+// the ship you sail: ships are built when the page loads, so choosing another reloads with ?ship=... (and remembers it)
+{ const KINDS = ['sloop', 'brigantine', 'manofwar'], LABEL = { sloop: 'Sloop', brigantine: 'Brigantine', manofwar: 'Man-of-war' };
+  $('shipb').textContent = 'Ship: ' + LABEL[P.C.kind];
+  $('shipb').addEventListener('click', () => { const next = KINDS[(KINDS.indexOf(P.C.kind) + 1) % KINDS.length];
+    try { localStorage.setItem(SHIP_KEY, next); } catch (e) {}
+    const q = new URLSearchParams(location.search); for (const k of ['sloop', 'brig', 'brigantine', 'mow']) q.delete(k); q.set('ship', next);
+    location.search = q.toString().replace(/=(?=&|$)/g, ''); }); } restart(); });
 $('fleetb').textContent = 'Battle: ' + (fleet ? '4 v 6' : '2 v 2');
+// the ship you sail: ships are built when the page loads, so choosing another reloads with ?ship=... (and remembers it)
+{ const KINDS = ['sloop', 'brigantine', 'manofwar'], LABEL = { sloop: 'Sloop', brigantine: 'Brigantine', manofwar: 'Man-of-war' };
+  $('shipb').textContent = 'Ship: ' + LABEL[P.C.kind];
+  $('shipb').addEventListener('click', () => { const next = KINDS[(KINDS.indexOf(P.C.kind) + 1) % KINDS.length];
+    try { localStorage.setItem(SHIP_KEY, next); } catch (e) {}
+    const q = new URLSearchParams(location.search); for (const k of ['sloop', 'brig', 'brigantine', 'mow']) q.delete(k); q.set('ship', next);
+    location.search = q.toString().replace(/=(?=&|$)/g, ''); }); }
 $('lightb').addEventListener('click', () => { toggleLight(); $('lightb').textContent = 'Light: ' + lightName(); });
 // test slider: wave height on the WebGPU ocean (x the wind's usual sea; shown with the significant wave height)
 if (ocean) {

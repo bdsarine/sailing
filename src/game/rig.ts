@@ -1,0 +1,309 @@
+// @ts-nocheck
+// The ship rig (three masts, square sails on fore and main, lateen mizzen, spritsail and sprit topsail): used by
+// classes with rig: 'ship' (the man-of-war, hulls.ts MANOFWAR, numbers in manofwar.json).
+// Placeholder masts and yards go into s.proc (the Blender model replaces them); the sails, the rigging, the pennant,
+// the ensign and the jack are ours and stay. Yards hang on pivots about each mast (s.topPivot = fore, s.mainPivot =
+// main, s.mizPivot = the lateen, s.mizTopPivot = the mizzen topsail and crossjack) so the model's yards follow.
+import { B, V3, C3, D2R, scene } from './core';
+import { makeSail, spar } from './ship';
+import { mat, burgundyTex } from './materials';
+import { t, windTo } from './world';
+
+// hoist groups: index into s.hoist (resetShip and game.ts set s.hoist as a 5-array)
+const GROUPS = ['courses', 'topsails', 'tgallants', 'mizzen', 'sprit'];
+const G = name => GROUPS.indexOf(name);
+const YZ = .6; // yards hang this far forward of their mast
+const RIG_COL = new C3(.075, .065, .055);
+
+/* ---------- shared materials (made once) ---------- */
+const pennantMats = {};
+function getPennantMat(spanish) {
+  const k = spanish ? 'es' : 'en';
+  if (pennantMats[k]) return pennantMats[k];
+  // the long masthead pennant: English, a St George cross on white at the hoist and a long red fly (1650s-60s);
+  // Spanish, the red ragged saltire of Burgundy on white at the hoist and a red fly
+  const tx = new B.DynamicTexture('pennantT' + k, { width: 512, height: 32 }, scene, true), g = tx.getContext();
+  g.fillStyle = '#b8282a'; g.fillRect(0, 0, 512, 32);
+  for (let x = 60; x < 512; x += 3) { g.fillStyle = `rgba(${Math.random() < .5 ? '70,10,10' : '230,120,110'},${.04 + Math.random() * .05})`; g.fillRect(x, 0, 3, 32); }
+  g.fillStyle = '#eee8da'; g.fillRect(0, 0, 58, 32); g.fillStyle = '#b8282a';
+  if (spanish) { g.lineWidth = 6; g.strokeStyle = '#b8282a'; g.beginPath(); g.moveTo(4, 2); g.lineTo(54, 30); g.moveTo(54, 2); g.lineTo(4, 30); g.stroke(); }
+  else { g.fillRect(0, 12, 58, 8); g.fillRect(24, 0, 10, 32); }
+  g.fillStyle = 'rgba(60,20,10,.25)'; g.fillRect(0, 0, 512, 2); g.fillRect(0, 30, 512, 2);
+  tx.update(); tx.wrapU = tx.wrapV = B.Texture.CLAMP_ADDRESSMODE;
+  const m = mat('pennant' + k, 1, 1, 1, 0, true); m.diffuseTexture = tx; m.emissiveColor = new C3(.2, .1, .08);
+  return (pennantMats[k] = m);
+}
+
+/** A long tapering streamer (the masthead pennant): our own light ribbon, a wave running down it to the fly. */
+function makeStreamer(name, parent, len, w0, w1, n, spanish = false) {
+  const M = (n + 1) * 2, pos = new Float32Array(M * 3), nor = new Float32Array(M * 3), uv = new Float32Array(M * 2), idx = [];
+  for (let i = 0; i <= n; i++) { uv[i * 4] = i / n; uv[i * 4 + 1] = 1; uv[i * 4 + 2] = i / n; uv[i * 4 + 3] = 0;
+    if (i < n) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
+  const mesh = new B.Mesh(name, scene), vd = new B.VertexData();
+  vd.positions = pos; vd.normals = nor; vd.uvs = uv; vd.indices = idx; vd.applyToMesh(mesh, true);
+  mesh.material = getPennantMat(spanish); mesh.parent = parent; mesh.isPickable = false; mesh.alwaysSelectAsActiveMesh = true;
+  let frame = 0;
+  return { mesh, set(base, dir, wind, droop, tt, every) {
+    if (++frame % every) return;
+    // dir: unit horizontal, downwind (parent space). side: across it; the ribbon twists and waves as it streams
+    const sx = -dir.z, sz = dir.x;
+    let px = base.x, py = base.y, pz = base.z;
+    for (let i = 0; i <= n; i++) { const u = i / n, ds = len / n;
+      if (i) { const ph = u * len * .45 - tt * 6.5, amp = (.05 + .9 * u) * (.55 + .45 * wind);
+        // slope of the wave and the sag give the direction of the next piece
+        const lat = Math.cos(ph) * amp * .55 + Math.cos(ph * 1.9 + 1.3) * amp * .2, sag = droop * (.4 + 1.6 * u) + Math.sin(ph * .7) * .08 * u;
+        const l = 1 / Math.hypot(1, lat, sag);
+        px += (dir.x + sx * lat) * ds * l; pz += (dir.z + sz * lat) * ds * l; py -= sag * ds * l; }
+      const w = (w0 + (w1 - w0) * u) * .5, tw = Math.sin(u * len * .3 - tt * 5) * .5 * u;
+      const ux = sx * Math.sin(tw) * w, uy = Math.cos(tw) * w, uz = sz * Math.sin(tw) * w, k = i * 6;
+      pos[k] = px + ux; pos[k + 1] = py + uy; pos[k + 2] = pz + uz; pos[k + 3] = px - ux; pos[k + 4] = py - uy; pos[k + 5] = pz - uz;
+      // normal: across the ribbon (perpendicular to its width and its run)
+      const nx = sx * Math.cos(tw), ny = -Math.sin(tw), nz = sz * Math.cos(tw);
+      nor[k] = nor[k + 3] = nx; nor[k + 1] = nor[k + 4] = ny; nor[k + 2] = nor[k + 5] = nz; }
+    mesh.updateVerticesData(B.VertexBuffer.PositionKind, pos); mesh.updateVerticesData(B.VertexBuffer.NormalKind, nor); } };
+}
+
+/* ---------- build ---------- */
+export function buildShipRig(s) {
+  const C = s.C, J = C.J, id = s.o.id, root = s.root, MS = J.MASTS, BS = J.BOWSPRIT;
+  const v = a => new V3(a[0], a[1], a[2]);
+  // pivots: fore yards on s.topPivot (at FORE_Z), main yards on s.mainPivot (MAST_Z), the lateen on s.mizPivot;
+  // the mizzen topsail and crossjack are square and brace the other way from the lateen: their own pivot
+  const mizPivot = new B.TransformNode(id + 'zp', scene); mizPivot.parent = root; mizPivot.position.set(0, 0, C.MIZ_Z);
+  const mizTopPivot = new B.TransformNode(id + 'ztp', scene); mizTopPivot.parent = root; mizTopPivot.position.set(0, 0, C.MIZ_Z);
+  const sprit = new B.TransformNode(id + 'spr', scene); sprit.parent = root; sprit.position.set(0, 0, BS.spritsail.z);
+  s.mizPivot = mizPivot; s.mizTopPivot = mizTopPivot; s.spritNode = sprit;
+  const MAST = { fore: [MS.fore, s.topPivot, .82, .58], main: [MS.main, s.mainPivot, .92, .64], mizzen: [MS.mizzen, mizTopPivot, .6, .42] };
+
+  /* placeholder spars, merged per parent (one draw call each until the model replaces them) */
+  const merge = (name, list, parent) => { const m = B.Mesh.MergeMeshes(list, true, true); if (!m) return; m.name = name; m.parent = parent; m.isPickable = false; s.proc.push(m); };
+  const disk = (name, x, y, z, r, h) => { const d = B.MeshBuilder.CreateCylinder(name, { height: h, diameter: r * 2, tessellation: 16 }, scene); d.position.set(x, y, z); return d; };
+  const box = (name, x, y, z, w, h, d) => { const b = B.MeshBuilder.CreateBox(name, { width: w, height: h, depth: d }, scene); b.position.set(x, y, z); return b; };
+  const stat = [];
+  for (const [key, [m, , d0, d1]] of Object.entries(MAST)) { const z = m.z, dk = C.deckAt(z);
+    stat.push(spar(id + key + 'L', new V3(0, dk - .3, z), new V3(0, m.cap + .25, z), d0, d1));
+    stat.push(disk(id + key + 'top', 0, m.top + .12, z - .25, m.topR, .3));                      // the round top
+    stat.push(box(id + key + 'cap', 0, m.cap, z + .2, d1 * .9, .45, d1 * 2.2));                    // the cap
+    const tm = m.truck > m.topmast + .5, tmTop = tm ? m.topmast + .9 : m.truck;
+    stat.push(spar(id + key + 'T', new V3(0, m.top - .3, z), new V3(0, tmTop, z), d1 * .72, d1 * .5));
+    if (tm) { stat.push(box(id + key + 'x', 0, m.topmast, z - .1, m.topR * 1.25, .16, .7));       // crosstrees
+      stat.push(spar(id + key + 'G', new V3(0, m.topmast - .7, z), new V3(0, m.truck, z), d1 * .34, d1 * .22)); }
+    stat.push(disk(id + key + 'tr', 0, m.truck + .06, z, d1 * .4, .14)); }
+  stat.push(spar(id + 'bsp', v(BS.heel), v(BS.end), BS.r0 * 2, BS.r1 * 2));
+  const st = BS.spritTopmast; stat.push(spar(id + 'stm', v(st.heel), v(st.truck), .3, .16), disk(id + 'stop', 0, st.heel[1] + .05, st.heel[2], .7, .2));
+  // the two static sprit yards (they hang a little forward of the sprit topmast / under the bowsprit)
+  const SP = BS.spritsail, ST = BS.spritTopsail, stZ = y => st.heel[2] + (st.truck[2] - st.heel[2]) * (y - st.heel[1]) / (st.truck[1] - st.heel[1]);
+  const spZ = SP.z, stYardZ = stZ(ST.y) + YZ;
+  for (const [nm, y, z, hw, d] of [['spy', SP.y, spZ, SP.hw, .34], ['sty', ST.y, stYardZ, ST.hw, .18]]) {
+    stat.push(spar(id + nm + 'a', new V3(0, y, z), new V3(-hw, y, z), d, d * .5), spar(id + nm + 'b', new V3(0, y, z), new V3(hw, y, z), d, d * .5)); }
+  merge(id + 'masts', stat, root);
+  // yards on their pivots (pivot space: the mast at x = z = 0)
+  const yardMeshes = (key, yards, ds = [.5, .34, .2]) => yards.map((q, i) => { const d = ds[i] ?? .3;
+    return [spar(id + key + 'y' + i + 'a', new V3(0, q.y, YZ), new V3(-q.hw, q.y, YZ), d, d * .5), spar(id + key + 'y' + i + 'b', new V3(0, q.y, YZ), new V3(q.hw, q.y, YZ), d, d * .5)]; }).flat();
+  merge(id + 'yfore', yardMeshes('f', MS.fore.yards), s.topPivot);
+  merge(id + 'ymain', yardMeshes('m', MS.main.yards), s.mainPivot);
+  const L = MS.mizzen.lateen, MZ = C.MIZ_Z, lz = p => new V3(p[0], p[1], p[2] - MZ);
+  const lf = lz(L.fore), lp = lz(L.peak), lmid = V3.Lerp(lf, lp, .42);
+  merge(id + 'ylat', [spar(id + 'lat1', lf, lmid, .22, .38), spar(id + 'lat2', lmid, lp, .38, .16)], mizPivot);
+  const cj = MS.mizzen.crossjack, mzT = MS.mizzen.yards[0];
+  merge(id + 'yztop', [...yardMeshes('z', [mzT], [.26]), spar(id + 'cja', new V3(0, cj.y, YZ), new V3(-cj.hw, cj.y, YZ), .3, .16), spar(id + 'cjb', new V3(0, cj.y, YZ), new V3(cj.hw, cj.y, YZ), .3, .16)], mizTopPivot);
+  // flag staffs (not part of the model's 'masts'): ensign staff at the taffrail, jack staff on the sprit topmast,
+  // a short staff above the main truck for the colours
+  const E0 = v(J.FLAG.ensign), eTop = E0.add(new V3(0, 6.4, -.25));
+  const staffs = B.Mesh.MergeMeshes([spar(id + 'est', E0, eTop, .17, .09), spar(id + 'jst', v(st.truck), v(st.truck).add(new V3(0, 1.8, .1)), .12, .07),
+    spar(id + 'fst', new V3(0, MS.main.truck, C.MAST_Z), new V3(0, J.FLAG.at[1] + 2.6, C.MAST_Z), .14, .08)], true, true);
+  staffs.name = id + 'staffs'; staffs.parent = root; staffs.isPickable = false; s.staffs = staffs;
+
+  /* sails. corners in their parent's space; N lower for the small sails (they are a few pixels across most of the time) */
+  const sm = s.sm, sq = [];
+  const square = (key, m, pivot, bi, Ns, amts) => m.yards.forEach((q, i) => {
+    // the topsail's foot must clear the round top below it (its clews are sheeted to the course yardarms)
+    const foot = q.name === 'topsail' ? Math.max(q.foot, m.top + .45) : q.foot;
+    sq.push({ sail: makeSail(id + key + q.name, pivot, sm, Ns[i]), pivot, bi, grp: G(q.hoist), y: q.y - .12, hw: q.hw - .25, foot, fw: q.fw, z: YZ, zf: YZ + (q.name === 'topsail' ? .25 : 0),
+      amt: amts[i], ph: sq.length * 1.37, c: [new V3(), new V3(), new V3(), new V3()], kind: q.name }); });
+  square('f', MS.fore, s.topPivot, 0, [18, 17, 11], [1.85, 1.7, 1.25]);
+  square('m', MS.main, s.mainPivot, 1, [18, 17, 11], [1.9, 1.75, 1.25]);
+  square('z', { ...MS.mizzen, yards: MS.mizzen.yards }, mizTopPivot, 2, [12], [1.4]);
+  // spritsail under the bowsprit and sprit topsail on the sprit topmast, both on the sprit node (z = spritsail yard)
+  sq.push({ sail: makeSail(id + 'sprit', sprit, sm, 13), pivot: sprit, bi: 4, grp: G(SP.hoist), y: SP.y - .12, hw: SP.hw - .25, foot: SP.foot, fw: SP.fw, z: 0, zf: 0, amt: 1.35, ph: 11, c: [new V3(), new V3(), new V3(), new V3()], kind: 'sprit' });
+  sq.push({ sail: makeSail(id + 'sptop', sprit, sm, 10), pivot: sprit, bi: 4, grp: G(ST.hoist), y: ST.y - .1, hw: ST.hw - .2, foot: Math.max(ST.foot, BS.end[1] + .45), fw: ST.fw,
+    z: stYardZ - spZ, zf: stZ(ST.foot) + YZ - spZ, amt: 1.1, ph: 12.3, c: [new V3(), new V3(), new V3(), new V3()], kind: 'sptop' });
+  s.sq = sq;
+  s.lateen = { sail: makeSail(id + 'lat', mizPivot, sm, 18), grp: G(L.hoist), F: lf, P: lp, T: lz(L.tack), K: lz(L.clew), c: [new V3(), new V3(), new V3(), new V3()] };
+  s.sails = [...sq.map(q => q.sail), s.lateen.sail];
+
+  /* colours: ensign at the taffrail and jack on the sprit topmast (the ship's flag), the long pennant at the main */
+  const fm = s.flag.mesh.material;
+  s.ensign = makeSail(id + 'ens', root, fm, 8, true); s.jack = makeSail(id + 'jack', root, fm, 5, true);
+  s.pennant = makeStreamer(id + 'pen', root, 19, 1.0, .1, 26, s.o.flag === burgundyTex);
+  s.R = { E0, eTop, jackTop: v(st.truck).add(new V3(0, 1.75, .1)), penBase: new V3(0, MS.main.truck - .35, C.MAST_Z + .15),
+    bill: [1, 1, 1, 1, 1], rot: [0, 0, 0, 0], wl: new V3(), tv: new V3(), tv2: new V3(), q: new B.Quaternion(), m: B.Matrix.Identity(), one: new V3(1, 1, 1),
+    e: [new V3(), new V3(), new V3(), new V3(), new V3()], frame: 0, ms: 0, msN: 0,
+    want: [0, 1, 2].map(st_ => GROUPS.map(g => (C.HOIST[st_] || []).includes(g) ? 1 : 0)) };
+
+  /* standing rigging: one line system, plus the ratlines (lighter) as a second */
+  const lines = [], rat = [];
+  const sideAt = (z, y) => C.sideX(z, y);
+  const chan = { fore: 2.85, main: 2.85, mizzen: 4.7 };              // channels on the middle wale, below the upper ports
+  const shroudSpec = { fore: [7, 1.0, -3.6], main: [8, 1.1, -4.4], mizzen: [4, .5, -1.0] };  // count, first z, last z (from the mast)
+  const shrouds = {};
+  for (const key of ['fore', 'main', 'mizzen']) { const m = MS[key], z0 = m.z, [n, a, b] = shroudSpec[key], yc = chan[key];
+    shrouds[key] = {};
+    for (const sd of [-1, 1]) { const list = [], tops = [];
+      for (let k = 0; k < n; k++) { const z = z0 + a + (b - a) * k / (n - 1), dx = sideAt(z, yc) + .62;
+        const lo = new V3(sd * dx, yc + .55, z), hi = new V3(sd * .42, m.top - .4, z0 - .05 * k); lines.push([lo, hi]); list.push([lo, hi]); }
+      shrouds[key][sd] = list;
+      // ratlines: across all the shrouds, every half metre or so, up to where they close in under the top
+      for (let y = yc + 1.6; y < m.top - 2.6; y += .52) rat.push(list.map(([lo, hi]) => V3.Lerp(lo, hi, (y - lo.y) / (hi.y - lo.y))));
+      // futtock shrouds and topmast shrouds (to the rim of the top), with their ratlines
+      const tmList = [];
+      for (let k = 0; k < 4; k++) { const be = (12 - k * 17) * D2R, rim = new V3(sd * m.topR * .92 * Math.cos(be), m.top + .3, m.z - .25 + m.topR * .92 * Math.sin(be));
+        lines.push([rim, new V3(sd * .55, m.top - 2.1, m.z + .1 - k * .1)]);
+        const hi = new V3(sd * .26, m.topmast - .5, m.z); lines.push([rim, hi]); tmList.push([rim, hi]); }
+      for (let y = m.top + 1.1; y < m.topmast - 2.6; y += .5) rat.push(tmList.map(([lo, hi]) => V3.Lerp(lo, hi, (y - lo.y) / (hi.y - lo.y))));
+      // topgallant shrouds to the crosstrees
+      if (m.truck > m.topmast + .5) for (const dz of [.15, -.35]) lines.push([new V3(sd * m.topR * .6, m.topmast + .05, m.z + dz), new V3(sd * .13, m.truck - 1.6, m.z)]);
+      // backstays: topmast (two) and topgallant (one) down to the after end of the channel
+      const last = z0 + b;
+      for (let k = 0; k < 3; k++) { const z = last - .7 - k * .75, zz = key === 'mizzen' ? Math.max(z, -14.0) : z;
+        const top = k < 2 ? m.topmast - .5 : m.truck > m.topmast + .5 ? m.truck - 1.6 : m.topmast - .3;
+        lines.push([new V3(sd * (sideAt(zz, yc) + .62), yc + .55, zz), new V3(sd * .25, top, z0)]); } } }
+  // stays: each mast stayed forward; doubled where they were (fore and main stays had preventer stays)
+  const bsAt = (z, up = .35) => { const h = v(BS.heel), e = v(BS.end), k = (z - h.z) / (e.z - h.z); return V3.Lerp(h, e, k).add(new V3(0, up, 0)); };
+  const F = MS.fore, Mn = MS.main, Z = MS.mizzen, stH = v(st.truck).add(new V3(0, -.4, 0));
+  for (const dx of [-.14, .14]) lines.push([new V3(dx, F.top - .3, F.z + .3), bsAt(F.z + 6.2)]);                       // fore stay
+  lines.push([new V3(0, F.topmast - .3, F.z + .15), bsAt(BS.end[2] - 3.2)]);                                          // fore topmast stay
+  lines.push([new V3(0, F.truck - 1.3, F.z + .1), stH]);                                                               // fore topgallant stay
+  for (const dx of [-.65, .65]) lines.push([new V3(dx * .5, Mn.top - .3, Mn.z + .3), new V3(dx, C.deckAt(F.z + 3) + 1.1, F.z + 3)]); // main stay and preventer, past the foremast
+  lines.push([new V3(0, Mn.topmast - .3, Mn.z + .15), new V3(0, F.top + .25, F.z - F.topR * .7)]);                // main topmast stay
+  lines.push([new V3(0, Mn.truck - 1.3, Mn.z + .1), new V3(0, F.topmast + .1, F.z - .1)]);                        // main topgallant stay
+  lines.push([new V3(.25, Z.top - .3, Z.z + .25), new V3(.3, C.deckAt(Mn.z - 1) + 2.2, Mn.z - .4)]);              // mizzen stay to the mainmast
+  lines.push([new V3(0, Z.topmast - .3, Z.z + .1), new V3(0, Mn.top + .25, Mn.z - Mn.topR * .8)]);                // mizzen topmast stay
+  // sprit topmast backstay to the fore topmast stay
+  { const a = new V3(0, F.topmast - .3, F.z + .15), b = bsAt(BS.end[2] - 3.2), k = (BS.spritsail.z - .5 - a.z) / (b.z - a.z); lines.push([stH, V3.Lerp(a, b, k)]); }
+  // gammoning: turns lashing the bowsprit down to the knee of the head
+  for (let k = 0; k < 7; k++) { const z = BS.heel[2] + 2.0 + k * .16, sd = k % 2 ? 1 : -1;
+    lines.push([bsAt(z, BS.r0 * .9).add(new V3(sd * .3, 0, 0)), new V3(-sd * .18, J.beakhead.y + .9, J.beakhead.z0 + .9 + k * .08)]); }
+  // spritsail braces and the sprit yard lifts (the yards are fixed)
+  for (const sd of [-1, 1]) { lines.push([new V3(sd * SP.hw, SP.y, SP.z), new V3(sd * 2.4, C.deckAt(F.z + 1.5) + 1.3, F.z + 1.5)]);
+    lines.push([new V3(sd * SP.hw, SP.y, SP.z), bsAt(BS.end[2] - 1.2, .2)]); lines.push([new V3(sd * ST.hw, ST.y, stYardZ), stH]); }
+  const rig = B.MeshBuilder.CreateLineSystem(id + 'srig', { lines }, scene); rig.color = RIG_COL; rig.parent = root; rig.isPickable = false;
+  const ratM = B.MeshBuilder.CreateLineSystem(id + 'rat', { lines: rat }, scene); ratM.color = new C3(.1, .085, .07); ratM.alpha = .55; ratM.parent = root; ratM.isPickable = false;
+  s.rigLines = [rig, ratM];
+
+  /* running rigging that moves with the yards: lifts, braces, sheets (endpoints recomputed every frame in root space) */
+  const run = [];   // { pa: pivot index (-1 = root), a: V3, pb, b: V3 }   pivots: 0 fore, 1 main, 2 lateen, 3 miz topsail
+  const P_ = { fore: 0, main: 1, mizzen: 3 };
+  const braceTo = { fore: [new V3(1, Mn.top - 4.5, Mn.z + 2.6), new V3(1, Mn.topmast - 1.2, Mn.z + .9), new V3(.5, Mn.truck - 2, Mn.z + .3)],
+    main: [new V3(3.6, 8.6, -17.8), new V3(1, Z.top + .4, Z.z + .2), new V3(.5, Z.topmast - .6, Z.z + .15)], mizzen: [new V3(3.4, 11.5, Mn.z - 3.6)] };
+  for (const key of ['fore', 'main', 'mizzen']) { const m = MS[key], pi = P_[key];
+    const heads = [m.cap + .25, Math.min(m.topmast + .45, m.truck - .3), m.truck - .5];
+    m.yards.forEach((q, i) => { const yi = key === 'mizzen' ? 1 : i;
+      for (const sd of [-1, 1]) { const arm = new V3(sd * (q.hw - .15), q.y, YZ);
+        run.push({ pa: pi, a: arm, pb: pi, b: new V3(sd * .35, heads[yi], 0) });                                   // lift
+        const bt = braceTo[key][i]; run.push({ pa: pi, a: arm, pb: -1, b: new V3(sd * bt.x, bt.y, bt.z) });         // brace
+        if (q.name === 'topsail' || q.name === 'tgallant') {                                                      // sheet to the yardarm below
+          const below = key === 'mizzen' ? { y: MS.mizzen.crossjack.y, hw: MS.mizzen.crossjack.hw } : m.yards[i - 1];
+          run.push({ pa: pi, a: new V3(sd * (below.hw - .3), below.y, YZ), pb: pi, b: new V3(), clew: { sd, grp: G(q.hoist), y: q.y - .12, hw: q.hw - .25, fw: q.fw,
+            foot: q.name === 'topsail' ? Math.max(q.foot, m.top + .45) : q.foot, z: YZ + (q.name === 'topsail' ? .25 : 0) } }); } } });
+  }
+  for (const sd of [-1, 1]) { const cj = MS.mizzen.crossjack;
+    run.push({ pa: 3, a: new V3(sd * (cj.hw - .15), cj.y, YZ), pb: 3, b: new V3(sd * .35, Z.cap + .25, 0) });
+    run.push({ pa: 3, a: new V3(sd * (cj.hw - .15), cj.y, YZ), pb: -1, b: new V3(sd * 3.6, 9.4, -20.2) }); }
+  // the lateen: peak halyard from the masthead, the tack tackle down to the deck
+  run.push({ pa: -1, a: new V3(0, Z.top - .2, Z.z), pb: 2, b: V3.Lerp(lf, lp, .78) });
+  run.push({ pa: 2, a: lf, pb: -1, b: new V3(0, C.deckAt(L.fore[2]) + .2, L.fore[2] + .4) });
+  const runPos = new Float32Array(run.length * 6), runLines = run.map(() => [V3.Zero(), new V3(0, 1, 0)]);
+  const runM = B.MeshBuilder.CreateLineSystem(id + 'run', { lines: runLines, updatable: true }, scene);
+  runM.color = RIG_COL; runM.parent = root; runM.isPickable = false; runM.alwaysSelectAsActiveMesh = true;
+  s.R.run = run; s.R.runPos = runPos; s.R.runM = runM; s.R.runMats = [B.Matrix.Identity(), B.Matrix.Identity(), B.Matrix.Identity(), B.Matrix.Identity()];
+}
+
+/* ---------- every frame ---------- */
+const sgn = x => x < 0 ? -1 : 1;
+export function stepShipRig(s, dt, ctx) {
+  const R = s.R; if (!R) return;
+  const T0 = performance.now(), C = s.C, J = C.J;
+  const { off, lee, irons, flut, ragged, press, boom, w, onDeck } = ctx;
+  // the wind in the ship's own frame (s.inv is fresh: sailShip computed it just before)
+  const wl = V3.TransformNormalToRef(windTo, s.inv, R.wl); wl.y = 0; wl.normalize();
+
+  /* hoisting: each group eases toward the sail state; topgallants are sent down when the rig is badly hurt */
+  const want = R.want[s.sail] || R.want[0], k = Math.min(1, dt * 1.2), H = s.hoist;
+  for (let g = 0; g < 5; g++) H[g] += ((g === 2 && s.rig <= 35 ? 0 : want[g]) - H[g]) * k;
+
+  /* bracing: fore, main and mizzen-topsail yards square-braced as the brigantine's (our own state, so sailShip's
+     fore-and-aft swing of mainPivot does not pull at it); the lateen swings to leeward like a fore-and-aft sail */
+  const sqA = lee * Math.max(0, Math.min(38, (180 - off) * .42)) * D2R, kb = Math.min(1, dt * 1.2);
+  const latA = -lee * Math.max(8, Math.min(25, boom / D2R * .45)) * D2R;
+  R.rot[0] += (sqA - R.rot[0]) * kb; R.rot[1] += (sqA - R.rot[1]) * kb; R.rot[2] += (latA - R.rot[2]) * Math.min(1, dt * 1.5); R.rot[3] += (sqA - R.rot[3]) * kb;
+  s.topPivot.rotation.y = R.rot[0]; s.mainPivot.rotation.y = R.rot[1]; s.mizPivot.rotation.y = R.rot[2];
+  s.mizTopPivot.rotation.y = s.mizTopFollow ? R.rot[2] : R.rot[3];  // mizTopFollow: the model's mizzen topsail yard is on the lateen's pivot
+
+  /* which way each sail bellies: + = forward (square) / + x (lateen), toward the wind's way */
+  const kbill = Math.min(1, dt * 2), rotOf = [R.rot[0], R.rot[1], s.mizTopPivot.rotation.y, 0];
+  for (let i = 0; i < 3; i++) { const a = rotOf[i]; R.bill[i] += (sgn(Math.sin(a) * wl.x + Math.cos(a) * wl.z) - R.bill[i]) * kbill; }
+  R.bill[4] += (sgn(wl.z) - R.bill[4]) * kbill;
+  { const a = R.rot[2]; R.bill[3] += (sgn(Math.cos(a) * wl.x - Math.sin(a) * wl.z) - R.bill[3]) * kbill; }
+
+  /* square sails (fore, main, mizzen topsail, spritsail, sprit topsail) */
+  const hideSq = onDeck;
+  for (let i = 0; i < s.sq.length; i++) { const q = s.sq[i], h = H[q.grp], sail = q.sail, show = h > .03 && !hideSq && !(q.bi === 0 && s.yardGone);
+    sail.mesh.setEnabled(show); if (!show) continue;
+    const fy = q.y - (q.y - q.foot) * h, fw = q.hw + (q.fw - q.hw) * h, zf = q.z + (q.zf - q.z) * h, c = q.c;
+    c[0].set(-fw, fy, zf); c[1].set(fw, fy, zf); c[2].set(-q.hw, q.y, q.z); c[3].set(q.hw, q.y, q.z);
+    const b = R.bill[q.bi], bv = R.e[q.bi]; bv.set(0, 0, b);
+    // taken aback the canvas lies flat against the mast instead of bagging through it
+    const amt = q.amt * press * Math.pow(h, .7) * (b < 0 ? .35 : 1);
+    sail.set(c[0], c[1], c[2], c[3], bv, amt, flut * .6 + ragged, t + q.ph); }
+
+  /* the lateen: hung from the yard on the leeward side of the mast (clear of it), brailed up to the yard to furl */
+  { const Lt = s.lateen, h = H[Lt.grp], show = h > .03 && !onDeck; Lt.sail.mesh.setEnabled(show);
+    if (show) { const b = R.bill[3], ox = .42 * b, c = Lt.c;
+      const kc = (Lt.K.z - Lt.F.z) / (Lt.P.z - Lt.F.z), yK = Lt.F.y + (Lt.P.y - Lt.F.y) * kc;   // the yard above the clew
+      c[2].set(ox, Lt.F.y - .2, Lt.F.z - .1); c[3].set(ox, Lt.P.y - .35, Lt.P.z + .3);
+      c[0].set(ox, Lt.F.y - .2 + (Lt.T.y - Lt.F.y + .2) * h, Lt.F.z + (Lt.T.z - Lt.F.z) * h);
+      c[1].set(ox, yK - .25 + (Lt.K.y - yK + .25) * h, Lt.K.z);
+      const bv = R.e[3]; bv.set(b, 0, 0);
+      Lt.sail.set(c[0], c[1], c[2], c[3], bv, 1.55 * press * Math.pow(h, .7), flut + ragged, t + 7.7); } }
+  s.mizPivot.setEnabled(!onDeck); s.mizTopPivot.setEnabled(!onDeck); s.spritNode.setEnabled(!onDeck);
+
+  /* running rigging: transform the endpoints on the pivots into ship space */
+  R.frame++;
+  const far = (() => { const cam = scene.activeCamera; return cam ? V3.DistanceSquared(cam.globalPosition, s.root.position) : 0; })();
+  const runEvery = far > 640000 ? 6 : far > 90000 ? 2 : 1;
+  R.runM.setEnabled(!onDeck);
+  if (!onDeck && R.frame % runEvery === 0) {
+    const nodes = [s.topPivot, s.mainPivot, s.mizPivot, s.mizTopPivot], M = R.runMats;
+    for (let i = 0; i < 4; i++) { const n = nodes[i]; B.Quaternion.RotationYawPitchRollToRef(n.rotation.y, n.rotation.x, n.rotation.z, R.q); B.Matrix.ComposeToRef(R.one, R.q, n.position, M[i]); }
+    const P = R.runPos, tv = R.tv, tv2 = R.tv2;
+    for (let i = 0; i < R.run.length; i++) { const r = R.run[i], cl = r.clew;
+      if (cl) { const h = H[cl.grp]; r.b.set(cl.sd * (cl.hw + (cl.fw - cl.hw) * h), cl.y - (cl.y - cl.foot) * h, YZ + (cl.z - YZ) * h); }
+      if (r.pa >= 0) V3.TransformCoordinatesToRef(r.a, M[r.pa], tv); else tv.copyFrom(r.a);
+      if (r.pb >= 0) V3.TransformCoordinatesToRef(r.b, M[r.pb], tv2); else tv2.copyFrom(r.b);
+      const o = i * 6; P[o] = tv.x; P[o + 1] = tv.y; P[o + 2] = tv.z; P[o + 3] = tv2.x; P[o + 4] = tv2.y; P[o + 5] = tv2.z; }
+    R.runM.updateVerticesData(B.VertexBuffer.PositionKind, P); }
+
+  /* colours: they stream downwind; struck, they come down (s.flagY falls to -20, as for the brigantine's flag) */
+  const strike = Math.min(1, -s.flagY / 12), wf_ = .55 * w.f;
+  { // the ensign: hoisted to the head of its staff; kept to windward of the lateen when that is set (it lies against
+    // the sail rather than blowing through it)
+    const E0 = R.E0, Hh = 2.9, Lf = 4.4, top = R.eTop.y - .15 - strike * (R.eTop.y - E0.y - .6), yb = top - Hh;
+    s.ensign.mesh.setEnabled(strike < .95);
+    if (strike < .95) { let dx = wl.x, dz = wl.z; const zH = R.eTop.z;
+      if (H[s.lateen.grp] > .3) { const a = R.rot[2], nx = Math.cos(a), nz = -Math.sin(a), MZ = C.MIZ_Z, ox = .42 * R.bill[3];
+        const dH = nz * (zH - MZ) - ox, sw = dH >= 0 ? 1 : -1, dn = nx * dx + nz * dz, need = (sw * .9 - dH) / Lf;
+        if (sw * (dH + Lf * dn) < .9 && Math.abs(need) < .98) { let tx = dx - dn * nx, tz = dz - dn * nz, tl = Math.hypot(tx, tz);
+          if (tl < .05) { tx = -Math.sin(a); tz = -Math.cos(a); tl = 1; }
+          const ts = Math.sqrt(1 - need * need) / tl; dx = tx * ts + nx * need; dz = tz * ts + nz * need; } }
+      const c = R.e[4]; c.set(dz, 0, -dx);
+      const f0 = R.tv.set(0, yb, zH), fly = R.tv2.set(dx * Lf, yb, zH + dz * Lf);
+      s.ensign.set(f0, fly, new V3(0, top, zH), new V3(fly.x, top, fly.z), c, 0, wf_, t * 1.7 + s.o.x + 3); } }
+  { const jt = R.jackTop, Hh = 1.5, Lf = 2.2, top = jt.y - strike * 2, show = strike < .95 && !onDeck; s.jack.mesh.setEnabled(show);
+    if (show) { const f0 = new V3(jt.x, top - Hh, jt.z), fly = new V3(jt.x + wl.x * Lf, top - Hh, jt.z + wl.z * Lf);
+      s.jack.set(f0, fly, new V3(jt.x, top, jt.z), new V3(fly.x, top, fly.z), new V3(wl.z, 0, -wl.x), 0, wf_, t * 1.9 + s.o.x + 5); } }
+  { const droop = Math.max(.06, .36 - .24 * Math.min(1, (w.f - .5) / .6));
+    s.pennant.set(R.penBase, wl, w.f, droop, t + s.o.x * .01, far > 360000 ? 4 : 1); }
+
+  const dtMs = performance.now() - T0; R.ms += dtMs; R.msN++;
+}

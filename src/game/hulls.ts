@@ -3,6 +3,7 @@
 // Both hulls share the sloop's lines (ship.ts SEC and the shape functions below), scaled; the Blender scripts
 // (tools/blender/build_sloop.py, CLASS=brigantine) build the models from the same numbers.
 import { B } from './core';
+import MOW from './manofwar.json';
 const V3 = B.Vector3;
 
 function hullClass(o) {
@@ -46,4 +47,46 @@ export const BRIGANTINE = hullClass({
   BOWSPRIT: [[0, 2.9, 10.9], [0, 4.7, 24.4]],
   STAY: { tack: [0, 3.6, 13.6], head: 15.5 }, JIB: { tack: [0, 4.5, 22.6], head: 22.9 },
 });
-export const CLASSES = { sloop: SLOOP, brigantine: BRIGANTINE };
+
+/** Piecewise-linear lookup in a [[z, value], ...] table (sorted by z, clamped at the ends). The Blender build
+ *  (tools/blender/build_manofwar.py) interpolates the same tables the same way. */
+export function lerpTable(tab, z) {
+  if (z <= tab[0][0]) return tab[0][1];
+  for (let i = 1; i < tab.length; i++) if (z <= tab[i][0]) { const [z0, v0] = tab[i - 1], [z1, v1] = tab[i]; return v0 + (v1 - v0) * (z - z0) / (z1 - z0); }
+  return tab[tab.length - 1][1];
+}
+
+/** A man-of-war of about 1660: a two-decked third rate of 58 guns (the Speaker class of 1650), ship-rigged (three masts, square sails on the fore
+ *  and main, a lateen mizzen, spritsail and sprit topsail under the bowsprit, no jib), with a stepped sheer (forecastle,
+ *  waist, quarterdeck, poop), tumblehome and a gilded stern. Her lines and rig are tables in manofwar.json, shared with
+ *  the Blender build. Slow to turn and to gather way, poor to windward, very hard to sink. */
+export const MANOFWAR = (() => {
+  const v = a => new V3(...a), J = MOW, zOf = s => J.Z0 + (s + 1) / 2 * (J.Z1 - J.Z0);
+  const C = hullClass({
+    kind: 'manofwar', model: 'manofwar', rig: 'ship', Z0: J.Z0, Z1: J.Z1, BEAM: J.BEAM, H: 1, D: 1, DECK_DROP: 1.6,
+    GUN_Z: [], GUNS: J.GUNS, MASTS: J.MASTS, BOWSPRIT: J.BOWSPRIT, HOIST: J.HOIST, J,
+    MAST_Z: J.MASTS.main.z, FORE_Z: J.MASTS.fore.z, MIZ_Z: J.MASTS.mizzen.z,
+    HULL_BOX: J.HULL_BOX.map(v), CREW_BOX: J.CREW_BOX.map(v), RIG_BOX: J.RIG_BOX.map(v),
+    // a great ship: 8 knots or so with the wind on the quarter, six points from the wind at best (no closer than ~66
+    // degrees), slow in stays and slow to answer her helm, and she carries her canvas stiffly
+    speed: 1.05, irons: 68, turn: .42, accel: .5, heelK: .55,
+    polarK: off => off < 84 ? .84 + .16 * Math.max(0, (off - 68) / 16) : off < 115 ? 1 : 1 + .12 * Math.min(1, (off - 115) / 40),
+    tough: 5, rigTough: 2.2,  // how much more punishment her hull and rig take than the sloop's
+    flagY: J.FLAG.at[1], tagZ: J.MASTS.main.z, cabin: J.cabin,
+  });
+  // her shape comes from the tables, not the sloop's formulae
+  C.halfW = s => lerpTable(J.plan, zOf(s));
+  C.railHW = s => lerpTable(J.railHW, zOf(s));
+  C.topY = s => lerpTable(J.rail, zOf(s));
+  C.keel = s => lerpTable(J.keel, zOf(s));
+  C.deckAt = z => lerpTable(J.deck, z);
+  /** The outer planking's half-width at station z and height y above the maximum breadth (y >= J.maxBreadthY): the side leans
+   *  in from the maximum breadth to the rail (tumblehome). Below that it is the full breadth (the Blender hull rounds
+   *  down to the keel from there). The Blender build uses exactly this for the topsides. */
+  C.sideX = (z, y) => { const pw = lerpTable(J.plan, z), rw = lerpTable(J.railHW, z), ry = lerpTable(J.rail, z);
+    const yb = J.maxBreadthY; return y <= yb ? pw : pw - (pw - rw) * Math.pow(Math.min(1, (y - yb) / Math.max(.5, ry - yb)), 1.4); };
+  // every gun, bow to stern within each tier: { z, y, tier, lb }
+  C.GUN_LIST = Object.entries(J.GUNS).filter(([k]) => k[0] !== '_').flatMap(([tier, g]) => g.z.map(z => ({ z, y: g.y, tier, lb: g.lb })));
+  return C;
+})();
+export const CLASSES = { sloop: SLOOP, brigantine: BRIGANTINE, manofwar: MANOFWAR };
