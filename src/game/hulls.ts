@@ -71,6 +71,7 @@ export const MANOFWAR = (() => {
     // degrees), slow in stays and slow to answer her helm, and she carries her canvas stiffly
     speed: 1.05, irons: 68, turn: .42, accel: .5, heelK: .55,
     polarK: off => off < 84 ? .84 + .16 * Math.max(0, (off - 68) / 16) : off < 115 ? 1 : 1 + .12 * Math.min(1, (off - 115) / 40),
+    reload: 20,  // seconds for a broadside to be reloaded (other classes: RELOAD, 15)
     tough: 5, rigTough: 2.2,  // how much more punishment her hull and rig take than the sloop's
     flagY: J.FLAG.at[1], tagZ: J.MASTS.main.z, cabin: J.cabin,
   });

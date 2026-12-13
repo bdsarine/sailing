@@ -55,12 +55,19 @@ export function fire(s, side) {
   const kind = s.loaded[si], volley = { s, side, kind, first: s.first[si], live: 0, left: 4, hull: 0, rig: 0, crew: 0, short: 0, over: 0, target: s === P ? E : (s.tgt || P) };
   s.load[si] = 0; s.loaded[si] = s.ammo; s.first[si] = false;
   const guns = s.guns.filter(g => g.side === side);
-  if (guns.length <= 16) guns.forEach((g, i) => s.pending.push({ at: t + i * (s === P ? .13 : .24) + Math.random() * (s === P ? .05 : .1), g, volley }));
-  else { // a great ship's broadside: both gun decks ripple from bow to stern together, each gun fired as the captain's
-    // word runs aft, the upper deck a beat behind the lower; the quarterdeck and poop guns go with the guns beneath
-    // them. About three seconds from first gun to last: quick, but a rolling thunder, not one bang.
-    const C = s.C, dur = s === P ? 3.0 : 3.4, lag = { lower: 0, upper: .14, quarterdeck: .3, forecastle: .3, poop: .35 };
-    guns.forEach(g => s.pending.push({ at: t + (C.Z1 - g.z) / C.L * dur + (lag[g.tier] || 0) + Math.random() * .12, g, volley })); }
+  // A period broadside is ragged, not a drum roll: the word runs from bow to stern but each crew fires when its gun
+  // bears (often as the roll brings her muzzles onto the enemy), so the guns go in uneven clusters with gaps between,
+  // a gun now and then hangs fire, and the odd one misfires altogether. 4-6 s from first gun to last; a great ship's
+  // two decks take 8-10 s.
+  const big = guns.length > 16, dur = big ? 8 + Math.random() * 2 : 4 + Math.random() * 2;
+  // uneven gaps: random (exponential) intervals, so some guns come close together and others after a pause
+  const gaps = guns.map(() => -Math.log(1 - Math.random() * .97)), sum = gaps.reduce((a, b) => a + b, 0);
+  let acc = -gaps[0]; const times = gaps.map(g => (acc += g) / Math.max(1e-6, sum - gaps[0]) * dur);  // first gun at 0, last at dur
+  // roughly bow to stern, but neighbouring guns (and the two decks) fire out of turn
+  const order = guns.map(g => ({ g, k: (s.C.Z1 - g.z) / s.C.L + gauss() * (big ? .07 : .1) })).sort((a, b) => a.k - b.k);
+  order.forEach(({ g }, i) => {
+    const hang = Math.random() < .08 ? .4 + Math.random() * .9 : 0;          // a slow match or damp priming: late
+    s.pending.push({ at: t + Math.min(dur, times[i] + hang), g, volley, dud: Math.random() < .03 }); });   // misfire
   volley.left = guns.length;
   return true;
 }
@@ -192,7 +199,7 @@ export function stepShots(dt) {
     if (dead || sh.age > 12) killShot(sh, i);
   }
   for (const s of SHIPS) for (let i = s.pending.length - 1; i >= 0; i--) { const pd = s.pending[i];
-    if (t >= pd.at) { s.pending.splice(i, 1); pd.volley.left--; if (!s.gone) discharge(s, pd.g, pd.volley); else if (pd.volley.live <= 0 && pd.volley.left <= 0) report(pd.volley); } }
+    if (t >= pd.at) { s.pending.splice(i, 1); pd.volley.left--; if (!s.gone && !pd.dud) discharge(s, pd.g, pd.volley); else if (pd.volley.live <= 0 && pd.volley.left <= 0) report(pd.volley); } }
 }
 export function noteSplash(sh, p) { const tg = sh.volley.target, o = sh.owner;
   if (Math.hypot(p.x - o.x, p.z - o.z) < Math.hypot(tg.x - o.x, tg.z - o.z)) sh.volley.short++; else sh.volley.over++; }

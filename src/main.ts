@@ -53,7 +53,7 @@ function tick(dt) {
   thinkAI(dt); watchRoll(dt);
   for (const s of SHIPS) { sailShip(s, dt);
     const crewF = Math.max(.25, Math.min(1, s.crew / (s.crew0 * .5)));
-    for (let i = 0; i < 2; i++) if (s.load[i] < 1 && !s.sinking) s.load[i] = Math.min(1, s.load[i] + dt / RELOAD * crewF); }
+    for (let i = 0; i < 2; i++) if (s.load[i] < 1 && !s.sinking) s.load[i] = Math.min(1, s.load[i] + dt / (s.C.reload || RELOAD) * crewF); }
   separateShips(); updateWakes(dt);
   stepShots(dt); stepDebris(dt, drops); stepBoard(dt); shadowLOD(dt, scene.activeCamera); aiMorale(); checkEnd(); updateAim();
   updateCamera(dt); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
