@@ -30,8 +30,10 @@ export function canvasMat(name, base) { const m = new B.PBRMaterial(name, scene)
   m.directIntensity = 1.9;
   m.sheen.isEnabled = true; m.sheen.intensity = .35; m.sheen.color = new C3(1, .94, .84); m.sheen.roughness = .55;
   const W = CW, tx = new B.DynamicTexture(name + 'T', { width: W, height: W }, scene, true); tx.hasAlpha = true;
-  const paint = () => { paintCanvas(tx.getContext(), base, name); tx.update(); };
-  paint(); m.albedoTexture = tx; m.useAlphaFromAlbedoTexture = false; m.transparencyMode = B.PBRMaterial.PBRMATERIAL_ALPHATEST; m.alphaCutOff = .5;
+  // paint the cloth once and keep a copy; a new fight only puts the copy back (no repainting: that froze the page)
+  const keep = document.createElement('canvas'); keep.width = keep.height = W;
+  paintCanvas(tx.getContext(), base, name); keep.getContext('2d').drawImage(tx.getContext().canvas, 0, 0); tx.update();
+  const paint = () => { const g = tx.getContext(); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, W, W); g.drawImage(keep, 0, 0); tx.update(); }; m.albedoTexture = tx; m.useAlphaFromAlbedoTexture = false; m.transparencyMode = B.PBRMaterial.PBRMATERIAL_ALPHATEST; m.alphaCutOff = .5;
   m.bumpTexture = canvasNormal(); m.bumpTexture.level = .7;
   m.detailMap.texture = canvasWeave(); m.detailMap.isEnabled = true; m.detailMap.texture.uScale = 90; m.detailMap.texture.vScale = 90;
   m.detailMap.diffuseBlendLevel = .25; m.detailMap.bumpLevel = .5; m.detailMap.roughnessBlendLevel = .3;

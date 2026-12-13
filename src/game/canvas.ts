@@ -51,14 +51,19 @@ export function paintCanvas(g, base, seed) {
   // tablings (doubled cloth round the edges) and the boltrope sewn to them
   g.fillStyle = 'rgba(90,70,44,.18)'; g.fillRect(0, 0, W, 16); g.fillRect(0, H - 16, W, 16); g.fillRect(0, 0, 20, H); g.fillRect(W - 20, 0, 20, H);
   g.fillStyle = 'rgba(46,36,24,.55)'; g.fillRect(0, 0, W, 4); g.fillRect(0, H - 4, W, 4); g.fillRect(0, 0, 5, H); g.fillRect(W - 5, 0, 5, H);
-  // grain: a fine, slightly streaky weave tone, and specks of mildew low down
-  const id = g.getImageData(0, 0, W, H), d = id.data;
-  let run = 0;
-  for (let y = 0; y < H; y++) { run = 0; for (let x = 0; x < W; x++) { run = run * .8 + (r() - .5) * .2; const n = (r() - .5) * 10 + run * 22, i = (y * W + x) * 4;
-    d[i] += n; d[i + 1] += n; d[i + 2] += n * .9; } }
-  for (let k = 0; k < 900; k++) { const x = Math.floor(Math.pow(r(), 2) * W * .5), y = Math.floor(r() * H), i = (y * W + x) * 4, a = .25 + r() * .3;
-    d[i] *= 1 - a; d[i + 1] *= 1 - a * .95; d[i + 2] *= 1 - a * .9; }
-  g.putImageData(id, 0, 0);
+  // grain: a fine, slightly streaky weave tone (one small tile shared by every ship, laid over as a pattern), and specks
+  // of mildew low down
+  g.save(); g.globalCompositeOperation = 'overlay'; g.fillStyle = g.createPattern(grainTile(), 'repeat'); g.translate(r() * 256, r() * 256); g.fillRect(-256, -256, W + 512, H + 512); g.restore();
+  for (let k = 0; k < 900; k++) { g.fillStyle = `rgba(60,48,30,${.25 + r() * .3})`; g.fillRect(Math.floor(Math.pow(r(), 2) * W * .5), Math.floor(r() * H), 1, 1); }
+}
+/** A 256 px tile of grey grain (128 = no change under 'overlay'), streaky along the cloth's length. Made once. */
+let _grain = null;
+function grainTile() {
+  if (_grain) return _grain;
+  const N = 256, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), id = g.createImageData(N, N), d = id.data, r = rng(9);
+  for (let y = 0; y < N; y++) { let run = 0; for (let x = 0; x < N; x++) { run = run * .8 + (r() - .5) * .2; const v = 128 + (r() - .5) * 10 + run * 22, i = (y * N + x) * 4;
+    d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; } }
+  g.putImageData(id, 0, 0); return (_grain = c);
 }
 
 /** Shared normal map for the cloth's tablings, reef bands and wrinkles (no seams: at any distance they vanish). */
@@ -74,8 +79,10 @@ export function canvasNormal() {
   const r = rng(77);
   for (let k = 0; k < 46; k++) { const diag = k < 20, cx = diag ? (r() < .5 ? 0 : W) * .1 + r() * W * .35 : r() * W, cy = r() * H;
     const ang = diag ? (r() - .5) * 1.4 + (r() < .5 ? .6 : -.6) : (r() - .5) * .35, len = (diag ? .25 : .5 + r() * .4) * W, wd = 5 + r() * 12, amp = (.25 + r() * .5) * (diag ? .8 : 1);
-    const dx = Math.cos(ang), dy = Math.sin(ang);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const px = x - cx, py = y - cy, t = px * dx + py * dy; if (t < 0 || t > len) continue;
+    const dx = Math.cos(ang), dy = Math.sin(ang), pad = wd * 3;
+    const x0 = Math.max(0, Math.floor(Math.min(cx, cx + dx * len) - pad)), x1 = Math.min(W - 1, Math.ceil(Math.max(cx, cx + dx * len) + pad));
+    const y0 = Math.max(0, Math.floor(Math.min(cy, cy + dy * len) - pad)), y1 = Math.min(H - 1, Math.ceil(Math.max(cy, cy + dy * len) + pad));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const px = x - cx, py = y - cy, t = px * dx + py * dy; if (t < 0 || t > len) continue;
       const d = Math.abs(-px * dy + py * dx); if (d > wd * 3) continue; h[y * W + x] += amp * Math.exp(-d * d / (wd * wd)) * Math.sin(Math.PI * t / len); } }
   const data = new Uint8Array(W * H * 4);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
