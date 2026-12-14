@@ -123,7 +123,7 @@ export function hitShip(sh, tgt, hp, lp) {
   const pen = E_ / (dcm * dcm * 46); // cm of oak penetrated (calibrated to period trials); heavier shot goes deeper
   // a great ship's sides are two feet of oak and her frames close-set: the same hit hurts her hull and rig far less
   const tough = (tgt.C.tough || 1) / (sh.bk || 1), rigTough = tgt.C.rigTough || 1;   // (bk: batteryK)
-  const vol = sh.volley, mine = sh.owner === P, onUs = tgt === P; const hull0 = tgt.hull;
+  const vol = sh.volley, mine = sh.owner === P, onUs = tgt === P;
   // raking: a ball travelling along her length rather than across it
   const dl = V3.TransformNormal(sh.v, tgt.inv); const along = Math.abs(dl.z) / Math.max(1e-6, Math.hypot(dl.x, dl.z));
   const rake = along > .8 && pen > 14, fromStern = dl.z > 0;
@@ -167,25 +167,41 @@ export function hitShip(sh, tgt, hp, lp) {
     if (lp.y < .45 && !tgt.sinking) { tgt.holes += 1 / tough; if (mine || onUs) say(mine ? 'A shot holes her between wind and water.' : 'We are holed below the waterline! Man the pumps.', !mine); }
   } else { tgt.hull -= .4 / tough; vol.hull++; }
   tgt.hull = Math.max(0, tgt.hull);
-  bigHit(tgt, hull0 - tgt.hull, hp, nrm, sh.v);
+  hitPrimed(tgt);
 }
-/** A lot of damage at once (several heavy hits within a couple of seconds): now and then, two or three times a ship
- *  at most, the blow is heavy enough to be heard as a distant explosion, and that hit throws up a bigger burst of
- *  timber, dust and smoke. Damage is counted after her toughness, so a great ship needs a far heavier blow. */
-const BIG_HIT = 12, BIG_WINDOW = 1.5, BIG_GAP = 8;
-function bigHit(tgt, dmg, hp, nrm, v) {
-  tgt.hitRun = (tgt.hitRun || 0) * Math.exp(-Math.max(0, t - (tgt.hitRunT ?? t)) / BIG_WINDOW) + dmg; tgt.hitRunT = t;
-  if (tgt.booms === undefined) tgt.booms = 0;
-  if (tgt.boomMax === undefined) tgt.boomMax = 2 + (Math.random() < .5 ? 1 : 0);
-  if (tgt.hitRun < BIG_HIT || tgt.booms >= tgt.boomMax || t - (tgt.boomAt ?? -1e9) < BIG_GAP) return;
-  tgt.booms++; tgt.boomAt = t; tgt.hitRun = 0;
+/** A powder explosion aboard: now and then a ship that has taken real damage (not yours) has a cartridge or a
+ *  powder tub go up on deck. Random, likelier the more she is hurt and just after she is hit; two or three times a
+ *  ship at most, 15 s apart. No fireball: a dark burst of timber and dust, bigger than a shot's, under a column of
+ *  the guns' powder smoke, and a distant explosion heard after the sound has travelled. It hurts her a little. */
+const BLAST_FROM = 75, BLAST_GAP = 15;
+function hitPrimed(tgt) { tgt.primeAt = t; }
+export function stepAmmo(dt) {
+  for (const s of SHIPS) {
+    if (s === P || !fighting(s) || s.hull >= BLAST_FROM) continue;
+    if (s.booms === undefined) s.booms = 0;
+    if (s.boomMax === undefined) s.boomMax = 2 + (Math.random() < .5 ? 1 : 0);
+    if (s.booms >= s.boomMax || t - (s.boomAt ?? -1e9) < BLAST_GAP) continue;
+    // chance a second: rises as she is battered, and much higher in the moments after a hit
+    const hurt = 1 - s.hull / BLAST_FROM, fresh = t - (s.primeAt ?? -1e9) < 3 ? 6 : 1;
+    if (Math.random() < dt * .006 * (.3 + hurt) * fresh) ammoBlast(s);
+  }
+}
+export function ammoBlast(s) {
+  s.booms = (s.booms || 0) + 1; s.boomAt = t;
+  const C = s.C, z = C.Z0 + (.2 + Math.random() * .6) * (C.Z1 - C.Z0), side = Math.random() < .5 ? -1 : 1;
+  const local = new V3(side * C.halfW(C.sAt(z)) * .6, C.deckAt(z) + .4, z), wm = s.root.getWorldMatrix();
+  const hp = V3.TransformCoordinates(local, wm), nrm = V3.TransformNormal(new V3(side, 0, 0), wm).normalize(), up = new V3(0, 1, 0);
   blast(hp);
-  const up = new V3(0, 1, 0), back = v.normalizeToNew().scale(-1);
-  shatter(hp, v, nrm, true, tgt, 1.6);
-  burst(splinter, hp, 60, () => nrm.scale(3 + Math.random() * 10).add(back.scale(2)).add(new V3(rnd(5), 2 + Math.random() * 7, rnd(5))));
-  burst(dust, hp.add(nrm.scale(.6)), 16, () => nrm.scale(1.5 + Math.random() * 3).add(up.scale(.8 + Math.random() * 1.4)).add(new V3(rnd(1.2), 0, rnd(1.2))));
-  burst(smoke, hp.add(nrm.scale(.8)).add(up.scale(1)), 2, () => nrm.scale(1 + Math.random() * 1.5).add(up.scale(1 + Math.random())));
-  if (tgt === P) kick(1.1);
+  // the burst: dark, heavy timber and splintered plank thrown up and out, and a cloud of dust
+  const v = nrm.add(up).normalize().scale(-60);
+  shatter(hp, v, nrm, true, s, 2.4); shatter(hp, up.scale(-60), up, true, s, 1.6);
+  burst(splinter, hp, 110, () => nrm.scale(2 + Math.random() * 9).add(new V3(rnd(7), 4 + Math.random() * 11, rnd(7))));
+  burst(dust, hp, 22, () => new V3(rnd(1.8), .3 + Math.random() * .9, rnd(1.8)).add(nrm.scale(.5 + Math.random() * 1.5)));   // low, billowing about her side
+  // the smoke: the guns' powder smoke, a thick billow that rises off her deck and drifts away on the wind
+  // (many slow puffs packed close, so they merge into one billowing column rather than a string of separate balls)
+  burst(smoke, hp.add(up.scale(.6)), 22, i => up.scale(.6 + (i / 22) * 2.6 + Math.random() * .5).add(new V3(rnd(.9), 0, rnd(.9))).add(nrm.scale(.3 + Math.random() * .8)));
+  kick(V3.Distance(hp, scene.activeCamera.globalPosition) < 150 ? .5 : .15);
+  s.hull = Math.max(0, s.hull - 3 / (C.tough || 1)); s.crew = Math.max(0, s.crew - Math.round(2 + Math.random() * 5));
 }
 export function stepShots(dt) {
   const N = 4, h = dt / N, wv = windTo.scale(WINDS[windIdx].ms);

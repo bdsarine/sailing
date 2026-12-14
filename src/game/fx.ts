@@ -226,4 +226,4 @@ let blastBuf = null;
 export function blast(pos) { if (!actx || !soundOn || !blastBuf) return;
   const d = V3.Distance(pos, scene.activeCamera.globalPosition), at = actx.currentTime + d / 343, vol = Math.min(1, 70 / (d + 40));
   const air = 900 + 17000 * Math.pow(Math.max(0, 1 - Math.max(0, d - 500) / 1200), 2);
-  playTake(blastBuf, at, Math.min(.35, vol * 1.3) * GAIN * .15, air); }
+  playTake(blastBuf, at, Math.min(.35, vol * 1.3) * GAIN * .11, air); }
