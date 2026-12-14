@@ -75,7 +75,8 @@ document.querySelectorAll('.touch button').forEach(b => { const k = b.dataset.k;
 addEventListener('pointerdown', e => { audio(); if (e.pointerType === 'touch') document.body.classList.add('is-touch'); }, { capture: true });
 if (matchMedia('(pointer:coarse)').matches) document.body.classList.add('is-touch');
 $('boardb').addEventListener('click', () => { if (board) sendWave(); else startBoard(); }); $('btest').addEventListener('click', boardTest); $('wave').addEventListener('click', sendWave); $('swiv').addEventListener('click', swivel); $('cut').addEventListener('click', cutLoose);
-document.querySelectorAll('.zone').forEach(z => z.addEventListener('click', () => { if (board) board.sel = +z.dataset.z; }));
+// only her three decks can be chosen ('Our deck' shares the look but is not a target)
+document.querySelectorAll('.zone[data-z]').forEach(z => z.addEventListener('click', () => { const zi = +z.dataset.z; if (board && zi >= 0 && zi <= 2) board.sel = zi; }));
 $('wind').addEventListener('click', cycleWind);
 $('fleetb').addEventListener('click', () => { setFleet(!fleet); $('fleetb').textContent = 'Battle: ' + (fleet ? '4 v 6' : '2 v 2');
 // the ship you sail: ships are built when the page loads, so choosing another reloads with ?ship=... (and remembers it)

@@ -121,6 +121,7 @@ export function sendWave() { if (board && board.phase === 'grapple') { say('Stil
   if (count(1, DECK) || count(1, DECK, 'cross')) { say('Clear our own deck first!', true); return; }
   const pool = board.men.filter(m => m.team === 0 && m.zone === DECK && !m.hand && m.st === 'fight');
   if (!pool.length) { say('No men left to send.'); return; }
+  if (!(board.sel >= 0 && board.sel <= 2)) board.sel = 1;   // a wave can only go to one of her three decks
   const n = Math.min(WAVE, pool.length), zi = board.sel, bs = board.bs; board.waveCd = WAVE_CD; board.waves++;
   pool.sort(() => Math.random() - .5).slice(0, n).forEach((man, i) => { man.zone = zi; man.st = 'cross'; man.from = man.m.position.clone();
     man.home = homeIn(zi, bs * (1 + Math.random() * 1.3)); man.t0 = t + i * .12; man.via = zi === 1 ? 'side' : 'climb'; });
@@ -129,7 +130,7 @@ export function sendWave() { if (board && board.phase === 'grapple') { say('Stil
   board.zones[zi].volleyAt = t + CROSS; board.zones[zi].volleyN = n;
 }
 export function swivel() { if (board && board.phase === 'grapple') { say('Still hauling her alongside.'); return; }
-  if (!board || board.phase !== 'fight' || board.swivCd > 0) return; board.swivCd = SWIVEL_CD;
+  if (!board || board.phase !== 'fight' || board.swivCd > 0) return; board.swivCd = SWIVEL_CD; if (!(board.sel >= 0 && board.sel <= 2)) board.sel = 1;
   const zi = board.sel, Z = ZONES[zi], local = new V3(0, deckAt((Z.z0 + Z.z1) / 2) + .8, (Z.z0 + Z.z1) / 2), wp = V3.TransformCoordinates(local, E.root.getWorldMatrix());
   const k = menOf(killIn(1, zi, 1 + Math.floor(Math.random() * 4))); burst(splinter, wp, 22, () => new V3(rnd(4), 2 + Math.random() * 4, rnd(4)));
   burst(smoke, wp, 10, () => new V3(rnd(1), 1 + Math.random(), rnd(1))); sound('boom', wp, .6);
