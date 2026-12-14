@@ -53,7 +53,12 @@ function trailFor(s) {
   mesh.material = mat; mesh.isPickable = false; mesh.alwaysSelectAsActiveMesh = true; mesh.hasVertexAlpha = true;
   const cols = new Float32Array(N * ACROSS.length * 4); mesh.setVerticesData(B.VertexBuffer.ColorKind, cols, true, 4);
   const uvs = new Float32Array(N * ACROSS.length * 2); mesh.setVerticesData(B.VertexBuffer.UVKind, uvs, true, 2);
-  tr = { pts, paths, mesh, cols, uvs, odo: 0, ph: Math.random() * 100 }; trails.set(s, tr); return tr;
+  // positions are written straight into one buffer each frame (no ribbon rebuild, no new arrays, no normals to
+  // recompute: the trail lies on the water, its normals are simply up) so ten trails cost no garbage or hitches
+  const pos = new Float32Array(N * ACROSS.length * 3); mesh.setVerticesData(B.VertexBuffer.PositionKind, pos, true, 3);
+  const nrm = new Float32Array(N * ACROSS.length * 3); for (let i = 1; i < nrm.length; i += 3) nrm[i] = 1; mesh.setVerticesData(B.VertexBuffer.NormalKind, nrm, false, 3);
+  mesh.refreshBoundingInfo(); mesh.doNotSyncBoundingInfo = true;
+  tr = { pts, paths, mesh, cols, uvs, pos, odo: 0, ph: Math.random() * 100 }; trails.set(s, tr); return tr;
 }
 export function resetWakes() { for (const tr of trails.values()) tr.pts.length = 0; }
 
@@ -77,7 +82,7 @@ export function updateWakes(dt) {
     // rebuild the ribbon: it widens and fades with age, and rides the swell
     const P = tr.pts; let k = 0;
     for (let j = 0; j < N; j++) { const p = P[Math.min(j, P.length - 1)];
-      if (!p) { for (const Pp of tr.paths) Pp[j].set(s.x, -50, s.z); continue; }
+      if (!p) { for (let r = 0; r < ACROSS.length; r++) { const pi = (r * N + j) * 3; tr.pos[pi] = s.x; tr.pos[pi + 1] = -50; tr.pos[pi + 2] = s.z; } continue; }
       const age = t - p.t, live = j < P.length ? Math.max(0, 1 - age / LIFE) : 0;
       // wider as it ages and spreads; its width breathes and its middle wanders a little, more the older it is
       const breathe = 1 + .28 * wander(p.odo, tr.ph + 11), w = (1.6 + age * .14 + p.sp * .25) * s.C.seaK[1] * breathe;
@@ -87,13 +92,12 @@ export function updateWakes(dt) {
       const a = Math.min(1, p.sp / 3.2) * live * live * (j === 0 ? 0 : 1) * .6;
       // ragged edges: each side's reach wavers on its own
       const reachL = 1 + .22 * wander(p.odo * 1.9, tr.ph + 3), reachR = 1 + .22 * wander(p.odo * 1.9, tr.ph + 7);
-      ACROSS.forEach((u, r) => { const ww = w * u * (u < 0 ? reachL : reachR), px = x + p.sx * ww, pz = z + p.sz * ww;
-        tr.paths[r][j].set(px, waveHeight(px, pz, t) + .06, pz);
+      for (let r = 0; r < ACROSS.length; r++) { const u = ACROSS[r], ww = w * u * (u < 0 ? reachL : reachR), px = x + p.sx * ww, pz = z + p.sz * ww;
+        const pi = (r * N + j) * 3; tr.pos[pi] = px; tr.pos[pi + 1] = waveHeight(px, pz, t) + .06; tr.pos[pi + 2] = pz;
         const ci = (r * N + j) * 4; tr.cols[ci] = tr.cols[ci + 1] = tr.cols[ci + 2] = 1; tr.cols[ci + 3] = a * edgeA(u);
-        const ui = (r * N + j) * 2; tr.uvs[ui] = (u + 1) / 2; tr.uvs[ui + 1] = p.odo / 14; });
+        const ui = (r * N + j) * 2; tr.uvs[ui] = (u + 1) / 2; tr.uvs[ui + 1] = p.odo / 14; }
       k++; }
-    B.MeshBuilder.CreateRibbon('wake', { pathArray: tr.paths, instance: tr.mesh });
-    tr.mesh.updateVerticesData(B.VertexBuffer.ColorKind, tr.cols); tr.mesh.updateVerticesData(B.VertexBuffer.UVKind, tr.uvs);
+    tr.mesh.updateVerticesData(B.VertexBuffer.PositionKind, tr.pos, false, false); tr.mesh.updateVerticesData(B.VertexBuffer.ColorKind, tr.cols); tr.mesh.updateVerticesData(B.VertexBuffer.UVKind, tr.uvs);
     // the bow slamming into a crest: spray in proportion to how hard she drives into it
     if (on && !s.sinking) { const bx = s.x + fx * bw, bz = s.z + fz * bw, bowY = s.y + Math.sin(-s.pitch) * bw + .9;
       const sub = waveHeight(bx, bz, t) - bowY, rate = s.lastSub === undefined || !dt ? 0 : (sub - s.lastSub) / dt; s.lastSub = sub;

@@ -140,7 +140,9 @@ export function updateCamera(dt) {
     const yaw = Math.atan2(gunDir.x, gunDir.z) + lookYaw, pitch = Math.asin(gunDir.y) + lookPitch;
     gunCam.setTarget(eye.add(new V3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).scale(60)));
     gunCam.upVector = V3.Lerp(V3.Up(), V3.TransformNormal(V3.Up(), wm), .75).normalize(); // the horizon tilts with the deck
-  } else { const k = sizeK(P.C); camTarget.position.copyFromFloats(P.x, P.y + 7 * k, P.z);
+  } else { const k = sizeK(P.C), ty = P.y + 7 * k;
+    // follow her exactly over the water but ease the height, so her heave in a seaway doesn't jerk the whole view
+    camTarget.position.copyFromFloats(P.x, Math.abs(camTarget.position.y - ty) > 6 ? ty : camTarget.position.y + (ty - camTarget.position.y) * Math.min(1, dt * 1.5), P.z);
     if (view === 3) trackTarget(dt);
     if (view === 2 || view === 1) { const want = Math.atan2(-Math.cos(P.hdg), -Math.sin(P.hdg)) + .55; cam.alpha += wrap(want - cam.alpha) * Math.min(1, dt * .8);
       cam.radius += (55 * k - cam.radius) * Math.min(1, dt * .8); } }
