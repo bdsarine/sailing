@@ -42,7 +42,11 @@ export let view = 0;
 export const setView = v => { view = v; $('camn').textContent = VIEWS[v]; scene.activeCamera = v === 1 ? gunCam : cam; if (v === 1) { lookYaw = lookPitch = 0; gunDir = null; } };
 $('camb').addEventListener('click', () => setView((view + 1) % 4));
 export let drag = null;
-canvas.addEventListener('pointerdown', e => { if (view === 1) drag = { x: e.clientX, y: e.clientY }; else setView(3); });
+canvas.addEventListener('pointerdown', e => { userAt = performance.now(); if (view === 1) drag = { x: e.clientX, y: e.clientY }; else setView(3); });
+// the player moving the free camera themselves: hold off the automatic tracking while they do and for a moment after
+let userAt = -1e9;
+canvas.addEventListener('pointermove', e => { if (e.buttons) userAt = performance.now(); });
+canvas.addEventListener('wheel', () => { userAt = performance.now(); }, { passive: true });
 addEventListener('pointermove', e => { if (!drag || view !== 1) return;
   lookYaw += (e.clientX - drag.x) * .004; lookPitch = Math.max(-.7, Math.min(.6, lookPitch - (e.clientY - drag.y) * .004)); drag = { x: e.clientX, y: e.clientY }; });
 addEventListener('pointerup', () => { drag = null; });
@@ -99,6 +103,25 @@ export function gunEye(C, side) {
 /** A great ship's gunner looks out over her side, within this much (radians) of the beam: an enemy fine on the bow or
  *  quarter would otherwise turn his eye along her own deck, at the bulkheads, the boats and the rigging. */
 const GUN_ARC = .55;
+/** Free view: swing round by itself to keep the ship you are fighting (E) in the picture, looking past your ship
+ *  toward her, so she doesn't drift out of frame while you are busy steering and firing. Only once she is near the
+ *  edge (a dead zone in the middle leaves the view alone), gently, and never while you are moving the camera
+ *  yourself (and for 2.5 s after). It stands aside altogether when enemies are close on BOTH sides of you, so
+ *  lining up a broadside on one ship never flips the view round to the other. */
+const TRACK_NEAR = 500, TRACK_DEAD = .32, TRACK_HOLD = .18;
+function trackTarget(dt) {
+  if (performance.now() - userAt < 2500 || !E || !fighting(E) || E.team === P.team) return;
+  let port = false, stbd = false;
+  for (const o of foesOf(P)) { if (!fighting(o) || Math.hypot(o.x - P.x, o.z - P.z) > TRACK_NEAR) continue;
+    if (wrap(Math.atan2(o.x - P.x, o.z - P.z) - P.hdg) > 0) stbd = true; else port = true; }
+  if (port && stbd) return;
+  // the arc camera sits at target + r*(cos a, ., sin a) and looks back at it: to look from our ship toward her,
+  // stand on the far side of our ship from her
+  const want = Math.atan2(-(E.z - P.z), -(E.x - P.x)), err = wrap(want - cam.alpha);
+  if (Math.abs(err) < TRACK_DEAD) return;
+  cam.alpha += (err - Math.sign(err) * TRACK_HOLD) * Math.min(1, dt * .9);
+}
+
 /** Place the active camera: battle overview, boarding view, gunner on deck, chase or free. */
 export function updateCamera(dt) {
   // camera
@@ -118,6 +141,7 @@ export function updateCamera(dt) {
     gunCam.setTarget(eye.add(new V3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).scale(60)));
     gunCam.upVector = V3.Lerp(V3.Up(), V3.TransformNormal(V3.Up(), wm), .75).normalize(); // the horizon tilts with the deck
   } else { const k = sizeK(P.C); camTarget.position.copyFromFloats(P.x, P.y + 7 * k, P.z);
+    if (view === 3) trackTarget(dt);
     if (view === 2 || view === 1) { const want = Math.atan2(-Math.cos(P.hdg), -Math.sin(P.hdg)) + .55; cam.alpha += wrap(want - cam.alpha) * Math.min(1, dt * .8);
       cam.radius += (55 * k - cam.radius) * Math.min(1, dt * .8); } }
   if (shake > .01) { const j = new V3(rnd(1), rnd(1), rnd(1)).scale(shake * (view === 1 ? .12 : .9));
