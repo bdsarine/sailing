@@ -212,7 +212,13 @@ function startSea() { if (seaEl || !actx) return;
   try { seaEl = new Audio('./sounds/sea_ambience.mp3'); seaEl.loop = true; seaEl.crossOrigin = 'anonymous';
     seaGain = actx.createGain(); seaGain.gain.value = 0; actx.createMediaElementSource(seaEl).connect(seaGain).connect(master);
     seaEl.play().then(() => seaLevel()).catch(() => {}); } catch (e) { seaEl = null; } }
-function seaLevel() { if (!seaGain) return; seaGain.gain.setTargetAtTime(soundOn ? SEA_VOL : 0, actx.currentTime, .8); }
+function seaLevel() { if (!seaGain) return; seaGain.gain.setTargetAtTime(soundOn ? SEA_VOL * seaNear : 0, actx.currentTime, .8); }
+/** The sea is loudest with your ears near it (the gunner's view, ~6-8 m up) and fades as the camera climbs:
+ *  half as loud ~25 m above the deck-level height, about a tenth from the high battle view. Every frame (main.ts). */
+let seaNear = 1, seaT = 0;
+export function seaHear(dt) { if (!seaGain || !scene.activeCamera) return;
+  const h = Math.max(0, scene.activeCamera.globalPosition.y - 8);
+  seaNear = 1 / (1 + h / 25); if ((seaT += dt) > .25) { seaT = 0; seaLevel(); } }
 
 /** A ship badly hit all at once (gunnery.ts bigHit): a recorded distant explosion, heard from d metres after the
  *  sound has travelled, muffled by distance like the guns; about as loud as a gun at the same range, a little more. */

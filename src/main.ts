@@ -9,7 +9,7 @@ import { stepWindFx } from './game/windfx';
 import { stepRain } from './game/rain';
 import { stepLightning } from './game/lightning';
 import { stormLight } from './game/light';
-import { drops } from './game/fx';
+import { drops, seaHear } from './game/fx';
 import './errors';
 import { AMMO, RELOAD } from './sim/ballistics';
 import { wrap } from './sim/sailing';
@@ -61,7 +61,7 @@ function tick(dt) {
     for (let i = 0; i < 2; i++) if (s.load[i] < 1 && !s.sinking) s.load[i] = Math.min(1, s.load[i] + dt / (s.C.reload || RELOAD) * crewF); }
   separateShips(); updateWakes(dt);
   stepShots(dt); stepDebris(dt, drops); stepBoard(dt); shadowLOD(dt, scene.activeCamera); aiMorale(); checkEnd(); updateAim();
-  updateCamera(dt); stepWindFx(dt, SHIPS); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
+  updateCamera(dt); stepWindFx(dt, SHIPS); seaHear(dt); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
   stepRain(dt); stepLightning(dt); stormLight(dt);
   updateWorldVisuals(seaAt.x, seaAt.z);
 }
