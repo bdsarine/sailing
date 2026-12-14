@@ -114,6 +114,10 @@ export function segBox(a, b, mn, mx) { let t0 = 0, t1 = 1;
 export function killShot(sh, i) { if (sh.streak) { sh.streak.setEnabled(false); streakPool.push(sh.streak); sh.streak = null; }
   shots.splice(i, 1); sh.mesh.setEnabled(false); pool.push(sh.mesh); sh.volley.live--; if (sh.volley.live <= 0 && sh.volley.left <= 0) report(sh.volley); }
 const rimMat = new B.StandardMaterial('holeRim', scene); rimMat.diffuseColor = new B.Color3(.34, .28, .2); rimMat.specularColor = new B.Color3(0, 0, 0); rimMat.emissiveColor = new B.Color3(.05, .04, .025);
+/** Shot striking something: 'hull' (planking), 'rig' (spars and sails), 'water' (a ball falling in) or 'skip' (a
+ *  ball skipping off a wave). Silent for now: the old synthesized splash and crack were removed, to be replaced
+ *  with recorded sounds (play them here, e.g. through fx.ts's playTake/master as blast() does). */
+function impactSound(kind, pos, gain = 1) {}
 export function hitShip(sh, tgt, hp, lp) {
   const a = sh.a, rv = sh.v.subtract(tgt.vel).length(), wk = sh.k || 1, E_ = .5 * a.m * rv * rv * wk, dcm = a.d * 100;
   const pen = E_ / (dcm * dcm * 46); // cm of oak penetrated (calibrated to period trials); heavier shot goes deeper
@@ -156,7 +160,7 @@ export function hitShip(sh, tgt, hp, lp) {
   shatter(hp, sh.v, nrm, pen > 14, tgt, Math.min(1.2, .25 + a.m / 3.5));
   burst(splinter, hp, 26, () => nrm.scale(2 + Math.random() * 8).add(sh.v.normalizeToNew().scale(-2)).add(new V3(rnd(3), 1 + Math.random() * 4, rnd(3))));
   burst(dust, hp.add(nrm.scale(.4)), 6, () => nrm.scale(1.2 + Math.random() * 2).add(new V3(rnd(.6), .4 + Math.random() * .6, rnd(.6))));
-  sound('crack', hp);
+  impactSound('hull', hp);
   if (pen > 14) { // through the planking: splinters fly across the deck
     tgt.hull -= (2 + E_ / 25000) / tough; vol.hull++;
     const hurt = Math.round(Math.random() * Math.min(4 * wk, E_ / 50000 + .6)); tgt.crew = Math.max(0, tgt.crew - hurt); vol.crew += hurt;
@@ -193,7 +197,7 @@ export function stepShots(dt) {
       for (const tgt of SHIPS) { if (tgt === sh.owner || tgt.gone) continue;
         const a = V3.TransformCoordinates(sh.p, tgt.inv), b = V3.TransformCoordinates(np, tgt.inv);
         if (!sh.rigDone && segBox(a, b, tgt.C.RIG_BOX[0], tgt.C.RIG_BOX[1]) >= 0) { sh.rigDone = true;
-          if (Math.random() < sh.a.rigP) { tgt.rig = Math.max(0, tgt.rig - sh.a.rigD * (sh.k || 1) * (sh.bk || 1) / (tgt.C.rigTough || 1)); sh.volley.rig++; sound('crack', np, .4); tgt.sm.hole(sh.kind !== 'grape'); if (sh.kind === 'chain') tgt.sm.hole(true); } }
+          if (Math.random() < sh.a.rigP) { tgt.rig = Math.max(0, tgt.rig - sh.a.rigD * (sh.k || 1) * (sh.bk || 1) / (tgt.C.rigTough || 1)); sh.volley.rig++; impactSound('rig', np, .4); tgt.sm.hole(sh.kind !== 'grape'); if (sh.kind === 'chain') tgt.sm.hole(true); } }
         if (segBox(a, b, tgt.C.CREW_BOX[0], tgt.C.CREW_BOX[1]) >= 0 && !sh.crewDone) { sh.crewDone = true;
           const pc = sh.kind === 'grape' ? .45 : .2; if (Math.random() < pc) { const hurt = 1 + (Math.random() < .3 ? 1 : 0); tgt.crew = Math.max(0, tgt.crew - hurt); sh.volley.crew += hurt; } }
         const th = segBox(a, b, tgt.C.HULL_BOX[0], tgt.C.HULL_BOX[1]);
@@ -203,9 +207,9 @@ export function stepShots(dt) {
         if (np.y <= surf) { const hv = Math.hypot(sh.v.x, sh.v.z), graze = Math.atan2(-sh.v.y, hv) / D2R;
           if (graze < 8 && hv > 100 && sh.kind !== 'grape') { // shallow angle: the ball skips off the sea
             sh.v.y = Math.abs(sh.v.y) * .4; sh.v.x *= .72; sh.v.z *= .72; np.y = surf + .05;
-            waterSplash(np, sh.v, 'skip'); sound('splash', np, .5);
+            waterSplash(np, sh.v, 'skip'); impactSound('skip', np, .5);
           } else { noteSplash(sh, np); waterSplash(np, sh.v, sh.kind === 'grape' ? 'grape' : 'plunge');
-            if (sh.kind !== 'grape') sound('splash', np); dead = true; } } }
+            if (sh.kind !== 'grape') impactSound('water', np); dead = true; } } }
       sh.p.copyFrom(np);
     }
     sh.age += dt; sh.mesh.position.copyFrom(sh.p);
