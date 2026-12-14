@@ -81,21 +81,36 @@ export function updateWakes(dt) {
       tr.pts.unshift({ x: sx, z: sz, sx: fz, sz: -fx, sp: s.spd, t, odo: tr.odo }); if (tr.pts.length > N) tr.pts.pop(); }
     // rebuild the ribbon: it widens and fades with age, and rides the swell
     const P = tr.pts; let k = 0;
+    // the trail's own course: its centre points (the first under the stern now), and from them the direction it runs
+    // and how tightly it curves. The width is laid across that course (not across the heading she had when the point
+    // was laid), and narrowed where the curve is tighter than the trail is wide: turning slowly, her stern swings
+    // sideways, and strips laid across her old heading crossed and folded over one another in hard bright edges.
+    const L = Math.min(N, P.length), cx = tr.cx || (tr.cx = new Float32Array(N)), cz = tr.cz || (tr.cz = new Float32Array(N));
+    for (let j = 0; j < L; j++) { cx[j] = j === 0 && on ? sx : P[j].x; cz[j] = j === 0 && on ? sz : P[j].z; }
+    const course = (j, o) => { const a = Math.max(0, j - 2), b = Math.min(L - 1, j + 2); let tx = cx[a] - cx[b], tz = cz[a] - cz[b], l = Math.hypot(tx, tz);
+      if (l < .3) { o.sx = P[Math.min(j, L - 1)].sx; o.sz = P[Math.min(j, L - 1)].sz; o.R = 1e9; return; }
+      tx /= l; tz /= l; o.sx = tz; o.sz = -tx;
+      // turning radius from the bend between the stretch ahead of this point and the one behind it
+      const a1 = Math.atan2(cx[a] - cx[j], cz[a] - cz[j]), a2 = Math.atan2(cx[j] - cx[b], cz[j] - cz[b]);
+      const bend = Math.abs(Math.atan2(Math.sin(a1 - a2), Math.cos(a1 - a2))), span = Math.hypot(cx[a] - cx[b], cz[a] - cz[b]) / 2;
+      o.R = bend > 1e-3 ? span / bend : 1e9; };
+    const cr = tr.cr || (tr.cr = { sx: 0, sz: 0, R: 1e9 });
     for (let j = 0; j < N; j++) { const p = P[Math.min(j, P.length - 1)];
       if (!p) { for (let r = 0; r < ACROSS.length; r++) { const pi = (r * N + j) * 3; tr.pos[pi] = s.x; tr.pos[pi + 1] = -50; tr.pos[pi + 2] = s.z; } continue; }
       const age = t - p.t, live = j < P.length ? Math.max(0, 1 - age / LIFE) : 0;
       // wider as it ages and spreads; its width breathes and its middle wanders a little, more the older it is
-      const breathe = 1 + .28 * wander(p.odo, tr.ph + 11), w = (1.6 + age * .14 + p.sp * .25) * s.C.seaK[1] * breathe;
+      course(Math.min(j, L - 1), cr); const ssx = cr.sx, ssz = cr.sz;
+      const breathe = 1 + .28 * wander(p.odo, tr.ph + 11), w = Math.min((1.6 + age * .14 + p.sp * .25) * s.C.seaK[1] * breathe, cr.R * .8);
       const drift = wander(p.odo, tr.ph) * Math.min(1, j / 6) * (.5 + age * .05) * s.C.seaK[1];
       // the first point sits right under the stern, so the trail starts at the hull
-      const x = (j === 0 && on ? sx : p.x) + p.sx * drift, z = (j === 0 && on ? sz : p.z) + p.sz * drift;
+      const x = cx[Math.min(j, L - 1)] + ssx * drift, z = cz[Math.min(j, L - 1)] + ssz * drift;
       // fade in over the first dozen metres astern (the churn under her counter takes over there), so the trail has no
       // hard start line across it
       const fromStern = j === 0 ? 0 : Math.hypot(p.x - sx, p.z - sz) / s.C.seaK[1], ramp = Math.min(1, fromStern / 14);
       const a = Math.min(1, p.sp / 3.2) * live * live * ramp * ramp * (3 - 2 * ramp) * .6;
       // ragged edges: each side's reach wavers on its own
       const reachL = 1 + .22 * wander(p.odo * 1.9, tr.ph + 3), reachR = 1 + .22 * wander(p.odo * 1.9, tr.ph + 7);
-      for (let r = 0; r < ACROSS.length; r++) { const u = ACROSS[r], ww = w * u * (u < 0 ? reachL : reachR), px = x + p.sx * ww, pz = z + p.sz * ww;
+      for (let r = 0; r < ACROSS.length; r++) { const u = ACROSS[r], ww = w * u * (u < 0 ? reachL : reachR), px = x + ssx * ww, pz = z + ssz * ww;
         const pi = (r * N + j) * 3; tr.pos[pi] = px; tr.pos[pi + 1] = waveHeight(px, pz, t) + .06; tr.pos[pi + 2] = pz;
         const ci = (r * N + j) * 4; tr.cols[ci] = tr.cols[ci + 1] = tr.cols[ci + 2] = 1; tr.cols[ci + 3] = a * edgeA(u);
         const ui = (r * N + j) * 2; tr.uvs[ui] = (u + 1) / 2; tr.uvs[ui + 1] = p.odo / 14; }
