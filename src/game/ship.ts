@@ -322,9 +322,14 @@ export function sailShip(s, dt) {
   if (s.yardFall && !s.yardGone) { s.yardFall += dt; const d = Math.min(1, s.yardFall / 1.5);
     s.topPivot.position.y = -d * d * 18; s.topPivot.rotation.z = d * .9 * (s.o.x > 0 ? 1 : -1); if (s.yardFall > 1.7) s.yardGone = true; }
   s.mainPivot.setEnabled(!onDeck); s.topPivot.setEnabled(!onDeck && !s.yardGone); if (onDeck) { s.jib?.mesh.setEnabled(false); if (s.stay) s.stay.mesh.setEnabled(false); }
-  s.dmgEm.copyFrom(V3.TransformCoordinates(new V3(rnd(1.5), 2.2, rnd(5)), s.root.getWorldMatrix()));
-  s.dmg.emitRate = s.gone ? 0 : Math.max(0, 70 - s.hull) * .9 + (s.sinking ? 30 : 0);
-  s.dmg.gravity = windTo.scale(WINDS[windIdx].ms * .25).add(new V3(0, 1.2, 0));
+  // a battered ship smokes: from below 70% hull, faint puffs of the painted powder smoke rise off her deck (not the old
+  // flat dots), more the worse she is hurt and heavily as she sinks; born soft (past the gun-muzzle billow) and thin,
+  // so they gather into a pale haze trailing downwind rather than separate blobs
+  s.dmg.emitRate = 0;
+  if (!s.gone) { s.smokeAcc = (s.smokeAcc || 0) + dt * (Math.max(0, 70 - s.hull) * .03 + (s.sinking ? 2 : 0));
+    while (s.smokeAcc >= 1) { s.smokeAcc -= 1; const z = C.Z0 + (.15 + Math.random() * .7) * (C.Z1 - C.Z0);
+      const at = V3.TransformCoordinates(new V3(rnd(C.halfW(C.sAt(z)) * .5), C.deckAt(z) + .5, z), s.root.getWorldMatrix());
+      burst(smoke, at, 1, () => new V3(rnd(.4), .8 + Math.random() * 1.2, rnd(.4)), .1 + Math.random() * .12 + (s.sinking ? .08 : 0), .03 + Math.random() * .03); } }
   // colours: struck = hauled down
   s.flagY += ((s.struck ? -20 : 0) - s.flagY) * Math.min(1, dt * .5);
   const fl = V3.TransformNormal(windTo, s.inv).normalize().scale(3.2), fy = C.flagY + s.flagY, f0 = new V3(0, fy, C.MAST_Z), fly = f0.add(new V3(fl.x, 0, fl.z));

@@ -196,10 +196,13 @@ export function ammoBlast(s) {
   const v = nrm.add(up).normalize().scale(-60);
   shatter(hp, v, nrm, true, s, 2.4); shatter(hp, up.scale(-60), up, true, s, 1.6);
   burst(splinter, hp, 110, () => nrm.scale(2 + Math.random() * 9).add(new V3(rnd(7), 4 + Math.random() * 11, rnd(7))));
-  burst(dust, hp, 22, () => new V3(rnd(1.8), .3 + Math.random() * .9, rnd(1.8)).add(nrm.scale(.5 + Math.random() * 1.5)));   // low, billowing about her side
-  // the smoke: the guns' powder smoke, a thick billow that rises off her deck and drifts away on the wind
-  // (many slow puffs packed close, so they merge into one billowing column rather than a string of separate balls)
-  burst(smoke, hp.add(up.scale(.6)), 22, i => up.scale(.6 + (i / 22) * 2.6 + Math.random() * .5).add(new V3(rnd(.9), 0, rnd(.9))).add(nrm.scale(.3 + Math.random() * .8)));
+  // dust: a faint brown cloud low about her side, many thin puffs overlapping so it has no edges
+  burst(dust, hp, 18, () => new V3(rnd(2.2), .2 + Math.random() * .8, rnd(2.2)).add(nrm.scale(.4 + Math.random() * 1.4)), () => .14 + Math.random() * .12, .12);
+  // the smoke: the guns' powder smoke, a soft billow that rises off her deck and leans away on the wind, built of
+  // many faint overlapping puffs (thicker at its root, thinning as it climbs) so it reads as one cloud, not dots
+  const NS = 34;
+  burst(smoke, hp.add(up.scale(.4)), NS, i => up.scale(.3 + (i / NS) * 2.4 + Math.random() * .6).add(new V3(rnd(1.4), 0, rnd(1.4))).add(nrm.scale(.2 + Math.random() * .9)),
+    i => (.32 - .18 * i / NS) * (.75 + Math.random() * .5), .045);
   kick(V3.Distance(hp, scene.activeCamera.globalPosition) < 150 ? .5 : .15);
   s.hull = Math.max(0, s.hull - 3 / (C.tough || 1)); s.crew = Math.max(0, s.crew - Math.round(2 + Math.random() * 5));
 }

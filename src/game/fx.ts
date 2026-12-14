@@ -22,11 +22,14 @@ export function stream(name, cap, emitter) { const ps = new B.ParticleSystem(nam
 // burst systems: positions and directions come from a queue, so one system serves every gun and every splash
 export function fx(name, cap, o) { const ps = new B.ParticleSystem(name, cap, scene); ps.particleTexture = dot; ps.emitter = V3.Zero();
   ps.emitRate = 0; ps.manualEmitCount = 0; ps.q = [];
-  ps.startPositionFunction = (wm, pos, p) => { const it = ps.q.shift(); if (!it) { pos.set(0, -500, 0); return; } pos.copyFrom(it.p); p._qd = it.d; p.direction.copyFrom(it.d); };
+  ps.startPositionFunction = (wm, pos, p) => { const it = ps.q.shift(); if (!it) { pos.set(0, -500, 0); return; } pos.copyFrom(it.p); p._qd = it.d; p._a = it.a ?? 1; p._age0 = it.age0 || 0; p.direction.copyFrom(it.d); };
   ps.startDirectionFunction = (wm, dir, p) => { if (p._qd) dir.copyFrom(p._qd); };
   Object.assign(ps, o); ps.start(); return ps; }
 export const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
-export function burst(ps, pos, n, dirFn) { for (let i = 0; i < n; i++) ps.q.push({ p: pos.add(new V3(rnd(ps.jit || 0), rnd(ps.jit || 0) * .5, rnd(ps.jit || 0))), d: dirFn(i) });
+/** Emit n particles at pos (each a little jittered) going dirFn(i). a: their opacity (smoke and dust only), so a
+ *  billow can be built from many faint puffs that merge instead of a few dense ones. age0: a fraction of its life the
+ *  puff is born at (smoke and dust only): past the crisp, dense young billow of a gun's muzzle, already soft. */
+export function burst(ps, pos, n, dirFn, a = 1, age0 = 0) { for (let i = 0; i < n; i++) ps.q.push({ p: pos.add(new V3(rnd(ps.jit || 0), rnd(ps.jit || 0) * .5, rnd(ps.jit || 0))), d: dirFn(i), a: typeof a === 'function' ? a(i) : a, age0 });
   ps.manualEmitCount = Math.max(0, ps.manualEmitCount) + n; }
 /* powder smoke: the painted smoke shader (smokePaint.ts). Particles run in real units: m, m/s, s. */
 function smokeFx(name, cap, o, paint) { const ps = fx(name, cap, Object.assign({ updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD }, o)); return paintSmoke(ps, paint); }
@@ -56,6 +59,7 @@ dust.vis = a => Math.min(1, a / .01) * (1 - .95 * Math.pow(a, .9));
     for (const ps of [smoke, dust]) for (const p of ps.particles) { if (!p._dv) p._dv = new V3(rnd(1.6), rnd(.35), rnd(1.6));
       drift.addToRef(p._dv, want); p.direction.x += (want.x - p.direction.x) * k; p.direction.y += (want.y - p.direction.y) * k; p.direction.z += (want.z - p.direction.z) * k; }
     for (const ps of [smoke, dust]) for (const p of ps.particles) {
+      if (p._age0) { p.age = Math.max(p.age, p._age0 * p.lifeTime); p._age0 = 0; }   // born already past the crisp young billow
       if (p._shape === undefined) { p._shape = Math.floor(Math.random() * 16); p._tw = rnd(Math.PI); p._seed = Math.random(); }
       cp.subtractToRef(p.position, toCam); const near = toCam.length() / p.size; const lz = V3.Dot(sunDir, toCam.normalize());
       // a puff right around the camera wears into wisps, so you can see out of your own smoke
@@ -66,7 +70,7 @@ dust.vis = a => Math.min(1, a / .01) * (1 - .95 * Math.pow(a, .9));
       const floor = p.size * .2 + .5; if (p.position.y < floor) p.position.y += (floor - p.position.y) * Math.min(1, dt * 1.5);
       // puffs stay upright (so the shader can fade them out at the waterline); the sun's way on screen goes in as data
       const sunTurn = (((roll - tw) / (2 * Math.PI)) % 1 + 1) % 1, wl = Math.min(.999, Math.max(0, .5 - (p.position.y - .3) / p.size));
-      p.color.set(Math.round((lz * .5 + .5) * 255) + Math.min(.999, sunTurn), Math.round(p._seed * 255) + wl, age, ps.vis(age) * seeOut);
+      p.color.set(Math.round((lz * .5 + .5) * 255) + Math.min(.999, sunTurn), Math.round(p._seed * 255) + wl, age, ps.vis(age) * seeOut * (p._a ?? 1));
       p.cellIndex = p._shape; p.angle = tw; } }); }
 export const flash = fx('flash', 400, { minSize: 1.6, maxSize: 3, minLifeTime: .06, maxLifeTime: .14, blendMode: B.ParticleSystem.BLENDMODE_ADD,
   color1: new B.Color4(1, .8, .4, 1), color2: new B.Color4(1, .55, .2, 1), colorDead: new B.Color4(1, .3, 0, 0) });
