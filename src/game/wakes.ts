@@ -89,7 +89,10 @@ export function updateWakes(dt) {
       const drift = wander(p.odo, tr.ph) * Math.min(1, j / 6) * (.5 + age * .05) * s.C.seaK[1];
       // the first point sits right under the stern, so the trail starts at the hull
       const x = (j === 0 && on ? sx : p.x) + p.sx * drift, z = (j === 0 && on ? sz : p.z) + p.sz * drift;
-      const a = Math.min(1, p.sp / 3.2) * live * live * (j === 0 ? 0 : 1) * .6;
+      // fade in over the first dozen metres astern (the churn under her counter takes over there), so the trail has no
+      // hard start line across it
+      const fromStern = j === 0 ? 0 : Math.hypot(p.x - sx, p.z - sz) / s.C.seaK[1], ramp = Math.min(1, fromStern / 14);
+      const a = Math.min(1, p.sp / 3.2) * live * live * ramp * ramp * (3 - 2 * ramp) * .6;
       // ragged edges: each side's reach wavers on its own
       const reachL = 1 + .22 * wander(p.odo * 1.9, tr.ph + 3), reachR = 1 + .22 * wander(p.odo * 1.9, tr.ph + 7);
       for (let r = 0; r < ACROSS.length; r++) { const u = ACROSS[r], ww = w * u * (u < 0 ? reachL : reachR), px = x + p.sx * ww, pz = z + p.sz * ww;

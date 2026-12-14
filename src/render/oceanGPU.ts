@@ -48,19 +48,20 @@ fn hullFoam(sh: vec4f, k: vec4f, q: vec2f, t: f32, inside: ptr<function, f32>) -
   if (k.x > 0.) { lz = (lz - k.z) / k.x + .7; ax = ax / k.y; }   // every hull is the sloop's outline, stretched (hulls.ts seaK)
   if (abs(lz) > 260. || ax > 90.) { return 0.; }
   let w = halfW(lz); let spd = clamp(sh.w / 4.6, 0., 1.2);
-  if (lz > -7.95 && lz < 9.35 && ax < w - .06) { *inside = 1.; return 0.; }
+  // (kept well inside the outline: a great ship's stretched outline overshoots her real stern; see shaders.ts)
+  if (lz > -7.2 && lz < 8.9 && ax < w * .88 - .12) { *inside = 1.; return 0.; }
   let zc = clamp(lz, -8., 9.4);
   var dd = ax - w; if (lz != zc) { dd = length(vec2f(max(ax - halfW(zc), 0.), lz - zc)); }
   let n = vnoise(q * 1.7 + vec2f(t * .6, -t * .4)) * .6 + vnoise(q * 4.1 - t * .9) * .4;
   var f = exp(-max(dd, 0.) / (.45 + .5 * spd)) * (.25 + .75 * spd) * (.7 + .6 * n);
   f *= 1. + 1.4 * smoothstep(3., 9.4, lz) * spd;
   let a = 9.4 - lz;
-  if (a > 0.) { let arm = w * step(-8., lz) + a * .354; let band = .5 + a * .035;
+  if (a > 0.) { let arm = halfW(max(lz, -8.)) + a * .354; let band = .5 + a * .035;
     f += exp(-pow((ax - arm) / band, 2.)) * spd * exp(-a / (7. + 12. * spd)) * n * n * 1.3;
     f += exp(-pow((ax - arm * .62) / (band * 1.5), 2.)) * spd * exp(-a / 10.) * .35 * n; }
   // (soft, ragged and wandering at its edges: a ruled hard edge read as a straight white band astern)
   let b = -8. - lz; if (b > 0.) { let wd = (1.6 + b * .12) * (.8 + .5 * n); let cx = sin(b * .31 + t * .35 + sh.x * .1) * .35 * min(1., b / 5.);
-    f += (1. - smoothstep(wd * .35, wd, abs(sign(lx) * ax - cx))) * exp(-b / (5. + 7. * spd)) * spd * (.25 + .95 * n * n); }
+    f += (1. - smoothstep(wd * .35, wd, abs(sign(lx) * ax - cx))) * smoothstep(0., 2.5, b) * exp(-b / (5. + 7. * spd)) * spd * (.25 + .95 * n * n); }
   return f;
 }`;
 

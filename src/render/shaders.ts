@@ -129,7 +129,9 @@ float hullFoam(vec4 sh, vec4 k, vec2 q, float t, inout float inside){
   if(k.x>0.){ lz=(lz-k.z)/k.x+.7; ax/=k.y; }
   if(abs(lz)>260.||ax>90.) return 0.;
   float w=halfW(lz), spd=clamp(sh.w/4.6,0.,1.2);
-  if(lz>-7.95&&lz<9.35&&ax<w-.06) { inside=1.; return 0.; }
+  // (kept well inside the outline: on a great ship the stretched sloop outline overshoots her real stern, and a hole
+  //  cut there let the sky show through as a pale patch under her counter)
+  if(lz>-7.2&&lz<8.9&&ax<w*.88-.12) { inside=1.; return 0.; }
   // distance to the hull outline (beyond the ends: to the stem or the transom)
   float zc=clamp(lz,-8.,9.4), dd=lz==zc ? ax-w : length(vec2(max(ax-halfW(zc),0.),lz-zc));
   float n=noise(q*1.7+vec2(t*.6,-t*.4))*.6+noise(q*4.1-t*.9)*.4;
@@ -137,13 +139,13 @@ float hullFoam(vec4 sh, vec4 k, vec2 q, float t, inout float inside){
   f*=1.+1.4*smoothstep(3.,9.4,lz)*spd;                          // the bow piles the water up
   // bow wave: two arms spreading from the stem at the Kelvin angle (about 19.5 degrees), fading astern
   float a=9.4-lz;
-  if(a>0.){ float arm=w*step(-8.,lz)+a*.354, band=.5+a*.035;
+  if(a>0.){ float arm=halfW(max(lz,-8.))+a*.354, band=.5+a*.035;
     f+=exp(-pow((ax-arm)/band,2.))*spd*exp(-a/(7.+12.*spd))*n*n*1.3;
     f+=exp(-pow((ax-arm*.62)/(band*1.5),2.))*spd*exp(-a/10.)*.35*n; }
   // churned water close under the stern (the long trail is a separate ribbon on the sea)
   // (soft, ragged and wandering at its edges: a ruled hard edge read as a straight white band astern)
   float b=-8.-lz; if(b>0.){ float wd=(1.6+b*.12)*(.8+.5*n), cx=sin(b*.31+t*.35+sh.x*.1)*.35*min(1.,b/5.);
-    f+=(1.-smoothstep(wd*.35,wd,abs(sign(lx)*ax-cx)))*exp(-b/(5.+7.*spd))*spd*(.25+.95*n*n); }
+    f+=(1.-smoothstep(wd*.35,wd,abs(sign(lx)*ax-cx)))*smoothstep(0.,2.5,b)*exp(-b/(5.+7.*spd))*spd*(.25+.95*n*n); }
   return f;
 }
 void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
