@@ -19,7 +19,7 @@ const tex = new B.DynamicTexture('wakeT', { width: 128, height: 256 }, scene, tr
   tex.update(); tex.hasAlpha = true; tex.wrapV = B.Texture.WRAP_ADDRESSMODE; tex.wrapU = B.Texture.CLAMP_ADDRESSMODE; }
 const mat = new B.StandardMaterial('wakeM', scene);
 Object.assign(mat, { diffuseTexture: tex, useAlphaFromDiffuseTexture: true, emissiveColor: new C3(.62, .67, .68), specularColor: new C3(0, 0, 0), backFaceCulling: false, disableLighting: false });
-mat.diffuseColor = new C3(.55, .6, .6); mat.zOffset = -2; // drawn just over the sea, never fighting it
+mat.diffuseColor = new C3(.55, .6, .6); mat.zOffset = -2; mat.disableDepthWrite = true; // drawn just over the sea, never fighting it
 
 // the churn under the counter is a particle stream at the transom (ship.ts s.wake). On a great ship it sits under her
 // overhanging counter, against the dark of her run, where the young puffs, all born at one point and near-opaque, pile
@@ -38,16 +38,22 @@ function tameChurn(s) {
   w.minSize = 1.2; w.maxSize = 2.6;
 }
 
+// the trail is laid as several strips side by side, so it rides the swell across its width as well as along it, and
+// fades to nothing at its edges (a soft, ragged margin rather than a ruled line)
+const ACROSS = [-1, -.6, -.25, 0, .25, .6, 1];
+const edgeA = u => Math.pow(Math.max(0, 1 - u * u), 1.6);
+// smooth wander along the trail (metres sailed): the wash meanders and breathes, never a straight band
+const wander = (o, ph) => Math.sin(o * .083 + ph) * .6 + Math.sin(o * .21 + ph * 1.7) * .3 + Math.sin(o * .47 + ph * 2.3) * .1;
 const trails = new Map();
 function trailFor(s) {
   let tr = trails.get(s); if (tr) return tr;
   const pts = []; // newest first: { x, z, sx, sz (unit side), sp (speed when laid), t (time laid) }
-  const L = [], Rr = []; for (let i = 0; i < N; i++) { L.push(new V3(s.x, -50, s.z)); Rr.push(new V3(s.x, -50, s.z)); }
-  const mesh = B.MeshBuilder.CreateRibbon('wake', { pathArray: [L, Rr], updatable: true }, scene);
+  const paths = ACROSS.map(() => { const P = []; for (let i = 0; i < N; i++) P.push(new V3(s.x, -50, s.z)); return P; });
+  const mesh = B.MeshBuilder.CreateRibbon('wake', { pathArray: paths, updatable: true }, scene);
   mesh.material = mat; mesh.isPickable = false; mesh.alwaysSelectAsActiveMesh = true; mesh.hasVertexAlpha = true;
-  const cols = new Float32Array(N * 2 * 4); mesh.setVerticesData(B.VertexBuffer.ColorKind, cols, true, 4);
-  const uvs = new Float32Array(N * 2 * 2); mesh.setVerticesData(B.VertexBuffer.UVKind, uvs, true, 2);
-  tr = { pts, L, R: Rr, mesh, cols, uvs, odo: 0 }; trails.set(s, tr); return tr;
+  const cols = new Float32Array(N * ACROSS.length * 4); mesh.setVerticesData(B.VertexBuffer.ColorKind, cols, true, 4);
+  const uvs = new Float32Array(N * ACROSS.length * 2); mesh.setVerticesData(B.VertexBuffer.UVKind, uvs, true, 2);
+  tr = { pts, paths, mesh, cols, uvs, odo: 0, ph: Math.random() * 100 }; trails.set(s, tr); return tr;
 }
 export function resetWakes() { for (const tr of trails.values()) tr.pts.length = 0; }
 
@@ -71,17 +77,22 @@ export function updateWakes(dt) {
     // rebuild the ribbon: it widens and fades with age, and rides the swell
     const P = tr.pts; let k = 0;
     for (let j = 0; j < N; j++) { const p = P[Math.min(j, P.length - 1)];
-      if (!p) { tr.L[j].set(s.x, -50, s.z); tr.R[j].set(s.x, -50, s.z); continue; }
-      const age = t - p.t, live = j < P.length ? Math.max(0, 1 - age / LIFE) : 0, w = (1.6 + age * .14 + p.sp * .25) * s.C.seaK[1];
-      const h = waveHeight(p.x, p.z, t) + .06;
+      if (!p) { for (const Pp of tr.paths) Pp[j].set(s.x, -50, s.z); continue; }
+      const age = t - p.t, live = j < P.length ? Math.max(0, 1 - age / LIFE) : 0;
+      // wider as it ages and spreads; its width breathes and its middle wanders a little, more the older it is
+      const breathe = 1 + .28 * wander(p.odo, tr.ph + 11), w = (1.6 + age * .14 + p.sp * .25) * s.C.seaK[1] * breathe;
+      const drift = wander(p.odo, tr.ph) * Math.min(1, j / 6) * (.5 + age * .05) * s.C.seaK[1];
       // the first point sits right under the stern, so the trail starts at the hull
-      const x = j === 0 && on ? sx : p.x, z = j === 0 && on ? sz : p.z;
-      tr.L[j].set(x - p.sx * w, h, z - p.sz * w); tr.R[j].set(x + p.sx * w, h, z + p.sz * w);
+      const x = (j === 0 && on ? sx : p.x) + p.sx * drift, z = (j === 0 && on ? sz : p.z) + p.sz * drift;
       const a = Math.min(1, p.sp / 3.2) * live * live * (j === 0 ? 0 : 1) * .6;
-      for (const side of [0, 1]) { const ci = (side * N + j) * 4; tr.cols[ci] = tr.cols[ci + 1] = tr.cols[ci + 2] = 1; tr.cols[ci + 3] = a;
-        const ui = (side * N + j) * 2; tr.uvs[ui] = side; tr.uvs[ui + 1] = p.odo / 14; }
+      // ragged edges: each side's reach wavers on its own
+      const reachL = 1 + .22 * wander(p.odo * 1.9, tr.ph + 3), reachR = 1 + .22 * wander(p.odo * 1.9, tr.ph + 7);
+      ACROSS.forEach((u, r) => { const ww = w * u * (u < 0 ? reachL : reachR), px = x + p.sx * ww, pz = z + p.sz * ww;
+        tr.paths[r][j].set(px, waveHeight(px, pz, t) + .06, pz);
+        const ci = (r * N + j) * 4; tr.cols[ci] = tr.cols[ci + 1] = tr.cols[ci + 2] = 1; tr.cols[ci + 3] = a * edgeA(u);
+        const ui = (r * N + j) * 2; tr.uvs[ui] = (u + 1) / 2; tr.uvs[ui + 1] = p.odo / 14; });
       k++; }
-    B.MeshBuilder.CreateRibbon('wake', { pathArray: [tr.L, tr.R], instance: tr.mesh });
+    B.MeshBuilder.CreateRibbon('wake', { pathArray: tr.paths, instance: tr.mesh });
     tr.mesh.updateVerticesData(B.VertexBuffer.ColorKind, tr.cols); tr.mesh.updateVerticesData(B.VertexBuffer.UVKind, tr.uvs);
     // the bow slamming into a crest: spray in proportion to how hard she drives into it
     if (on && !s.sinking) { const bx = s.x + fx * bw, bz = s.z + fz * bw, bowY = s.y + Math.sin(-s.pitch) * bw + .9;

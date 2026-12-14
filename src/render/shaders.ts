@@ -141,7 +141,9 @@ float hullFoam(vec4 sh, vec4 k, vec2 q, float t, inout float inside){
     f+=exp(-pow((ax-arm)/band,2.))*spd*exp(-a/(7.+12.*spd))*n*n*1.3;
     f+=exp(-pow((ax-arm*.62)/(band*1.5),2.))*spd*exp(-a/10.)*.35*n; }
   // churned water close under the stern (the long trail is a separate ribbon on the sea)
-  float b=-8.-lz; if(b>0.) f+=step(ax,1.6+b*.12)*exp(-b/(6.+10.*spd))*spd*(.4+.8*n);
+  // (soft, ragged and wandering at its edges: a ruled hard edge read as a straight white band astern)
+  float b=-8.-lz; if(b>0.){ float wd=(1.6+b*.12)*(.8+.5*n), cx=sin(b*.31+t*.35+sh.x*.1)*.35*min(1.,b/5.);
+    f+=(1.-smoothstep(wd*.35,wd,abs(sign(lx)*ax-cx)))*exp(-b/(5.+7.*spd))*spd*(.25+.95*n*n); }
   return f;
 }
 void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);

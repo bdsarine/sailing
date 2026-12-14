@@ -58,7 +58,9 @@ fn hullFoam(sh: vec4f, k: vec4f, q: vec2f, t: f32, inside: ptr<function, f32>) -
   if (a > 0.) { let arm = w * step(-8., lz) + a * .354; let band = .5 + a * .035;
     f += exp(-pow((ax - arm) / band, 2.)) * spd * exp(-a / (7. + 12. * spd)) * n * n * 1.3;
     f += exp(-pow((ax - arm * .62) / (band * 1.5), 2.)) * spd * exp(-a / 10.) * .35 * n; }
-  let b = -8. - lz; if (b > 0.) { f += step(ax, 1.6 + b * .12) * exp(-b / (6. + 10. * spd)) * spd * (.4 + .8 * n); }
+  // (soft, ragged and wandering at its edges: a ruled hard edge read as a straight white band astern)
+  let b = -8. - lz; if (b > 0.) { let wd = (1.6 + b * .12) * (.8 + .5 * n); let cx = sin(b * .31 + t * .35 + sh.x * .1) * .35 * min(1., b / 5.);
+    f += (1. - smoothstep(wd * .35, wd, abs(sign(lx) * ax - cx))) * exp(-b / (5. + 7. * spd)) * spd * (.25 + .95 * n * n); }
   return f;
 }`;
 
