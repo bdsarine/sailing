@@ -109,3 +109,6 @@ if (ocean) {
   setInterval(show, 500); show();
 }
 $('snd').addEventListener('click', toggleSound);
+
+// no text selection or selection-drag anywhere in the game (see index.html's user-select rule)
+addEventListener('selectstart', e => { const el = e.target; if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) e.preventDefault(); });
