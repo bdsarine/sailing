@@ -10,7 +10,7 @@ import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
 import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals } from './world';
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
-import { dot, stream, fx, rnd, burst, smoke, dust, flash, splash, waterSplash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
+import { dot, stream, fx, rnd, burst, smoke, dust, flash, splash, waterSplash, splinter, actx, noise, soundOn, audio, sound, toggleSound, blast } from './fx';
 import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
 import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
@@ -119,7 +119,7 @@ export function hitShip(sh, tgt, hp, lp) {
   const pen = E_ / (dcm * dcm * 46); // cm of oak penetrated (calibrated to period trials); heavier shot goes deeper
   // a great ship's sides are two feet of oak and her frames close-set: the same hit hurts her hull and rig far less
   const tough = (tgt.C.tough || 1) / (sh.bk || 1), rigTough = tgt.C.rigTough || 1;   // (bk: batteryK)
-  const vol = sh.volley, mine = sh.owner === P, onUs = tgt === P;
+  const vol = sh.volley, mine = sh.owner === P, onUs = tgt === P; const hull0 = tgt.hull;
   // raking: a ball travelling along her length rather than across it
   const dl = V3.TransformNormal(sh.v, tgt.inv); const along = Math.abs(dl.z) / Math.max(1e-6, Math.hypot(dl.x, dl.z));
   const rake = along > .8 && pen > 14, fromStern = dl.z > 0;
@@ -163,6 +163,25 @@ export function hitShip(sh, tgt, hp, lp) {
     if (lp.y < .45 && !tgt.sinking) { tgt.holes += 1 / tough; if (mine || onUs) say(mine ? 'A shot holes her between wind and water.' : 'We are holed below the waterline! Man the pumps.', !mine); }
   } else { tgt.hull -= .4 / tough; vol.hull++; }
   tgt.hull = Math.max(0, tgt.hull);
+  bigHit(tgt, hull0 - tgt.hull, hp, nrm, sh.v);
+}
+/** A lot of damage at once (several heavy hits within a couple of seconds): now and then, two or three times a ship
+ *  at most, the blow is heavy enough to be heard as a distant explosion, and that hit throws up a bigger burst of
+ *  timber, dust and smoke. Damage is counted after her toughness, so a great ship needs a far heavier blow. */
+const BIG_HIT = 12, BIG_WINDOW = 1.5, BIG_GAP = 8;
+function bigHit(tgt, dmg, hp, nrm, v) {
+  tgt.hitRun = (tgt.hitRun || 0) * Math.exp(-Math.max(0, t - (tgt.hitRunT ?? t)) / BIG_WINDOW) + dmg; tgt.hitRunT = t;
+  if (tgt.booms === undefined) tgt.booms = 0;
+  if (tgt.boomMax === undefined) tgt.boomMax = 2 + (Math.random() < .5 ? 1 : 0);
+  if (tgt.hitRun < BIG_HIT || tgt.booms >= tgt.boomMax || t - (tgt.boomAt ?? -1e9) < BIG_GAP) return;
+  tgt.booms++; tgt.boomAt = t; tgt.hitRun = 0;
+  blast(hp);
+  const up = new V3(0, 1, 0), back = v.normalizeToNew().scale(-1);
+  shatter(hp, v, nrm, true, tgt, 1.6);
+  burst(splinter, hp, 60, () => nrm.scale(3 + Math.random() * 10).add(back.scale(2)).add(new V3(rnd(5), 2 + Math.random() * 7, rnd(5))));
+  burst(dust, hp.add(nrm.scale(.6)), 16, () => nrm.scale(1.5 + Math.random() * 3).add(up.scale(.8 + Math.random() * 1.4)).add(new V3(rnd(1.2), 0, rnd(1.2))));
+  burst(smoke, hp.add(nrm.scale(.8)).add(up.scale(1)), 2, () => nrm.scale(1 + Math.random() * 1.5).add(up.scale(1 + Math.random())));
+  if (tgt === P) kick(1.1);
 }
 export function stepShots(dt) {
   const N = 4, h = dt / N, wv = windTo.scale(WINDS[windIdx].ms);

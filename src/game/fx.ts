@@ -167,6 +167,8 @@ export function audio() { if (!actx) { try { actx = new (window.AudioContext || 
   master = actx.createDynamicsCompressor(); master.threshold.value = -10; master.knee.value = 8; master.ratio.value = 6; master.attack.value = .003; master.release.value = .25; master.connect(actx.destination);
   for (const band of ['near', 'mid', 'far']) for (let k = 1; k <= 4; k++)
     fetch(`./sounds/cannon_${band}_${k}.mp3`).then(r => r.arrayBuffer()).then(b => actx.decodeAudioData(b)).then(b => { CANNON[band].push(b); cannonBuf = b; }).catch(() => {});
+  fetch('./sounds/explosion_distant.mp3').then(r => r.arrayBuffer()).then(b => actx.decodeAudioData(b)).then(b => { blastBuf = b; }).catch(() => {});
+  startSea();
   } catch (e) { actx = null; } }
   if (actx && actx.state === 'suspended') actx.resume().catch(() => {}); }
 /** A cannon heard from d metres. Aboard the ship that fires it (the gunner's view, or the camera on her deck) one of
@@ -200,4 +202,22 @@ export function sound(kind, pos, gain = 1) { if (!actx || !soundOn) return;
   if (kind === 'boom') { const o = actx.createOscillator(), og = actx.createGain(); o.frequency.setValueAtTime(70, at); o.frequency.exponentialRampToValueAtTime(30, at + .4);
     og.gain.setValueAtTime(vol * .9, at); og.gain.exponentialRampToValueAtTime(.0001, at + .5); o.connect(og).connect(actx.destination); o.start(at); o.stop(at + .55); } }
 /** The Sound button. */
-export function toggleSound() { soundOn = !soundOn; $('snd').setAttribute('aria-pressed', soundOn); audio(); }
+export function toggleSound() { soundOn = !soundOn; $('snd').setAttribute('aria-pressed', soundOn); audio(); seaLevel(); }
+
+/** The sea all about: a long recording of waves (public/sounds/sea_ambience.mp3, 4.4 min) looped very quietly under
+ *  everything. Streamed through an <audio> element rather than decoded whole (a decoded copy would be ~90 MB). */
+const SEA_VOL = .1;
+let seaEl = null, seaGain = null;
+function startSea() { if (seaEl || !actx) return;
+  try { seaEl = new Audio('./sounds/sea_ambience.mp3'); seaEl.loop = true; seaEl.crossOrigin = 'anonymous';
+    seaGain = actx.createGain(); seaGain.gain.value = 0; actx.createMediaElementSource(seaEl).connect(seaGain).connect(master);
+    seaEl.play().then(() => seaLevel()).catch(() => {}); } catch (e) { seaEl = null; } }
+function seaLevel() { if (!seaGain) return; seaGain.gain.setTargetAtTime(soundOn ? SEA_VOL : 0, actx.currentTime, .8); }
+
+/** A ship badly hit all at once (gunnery.ts bigHit): a recorded distant explosion, heard from d metres after the
+ *  sound has travelled, muffled by distance like the guns; about as loud as a gun at the same range, a little more. */
+let blastBuf = null;
+export function blast(pos) { if (!actx || !soundOn || !blastBuf) return;
+  const d = V3.Distance(pos, scene.activeCamera.globalPosition), at = actx.currentTime + d / 343, vol = Math.min(1, 70 / (d + 40));
+  const air = 900 + 17000 * Math.pow(Math.max(0, 1 - Math.max(0, d - 500) / 1200), 2);
+  playTake(blastBuf, at, Math.min(.35, vol * 1.3) * GAIN * .15, air); }

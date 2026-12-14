@@ -186,7 +186,7 @@ export function resetShip(s) { const o = s.o;
     load: [1, 1], loaded: ['round', 'round'], ammo: 'round', elev: 1, train: 0, want: o.hdg * D2R, think: 0, pending: [],
     steerF: 1, yardFall: 0, yardGone: false, armed: [null, null], tilt: [0, 0], tiltAvg: [0, 0], tiltRate: [0, 0], tiltInit: false, warnAt: 0, tgt: null, ramAt: 0, first: [true, true], boardAt: 0 });
   s.topPivot.position.y = 0; s.topPivot.rotation.z = 0; s.sm.redraw();
-  s.holesM.forEach(m => m.dispose()); s.holesM.length = 0;
+  s.holesM.forEach(m => m.dispose()); s.holesM.length = 0; s.booms = 0; s.boomMax = undefined; s.hitRun = 0; s.boomAt = undefined;
   s.root.setEnabled(true); s.wake.start(); s.spray.start(); }
 
 // your ship: ?ship=sloop|brigantine|manofwar in the address (or ?sloop, ?brig, ?mow), else the last choice made with the
