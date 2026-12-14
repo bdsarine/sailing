@@ -236,3 +236,8 @@ body.on-land .lban{pointer-events:none}
 .lcard .sides{grid-column:1/4;display:grid;grid-template-columns:1fr 1fr;gap:4px}.lcard .sides i{grid-row:auto}.lcard .sides s{background:#d2a64a!important}.lcard .sides s.full{background:#f2dc96!important}
 .lcard .ackt{position:absolute;left:50%;top:-6px;transform:translateX(-50%);font:italic 600 15px var(--script);color:#8fd0f0;opacity:0;pointer-events:none;text-shadow:0 1px 3px #000}
 .lcard.ack .ackt{animation:aye .9s ease-out}
+
+/* a game, not a page: dragging the camera across labels and buttons must never select text (the page hosting the
+   game offers a 'Comment' box on any selection) */
+html, body, body * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea { -webkit-user-select: text; user-select: text; }
