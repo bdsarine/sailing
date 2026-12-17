@@ -98,6 +98,8 @@ export function updateWakes(dt) {
     for (let j = 0; j < N; j++) { const p = P[Math.min(j, P.length - 1)];
       if (!p) { for (let r = 0; r < ACROSS.length; r++) { const pi = (r * N + j) * 3; tr.pos[pi] = s.x; tr.pos[pi + 1] = -50; tr.pos[pi + 2] = s.z; } continue; }
       const age = t - p.t, live = j < P.length ? Math.max(0, 1 - age / LIFE) : 0;
+      // faded out (or not laid yet): park it under the water, no wave sampling
+      if (live <= 0) { for (let r = 0; r < ACROSS.length; r++) { const pi = (r * N + j) * 3; tr.pos[pi] = p.x; tr.pos[pi + 1] = -50; tr.pos[pi + 2] = p.z; tr.cols[(r * N + j) * 4 + 3] = 0; } continue; }
       // wider as it ages and spreads; its width breathes and its middle wanders a little, more the older it is
       course(Math.min(j, L - 1), cr); const ssx = cr.sx, ssz = cr.sz;
       const breathe = 1 + .28 * wander(p.odo, tr.ph + 11), w = Math.min((1.6 + age * .14 + p.sp * .25) * s.C.seaK[1] * breathe, cr.R * .8);
@@ -110,8 +112,12 @@ export function updateWakes(dt) {
       const a = Math.min(1, p.sp / 3.2) * live * live * ramp * ramp * (3 - 2 * ramp) * .6;
       // ragged edges: each side's reach wavers on its own
       const reachL = 1 + .22 * wander(p.odo * 1.9, tr.ph + 3), reachR = 1 + .22 * wander(p.odo * 1.9, tr.ph + 7);
+      // the swell sampled once at the middle and across the trail at its two quarter points; the strips between follow
+      // a smooth curve through them (sampling every vertex cost ~7 ms a frame with ten ships)
+      const hq = w * .5, hm = waveHeight(x, z, t), hl = waveHeight(x - ssx * hq, z - ssz * hq, t), hr = waveHeight(x + ssx * hq, z + ssz * hq, t);
       for (let r = 0; r < ACROSS.length; r++) { const u = ACROSS[r], ww = w * u * (u < 0 ? reachL : reachR), px = x + ssx * ww, pz = z + ssz * ww;
-        const pi = (r * N + j) * 3; tr.pos[pi] = px; tr.pos[pi + 1] = waveHeight(px, pz, t) + .06; tr.pos[pi + 2] = pz;
+        const v = u * 2, h = hm + v * (hr - hl) * .5 + v * v * ((hr + hl) * .5 - hm);   // quadratic through left, middle, right
+        const pi = (r * N + j) * 3; tr.pos[pi] = px; tr.pos[pi + 1] = h + .06; tr.pos[pi + 2] = pz;
         const ci = (r * N + j) * 4; tr.cols[ci] = tr.cols[ci + 1] = tr.cols[ci + 2] = 1; tr.cols[ci + 3] = a * edgeA(u);
         const ui = (r * N + j) * 2; tr.uvs[ui] = (u + 1) / 2; tr.uvs[ui + 1] = p.odo / 14; }
       k++; }

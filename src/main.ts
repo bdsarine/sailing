@@ -52,18 +52,21 @@ function frame() {
     if (fast > 6 && quality > 1) { quality -= .25; applyQuality(); fast = 0; } }
 }
 // one step of the simulation (also driven directly by the dev-only sim() hook for fast tests)
+// dev-only: per-system timing of the frame's work (window.__tprof = {} turns it on; totals in ms by system)
+const TP = !import.meta.env.DEV ? (k, f) => f() : (k, f) => { const P_ = window.__tprof; if (!P_) return f(); const a = performance.now(); f(); P_[k] = (P_[k] || 0) + performance.now() - a; };
 function tick(dt) {
-  stepWeather(dt); advanceWorld(dt);
+  TP('weather', () => { stepWeather(dt); advanceWorld(dt); });
   P.steer = (keys.left ? -1 : 0) + (keys.right ? 1 : 0);
-  thinkAI(dt); watchRoll(dt);
-  for (const s of SHIPS) { sailShip(s, dt);
+  TP('ai', () => { thinkAI(dt); watchRoll(dt); });
+  TP('sail', () => { for (const s of SHIPS) { sailShip(s, dt);
     const crewF = Math.max(.25, Math.min(1, s.crew / (s.crew0 * .5)));
-    for (let i = 0; i < 2; i++) if (s.load[i] < 1 && !s.sinking) s.load[i] = Math.min(1, s.load[i] + dt / (s.C.reload || RELOAD) * crewF); }
-  separateShips(); updateWakes(dt);
-  stepShots(dt); stepAmmo(dt); stepDebris(dt, drops); stepBoard(dt); shadowLOD(dt, scene.activeCamera); aiMorale(); checkEnd(); updateAim();
-  updateCamera(dt); stepWindFx(dt, SHIPS); seaHear(dt); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
-  stepRain(dt); stepLightning(dt); stormLight(dt);
-  updateWorldVisuals(seaAt.x, seaAt.z);
+    for (let i = 0; i < 2; i++) if (s.load[i] < 1 && !s.sinking) s.load[i] = Math.min(1, s.load[i] + dt / (s.C.reload || RELOAD) * crewF); } });
+  TP('separate', separateShips); TP('wakes', () => updateWakes(dt));
+  TP('shots', () => { stepShots(dt); stepAmmo(dt); }); TP('debris', () => stepDebris(dt, drops)); TP('board', () => stepBoard(dt));
+  TP('shadowLOD', () => shadowLOD(dt, scene.activeCamera)); TP('misc', () => { aiMorale(); checkEnd(); updateAim(); });
+  TP('camera', () => { updateCamera(dt); stepWindFx(dt, SHIPS); seaHear(dt); }); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
+  TP('storm', () => { stepRain(dt); stepLightning(dt); stormLight(dt); });
+  TP('worldvis', () => updateWorldVisuals(seaAt.x, seaAt.z));
 }
 function fit() { applyQuality(); engine.resize(); const tall = engine.getRenderWidth() < engine.getRenderHeight();
   for (const c of [cam, gunCam]) c.fovMode = tall ? B.Camera.FOVMODE_HORIZONTAL_FIXED : B.Camera.FOVMODE_VERTICAL_FIXED;
