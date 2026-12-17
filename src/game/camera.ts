@@ -103,7 +103,7 @@ export function gunEye(C, side) {
 /** A great ship's gunner looks out over her side, within this much (radians) of the beam: an enemy fine on the bow or
  *  quarter would otherwise turn his eye along her own deck, at the bulkheads, the boats and the rigging. */
 const GUN_ARC = .55;
-/** Free view: swing round by itself to keep the ship you are fighting (E) in the picture, looking past your ship
+/** (Not in use: the player found it made the free view worse.) Free view: swing round by itself to keep the ship you are fighting (E) in the picture, looking past your ship
  *  toward her, so she doesn't drift out of frame while you are busy steering and firing. Only once she is near the
  *  edge (a dead zone in the middle leaves the view alone), gently, and never while you are moving the camera
  *  yourself (and for 2.5 s after). It stands aside altogether when enemies are close on BOTH sides of you, so
@@ -143,7 +143,6 @@ export function updateCamera(dt) {
   } else { const k = sizeK(P.C), ty = P.y + 7 * k;
     // follow her exactly over the water but ease the height, so her heave in a seaway doesn't jerk the whole view
     camTarget.position.copyFromFloats(P.x, Math.abs(camTarget.position.y - ty) > 6 ? ty : camTarget.position.y + (ty - camTarget.position.y) * Math.min(1, dt * 1.5), P.z);
-    if (view === 3) trackTarget(dt);
     if (view === 2 || view === 1) { const want = Math.atan2(-Math.cos(P.hdg), -Math.sin(P.hdg)) + .55; cam.alpha += wrap(want - cam.alpha) * Math.min(1, dt * .8);
       cam.radius += (55 * k - cam.radius) * Math.min(1, dt * .8); } }
   if (shake > .01) { const j = new V3(rnd(1), rnd(1), rnd(1)).scale(shake * (view === 1 ? .12 : .9));

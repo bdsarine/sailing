@@ -27,7 +27,7 @@ const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
    ball tells, and a ship that fires at long range spends the broadside it then has to reload under her enemy's guns.
    So they close before firing: round and double inside HOLD metres, chain (to bring down a fleeing ship's rig) a little
    farther. Only a ship that is getting away is fired at from long range. The guns themselves are unchanged. */
-const HOLD = { 0: 170, 1: 200 }, HOLD_CHAIN = 260, LONG = 320;
+const HOLD = { 0: 220, 1: 250 }, HOLD_CHAIN = 280, LONG = 340;
 // a great ship cannot wait for a nimble enemy to come within a cable: her 29-gun broadside still tells at a quarter mile
 const GREAT_HOLD = 270;
 const opening = (S, T) => ((T.vel.x - S.vel.x) * (T.x - S.x) + (T.vel.z - S.vel.z) * (T.z - S.z)) / Math.max(1, Math.hypot(T.x - S.x, T.z - S.z)) > 2.5;   // is she drawing clear away (2.5 m/s or more)?
@@ -126,11 +126,12 @@ function tryBroadside(S, F) {
   S.ammo = dist < 60 ? 'grape' : dist < 130 ? 'double' : dist < 300 && F.rig > 55 && Math.random() < (S.team === 1 ? .7 : .3) ? 'chain' : 'round';
   const rb = wrap(brg - S.hdg) / D2R, side = rb > 0 ? 1 : -1, si = side < 0 ? 0 : 1, err = rb - side * 90;
   const maxRange = opening(S, F) ? LONG : S.loaded[si] === 'chain' ? HOLD_CHAIN : S.C.turn < .6 ? GREAT_HOLD : HOLD[S.team];   // hold fire for close action
-  if (F.sinking || Math.abs(err) >= 16 || dist >= maxRange || S.load[si] < 1 || friendInLine(S, F)) return false;
+  if (F.sinking || Math.abs(err) >= 26 || dist >= maxRange || S.load[si] < 1 || friendInLine(S, F)) return false;
   // train the guns with handspikes (up to 12 degrees), then lay them by working the shot out properly
   const az = Math.max(-12, Math.min(12, -side * err)) * D2R, kind = S.loaded[si];
   const base = elevFor(kind, dist) + Math.atan2(1.4, dist) / D2R - rollOf(S, side);
-  for (const d of [0, .25, -.25, .5, -.5, .9, -.9, 1.4, -1.4, 2]) { const e = base + d; if (e < -3 || e > 9) continue;
+  // (quoins drawn, a gun could be depressed some 8 degrees: close aboard and heeled toward her she needs it)
+  for (const d of [0, .25, -.25, .5, -.5, .9, -.9, 1.4, -1.4, 2, -2]) { const e = base + d; if (e < -8 || e > 10) continue;
     if (predict(S, side, kind, e, F, az).hit === 'hull') { S.elev = e; S.train = az; S.tgt = F; fire(S, side); return true; } }
   return false;
 }
