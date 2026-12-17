@@ -208,7 +208,16 @@ export function stepBoard(dt) {
       say(`They're boarding us! ${menOf(n)} Spaniards coming over the rail. Repel boarders!`, true);
     } else board.ctrCd = 3; }
   if (count(1, DECK) && !count(0, DECK)) { board.lost = true; board.phase = 'over'; P.struck = true; say('They have carried our deck. We are taken!', true); return; }
-  if (board.zones[DECK].wasHit && !count(1, DECK) && !count(1, DECK, 'cross')) { board.zones[DECK].wasHit = false; say('Boarders repelled! Our deck is clear.'); }
+  if (board.zones[DECK].wasHit && !count(1, DECK) && !count(1, DECK, 'cross')) { board.zones[DECK].wasHit = false;
+    say('Boarders repelled! Our deck is clear. Send a wave to carry her (Space), or cut loose (B).'); }
+  // a lull: nobody fighting, crossing or moving anywhere. If she ran aboard us and was beaten off, and we have not
+  // boarded her back, a beaten captain cuts his grapnels and sheers off rather than wait to be carried; otherwise we
+  // are reminded what we can do (it used to sit like this for ever, every man standing still)
+  const busy = board.zones.some((Z, zi) => count(0, zi) && count(1, zi)) || board.men.some(m => m.st === 'cross' || m.st === 'walk');
+  board.quiet = busy ? 0 : (board.quiet || 0) + .5;
+  if (board.quiet >= 12) { board.quiet = 0;
+    if (board.byThem && !board.waves) { say(`${E.Name} cuts her grapnels and sheers off!`, true); E.boardAt = t + 45; E.sail = 2; endBoard(); return; }
+    say('The men wait on your word: send a wave (Space), or cut loose (B).'); }
   const defenders = board.men.filter(m => m.team === 1 && m.st !== 'dead').length, ours = board.men.filter(m => m.team === 0 && m.zone < DECK && (m.st === 'fight' || m.st === 'walk' || m.st === 'cross')).length;
   if (board.zones[2].taken || defenders <= Math.max(2, (board.eStartF ?? board.eStart) * .22)) {
     board.won = true; board.phase = 'over'; E.struck = true; E.crew = Math.min(E.crew, menOf(defenders));
