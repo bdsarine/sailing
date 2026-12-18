@@ -34,8 +34,8 @@ Other browsers, or any browser with `?webgl` added to the URL, get the older Web
 
 About one battle in five is fought at night, by moonlight alone: a dark sea with a silver road under the moon, stars,
 and every gun that fires throwing a flash into the dark. Close by, the flash lights the powder smoke from inside and
-turns the ship's sails and hull, and the water around her, orange for an instant; far off, an action shows as sparks on
-the horizon and a glow in the haze over it. The **Light** button in the settings drawer cycles day, dusk and night,
+turns the ship's sails and hull, and the water around her, orange for an instant; far off, an action shows as small flashes
+at the firing ships. The **Light** button in the settings drawer cycles day, dusk and night,
 and the battles after it keep that light until the page reloads; `?night`, `?dusk` or `?day` on the address picks one
 from the start.
 

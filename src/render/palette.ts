@@ -39,10 +39,9 @@ export const STORM_UNIFORMS = ['storm', 'stormB'];
 /** eye (light.ts writes it every frame; the WebGL sky and sea read it): x the camera's height, y where the sea's haze
  *  begins (its focus), z the nearest distance from the camera to the edge of the drawn patch of sea (0: no far sea). The
  *  sky paints the open sea beyond the patch below the horizon, hazed alike, so the patch never shows an edge. */
-/** nite (night only; zero by day): x how many stars show; y how bright the glow of gunfire is on the sky and haze, z its
- *  bearing from the camera (radians, atan2(x, z)), w how tightly it is gathered toward that bearing (an exponent).
+/** nite (night only; zero by day): x how many stars show (y, z, w unused).
  *  gunP: where the gunfire nearest the camera is lighting the sea (world x, y, z) and how brightly (w). night.ts writes
- *  y, z, w and gunP every frame while there is firing in the dark. */
+ *  gunP every frame while there is firing in the dark. */
 export const NIGHT_UNIFORMS = ['nite', 'gunP'];
 export const PAL_UNIFORMS = ['zen', 'hor', 'sunC', 'disc', 'cloud', 'cloudLit', 'low', 'foamC', 'look', ...STORM_UNIFORMS, 'eye', ...NIGHT_UNIFORMS];
 const V4K = new Set(['look', ...STORM_UNIFORMS, 'eye', ...NIGHT_UNIFORMS]);
