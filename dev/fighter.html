@@ -1,0 +1,113 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0;background:#888;font:13px sans-serif}#c{width:100vw;height:100vh;display:block}
+#hud{position:fixed;left:8px;top:8px;color:#fff;background:#0008;padding:6px 9px;border-radius:4px;white-space:pre}</style></head>
+<body><canvas id="c"></canvas><div id="hud"></div>
+<script type="module">
+// One sailor, close up: walking, jogging, running and turning, then a duel (guard, strokes, parries, a hit, a death).
+// Open /dev/fighter.html on the dev server.  ?scene=walk|duel
+// ?old (the figures as they were: one clip at a time, gait at a fixed rate, fighters circling). It needs the old men.glb
+//   copied to public/models/men_old.glb, e.g.  git show feature/storm:public/models/men.glb > public/models/men_old.glb
+// ?cap (no clock: the page waits for __frame(dt) calls, for headless capture)
+import { B, V3, engine } from '/src/game/core';
+import { loadMen } from '/src/land/men';
+import { Anim, gaitTable } from '/src/land/anim';
+const q = new URLSearchParams(location.search), OLD = q.has('old'), SCENE = q.get('scene') || 'walk', CAP = q.has('cap');
+const scene = new B.Scene(engine); scene.clearColor = new B.Color4(.62, .68, .74, 1);
+const cam = new B.ArcRotateCamera('cam', -Math.PI / 2 + .9, 1.22, 5.5, new V3(0, .95, 0), scene); cam.fov = .7; cam.minZ = .05;
+if (!CAP) cam.attachControl(document.getElementById('c'), true);
+new B.HemisphericLight('h', new V3(.3, 1, -.4), scene).intensity = .9;
+const sun = new B.DirectionalLight('s', new V3(-.45, -1, .35), scene); sun.intensity = 1.5; sun.position = new V3(10, 20, -10);
+// a ground you can read sliding against: half-metre checks
+const g = B.MeshBuilder.CreateGround('g', { width: 80, height: 80 }, scene), gm = new B.StandardMaterial('gm', scene);
+const cv = document.createElement('canvas'); cv.width = cv.height = 64; { const x = cv.getContext('2d'); for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { x.fillStyle = (i + j) % 2 ? '#bcae8e' : '#9e9070'; x.fillRect(i * 32, j * 32, 32, 32); } }
+const gt = new B.Texture(cv.toDataURL(), scene, false, true, B.Texture.NEAREST_SAMPLINGMODE); gt.uScale = gt.vScale = 80; gm.diffuseTexture = gt; gm.specularColor = new B.Color3(0, 0, 0); g.material = gm; g.receiveShadows = true;
+const sg = new B.ShadowGenerator(2048, sun); sg.usePercentageCloserFiltering = true; sg.bias = .002;
+const t0 = performance.now(), F = await loadMen(scene, OLD ? '/models/men_old.glb' : '/models/men.glb', 16);
+for (const m of F.meshes) { sg.addShadowCaster(m); m.receiveShadows = true; }
+const G = gaitTable(F.clips), hud = document.getElementById('hud');
+window.bakeMs = performance.now() - t0;
+
+/* ---------- the walk: a path round the yard at changing speeds ---------- */
+// speed profile (m/s) over time, and a heading that turns on the bends
+const SPEEDS = [[0, 0], [1.2, 0], [2.5, 1.2], [6, 1.2], [7.5, 3.4], [11, 3.4], [12.5, 5.6], [15, 5.6], [16.5, 1.2], [19, 1.2], [20, 0], [22, 0]];
+const at = (tab, t) => { for (let i = 1; i < tab.length; i++) if (t <= tab[i][0]) { const [a, va] = tab[i - 1], [b, vb] = tab[i]; return va + (vb - va) * (t - a) / (b - a); } return tab[tab.length - 1][1]; };
+const TURN = t => q.has('noturn') ? 0 : (t > 4 && t < 6.5 ? .9 : t > 9 && t < 10.5 ? -1.1 : t > 13 && t < 14 ? .8 : t > 17 && t < 18.5 ? -1.2 : 0);   // rad/s
+
+/* ---------- the duel: a fixed exchange, as the raid's fights will play it ---------- */
+// [time, who, what]: who 0 = left man, 1 = right man
+const SCRIPT = [[1.0, 0, 'cut1', 'parry'], [3.0, 1, 'cut2', 'parry'], [4.9, 0, 'stab', 'parry'], [6.9, 1, 'cut4', 'hit'],
+  [8.6, 1, 'cut1', 'parry'], [11.2, 0, 'cut3', 'parry'], [13.0, 1, 'cut1', 'die']];
+const HIT = { cut1: .43, cut2: .42, cut3: .62, cut4: .55, stab: .5 };   // when the blade arrives, s into the stroke (the old figures)
+const LEFT = +(q.get('left') || 1);   // which way a clip's 'left' lies in the world (checked against a sideways clip)
+
+const men = [];
+window.F = F;
+function mk(x, z, yaw, look) { const m = { x, z, yaw, look, v: 0, a: OLD ? null : new Anim(F.clips, G), done: {}, gait: 0, old: { clip: 'idle', t0: 0 } }; men.push(m); return m; }
+if (SCENE === 'walk') mk(0, 0, 0, 'pirate_a'); else { mk(-.85, 0, Math.PI / 2, 'pirate_a'); mk(.85, 0, -Math.PI / 2, 'pirate_d'); }
+let T = 0;
+function step(dt) {
+  T += dt;
+  if (SCENE === 'walk') { const m = men[0], v = at(SPEEDS, T); m.yaw += TURN(T) * dt; m.x += Math.sin(m.yaw) * v * dt; m.z += Math.cos(m.yaw) * v * dt; m.v = v;
+    if (OLD) { if (v > .5) m.gait += dt * v / (v > 2.7 ? 4.2 : 1.45); m.old.clip = v > .5 ? (v > 2.7 ? 'run' : 'walk') : 'idle'; }
+    else { if (v > .06) m.a.move(v); else m.a.stand('idle'); m.a.update(dt); }
+    cam.target.set(m.x, .95, m.z); return; }
+  // duel
+  for (const [ts, who, what, resp] of SCRIPT) { if (T < ts || men[who].done[ts]) continue; men[who].done[ts] = 1; const m = men[who], f = men[1 - who];
+    if (what === 'step-back' || what === 'step-in') { m.walk = { until: T + .9, v: what === 'step-back' ? -.65 : .65 }; continue; }
+    if (OLD) { m.old = { clip: what === 'stab' ? 'cut1' : what === 'cut4' ? 'cut3' : what, t0: T, once: true }; m.swingT = T; const h = HIT[what];
+      f.react = { at: T + .8 * .65, kind: resp }; continue; }
+    m.a.action(what); const h = F.clips[what]?.hit ?? HIT[what];
+    if (resp === 'parry') f.react = { at: T + h - .1, kind: 'parry' };
+    else if (resp === 'hit') f.react = { at: T + h - .04, kind: 'hit' };
+    else f.react = { at: T + h - .02, kind: 'die' }; }
+  for (const m of men) { const f = men[men.length - 1 - men.indexOf(m)];
+    if (m.react && T >= m.react.at) { const k = m.react.kind; m.react = null;
+      if (OLD) m.old = { clip: k === 'die' ? 'die1' : k, t0: T, once: true, hold: k === 'die' };
+      else if (k === 'die') m.a.action('die1', { hold: true, fade: .1 }); else m.a.action(k === 'hit' ? 'hit' : 'parry', { fade: .08 }); }
+    let v = 0;
+    if (m.walk && T < m.walk.until) v = m.walk.v; else m.walk = null;
+    if (!OLD && !m.a.busy() && !m.a.dead() && !f.a.dead()) {   // keep the fencing distance, stepping along the line to the foe
+      const d = Math.hypot(f.x - m.x, f.z - m.z); m.yaw = Math.atan2(f.x - m.x, f.z - m.z);
+      if (!m.walk) { if (d < 1.45) m.walk = { until: T + .7, v: -.7 }; else if (d > 2.0) m.walk = { until: T + .6, v: .8 }; } }
+    if (m.walk) { m.x += Math.sin(m.yaw) * v * dt; m.z += Math.cos(m.yaw) * v * dt; }
+    if (OLD) {   // the old way: fighters drift round each other while standing in place
+      if (!m.old.hold) { const a = Math.atan2(m.x - f.x, m.z - f.z) + Math.sin(T * .9 + men.indexOf(m) * 1.7) * .9 * dt, r = 1.6 + Math.sin(T * 1.3 + men.indexOf(m)) * .18;
+        const tx = f.x + Math.sin(a) * r, tz = f.z + Math.cos(a) * r; m.x += (tx - m.x) * Math.min(1, dt * 1.6); m.z += (tz - m.z) * Math.min(1, dt * 1.6); m.yaw = Math.atan2(f.x - m.x, f.z - m.z); }
+      if (m.old.once && T - m.old.t0 > 1 && !m.old.hold) m.old = { clip: 'guard', t0: 0 }; }
+    else { if (!m.a.dead()) { if (Math.abs(v) > .05) m.a.move(Math.abs(v), v < 0); else m.a.stand('guard'); } m.a.update(dt);
+      const [mf, ml] = m.a.take(), s = Math.sin(m.yaw), c = Math.cos(m.yaw); m.x += s * mf - c * ml * LEFT; m.z += c * mf + s * ml * LEFT; }
+  }
+}
+// foot slip: while a heel or ball of the foot is on the ground (within 2.5 cm) in two frames running, how far it moves along the ground
+const S = window.slipStats = { contact: 0, dist: 0, bad: 0, n: 0, minY: 1e9, ser: {}, flatT: 0, flatD: 0, flatBad: 0, fser: {} };
+// foot skating, as it is usually measured: each foot's lowest point (heel or ball); its movement along the ground counts in
+// full while it is on the ground and less as it lifts (weight 2 - 2^(height / 2.5 cm), nothing above 2.5 cm)
+function slip(m, pts) {
+  const low = [0, 2].map(i => pts[i][1] < pts[i + 1][1] ? i : i + 1);
+  if (m.prevPts && m.dt > 0) for (const i of low) { const p = pts[i], q = m.prevPts[i], h = Math.max(p[1], q[1]), w = Math.min(1, Math.max(0, 2 - Math.pow(2, Math.max(0, h) / .025)));
+    if (w <= 0) continue; const d = Math.hypot(p[0] - q[0], p[2] - q[2]); S.contact += m.dt * w; S.dist += d * w; S.n++; if (d / m.dt > .1) S.bad += m.dt * w;
+    const k = (m.a ? m.a.out : m.old).a ?? m.old.clip, e = S.ser[k] = S.ser[k] || [0, 0]; e[0] += m.dt * w; e[1] += d * w; }
+  // a flat foot (heel and ball both within 1.5 cm of the ground, now and a frame ago): any movement of it is plain skating
+  if (m.prevPts && m.dt > 0) for (const i of [0, 2]) { const a = [pts[i], pts[i + 1], m.prevPts[i], m.prevPts[i + 1]];
+    if (a.every(p => p[1] < .015)) { const d = Math.hypot((a[0][0] + a[1][0] - a[2][0] - a[3][0]) / 2, (a[0][2] + a[1][2] - a[2][2] - a[3][2]) / 2);
+      S.flatT += m.dt; S.flatD += d; if (d / m.dt > .05) S.flatBad += m.dt; const k = Math.floor(T), e = S.fser[k] = S.fser[k] || [0, 0]; e[0] += m.dt; e[1] += d; } }
+  for (const p of pts) S.minY = Math.min(S.minY, p[1]);
+  if (window.TRACE && T > (window.TRACE0 || 3) && T < (window.TRACE0 || 3) + (window.TRACEL || .6)) console.log(T.toFixed(3) + ' ' + JSON.stringify({ id: men.indexOf(m), x: +m.x.toFixed(3), z: +m.z.toFixed(3), ph: m.a && +m.a.phase.toFixed(3), P: m.a && m.a.out, p: pts.map(p => p.map(v => +v.toFixed(3))) }));
+  m.prevPts = pts; }
+function draw() {
+  for (const m of men) { const cr = F.crowds[m.look];
+    let P;
+    if (OLD) { const o = m.old, t = SCENE === 'walk' ? (o.clip === 'idle' ? T : m.gait) : (o.once ? T - o.t0 : T), lp = SCENE === 'walk' || !o.once;
+      P = { a: o.clip, ta: t, la: lp, b: o.clip, tb: t, lb: lp, w: 0 }; }
+    else P = m.a.out;
+    F.putPose(cr, m.x, 0, m.z, m.yaw, 0, P); slip(m, F.probe(m.look, m.x, m.z, m.yaw, P)); }
+  F.flush();
+  const m = men[0]; hud.textContent = `${OLD ? 'before' : 'after'}  t ${T.toFixed(1)}s` + (SCENE === 'walk' ? `  ${m.v.toFixed(1)} m/s` : '');
+}
+window.__frame = (dt, norender) => { for (const m of men) m.dt = dt; step(dt); draw(); if (!norender) scene.render(); };
+window.__run = (secs, dt) => { for (let t = 0; t < secs; t += dt) window.__frame(dt, true); const S = window.slipStats; return { contactS: +S.contact.toFixed(2), slipCmPerS: +(100 * S.dist / Math.max(S.contact, 1e-6)).toFixed(1), slidingShare: +(S.bad / Math.max(S.contact, 1e-6)).toFixed(2), minFootY: +S.minY.toFixed(3), flatFootS: +S.flatT.toFixed(2), flatSkateCmPerS: +(100 * S.flatD / Math.max(S.flatT, 1e-6)).toFixed(1), flatSkatingShare: +(S.flatBad / Math.max(S.flatT, 1e-6)).toFixed(2), flatPerSecond: Object.entries(S.fser).map(([k, [c, d]]) => k + ':' + Math.round(100 * d / c)).join(' '), perSecond: Object.entries(S.ser).map(([k, [c, d]]) => k + ':' + Math.round(100 * d / c)).join(' ') }; };
+window.__cam = (a, b, r, y) => { cam.alpha = a; cam.beta = b; cam.radius = r; if (y != null) cam.target.y = y; };
+window.ready = true;
+if (!CAP) engine.runRenderLoop(() => { step(Math.min(.05, engine.getDeltaTime() / 1000)); draw(); scene.render(); });
+else { step(0); draw(); scene.render(); }
+</script></body></html>

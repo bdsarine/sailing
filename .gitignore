@@ -7,3 +7,4 @@ tools/blender/tex/
 *.blend1
 __pycache__/
 tools/map/node_modules
+public/models/men_old.glb
