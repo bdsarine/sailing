@@ -12,7 +12,8 @@
 //   r  whole part: where the sun is, 255 behind the viewer (front-lit) to 0 behind the puff (back-lit);
 //      fraction: which way the sun lies on screen, as a fraction of a turn from straight up
 //   g  whole part: a random seed (0-255); fraction: where the waterline crosses the puff, 0 its bottom to 1 its top
-//   b  age (0 born, 1 dead)   a  how much smoke is left (1 whole, 0 gone)
+//   b  fraction: age (0 born, almost 1 dead); whole part: how brightly a gun's flash lights it now, x64 (night.ts)
+//   a  how much smoke is left (1 whole, 0 gone)
 // Vertex colours are 32-bit floats, so packing two values in one is exact enough.
 import { ShaderStore } from '@babylonjs/core/Engines/shaderStore';
 import { particlesPixelShader } from '@babylonjs/core/Shaders/particles.fragment';
@@ -22,7 +23,7 @@ import { SMOKE } from '../render/palette';
 
 const GLSL_DECL = `uniform sampler2D noiseSampler;uniform vec3 smokeSun;uniform vec3 smokeAmb;uniform vec3 smokeRim;uniform vec4 smokeK;uniform vec4 smokeF;uniform vec4 smokeD;uniform vec4 smokeT;`;
 const GLSL_BODY = `
-float lz=floor(vColor.r)/255.*2.-1., ang=fract(vColor.r)*6.2831853, seed=floor(vColor.g)/255., wl=fract(vColor.g), age=vColor.b, vis=vColor.a;
+float lz=floor(vColor.r)/255.*2.-1., ang=fract(vColor.r)*6.2831853, seed=floor(vColor.g)/255., wl=fract(vColor.g), age=fract(vColor.b), glw=floor(vColor.b)/64., vis=vColor.a;
 float disp=smoothstep(smokeD.x,smokeD.y,age);
 float tb=floor(smokeK.x*8.)/8.;
 vec3 n1=texture2D(noiseSampler,vUV*5.+vec2(seed*7.13,seed*3.71)+vec2(tb*.021,-tb*.034)).rgb;
@@ -43,6 +44,7 @@ col+=smokeRim*(1.-smoothstep(0.,.65,dens))*back*1.7;
 col+=smokeRim*pow(max(nrm.y,0.),2.)*(1.-nrm.z)*.55*(.35+back);
 col*=(.9+.2*n2.g)*smokeT.rgb;
 col=mix(col,mix(smokeAmb,smokeSun,.6)*(.95+.1*n2.g),smokeF.w*disp*.65);
+col+=vec3(1.,.55,.25)*glw*(.55+.9*(1.-core))*(.8+.4*n1.r);
 float fire=smoothstep(smokeF.y,0.,age)*smokeF.x;
 float hot=core*fire*(.65+.35*n1.r);
 vec3 flame=mix(vec3(1.,.36,.08)*1.5,vec3(1.,.78,.45)*2.2,smoothstep(.55,.95,hot));
@@ -56,7 +58,7 @@ vec4 baseColor=vec4(col,a);
 `;
 const WGSL_DECL = `var noiseSamplerSampler: sampler;var noiseSampler: texture_2d<f32>;uniform smokeSun: vec3f;uniform smokeAmb: vec3f;uniform smokeRim: vec3f;uniform smokeK: vec4f;uniform smokeF: vec4f;uniform smokeD: vec4f;uniform smokeT: vec4f;`;
 const WGSL_BODY = `
-let lz=floor(input.vColor.r)/255.*2.-1.; let ang=fract(input.vColor.r)*6.2831853; let seed=floor(input.vColor.g)/255.; let wl=fract(input.vColor.g); let age=input.vColor.b; let vis=input.vColor.a;
+let lz=floor(input.vColor.r)/255.*2.-1.; let ang=fract(input.vColor.r)*6.2831853; let seed=floor(input.vColor.g)/255.; let wl=fract(input.vColor.g); let age=fract(input.vColor.b); let glw=floor(input.vColor.b)/64.; let vis=input.vColor.a;
 let disp=smoothstep(uniforms.smokeD.x,uniforms.smokeD.y,age);
 let tb=floor(uniforms.smokeK.x*8.)/8.;
 let n1=textureSample(noiseSampler,noiseSamplerSampler,input.vUV*5.+vec2f(seed*7.13,seed*3.71)+vec2f(tb*.021,-tb*.034)).rgb;
@@ -77,6 +79,7 @@ col+=uniforms.smokeRim*(1.-smoothstep(0.,.65,dens))*back*1.7;
 col+=uniforms.smokeRim*pow(max(nrm.y,0.),2.)*(1.-nrm.z)*.55*(.35+back);
 col*=(.9+.2*n2.g)*uniforms.smokeT.rgb;
 col=mix(col,mix(uniforms.smokeAmb,uniforms.smokeSun,.6)*(.95+.1*n2.g),uniforms.smokeF.w*disp*.65);
+col+=vec3f(1.,.55,.25)*glw*(.55+.9*(1.-core))*(.8+.4*n1.r);
 let fire=smoothstep(uniforms.smokeF.y,0.,age)*uniforms.smokeF.x;
 let hot=core*fire*(.65+.35*n1.r);
 let flame=mix(vec3f(1.,.36,.08)*1.5,vec3f(1.,.78,.45)*2.2,smoothstep(.55,.95,hot));

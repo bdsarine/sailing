@@ -10,6 +10,7 @@ import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
 import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals } from './world';
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
+import { gunFlash } from './night';
 import { dot, stream, fx, rnd, burst, smoke, dust, flash, splash, waterSplash, splinter, actx, noise, soundOn, audio, sound, toggleSound, blast } from './fx';
 import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
 import { thinkAI, aiMorale } from './ai';
@@ -104,6 +105,7 @@ export function discharge(s, g, volley) {
   }
   const out = V3.TransformNormal(new V3(g.side, 0, 0), wm).normalize();
   burst(flash, mz.add(out.scale(.8)), 4, () => out.scale(6).add(new V3(rnd(1), rnd(1), rnd(1))));
+  gunFlash(mz, out, g.lb || 6);   // at night: the flash lights the dark (night.ts)
   const wv = windTo.scale(WINDS[windIdx].ms);
   // one stream of puffs, blown out of the port at falling speeds so it lies along the line of fire and merges
   // a great ship's broadside (29 guns) gives fewer puffs per gun: they merge into one bank anyway, and it keeps the

@@ -18,6 +18,7 @@ const COMMON = /* wgsl */`
 // the palette (palette.ts) comes in as uniforms: both shaders that include this declare them
 // storm.x cloud cover, y darkness, z the lightning's flash, w its bearing (> 9: all round); stormB.xy cloud drift, zw wind
 const FLASH = vec3f(.68, .78, 1.);
+const GUNC = vec3f(1., .5, .2);
 // how much of a flash this direction gets: the whole sky some, toward the bolt most
 fn flashW(d: vec3f) -> f32 { let b = uniforms.storm.w; if (b > 9.) { return 1.; }
   return .15 + 1.25 * pow(max(dot(normalize(d.xz + vec2f(1e-5)), vec2f(sin(b), cos(b))) * .5 + .5, 0.), 4.); }
@@ -30,8 +31,19 @@ fn skyCol(d: vec3f, sunDir: vec3f) -> vec3f { let y = max(d.y, 0.);
   if (uniforms.storm.x > 0.) { // the overcast's low masses darken the sky above the horizon band (what the sea reflects), and the flash
     c = mix(c, uniforms.cloud * 1.15, uniforms.storm.x * .45 * smoothstep(.03, .3, y)) * (1. - .15 * uniforms.storm.y);
     c += FLASH * uniforms.storm.z * flashW(d) * (.08 + .16 * smoothstep(0., .2, y)); }
+  if (uniforms.nite.y > 0.) { // night: gunfire lights the haze low over the sea toward it (palette.ts nite, night.ts)
+    let g = pow(max(dot(normalize(d.xz + vec2f(1e-5)), vec2f(sin(uniforms.nite.z), cos(uniforms.nite.z))) * .5 + .5, 0.), uniforms.nite.w);
+    c += GUNC * uniforms.nite.y * g * (exp(-abs(d.y) * 16.) * .9 + exp(-abs(d.y) * 4.) * .15); }
   if (d.y < 0.) { c = mix(c, uniforms.low, clamp(-d.y * 6., 0., 1.)); }
   return c; }
+// night: stars, fading toward the horizon's haze (palette.ts nite.x)
+fn hash3(p0: vec3f) -> f32 { var p = fract(p0 * .1031); p += dot(p, p.zyx + vec3f(31.32)); return fract((p.x + p.y) * p.z); }
+fn stars(d: vec3f, t: f32) -> vec3f { if (uniforms.nite.x <= 0. || d.y < .02) { return vec3f(0.); }
+  let p = d * 260.; let i = floor(p); let f = fract(p) - vec3f(.5); let h = hash3(i);
+  if (h < .992) { return vec3f(0.); }
+  let m = (h - .992) / .008; let r = length(f - (vec3f(hash3(i + vec3f(3.1)), hash3(i + vec3f(7.7)), hash3(i + vec3f(1.3))) - vec3f(.5)) * .5);
+  let b = smoothstep(.32, 0., r) * (.25 + 1.6 * m * m) * (.75 + .25 * sin(t * (2. + 5. * h) + h * 40.));
+  return mix(vec3f(.75, .82, 1.), vec3f(1., .9, .75), fract(h * 91.)) * b * uniforms.nite.x * smoothstep(.02, .25, d.y); }
 fn hash2(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453); }
 fn vnoise(p: vec2f) -> f32 { let i = floor(p); var f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(hash2(i), hash2(i + vec2f(1., 0.)), f.x), mix(hash2(i + vec2f(0., 1.)), hash2(i + vec2f(1., 1.)), f.x), f.y); }
@@ -119,6 +131,7 @@ ${STORM_CLOUDS}
 @fragment fn main(input: FragmentInputs) -> FragmentOutputs {
   let d = normalize(input.vDir); var c = skyCol(d, uniforms.sunDir);
   let s = max(dot(d, uniforms.sunDir), 0.); c += uniforms.disc * smoothstep(.9993, .9997, s);
+  if (uniforms.nite.x > 0.) { c += stars(d, uniforms.time) * (1. - uniforms.storm.x) * (1. - smoothstep(.97, .999, s)); }
   if (d.y > .01 && uniforms.storm.x < .999) { let uv = d.xz / (d.y + .12) * 1.4 + vec2f(uniforms.time * .006, uniforms.time * .002);
     let cl = smoothstep(.48, .78, fbm(uv)); let lit = pow(s, 3.);
     let cc = mix(uniforms.cloud, uniforms.cloudLit, lit) * mix(.82, 1.08, fbm(uv * 2. + 3.));
@@ -244,6 +257,8 @@ fn rainRings(q: vec2f, dist: f32) -> vec3f {
   col = mix(col, vec3f(dot(col, vec3f(.3, .45, .25))) * 1.08 + .015, uniforms.rainK.x * .35); col = mix(col, uniforms.foamC * .8, rr.z * .45);
   var fd = normalize(p - uniforms.camPos); fd.y = max(fd.y, 0.);
   col += FLASH * uniforms.storm.z * flashW(fd) * (.04 + .4 * foam);   // the flash on the water and its foam
+  if (uniforms.gunP.w > 0.) { let gv = uniforms.gunP.xyz - p; let gd = dot(gv, gv);   // night: a gun's flash lights the sea around her
+    col += GUNC * uniforms.gunP.w * (.25 + .75 * max(dot(n, normalize(gv)), 0.)) * (.35 + 1.2 * foam + fres * 1.5) / (1. + gd * .004); }
   let fg = 1. - exp(-pow(max(dist - uniforms.focus, 0.) * .00085 * uniforms.look.x, 1.5));   // haze begins past what the camera is looking at
   fragmentOutputs.color = vec4f(mix(col, skyCol(fd, L), fg), 1.);
 }`;
