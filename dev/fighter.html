@@ -43,7 +43,8 @@ const LEFT = +(q.get('left') || 1);   // which way a clip's 'left' lies in the w
 const men = [];
 window.F = F;
 function mk(x, z, yaw, look) { const m = { x, z, yaw, look, v: 0, a: OLD ? null : new Anim(F.clips, G), done: {}, gait: 0, old: { clip: 'idle', t0: 0 } }; men.push(m); return m; }
-if (SCENE === 'walk') mk(0, 0, 0, 'pirate_a'); else { mk(-.85, 0, Math.PI / 2, 'pirate_a'); mk(.85, 0, -Math.PI / 2, 'pirate_d'); }
+const L0 = F.crowds.pirate_capt ? 'pirate_capt' : 'pirate_a', L1 = F.crowds.pirate_jerkin ? 'pirate_jerkin' : 'pirate_d';
+if (SCENE === 'walk') mk(0, 0, 0, L0); else { mk(-.85, 0, Math.PI / 2, L0); mk(.85, 0, -Math.PI / 2, L1); }
 let T = 0;
 function step(dt) {
   T += dt;

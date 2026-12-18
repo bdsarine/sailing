@@ -94,7 +94,7 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | `src/land/sim.ts` | The raid ashore: crews of 12, stances, musketry, melee, morale; breaking into houses, carrying plunder to the boats; sentries, the hill lookout and the alarm; militia, fort garrisons and soldiers up the royal road; the sloop's broadsides and the forts' guns |
 | `src/land/terrain.ts` | The raid map (a jungle bay after Portobelo): coast, hills, ground kinds (beach, jungle, mangrove, town, trail) and their walking pace, the town's buildings and plunder, the forts, cover, and an A* path-finder |
 | `src/land/men.ts` | The raid's people: loads `public/models/men.glb`, bakes every clip to a texture, and draws each man as a thin instance at a chosen frame |
-| `tools/blender/build_men.py`, `build_plants.py` | Build `men.glb` (Quaternius bodies + KayKit animations, retargeted) and `plants.glb` (Quaternius nature pack); credits in `public/models/*_CREDITS.md` |
+| `tools/blender/build_men.py`, `men_costumes.py`, `build_plants.py` | Build `men.glb` (Quaternius bodies dressed as period figures + KayKit animations, retargeted) and `plants.glb` (Quaternius nature pack); credits in `public/models/*_CREDITS.md` |
 | `src/land/view.ts`, `ui.ts`, `land.ts` | The bay at dawn: town, forts, jungle and mangrove, figures, smoke and the church bell; crew cards, banners, orders and camera; entry and exit |
 | `src/sim/*` | Pure simulation: swell, sailing speeds, ballistics |
 | `src/game/lighting.ts` | Sky light for PBR materials (a reflection probe of the sky) and the sun's cascaded shadows |

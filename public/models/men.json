@@ -1,5 +1,102 @@
 {
  "fps": 30,
+ "looks": {
+  "pirate_capt": {
+   "h": 1.0,
+   "w": 1.04,
+   "group": "crew"
+  },
+  "pirate_long": {
+   "h": 1.05,
+   "w": 0.98,
+   "group": "crew"
+  },
+  "pirate_jerkin": {
+   "h": 1.02,
+   "w": 1.08,
+   "group": "crew"
+  },
+  "pirate_frog": {
+   "h": 1.03,
+   "w": 0.95,
+   "group": "crew"
+  },
+  "pirate_gunner": {
+   "h": 0.93,
+   "w": 1.12,
+   "group": "crew"
+  },
+  "pirate_lanky": {
+   "h": 1.08,
+   "w": 0.92,
+   "group": "crew"
+  },
+  "pirate_old": {
+   "h": 0.97,
+   "w": 1.02,
+   "group": "crew"
+  },
+  "pirate_locs": {
+   "h": 1.03,
+   "w": 1.02,
+   "group": "crew"
+  },
+  "bucc_a": {
+   "h": 1.01,
+   "w": 1.03,
+   "group": "bucc"
+  },
+  "bucc_b": {
+   "h": 0.98,
+   "w": 0.98,
+   "group": "bucc"
+  },
+  "soldier_a": {
+   "h": 1.0,
+   "w": 1.0,
+   "group": "soldier"
+  },
+  "soldier_b": {
+   "h": 0.95,
+   "w": 1.07,
+   "group": "soldier"
+  },
+  "soldier_c": {
+   "h": 1.05,
+   "w": 0.95,
+   "group": "soldier"
+  },
+  "officer": {
+   "h": 1.03,
+   "w": 1.0,
+   "group": "soldier"
+  },
+  "militia_a": {
+   "h": 0.97,
+   "w": 1.0,
+   "group": "militia"
+  },
+  "militia_b": {
+   "h": 1.02,
+   "w": 0.97,
+   "group": "militia"
+  },
+  "militia_c": {
+   "h": 0.99,
+   "w": 1.06,
+   "group": "militia"
+  },
+  "folk_a": {
+   "h": 0.98,
+   "w": 1.0,
+   "group": "folk"
+  },
+  "folk_b": {
+   "h": 1.0,
+   "w": 1.02,
+   "group": "folk"
+  }
+ },
  "clips": {
   "idle": {
    "n": 76,

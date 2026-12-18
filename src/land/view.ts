@@ -506,7 +506,23 @@ function create() {
   let FIG = null, GT = null;
   loadMen(scene, window.MEN_URL || './models/men.glb').then(r => { FIG = r; GT = gaitTable(r.clips); for (const m of r.meshes) { sg.addShadowCaster(m, false); m.receiveShadows = true; } })
     .catch(e => console.warn('Figures not loaded for the raid:', e));
-  const LOOK = u => u.type === 'crew' ? ['pirate_a', 'pirate_b', 'pirate_c', 'pirate_d'] : u.type === 'bucc' ? ['bucc'] : u.type === 'militia' ? ['militia_a', 'militia_b'] : ['soldier'];
+  /* which look each man wears: the looks of his company (men.json says which look dresses which), the first man of a
+     company of soldiers in the officer's coat and the first of a pirate crew in the captain's; and his own height and build */
+  const GROUP = u => u.type === 'crew' || u.type === 'bucc' || u.type === 'militia' ? u.type : 'soldier';
+  const OLD_LOOKS = { crew: ['pirate_a', 'pirate_b', 'pirate_c', 'pirate_d'], bucc: ['bucc'], militia: ['militia_a', 'militia_b'], soldier: ['soldier'], folk: ['folk'] };
+  const LEADER = { soldier: 'officer', crew: 'pirate_capt' };
+  function lookFor(group, i, id) {
+    const all = (FIG.groups && FIG.groups[group]) || OLD_LOOKS[group], lead = LEADER[group];
+    if (lead && i === 0 && all.includes(lead)) return lead;
+    const rank = all.length > 1 && lead ? all.filter(k => k !== lead) : all;
+    return rank[(i * 7 + id * 3) % rank.length];
+  }
+  function wearLook(m, group, i, id) {
+    if (m.figLook && m.figGroup === group) return;
+    m.figLook = lookFor(group, i, id); m.figGroup = group;
+    m.figBuild = FIG.build ? FIG.build(m.figLook, i * 31 + id * 7 + 1) : null;
+    if (m.A && m.figBuild) m.A.s = m.figBuild.s;
+  }
   const GUN = u => u.type !== 'crew' && u.type !== 'militia';
   const DIES = ['die1', 'die2', 'die1', 'die3'], HITS = ['hit', 'hit2', 'hit3'];
   const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -523,7 +539,7 @@ function create() {
    *  skiff, on the sloop, on her side or hopping down he is drawn exactly where the simulation has him. */
   function animate(u, m, dt) {
     let A = m.A;
-    if (!A) { A = m.A = new Anim(FIG.clips, GT); m.px = m.x; m.pz = m.z; m.pyaw = m.yaw; m.seenSwing = m.swingT; m.seenShot = m.shotT; m.mv = false;
+    if (!A) { A = m.A = new Anim(FIG.clips, GT); if (m.figBuild) A.s = m.figBuild.s; m.px = m.x; m.pz = m.z; m.pyaw = m.yaw; m.seenSwing = m.swingT; m.seenShot = m.shotT; m.mv = false;
       if (!m.alive) A.action(DIES[(m.i + u.id) % DIES.length], { hold: true, t0: 9 }); }
     const gun = GUN(u), an = m.anim, aboard = an === 'sit' || an === 'climb' || !!m.ride, pinned = m.alive && (aboard || !!m.onShip || m.y != null);
     _pitch = 0;
@@ -620,14 +636,17 @@ function create() {
   function drawPeople(dt) {
     for (const F of FIGS3) { F.coat.thinInstanceCount = F.kit.thinInstanceCount = 0; if (F.arm) F.arm.thinInstanceCount = F.blade.thinInstanceCount = 0; }
     const c = cam.globalPosition, far2 = 70 * 70;
-    for (const u of W.units) { const looks = LOOK(u);
+    for (const u of W.units) { const g = GROUP(u);
       for (const m of u.men) { if (m.aboard || m.left && W.result) continue;
+        wearLook(m, g, m.i, u.id);
         const P = animate(u, m, dt); place(u, m); if (dt > 0) wadeFx(m, dt);
         const lod = (_mx - c.x) ** 2 + (_mz - c.z) ** 2 > far2 ? 1 : 0;   // far off: one baked frame, no mixing
-        FIG.putPose(FIG.crowds[looks[(m.i * 7 + u.id) % looks.length]], _mx, _my, _mz, m.pyaw, _pitch, P, lod); } }
-    for (const p of W.folk) { if (p.gone || p.delay > 0) continue;
-      const A = p.A || (p.A = new Anim(FIG.clips, GT)); A.move(p.v || 3.2); A.update(dt);
-      FIG.putPose(FIG.crowds.folk, p.x, hAt(p.x, p.z), p.z, p.yaw, 0, A.out, (p.x - c.x) ** 2 + (p.z - c.z) ** 2 > far2 ? 1 : 0); }
+        FIG.putPose(FIG.crowds[m.figLook], _mx, _my, _mz, m.pyaw, _pitch, P, lod, m.figBuild); } }
+    let fi = 0;
+    for (const p of W.folk) { fi++; if (p.gone || p.delay > 0) continue;
+      wearLook(p, 'folk', fi, 5);
+      const A = p.A || (p.A = new Anim(FIG.clips, GT)); if (p.figBuild) A.s = p.figBuild.s; A.move(p.v || 3.2); A.update(dt);
+      FIG.putPose(FIG.crowds[p.figLook], p.x, hAt(p.x, p.z), p.z, p.yaw, 0, A.out, (p.x - c.x) ** 2 + (p.z - c.z) ** 2 > far2 ? 1 : 0, p.figBuild); }
     FIG.flush();
   }
 

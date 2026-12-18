@@ -47,11 +47,12 @@ export class Anim {
     this.phase = Math.random(); this.v = 0; this.backward = false;
     this.out = { a: 'idle', ta: 0, la: true, b: 'idle', tb: 0, lb: true, w: 0 };
     this.moveF = 0; this.moveL = 0;   // ground travel from one-offs not yet taken by the game
+    this.s = 1;                 // his height against the figure the clips were measured on: a taller man strides further
   }
   /** Take the ground travel the clips have made since last asked: [forward, left] metres, in the man's own frame. */
   take() { const r = [this.moveF, this.moveL]; this.moveF = this.moveL = 0; return r; }
   _travel(a, t0, t1) { const k = this.clips[a.clip], p0 = rootAt(k, t0), p1 = rootAt(k, Math.min(t1, k.len)); if (!p0) return;
-    this.moveF += p1[0] - p0[0]; this.moveL += p1[1] - p0[1]; }
+    this.moveF += (p1[0] - p0[0]) * this.s; this.moveL += (p1[1] - p0[1]) * this.s; }
   /** Stand in a looping clip (idle, guard, work...). */
   stand(clip, rate = 1) {
     if (this.base.kind === 'clip' && this.base.clip === clip) { this.base.rate = rate; return; }
@@ -87,7 +88,7 @@ export class Anim {
     // the stride: phase moves with ground covered, so a foot on the ground keeps pace with the ground
     if (this.base.kind === 'loco') {
       let D; if (this.backward) D = this.G.back.D; else { const [g0, g1, w] = mixFor(this.G, this.v); D = g0.D + (g1.D - g0.D) * w; }
-      this.phase = (this.phase + this.v * dt / D) % 1; }
+      this.phase = (this.phase + this.v * dt / (D * this.s)) % 1; }
     this.fadeT += dt; if (this.prev && this.fadeT >= this.fadeDur) this.prev = null;
     return this.pose();
   }
