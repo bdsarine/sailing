@@ -56,7 +56,7 @@ function frame() {
 const TP = !import.meta.env.DEV ? (k, f) => f() : (k, f) => { const P_ = window.__tprof; if (!P_) return f(); const a = performance.now(); f(); P_[k] = (P_[k] || 0) + performance.now() - a; };
 function tick(dt) {
   TP('weather', () => { stepWeather(dt); advanceWorld(dt); });
-  P.steer = (keys.left ? -1 : 0) + (keys.right ? 1 : 0);
+  if (!window.__autoP) P.steer = (keys.left ? -1 : 0) + (keys.right ? 1 : 0);   // (dev tests: under __autoP her captain's helm stands between his orders)
   TP('ai', () => { thinkAI(dt); watchRoll(dt); });
   TP('sail', () => { for (const s of SHIPS) { sailShip(s, dt);
     const crewF = Math.max(.25, Math.min(1, s.crew / (s.crew0 * .5)));
@@ -80,6 +80,8 @@ useSloopModel(SHIPS).finally(() => { setupLighting(SHIPS); scene.executeWhenRead
   const land = () => startLand();
   chartHooks({ battle: campaignBattle, skirmish: restart, land }); $('landb').addEventListener('click', land);
   if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else if (location.hash === '#land') land(); else setMode('chart'); }); });
+// the captains' debug overlay, only when asked for (?aidebug): their plans, goal points and your gun arcs
+if (/[?&]aidebug\b/.test(location.search)) import('./game/aidebug').then(m => m.start());
 // dev-only handle for poking at the scene from the console or test scripts
 if (import.meta.env.DEV) Object.assign(window, { __game: { B, scene, engine, cam, gunCam, camTarget, P, P2, E1, E2, P3, P4, E3, E4, E5, E6, SHIPS, fire, startBoard, sendWave, ZONES, get board() { return board; }, boardTest, restart, get view() { return view; }, setView, setTarget, hitShip, ammoBlast, shots, get E() { return E; },
 W, setStorm, get weather() { return import('./game/weather'); }, get windfx() { return import('./game/windfx'); }, get lightning() { return import('./game/lightning'); }, get rain() { return import('./game/rain'); },
