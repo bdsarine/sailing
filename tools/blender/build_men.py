@@ -1,17 +1,23 @@
-"""Build the raid's people: public/models/men.glb.
+"""Build the raid's people: public/models/men.glb and its clip notes, public/models/men.json.
 
-Bodies, heads, legs and feet come from Quaternius's Ultimate Modular Men pack (CC0); the animations are KayKit's Character
-Animations (CC0, Kay Lousberg) and are retargeted here from KayKit's Rig_Medium onto the Quaternius skeleton. The parts are
-mixed and recoloured into period looks (sailors in slops, buccaneers in leather, Spanish soldiers in white coats and
-tricornes, militia in homespun, townsfolk), joined into one mesh per look, coloured by vertex colour, and thinned for
-crowds. Hats and weapons are modelled here and bound rigidly to the head and the right hand.
+Bodies, heads, legs and feet come from Quaternius's Ultimate Modular Men pack (CC0). The animations come from two CC0
+libraries and are retargeted here onto the Quaternius skeleton: Quaternius's Universal Animation Library (walking, jogging,
+running, the sword stance and stroke, hits, a death) and KayKit's Character Animations by Kay Lousberg (the other cuts, block
+and parry, the step back, deaths, the musket). Both are retargeted from a shared T-pose, then each leg is solved again so
+the ankle lands where the source's ankle was: planted feet stay planted. The parts are mixed and recoloured into period looks
+(sailors in slops, buccaneers in leather, Spanish soldiers in white coats and tricornes, militia in homespun, townsfolk), joined
+into one mesh per look, coloured by vertex colour. Hats and weapons are modelled here and bound rigidly to the head and hand.
 
-Sources (put them in $MEN_SRC, default /tmp/men):
+men.json holds what the game needs about each clip, measured from the retargeted feet and hands: a gait's ground speed (so it
+can be played at exactly the speed a man moves, which is what stops feet sliding), when a stroke lands, how far a clip moves him.
+
+Sources (put them all in $MEN_SRC, default /tmp/men):
   Quaternius modular men .glb: Beach, Farmer, Worker, Casual, Casual2, Suit
       (github.com/trebeljahr/quaternius-showcase, public/glb/modular_men/)
-  KayKit animations: Rig_Medium_General, _MovementBasic, _CombatMelee, _CombatRanged, _Simulation (sit),
-      _MovementAdvanced (crouch)
+  KayKit animations: Rig_Medium_General, _MovementBasic, _MovementAdvanced, _CombatMelee, _CombatRanged, _Simulation
       (github.com/NoLimitNexus/game-models, library/animations/)
+  Universal Animation Library, standard: AnimationLibrary_Godot_Standard.gltf and .bin
+      (github.com/J-Ponzo/gltf-universal-animation-library, glTF/)
 
 Run: .bvenv/bin/python tools/blender/build_men.py -- public/models/men.glb
 """
@@ -39,33 +45,55 @@ def base(name):
     return re.sub(r'\.\d+$', '', name)
 
 
-# ---------------------------------------------------------------- the KayKit rig and its clips
-CLIPS = {  # KayKit name -> ours
-    'Idle_A': 'idle', 'Walking_A': 'walk', 'Running_A': 'run',
-    'Melee_1H_Attack_Slice_Diagonal': 'cut1', 'Melee_1H_Attack_Chop': 'cut2', 'Melee_1H_Attack_Slice_Horizontal': 'cut3',
-    'Melee_Block_Hit': 'parry', 'Melee_Blocking': 'guard', 'Hit_A': 'hit', 'Death_A': 'die1', 'Death_B': 'die2',
-    'Ranged_2H_Shoot': 'fire', 'Ranged_2H_Reload': 'reload', 'Melee_2H_Attack_Stab': 'bayonet', 'Interact': 'work',
-    # the movement system: a second idle (shifting weight, looking round), seated on a boat's thwart, crouched
-    'Idle_B': 'idle2', 'Sit_Chair_Idle': 'sit', 'Crouching': 'crouch',
-}
-src_arm, actions = None, {}
-for f in ['Rig_Medium_General', 'Rig_Medium_MovementBasic', 'Rig_Medium_CombatMelee', 'Rig_Medium_CombatRanged',
-          'Rig_Medium_Simulation', 'Rig_Medium_MovementAdvanced']:
-    if not os.path.exists(f'{SRC}/{f}.glb'):
-        print('no', f); continue
-    before = set(bpy.data.actions)
-    for o in imp(f'{SRC}/{f}.glb'):
-        if o.type == 'ARMATURE' and src_arm is None:
-            src_arm = o
-        elif o is not src_arm:
-            bpy.data.objects.remove(o)
-    for a in bpy.data.actions:
-        if a not in before and base(a.name) in CLIPS and base(a.name) not in actions:
-            actions[base(a.name)] = a
-print('clips found:', sorted(actions))
-sad = src_arm.animation_data or src_arm.animation_data_create()
-for t in list(sad.nla_tracks):
-    sad.nla_tracks.remove(t)
+# ---------------------------------------------------------------- the source rigs and their clips
+# Two CC0 libraries, both retargeted onto the Quaternius skeleton:
+#   UAL: Quaternius's Universal Animation Library (realistic proportions): locomotion, the sword stance and stroke, hits, a death.
+#   KAY: KayKit Character Animations (Kay Lousberg): the rest of the fencing (cuts, block, parry), the step back, deaths, muskets.
+UAL = os.environ.get('UAL_SRC', f'{SRC}/AnimationLibrary_Godot_Standard.gltf')
+CLIPS = [  # ours, rig, source clip, loops
+    ('idle', 'UAL', 'Idle_Loop', True), ('guard', 'UAL', 'Sword_Idle', True),
+    ('walk', 'UAL', 'Walk_Loop', True), ('jog', 'UAL', 'Jog_Fwd_Loop', True), ('run', 'UAL', 'Sprint_Loop', True),
+    ('back', 'KAY', 'Walking_Backwards', True),
+    ('cut1', 'UAL', 'Sword_Attack', False), ('cut2', 'KAY', 'Melee_1H_Attack_Slice_Diagonal', False),
+    ('cut3', 'KAY', 'Melee_1H_Attack_Chop', False), ('cut4', 'KAY', 'Melee_1H_Attack_Slice_Horizontal', False), ('stab', 'KAY', 'Melee_1H_Attack_Stab', False),
+    ('parry', 'KAY', 'Melee_Block_Hit', False), ('block', 'KAY', 'Melee_Block', False),
+    ('hit', 'UAL', 'Hit_Chest', False), ('hit2', 'UAL', 'Hit_Head', False), ('hit3', 'KAY', 'Hit_A', False),
+    ('die1', 'UAL', 'Death01', False), ('die2', 'KAY', 'Death_A', False), ('die3', 'KAY', 'Death_B', False),
+    ('fire', 'KAY', 'Ranged_2H_Shoot', False), ('reload', 'KAY', 'Ranged_2H_Reload', True), ('bayonet', 'KAY', 'Melee_2H_Attack_Stab', False),
+    ('work', 'KAY', 'Interact', True),
+    # for the movement system: a second idle (shifting weight, looking round), sat on a boat's thwart, crouched
+    ('idle2', 'KAY', 'Idle_B', True), ('sit', 'KAY', 'Sit_Chair_Idle', True), ('crouch', 'KAY', 'Crouching', True),
+]
+KAY_FILES = ['Rig_Medium_General', 'Rig_Medium_MovementBasic', 'Rig_Medium_MovementAdvanced', 'Rig_Medium_CombatMelee', 'Rig_Medium_CombatRanged',
+             'Rig_Medium_Simulation']
+RIGS = {}
+
+
+def load_rig(kind):
+    arm, acts = None, {}
+    files = [f'{SRC}/{f}.glb' for f in KAY_FILES] if kind == 'KAY' else [UAL]
+    for f in files:
+        before = set(bpy.data.actions)
+        for o in imp(f):
+            if o.type == 'ARMATURE' and arm is None:
+                arm = o
+            elif o is not arm:
+                bpy.data.objects.remove(o)
+        for a in bpy.data.actions:
+            if a not in before and base(a.name) not in acts:
+                acts[base(a.name)] = a
+    ad = arm.animation_data or arm.animation_data_create()
+    for t in list(ad.nla_tracks):
+        ad.nla_tracks.remove(t)
+    arm.name = 'SRC_' + kind
+    RIGS[kind] = dict(arm=arm, acts=acts)
+    return arm
+
+
+src_arm = load_rig('KAY')   # also the source of the hand slot the weapons are set by
+load_rig('UAL')
+print('KAY clips', len(RIGS['KAY']['acts']), 'UAL clips', len(RIGS['UAL']['acts']))
+
 
 # ---------------------------------------------------------------- the bodies: one armature, many parts
 PARTS = {}   # (char, part) -> mesh object
@@ -298,56 +326,235 @@ for look, (parts, recolor, hat, weapon) in LOOKS.items():
 for o in PARTS.values():
     bpy.data.objects.remove(o)
 
-# ---------------------------------------------------------------- retarget: KayKit's world-space turns onto our bones
-MAP = {'hips': 'Hips', 'spine': 'Abdomen', 'chest': 'Chest', 'head': 'Head',
-       'upperarm.l': 'UpperArm.L', 'lowerarm.l': 'LowerArm.L', 'hand.l': 'Hand.L',
-       'upperarm.r': 'UpperArm.R', 'lowerarm.r': 'LowerArm.R', 'hand.r': 'Hand.R',
-       'upperleg.l': 'UpperLeg.L', 'lowerleg.l': 'LowerLeg.L', 'foot.l': 'Foot.L',
-       'upperleg.r': 'UpperLeg.R', 'lowerleg.r': 'LowerLeg.R', 'foot.r': 'Foot.R'}
-INV = {v: k for k, v in MAP.items()}
-As = src_arm.matrix_world.copy()
-src_rest_q = {k: (As @ src_arm.data.bones[k].matrix_local).to_quaternion() for k in MAP}
-tgt_rest_q = {v: (At @ TB[v].matrix_local).to_quaternion() for v in MAP.values()}
-src_hips_rest = (As @ src_arm.data.bones['hips'].matrix_local).translation
-tgt_hips_rest = (At @ TB['Hips'].matrix_local).translation
-ratio = tgt_hips_rest.z / max(1e-6, src_hips_rest.z)
-At_q, At_inv = At.to_quaternion(), At.inverted()
+# ---------------------------------------------------------------- retarget, with the feet put back where the source's feet were
+# Each mapped bone takes the source bone's world-space turn away from its T-pose (both rigs stand in a T-pose for reference),
+# so differently built rigs map cleanly. The legs are then solved again (two-bone IK) so each ankle lands where the source's
+# ankle was, measured from the rest stance and scaled by leg length: a planted foot stays planted, nothing floats or sinks.
+MAPS = {
+    'KAY': {'hips': 'Hips', 'spine': 'Abdomen', 'chest': 'Chest', 'head': 'Head',
+            'upperarm.l': 'UpperArm.L', 'lowerarm.l': 'LowerArm.L', 'hand.l': 'Hand.L',
+            'upperarm.r': 'UpperArm.R', 'lowerarm.r': 'LowerArm.R', 'hand.r': 'Hand.R',
+            'upperleg.l': 'UpperLeg.L', 'lowerleg.l': 'LowerLeg.L', 'foot.l': 'Foot.L',
+            'upperleg.r': 'UpperLeg.R', 'lowerleg.r': 'LowerLeg.R', 'foot.r': 'Foot.R'},
+    'UAL': {'DEF-hips': 'Hips', 'DEF-spine.001': 'Abdomen', 'DEF-spine.002': 'Torso', 'DEF-spine.003': 'Chest',
+            'DEF-neck': 'Neck', 'DEF-head': 'Head',
+            'DEF-shoulder.L': 'Shoulder.L', 'DEF-upper_arm.L': 'UpperArm.L', 'DEF-forearm.L': 'LowerArm.L', 'DEF-hand.L': 'Hand.L',
+            'DEF-shoulder.R': 'Shoulder.R', 'DEF-upper_arm.R': 'UpperArm.R', 'DEF-forearm.R': 'LowerArm.R', 'DEF-hand.R': 'Hand.R',
+            'DEF-thigh.L': 'UpperLeg.L', 'DEF-shin.L': 'LowerLeg.L', 'DEF-foot.L': 'Foot.L',
+            'DEF-thigh.R': 'UpperLeg.R', 'DEF-shin.R': 'LowerLeg.R', 'DEF-foot.R': 'Foot.R'},
+}
+TPOSE = {'KAY': 'T-Pose', 'UAL': 'A_TPose'}
+# limbs whose direction is copied from the source (the reference corrects small differences between the two T-poses)
+SEG = {'UpperArm.L': 'LowerArm.L', 'LowerArm.L': 'Hand.L', 'UpperArm.R': 'LowerArm.R', 'LowerArm.R': 'Hand.R'}
+At = tgt_arm.matrix_world.copy(); At_q, At_inv = At.to_quaternion(), At.inverted()
+TB = tgt_arm.data.bones
 order = sorted(TB, key=lambda b: len(b.parent_recursive))
 tad = tgt_arm.animation_data or tgt_arm.animation_data_create()
 for t in list(tad.nla_tracks):
     tad.nla_tracks.remove(t)
 for pb in tgt_arm.pose.bones:
     pb.rotation_mode = 'QUATERNION'
-print('hip ratio', ratio)
+tgt_rest_q = {b.name: (At @ b.matrix_local).to_quaternion() for b in TB}
+tgt_head = {b.name: (At @ b.matrix_local).translation for b in TB}
+LEG = {s: (f'UpperLeg.{s}', f'LowerLeg.{s}', f'Foot.{s}') for s in 'LR'}
+leg_len = {s: ((TB[LEG[s][1]].head_local - TB[LEG[s][0]].head_local).length, (TB[LEG[s][2]].head_local - TB[LEG[s][1]].head_local).length) for s in 'LR'}
 
-for kk, ours in CLIPS.items():
-    act = actions.get(kk)
+
+def set_action(arm, act):
+    ad = arm.animation_data or arm.animation_data_create(); ad.action = act
+    if hasattr(ad, 'action_slot') and act.slots:
+        ad.action_slot = act.slots[0]
+
+
+def src_world(arm, k):
+    return arm.matrix_world @ arm.pose.bones[k].matrix
+
+
+def reference(kind):
+    R = RIGS[kind]; arm, MAP = R['arm'], MAPS[kind]
+    set_action(arm, R['acts'][TPOSE[kind]]); scn.frame_set(int(R['acts'][TPOSE[kind]].frame_range[0]))
+    inv = {v: k for k, v in MAP.items()}
+    ref = {}
+    for k, v in MAP.items():
+        q = src_world(arm, k).to_quaternion()
+        if v in SEG:   # copy this limb's direction: the reference is the source pose turned so its segment lies along ours
+            sd = (src_world(arm, inv[SEG[v]]).translation - src_world(arm, k).translation).normalized()
+            td = (tgt_head[SEG[v]] - tgt_head[v]).normalized()
+            q = td.rotation_difference(sd).inverted() @ q
+        ref[k] = q
+    hips_k = inv['Hips']
+    R.update(MAP=MAP, inv=inv, ref=ref, hips0=src_world(arm, hips_k).translation.copy(),
+             ankle0={s: src_world(arm, inv[f'Foot.{s}']).translation.copy() for s in 'LR'})
+    # the toe joint (the ball of the foot) of each source foot: the foot's child bone
+    R['toe'] = {s: next((c.name for c in arm.data.bones[inv[f'Foot.{s}']].children), None) for s in 'LR'}
+    R['toe0'] = {s: src_world(arm, R['toe'][s]).translation.copy() if R['toe'][s] else None for s in 'LR'}
+    print(kind, 'toes', R['toe'])
+    R['ratio'] = tgt_head['Hips'].z / max(1e-6, R['hips0'].z)
+    print(kind, 'leg ratio', round(R['ratio'], 3))
+
+
+reference('KAY'); reference('UAL')
+
+
+def two_bone(H, A, K0, L1, L2):
+    d = A - H; dist = max(abs(L1 - L2) + 1e-4, min(L1 + L2 - 1e-4, d.length)); dn = d.normalized()
+    p = (K0 - H); p = p - dn * p.dot(dn)
+    pn = p.normalized() if p.length > 1e-6 else Vector((0, -1, 0))
+    a = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist); h = math.sqrt(max(0, L1 * L1 - a * a))
+    return H + dn * a + pn * h
+
+
+def child_head(M, b, c):   # armature-space head of bone c given its parent b's matrix M
+    return (M @ TB[b].matrix_local.inverted() @ TB[c].matrix_local).translation
+
+
+def even_stride(pts, fps, scale=1.):
+    """For a looping gait played in place: a small forward/back shift of the whole body for each frame, so that whichever foot
+    is on the ground travels back at one steady speed. Hand-made and mocap steps are uneven; without this the game, moving a
+    man at a steady speed, would leave his planted foot creeping back and forth through each step.
+    pts: per frame, per foot, (ankle, ball) world points. A point counts as on the ground within 1.2 cm of its lowest."""
+    n = len(pts)
+    zmin = {(s, j): min(p[s][j].z for p in pts) for s in 'LR' for j in (0, 1)}
+    u = []
+    for i in range(n - 1):
+        num = den = 0
+        for s in 'LR':
+            for j in (0, 1):
+                z = max(pts[i][s][j].z, pts[i + 1][s][j].z) - zmin[(s, j)]; c = max(0., 1 - z / .02) ** 2
+                num += c * (pts[i + 1][s][j].y - pts[i][s][j].y) * scale; den += c
+        u.append(num / den if den > 1e-6 else None)
+    known = [x for x in u if x is not None]
+    if not known:
+        return [0.] * n, None
+    u = [x if x is not None else sum(known) / len(known) for x in u]   # both feet up (a run's flight): the mean pace
+    V = sum(u) / len(u)
+    d = [0.]
+    for x in u:
+        d.append(d[-1] + (V - x))
+    m = sum(d[:-1]) / (n - 1)
+    return [x - m for x in d], V * fps
+
+
+# gaits whose stride is shortened (or lengthened) to a pace, m/s: the jog is drawn with a sprinter's stride
+PACE = {'jog': 3.1, 'back': -1.2}
+
+
+def retarget(ours, kind, src_name, loop=False):
+    R = RIGS[kind]; arm, MAP, inv, ref = R['arm'], R['MAP'], R['inv'], R['ref']; ratio = R['ratio']
+    act = R['acts'].get(src_name)
     if not act:
-        print('missing clip', kk); continue
-    sad.action = act
-    if hasattr(sad, 'action_slot') and act.slots:
-        sad.action_slot = act.slots[0]
+        print('missing clip', src_name); return None
+    set_action(arm, act)
     f0, f1 = int(act.frame_range[0]), int(math.ceil(act.frame_range[1]))
     new = bpy.data.actions.new(ours); tad.action = new
+    frames = []
     for f in range(f0, f1 + 1):
         scn.frame_set(f)
+        SW = {k: src_world(arm, k).copy() for k in MAP}
+        # where each ankle should be (world): our rest ankle + the source's move from its rest, scaled by leg length
+        ankw = {}
+        for s in 'LR':
+            w = tgt_head[f'Foot.{s}'] + (SW[inv[f'Foot.{s}']].translation - R['ankle0'][s]) * ratio
+            w.z = max(w.z, tgt_head[f'Foot.{s}'].z - .01)
+            ankw[s] = w
+        hipw = tgt_head['Hips'] + (SW[inv['Hips']].translation - R['hips0']) * ratio
+        ballw = {s: (tgt_head[f'Foot.{s}'] + (src_world(arm, R['toe'][s]).translation - R['ankle0'][s]) * ratio) if R['toe'][s] else ankw[s] for s in 'LR'}
+        frames.append((f, SW, ankw, ballw, hipw))
+    shift = [0.] * len(frames); k = 1.
+    if loop and ours in GAITS:
+        pts = [{s: (a[s], bl[s]) for s in 'LR'} for _, _, a, bl, _ in frames]
+        _, V0 = even_stride(pts, scn.render.fps)
+        if ours in PACE and V0:   # draw the feet nearer the hips along the line of travel: a shorter stride at the same cadence
+            k = abs(PACE[ours] / V0)
+            for _, _, a, bl, h in frames:
+                for s in 'LR':
+                    a[s].y = h.y + (a[s].y - h.y) * k; bl[s].y = h.y + (bl[s].y - h.y) * k
+        shift, V = even_stride(pts, scn.render.fps); GROUND[ours] = V
+        print('even stride', ours, 'stride x', round(k, 2), 'shift range cm', round(100 * (max(shift) - min(shift)), 1), 'ground speed', V and round(V, 3))
+    # the ball of our foot, at rest, in each foot bone's own space: placed as the source's toe joint, scaled
+    ball_local = {s: (TB[f'Foot.{s}'].matrix_local.inverted() @ (At_inv @ (tgt_head[f'Foot.{s}'] + (R['toe0'][s] - R['ankle0'][s]) * ratio)))
+                  if R['toe0'][s] else None for s in 'LR'}
+    ball_floor = {s: tgt_head[f'Foot.{s}'].z + ((R['toe0'][s] - R['ankle0'][s]) * ratio).z - .005 if R['toe0'][s] else 0 for s in 'LR'}
+    # a one-off that carries the man across the ground (a lunge, a stagger, a fall) is drawn in place: its travel, taken from
+    # the hips, is lifted out of every bone and written to the clip's root track, and the game moves the man along it instead,
+    # so the feet it steps with stay where they land
+    rootxy = [Vector((0, 0, 0))] * len(frames)
+    if not loop:
+        h0 = frames[0][4]; rootxy = [Vector((h.x - h0.x, h.y - h0.y, 0)) for *_, h in frames]
+        # how far the game should carry him: the hips' travel measured against whichever foot is on the ground (a source
+        # that slides its whole figure, feet and all, carries him nowhere); with both feet up, the hips' own travel
+        pts = [{s: (a[s], bl[s]) for s in 'LR'} for _, _, a, bl, _ in frames]
+        zmin = {(s, j): min(p[s][j].z for p in pts) for s in 'LR' for j in (0, 1)}
+        g = [Vector((0, 0, 0))]
+        for i in range(len(frames) - 1):
+            num, den = Vector((0, 0, 0)), 0
+            for s in 'LR':
+                for j in (0, 1):
+                    z = max(pts[i][s][j].z, pts[i + 1][s][j].z) - zmin[(s, j)]; c = max(0., 1 - z / .02) ** 2
+                    num += c * (pts[i + 1][s][j] - pts[i][s][j]); den += c
+            dh = rootxy[i + 1] - rootxy[i]; dfoot = num / den if den > 1e-6 else Vector((0, 0, 0))
+            g.append(g[-1] + Vector((dh.x - dfoot.x, dh.y - dfoot.y, 0)))
+        if max(r.length for r in rootxy) < .03 and max(r.length for r in g) < .03:
+            rootxy = [Vector((0, 0, 0))] * len(frames)
+        elif max(r.length for r in g) >= .03:
+            ROOT[ours] = [(round(-r.y, 3), round(r.x, 3)) for r in g]   # (forward, left): forward is -Y, left is +X
+    # one-offs of the fight start (and, but for the falls, end) with the feet where the guard stance has them, so fading into
+    # and out of the guard moves no planted foot; a foot is carried to its new place only while it is off the ground
+    fix = None
+    if ours in MATCH and 'guard' in STANCE:
+        fix = {}
+        for s in 'LR':
+            loc = [Vector((a[s].x - r.x, a[s].y + dy - r.y, 0)) for (_, _, a, _, _), dy, r in zip(frames, shift, rootxy)]
+            z0 = min(a[s].z for _, _, a, _, _ in frames)
+            air = [0.]
+            for _, _, a, _, _ in frames[1:]:
+                air.append(air[-1] + (1. if a[s].z > z0 + .02 else 0.))
+            G = STANCE['guard'][s]; d0 = Vector((G.x - loc[0].x, G.y - loc[0].y, 0))
+            d1 = Vector((G.x - loc[-1].x, G.y - loc[-1].y, 0)) if MATCH[ours] == 'both' else Vector((0, 0, 0))
+            n = len(frames)
+            fix[s] = [d0 + (d1 - d0) * (air[i] / air[-1] if air[-1] > 0 else i / max(1, n - 1)) for i in range(n)]
+    for i, ((f, SW, ankw, ballw, _), dy, rxy) in enumerate(zip(frames, shift, rootxy)):
+        off = Vector((0, dy, 0)) - rxy
+        if fix:
+            ankw = {s: ankw[s] + fix[s][i] for s in 'LR'}; ballw = {s: ballw[s] + fix[s][i] for s in 'LR'}
+        if i == 0 and ours == 'guard':
+            STANCE['guard'] = {s: ankw[s] + off for s in 'LR'}
+        ank = {s: At_inv @ (ankw[s] + off) for s in 'LR'}
+        ball = {}
+        for s in 'LR':
+            w = ballw[s] + off; w.z = max(w.z, ball_floor[s]); ball[s] = At_inv @ w
         M = {}
         for b in order:
             rest = b.matrix_local
             basem = M[b.parent.name] @ b.parent.matrix_local.inverted() @ rest if b.parent else rest.copy()
-            if b.name in INV:
-                k = INV[b.name]
-                wp = As @ src_arm.pose.bones[k].matrix
-                q_w = wp.to_quaternion() @ src_rest_q[k].inverted() @ tgt_rest_q[b.name]
+            if b.name in inv:
+                k = inv[b.name]
+                q_w = SW[k].to_quaternion() @ ref[k].inverted() @ tgt_rest_q[b.name]
                 q_a = At_q.inverted() @ q_w
                 loc = basem.translation
                 if b.name == 'Hips':
-                    loc = At_inv @ (tgt_hips_rest + (wp.translation - src_hips_rest) * ratio)
+                    loc = At_inv @ (tgt_head['Hips'] + (SW[k].translation - R['hips0']) * ratio + off)
                 want = Matrix.LocRotScale(loc, q_a, basem.to_scale())
+                side = b.name[-1]
+                if b.name.startswith('UpperLeg'):
+                    H = want.translation; K0 = child_head(want, b.name, LEG[side][1])
+                    K = two_bone(H, ank[side], K0, *leg_len[side])
+                    q_a = (K0 - H).normalized().rotation_difference((K - H).normalized()) @ q_a
+                    want = Matrix.LocRotScale(loc, q_a, basem.to_scale())
+                elif b.name.startswith('LowerLeg'):
+                    Kp = want.translation; F0 = child_head(want, b.name, LEG[side][2])
+                    q_a = (F0 - Kp).normalized().rotation_difference((ank[side] - Kp).normalized()) @ q_a
+                    want = Matrix.LocRotScale(loc, q_a, basem.to_scale())
+                elif b.name.startswith('Foot') and ball_local[side] is not None:
+                    # turn the foot so its ball lands where the source's toe joint is: a foot rolling onto its toes
+                    # pivots there instead of pushing a rigid shoe through the ground
+                    A0 = want.translation; cur = want @ ball_local[side]
+                    q_a = (cur - A0).normalized().rotation_difference((ball[side] - A0).normalized()) @ q_a
+                    want = Matrix.LocRotScale(loc, q_a, basem.to_scale())
             else:
                 want = basem
             M[b.name] = want
-            if b.name in INV:
+            if b.name in inv:
                 basis = basem.inverted() @ want
                 pb = tgt_arm.pose.bones[b.name]
                 pb.rotation_quaternion = basis.to_quaternion()
@@ -355,14 +562,69 @@ for kk, ours in CLIPS.items():
                 if b.name == 'Hips':
                     pb.location = basis.translation
                     pb.keyframe_insert('location', frame=f - f0)
-    tr = tad.nla_tracks.new(); tr.name = ours; tr.strips.new(ours, 0, new)
     tad.action = None
-    print('clip', ours, f1 - f0 + 1, 'frames')
+    print('clip', ours, '<-', kind, src_name, f1 - f0 + 1, 'frames')
+    return new
+
+
+made_acts = {}
+GAITS = {'walk', 'jog', 'run', 'back'}; GROUND = {}; ROOT = {}; STANCE = {}
+MATCH = {**{k: 'both' for k in ('cut1', 'cut2', 'cut3', 'cut4', 'stab', 'parry', 'block', 'hit', 'hit2', 'hit3')},
+         **{k: 'start' for k in ('die1', 'die2', 'die3')}}
+for ours, kind, src_name, loop in CLIPS:
+    a = retarget(ours, kind, src_name, loop)
+    if a:
+        made_acts[ours] = (a, loop)
+
+# ---------------------------------------------------------------- what the game needs to know about each clip, measured here
+# ground speed of a gait (how fast the planted foot travels back), when a stroke lands, and how far a clip carries the hips.
+FPS = scn.render.fps
+meta = {}
+for ours, (a, loop) in made_acts.items():
+    set_action(tgt_arm, a)
+    f0, f1 = int(a.frame_range[0]), int(math.ceil(a.frame_range[1])); n = f1 - f0 + 1
+    feet, hand, hips = {'L': [], 'R': []}, [], []
+    for f in range(f0, f1 + 1):
+        scn.frame_set(f)
+        for s in 'LR':
+            m = At @ tgt_arm.pose.bones[f'Foot.{s}'].matrix
+            feet[s].append((m.translation.copy(), m.translation + m.to_3x3().normalized() @ Vector((0, .12, 0))))   # ankle and toe
+        hand.append((At @ tgt_arm.pose.bones['Hand.R'].matrix).translation.copy())
+        hips.append((At @ tgt_arm.pose.bones['Hips'].matrix).translation.copy())
+    d = {'n': n, 'len': round((n - 1) / FPS, 4), 'loop': loop}
+    if loop and n > 4:   # ground speed: the median velocity of a foot while it is flat on the ground, taken backwards
+        vs = []
+        for s in 'LR':
+            low = [min(p[0].z, p[1].z) for p in feet[s]]; flat = min(low) + .02
+            for i in range(n - 1):
+                if low[i] < flat and low[i + 1] < flat:
+                    vs.append(((feet[s][i + 1][0] + feet[s][i + 1][1]) / 2 - (feet[s][i][0] + feet[s][i][1]) / 2) * FPS)
+        if vs:
+            med = lambda xs: sorted(xs)[len(xs) // 2]
+            d['fwd'] = round(med([v.y for v in vs]), 3)    # forward is -Y: the planted foot moves +Y at the ground speed
+            d['left'] = round(-med([v.x for v in vs]), 3)  # left is +X: the planted foot moves -X
+            d['planted'] = len(vs)
+        if GROUND.get(ours):   # a gait evened out above: its steady pace is exact
+            d['fwd'] = round(GROUND[ours], 3)
+    if not loop:
+        sp = [(hand[i + 1] - hand[i]).length * FPS for i in range(n - 1)]
+        i0 = max(1, int(n * .15)); pk = max(range(i0, max(i0 + 1, n - 1)), key=lambda i: sp[i]) if n > 3 else 0
+        d['hit'] = round((pk + .5) / FPS, 3); d['hand_peak'] = round(sp[pk], 2)
+        if ours in ROOT:
+            d['root'] = ROOT[ours]; d['moveF'], d['moveL'] = ROOT[ours][-1]
+    meta[ours] = d
+    print('meta', ours, {k: v for k, v in d.items() if k != 'root'})
+import json
+with open(OUT.replace('.glb', '.json'), 'w') as fh:
+    json.dump({'fps': FPS, 'clips': meta}, fh, indent=1)
+# NLA tracks for the export
+for ours, (a, loop) in made_acts.items():
+    tr = tad.nla_tracks.new(); tr.name = ours; tr.strips.new(ours, 0, a)
+
 
 # ---------------------------------------------------------------- export: the armature, the looks, the clips
 for pb in tgt_arm.pose.bones:
     pb.rotation_quaternion = Quaternion(); pb.location = Vector()
-bpy.data.objects.remove(src_arm)
 for o in list(bpy.data.objects):
     if o is not tgt_arm and o not in made:
         bpy.data.objects.remove(o)

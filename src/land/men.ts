@@ -1,15 +1,89 @@
 // @ts-nocheck
-// The raid's people as real figures: models/men.glb (Quaternius bodies, KayKit animations, see tools/blender/build_men.py).
-// Every clip is baked once into a texture of bone matrices (30 frames a second); each man is then a thin instance whose
-// frame in that texture is chosen on the CPU every frame, so hundreds of animated men cost a handful of draw calls.
+// The raid's people as real figures: models/men.glb (Quaternius bodies; Universal Animation Library and KayKit clips, see
+// tools/blender/build_men.py) and models/men.json (what each clip does: a gait's ground speed, when a stroke lands).
+// Every clip is baked once into a texture of bone matrices (30 frames a second); each man is a thin instance that carries
+// two points in that texture and a weight between them. The vertex shader reads both, each between its two nearest baked
+// frames, and mixes them: clips cross-fade instead of popping, gaits blend by speed, and slow playback stays smooth.
+// Hundreds of animated men still cost one draw call per look.
 import { B, V3 } from '../game/core';
 import '@babylonjs/loaders/glTF';
 
 export const LOOKS = ['pirate_a', 'pirate_b', 'pirate_c', 'pirate_d', 'bucc', 'soldier', 'militia_a', 'militia_b', 'folk'];
 const FPS = 30;
 
+/* ---------- the shader: two clip positions, each read between baked frames, mixed by a weight ----------
+ Per instance: x = frame A (fractional, absolute row in the texture), y = frame B, z = weight of B, w unused.
+ Replaces Babylon's own baked-animation include (only the men use it), for both WebGL and WebGPU. */
+const S = B.ShaderStore;
+S.IncludesShadersStore.bakedVertexAnimationDeclaration = `#ifdef BAKED_VERTEX_ANIMATION_TEXTURE
+uniform float bakedVertexAnimationTime;
+#if !defined(WEBGL2) && !defined(WEBGPU)
+uniform vec2 bakedVertexAnimationTextureSizeInverted;
+#endif
+uniform vec4 bakedVertexAnimationSettings;uniform sampler2D bakedVertexAnimationTexture;
+#ifdef INSTANCES
+attribute vec4 bakedVertexAnimationSettingsInstanced;
+#endif
+mat4 readMatrixFromRawSamplerVAT(sampler2D smp,float index,float frame){
+#if defined(WEBGL2) || defined(WEBGPU)
+int offset=int(index)*4;int frameUV=int(frame);return mat4(texelFetch(smp,ivec2(offset,frameUV),0),texelFetch(smp,ivec2(offset+1,frameUV),0),texelFetch(smp,ivec2(offset+2,frameUV),0),texelFetch(smp,ivec2(offset+3,frameUV),0));
+#else
+float offset=index*4.0;float frameUV=(frame+0.5)*bakedVertexAnimationTextureSizeInverted.y;float dx=bakedVertexAnimationTextureSizeInverted.x;
+return mat4(texture2D(smp,vec2(dx*(offset+0.5),frameUV)),texture2D(smp,vec2(dx*(offset+1.5),frameUV)),texture2D(smp,vec2(dx*(offset+2.5),frameUV)),texture2D(smp,vec2(dx*(offset+3.5),frameUV)));
+#endif
+}
+mat4 vatPose(float idx,vec4 s){
+float a0=floor(s.x);mat4 m=readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture,idx,a0);float ta=s.x-a0;
+if(ta>0.002){m+=(readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture,idx,a0+1.0)-m)*ta;}
+if(s.z>0.002){float b0=floor(s.y);mat4 n=readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture,idx,b0);float tb=s.y-b0;
+if(tb>0.002){n+=(readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture,idx,b0+1.0)-n)*tb;}m+=(n-m)*s.z;}
+return m;}
+#endif
+`;
+const glslInf = (i, ix, w) => `#if NUM_BONE_INFLUENCERS>${i}\nVATInfluence+=vatPose(${ix},VS)*${w};\n#endif\n`;
+S.IncludesShadersStore.bakedVertexAnimation = `#ifdef BAKED_VERTEX_ANIMATION_TEXTURE
+{
+#ifdef INSTANCES
+vec4 VS=bakedVertexAnimationSettingsInstanced;
+#else
+vec4 VS=bakedVertexAnimationSettings;
+#endif
+mat4 VATInfluence=vatPose(matricesIndices[0],VS)*matricesWeights[0];
+${glslInf(1, 'matricesIndices[1]', 'matricesWeights[1]')}${glslInf(2, 'matricesIndices[2]', 'matricesWeights[2]')}${glslInf(3, 'matricesIndices[3]', 'matricesWeights[3]')}${glslInf(4, 'matricesIndicesExtra[0]', 'matricesWeightsExtra[0]')}${glslInf(5, 'matricesIndicesExtra[1]', 'matricesWeightsExtra[1]')}${glslInf(6, 'matricesIndicesExtra[2]', 'matricesWeightsExtra[2]')}${glslInf(7, 'matricesIndicesExtra[3]', 'matricesWeightsExtra[3]')}finalWorld=finalWorld*VATInfluence;}
+#endif
+`;
+S.IncludesShadersStoreWGSL.bakedVertexAnimationDeclaration = `#ifdef BAKED_VERTEX_ANIMATION_TEXTURE
+uniform bakedVertexAnimationTime: f32;uniform bakedVertexAnimationSettings: vec4<f32>;var bakedVertexAnimationTexture : texture_2d<f32>;
+#ifdef INSTANCES
+attribute bakedVertexAnimationSettingsInstanced : vec4<f32>;
+#endif
+fn readMatrixFromRawSamplerVAT(smp : texture_2d<f32>,index : f32,frame : f32)->mat4x4<f32>
+{let offset=i32(index)*4;let frameUV=i32(frame);let m0=textureLoad(smp,vec2<i32>(offset+0,frameUV),0);let m1=textureLoad(smp,vec2<i32>(offset+1,frameUV),0);let m2=textureLoad(smp,vec2<i32>(offset+2,frameUV),0);let m3=textureLoad(smp,vec2<i32>(offset+3,frameUV),0);return mat4x4<f32>(m0,m1,m2,m3);}
+fn vatPose(smp : texture_2d<f32>,idx : f32,s : vec4<f32>)->mat4x4<f32>{
+let a0=floor(s.x);var m=readMatrixFromRawSamplerVAT(smp,idx,a0);let ta=s.x-a0;
+if(ta>0.002){let m1=readMatrixFromRawSamplerVAT(smp,idx,a0+1.0);m=m+(m1-m)*ta;}
+if(s.z>0.002){let b0=floor(s.y);var n=readMatrixFromRawSamplerVAT(smp,idx,b0);let tb=s.y-b0;
+if(tb>0.002){let n1=readMatrixFromRawSamplerVAT(smp,idx,b0+1.0);n=n+(n1-n)*tb;}m=m+(n-m)*s.z;}
+return m;}
+#endif
+`;
+const wgslInf = (i, ix, w) => `#if NUM_BONE_INFLUENCERS>${i}\nVATInfluence=VATInfluence+vatPose(bakedVertexAnimationTexture,vertexInputs.${ix},VS)*vertexInputs.${w};\n#endif\n`;
+S.IncludesShadersStoreWGSL.bakedVertexAnimation = `#ifdef BAKED_VERTEX_ANIMATION_TEXTURE
+{
+#ifdef INSTANCES
+let VS=vertexInputs.bakedVertexAnimationSettingsInstanced;
+#else
+let VS=uniforms.bakedVertexAnimationSettings;
+#endif
+var VATInfluence : mat4x4<f32>=vatPose(bakedVertexAnimationTexture,vertexInputs.matricesIndices[0],VS)*vertexInputs.matricesWeights[0];
+${wgslInf(1, 'matricesIndices[1]', 'matricesWeights[1]')}${wgslInf(2, 'matricesIndices[2]', 'matricesWeights[2]')}${wgslInf(3, 'matricesIndices[3]', 'matricesWeights[3]')}${wgslInf(4, 'matricesIndicesExtra[0]', 'matricesWeightsExtra[0]')}${wgslInf(5, 'matricesIndicesExtra[1]', 'matricesWeightsExtra[1]')}${wgslInf(6, 'matricesIndicesExtra[2]', 'matricesWeightsExtra[2]')}${wgslInf(7, 'matricesIndicesExtra[3]', 'matricesWeightsExtra[3]')}finalWorld=finalWorld*VATInfluence;}
+#endif
+`;
+
 export async function loadMen(scene, url, max = 260) {
-  const c = await B.LoadAssetContainerAsync(url, scene, { pluginExtension: '.glb' });
+  const metaUrl = url.replace(/\.glb$/, '.json');
+  const [c, meta] = await Promise.all([B.LoadAssetContainerAsync(url, scene, { pluginExtension: '.glb' }),
+    fetch(metaUrl).then(r => r.ok ? r.json() : { clips: {} }).catch(() => ({ clips: {} }))]);
   c.addAllToScene();
   const meshes = {}, root = c.meshes[0];
   for (const m of c.meshes) if (LOOKS.includes(m.name)) meshes[m.name] = m;
@@ -19,7 +93,9 @@ export async function loadMen(scene, url, max = 260) {
   const clips = {}; let total = 0;
   const groups = c.animationGroups.filter(g => g.targetedAnimations.length);
   for (const g of groups) { const fps = g.targetedAnimations[0].animation.framePerSecond || 60, n = Math.max(1, Math.round((g.to - g.from) / fps * FPS) + 1);
-    clips[g.name] = { start: total, n, len: n / FPS, g, fps }; total += n; }
+    const m = meta.clips?.[g.name] || {};
+    clips[g.name] = { name: g.name, start: total, n, len: (n - 1) / FPS, loop: m.loop ?? true, fwd: m.fwd || 0, left: m.left || 0, hit: m.hit, moveF: m.moveF || 0,
+      root: m.root || null, g, fps }; total += n; }
   const data = new Float32Array(per * total);
   root.computeWorldMatrix(true);
   for (const name in clips) { const k = clips[name], g = k.g; g.start(false, 1, g.from, g.to); g.pause();
@@ -40,19 +116,56 @@ export async function loadMen(scene, url, max = 260) {
     m.material = mat; m.isPickable = false; m.alwaysSelectAsActiveMesh = true; m.bakedVertexAnimationManager = mgr;
     m.hasVertexAlpha = false;   // glTF's RGBA vertex colours would put the men in the blended pass, drawn over the water they wade in
     const W = m.computeWorldMatrix(true).clone(), Wi = W.clone().invert();
-    const M = new Float32Array(max * 16), S = new Float32Array(max * 4);
-    m.thinInstanceSetBuffer('matrix', M, 16, false); m.thinInstanceSetBuffer('bakedVertexAnimationSettingsInstanced', S, 4, false); m.thinInstanceCount = 0;
-    crowds[name] = { mesh: m, M, S, W, Wi, n: 0, max }; }
+    const M = new Float32Array(max * 16), Sb = new Float32Array(max * 4);
+    m.thinInstanceSetBuffer('matrix', M, 16, false); m.thinInstanceSetBuffer('bakedVertexAnimationSettingsInstanced', Sb, 4, false); m.thinInstanceCount = 0;
+    crowds[name] = { mesh: m, M, S: Sb, W, Wi, n: 0, max }; }
   // nothing else from the file is drawn
   for (const m of c.meshes) if (!crowds[m.name] && m !== root) m.setEnabled(false);
-  const _q = new B.Quaternion(), _p = new V3(), _s = new V3(1, 1, 1), _d = new B.Matrix(), _t = new B.Matrix(), _o = new B.Matrix(), ZERO = B.Matrix.Scaling(0, 0, 0);
+  const _q = new B.Quaternion(), _p = new V3(), _s = new V3(1, 1, 1), _d = new B.Matrix(), _t = new B.Matrix(), _o = new B.Matrix();
+  /** A clip's row in the texture at time t (fractional: the shader reads between baked frames). */
+  function row(clip, t, loop) {
+    const k = clips[clip] || clips.idle; let f = t * FPS;
+    if (k.n < 2) return k.start;
+    // a loop's last baked frame repeats its first: the period is n - 1 frames
+    if (loop) { const p = k.n - 1; f = ((f % p) + p) % p; } else f = Math.max(0, Math.min(k.n - 1, f));
+    return k.start + Math.min(f, k.n - 1.001);
+  }
+  function place(cr, x, y, z, yaw, pitch) {
+    if (cr.n >= cr.max) return false;
+    B.Quaternion.RotationYawPitchRollToRef(yaw, pitch, 0, _q); _p.set(x, y, z); B.Matrix.ComposeToRef(_s, _q, _p, _d);
+    cr.W.multiplyToRef(_d, _t); _t.multiplyToRef(cr.Wi, _o); _o.copyToArray(cr.M, cr.n * 16); return true;
+  }
   /** Put a man in a crowd's next slot: position, facing (yaw), lean (pitch), and a frame of a clip (time t into it). */
   function put(cr, x, y, z, yaw, pitch, clip, t, loop = true) {
-    if (cr.n >= cr.max) return; const k = clips[clip] || clips.idle; let f = Math.floor(t * FPS); f = loop ? ((f % k.n) + k.n) % k.n : Math.max(0, Math.min(k.n - 1, f));
-    B.Quaternion.RotationYawPitchRollToRef(yaw, pitch, 0, _q); _p.set(x, y, z); B.Matrix.ComposeToRef(_s, _q, _p, _d);
-    cr.W.multiplyToRef(_d, _t); _t.multiplyToRef(cr.Wi, _o); _o.copyToArray(cr.M, cr.n * 16);
-    const fr = k.start + f; cr.S[cr.n * 4] = fr; cr.S[cr.n * 4 + 1] = fr; cr.S[cr.n * 4 + 2] = 0; cr.S[cr.n * 4 + 3] = 0; cr.n++; }
-  function flush() { for (const name in crowds) { const cr = crowds[name]; cr.mesh.thinInstanceCount = cr.n;
+    if (!place(cr, x, y, z, yaw, pitch)) return; const fr = row(clip, t, loop);
+    cr.S[cr.n * 4] = fr; cr.S[cr.n * 4 + 1] = fr; cr.S[cr.n * 4 + 2] = 0; cr.S[cr.n * 4 + 3] = 0; cr.n++; }
+  /** Put a man posed by an animator's output: two clip positions and the weight of the second. */
+  function putPose(cr, x, y, z, yaw, pitch, P, lod = 0) {
+    if (!place(cr, x, y, z, yaw, pitch)) return; let a = row(P.a, P.ta, P.la), b = row(P.b, P.tb, P.lb), w = P.w;
+    if (lod) { a = Math.round(w > .5 ? b : a); b = a; w = 0; }   // far away: one baked frame, no mixing
+    cr.S[cr.n * 4] = a; cr.S[cr.n * 4 + 1] = b; cr.S[cr.n * 4 + 2] = w; cr.S[cr.n * 4 + 3] = 0; cr.n++; }
+  // a mesh with no thin instances would be drawn once as itself, at the origin: hide a look nobody wears this frame
+  function flush() { for (const name in crowds) { const cr = crowds[name]; cr.mesh.setEnabled(cr.n > 0); cr.mesh.thinInstanceCount = cr.n;
     cr.mesh.thinInstanceBufferUpdated('matrix'); cr.mesh.thinInstanceBufferUpdated('bakedVertexAnimationSettingsInstanced'); cr.n = 0; } }
-  return { crowds, clips, put, flush, meshes: Object.values(crowds).map(c => c.mesh), FPS };
+  /** For tests: where each foot's heel and ball are in the world for a pose (as the shader would put them).
+   *  Returns [heelL, ballL, heelR, ballR] as [x, y, z]. */
+  const feet = (() => { const m = anyMesh, P = m.getVerticesData(B.VertexBuffer.PositionKind), I = m.getVerticesData(B.VertexBuffer.MatricesIndicesKind),
+      Wt = m.getVerticesData(B.VertexBuffer.MatricesWeightsKind), out = [];
+    for (const nm of ['Foot.L', 'Foot.R']) { const bi = skel.bones.findIndex(b => b.name === nm); let heel = null, ball = null;
+      for (let v = 0; v < P.length / 3; v++) { let w = 0; for (let k = 0; k < 4; k++) if (I[v * 4 + k] === bi) w += Wt[v * 4 + k]; if (w < .95) continue;
+        const p = [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]], low = p[1] < 0.04;
+        if (!low) continue; if (!heel || p[2] < heel[2]) heel = p; if (!ball || p[2] > ball[2]) ball = p; }
+      // the ball of the foot (where it bends at push-off) rather than the tip of the shoe: about 70% of the way from the heel
+      ball = heel.map((h, i) => h + (ball[i] - h) * .7); out.push([bi, heel], [bi, ball]); }
+    return out; })();
+  const _m = new Float32Array(16), _M = new B.Matrix(), _v = new V3();
+  function matAt(f, bi) { const f0 = Math.floor(f), f1 = Math.min(f0 + 1, total - 1), u = f - f0;
+    for (let i = 0; i < 16; i++) _m[i] = data[f0 * per + bi * 16 + i] * (1 - u) + data[f1 * per + bi * 16 + i] * u; }
+  function probe(look, x, z, yaw, P) { const cr = crowds[look], a = row(P.a, P.ta, P.la), b = row(P.b, P.tb, P.lb), w = P.w, res = [];
+    B.Quaternion.RotationYawPitchRollToRef(yaw, 0, 0, _q); _p.set(x, 0, z); B.Matrix.ComposeToRef(_s, _q, _p, _d);
+    for (const [bi, pt] of feet) { matAt(a, bi); const A = Array.from(_m); matAt(b, bi); for (let i = 0; i < 16; i++) _m[i] = A[i] * (1 - w) + _m[i] * w;
+      B.Matrix.FromArrayToRef(_m, 0, _M); _v.set(pt[0], pt[1], pt[2]); B.Vector3.TransformCoordinatesToRef(_v, _M, _v);
+      B.Vector3.TransformCoordinatesToRef(_v, cr.W, _v); B.Vector3.TransformCoordinatesToRef(_v, _d, _v); res.push([_v.x, _v.y, _v.z]); }
+    return res; }
+  return { crowds, clips, put, putPose, flush, probe, meshes: Object.values(crowds).map(c => c.mesh), FPS };
 }

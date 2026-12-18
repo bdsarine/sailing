@@ -21,7 +21,7 @@
 // minimum total squared distance (brute force over the 120 orders of 5 men), then any crossing pair is swapped (which
 // always shortens the total), so nobody crosses anybody to reach his place; the file keeps the men's order along the
 // path. Everyone (both sides) goes through rvo.rvoStep with a priority, then a cheap overlap pass.
-import { W, fighting } from './sim';
+import { W, fighting, duelSpot, duelPace } from './sim';
 import { hAt, coastD, pushOut, pushAshore } from './terrain';
 import { water, walkable, paceFor, clearance, corridorAhead, pathFor, lineClear, flowField, onQuay, groundClass, depthAt } from './nav';
 import { rvoStep } from './rvo';
@@ -374,10 +374,9 @@ function stepMen(u, dt, k) {
     if (sq.yield) { sx += rhx * 1.4; sz += rhz * 1.4; }
     if (!walkable(sx, sz)) { const qx = (sx + u.x) * .5, qz = (sz + u.z) * .5; if (walkable(qx, qz)) { sx = qx; sz = qz; } else { sx = u.x; sz = u.z; } }
     // a fight: his own man, or the nearest enemy close by (holding: only what comes to him)
-    let tx = sx, tz = sz, chase = false; const f = m.foe;
-    if (f && f.alive && !rout && (!hold || (f.x - sx) ** 2 + (f.z - sz) ** 2 < 16)) {
-      const ang = Math.atan2(m.x - f.x, m.z - f.z) + Math.sin(t * .9 + m.i * 1.7) * .9 * dt, cut = t - m.swingT < .45, back = t - m.stagT < .5;
-      const r = cut ? 1.1 : back ? 2 : 1.6 + Math.sin(t * 1.3 + m.i) * .18; tx = f.x + Math.sin(ang) * r; tz = f.z + Math.cos(ang) * r; chase = true; }
+    let tx = sx, tz = sz, chase = false, duel = false; const f = m.foe;
+    if (f && f.alive && !rout && (!hold || (f.x - sx) ** 2 + (f.z - sz) ** 2 < 16)) {   // fencing: hold the distance along the line to him (sim.ts)
+      const p = duelSpot(m, f); tx = p.x; tz = p.z; chase = duel = true; }
     else if (near) { FB = null; FD = (hold ? 4 : 14) ** 2;
       if (u.melee.size) for (const o of u.melee.keys()) nearestFoeMan(m, o); else nearestFoeMan(m, u.target);
       if (FB && (!hold || (FB.x - sx) ** 2 + (FB.z - sz) ** 2 < 16)) { const d = Math.sqrt(FD), k2 = Math.max(0, d - 1.4) / (d || 1); tx = m.x + (FB.x - m.x) * k2; tz = m.z + (FB.z - m.z) * k2; chase = true; } }
@@ -395,7 +394,7 @@ function stepMen(u, dt, k) {
     // the velocity he would like
     if ((m.paceT -= dt) < 0) { m.paceT = .25 + Math.random() * .05; const p = paceFor(m.x, m.z); m.pace = p > 0 ? Math.max(.4, p) : .6; }
     const dx = tx - m.x, dz = tz - m.z, d = Math.hypot(dx, dz); let pvx = 0, pvz = 0;
-    if (chase) { const cap = m.runSpd * .9 * m.pace, sp = Math.min(cap, d / dt * .8); if (d > .02) { pvx = dx / d * sp; pvz = dz / d * sp; } m.sprint = false; m.prio = .6; }
+    if (chase) { const cap = m.runSpd * .9 * m.pace, sp = duel ? Math.min(duelPace(d), d / dt) : Math.min(cap, d / dt * .8); if (d > .02) { pvx = dx / d * sp; pvz = dz / d * sp; } m.sprint = false; m.prio = .6; }
     else if (t >= m.react) {
       if (dslot > 2.8) m.sprint = true; else if (dslot < 1) m.sprint = false;       // fallen behind: a short run to catch up
       const cap = (run || m.sprint ? m.runSpd * (run ? 1.05 : 1) : m.spd * 1.15) * m.pace;
