@@ -19,6 +19,8 @@ if (wantGPU) try {
   if (import.meta.env.DEV) engine._device.addEventListener('uncapturederror', e => console.warn('GPU validation: ' + e.error.message.slice(0, 600)));
   engine._device.lost.then(i => console.warn('WebGPU device lost: ' + i.reason + ' ' + i.message));
 } catch (e) { console.warn('WebGPU failed to start, using WebGL:', e); engine?.dispose?.(); engine = null; }
+// the battle lab (tools/lab) runs the whole simulation in Node with no screen: a NullEngine draws nothing
+if (!engine && globalThis.__HEADLESS) engine = new B.NullEngine();
 if (!engine) try { engine = new B.Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true, antialias: true }, false); }
 catch (e) { load.textContent = 'This browser cannot run WebGL or WebGPU, which the game needs.'; throw e; }
 export const scene = new B.Scene(engine);

@@ -10,7 +10,7 @@ import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, 
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
 import { dot, stream, fx, rnd, burst, smoke, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
-import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, SHIPS, setTarget, sailShip, fighting, foesOf, friendsOf } from './ship';
+import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, SHIPS, setTarget, sailShip, fighting, foesOf, friendsOf, RUN_OUT } from './ship';
 import { gunLay, rollOf, ballMat, ballBase, trail, shots, pool, hurtFlash, gauss, fire, discharge, segBox, killShot, hitShip, stepShots, noteSplash, report, watchRoll } from './gunnery';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
 import { ZONES, deckAt, K_FIGHT, WAVE, CROSS, WAVE_CD, SWIVEL_CD, HANDS_AT_SAILS, makeMan, MAN, barMat, board, zoneDefs, boardReady, homeIn, DECK, homeOnP, zoneMid, reserveCount, spawnMan, startBoard, endBoard, killIn, count, pois, sendWave, swivel, cutLoose, stepBoard, boardCam, updateBoardHud } from './boarding';
@@ -53,6 +53,20 @@ const holdOf = (S, T) => ranging(S, T) ? RANGE_FIRE : S.C.turn < .6 ? GREAT_HOLD
 /** Is a 'range' captain still fighting at long gunshot? Until her target is cut up or she is hurt herself. */
 const ranging = (S, T) => TACTIC[S.C.kind] === 'range' && T && !T.sinking && !T.struck && T.hull > 55 && T.rig > 45 && S.hull > 45 && S.crew > S.crew0 * .5;
 const opening = (S, T) => ((T.vel.x - S.vel.x) * (T.x - S.x) + (T.vel.z - S.vel.z) * (T.z - S.z)) / Math.max(1, Math.hypot(T.x - S.x, T.z - S.z)) > 2.5;   // is she drawing clear away (2.5 m/s or more)?
+/* The Spanish sloops' captains read your guns (the plan's phase 1). They keep off your loaded beam, above all with their own
+   bow or stern toward you (where you would rake them); they bear down the moment you have fired the broadside that bears
+   on them; with both their own broadsides empty they keep out of your reach till one is loaded; they come about to bring
+   the loaded side to bear; they work to windward on the approach; and they save their first broadside, loaded with care,
+   for FIRST_HOLD metres. Great ships keep their own way of fighting (below), and your consort keeps the plain captain.
+   window.__classicAI (dev only: the battle lab's baseline) turns all of it off. */
+const smartCaptain = S => S.team === 1 && S.C.turn >= .6 && !window.__classicAI;
+const FIRST_HOLD = 170, THREAT_R = 330;
+// guns loaded on both sides, near and nobody firing for this long: he stops manoeuvring and bears down to engage
+const PATIENCE = 15;
+/** Every captain but yours runs his guns out before a broadside (the telegraph), unless the lab wants the old ones. */
+const runsOut = S => S.team === 1 && !window.__classicAI;
+/** A helm call in the log: what an enemy captain is doing to you, at most one every 12 s and never the same twice running. */
+function call(S, T, dist, key, text) { if (T !== P || dist > 700 || S.lastCall === key || t < (S.callAt || 0)) return; S.lastCall = key; S.callAt = t + 12; say(text, true); }
 function pickTarget(S) {
   const foes = foesOf(S).filter(fighting); if (!foes.length) return null;
   if (S === P2 && S.order === 'target' && fighting(E)) return E;
@@ -91,6 +105,35 @@ function thinkShip(S, dt) {
   else { const lead = boarding ? 8 : 20; gx = T.x + T.vel.x * lead; gz = T.z + T.vel.z * lead; R = T.sinking ? 900 : boarding ? 0 : ranging(S, T) ? RANGE_R : great ? 75 : S.team === 1 ? 85 : 110;
     const dx = T.x - S.x, dz = T.z - S.z; dist = Math.hypot(dx, dz); brg = Math.atan2(dx, dz);
     readySide = S.load[1] >= .9 ? 1 : S.load[0] >= .9 ? -1 : 0; }
+  // a smart captain reads your guns: which of your broadsides bears on him, and is it loaded?
+  const smart = !follow && T && smartCaptain(S);
+  let pounce = false, reloading = false, commit = false;
+  if (smart && !T.sinking) { const tSide = wrap(Math.atan2(S.x - T.x, S.z - T.z) - T.hdg) > 0 ? 1 : 0;
+    // every gun on both ships loaded and silent at close range: a stand-off. After PATIENCE s of it he takes the risk and
+    // closes (still from her bow or stern quarter if he can), rather than circling her for ever
+    const quiet = dist < 400 && Math.min(S.load[0], S.load[1], T.load[0], T.load[1]) >= 1;
+    S.quietT = quiet ? (S.quietT || 0) + .4 : 0; commit = S.quietT > PATIENCE;
+    // both his broadsides loaded: the one facing her target (she need not swing round to fire it)
+    if (S.load[0] >= .9 && S.load[1] >= .9) readySide = wrap(brg - S.hdg) > 0 ? 1 : -1;
+    // she has just fired the broadside that bears on him: he bears down now, before it is loaded again
+    pounce = !boarding && T.load[tSide] < .6 && dist < 450;
+    // his own guns both empty and hers loaded: he keeps out of her reach until one of his is ready again
+    reloading = !boarding && !pounce && !readySide && Math.max(S.load[0], S.load[1]) < .75 && T.load[tSide] >= .8;
+    // closing while she reloads, he makes for her stern (or across her bow, if he is already forward of her beam): there
+    // his broadside rakes her and hers cannot bear
+    if (pounce) { const ahead = Math.abs(wrap(Math.atan2(S.x - T.x, S.z - T.z) - T.hdg)) < Math.PI / 2, k = ahead ? 45 + T.spd * 8 : -45;
+      R = 20; gx = T.x + Math.sin(T.hdg) * k; gz = T.z + Math.cos(T.hdg) * k; }
+    else if (commit) { R = 60; gx = T.x + T.vel.x * 10; gz = T.z + T.vel.z * 10; }
+    else if (reloading) R = Math.max(R, THREAT_R);
+    S.intent = boarding ? 'run down to board' : pounce ? 'close while you reload' : commit ? 'bear down to engage' : reloading ? 'stand off to reload' : dist > holdD + 60 ? 'gain the gauge, then close' : 'broadside duel';
+    if (pounce) call(S, T, dist, 'pounce', `${S.Name} bears down on us while we reload!`);
+    else if (commit) call(S, T, dist, 'commit', `${S.Name} bears down to engage!`);
+    else if (reloading && dist < 400) call(S, T, dist, 'stand', `${S.Name} sheers off to reload.`);
+    else if (readySide && dist < 260 && Math.sign(wrap(brg - S.hdg)) !== readySide) call(S, T, dist, 'about', `${S.Name} comes about to bring her other broadside to bear.`); }
+  else S.intent = follow ? 'keep station' : !T ? '' : boarding ? 'run down to board' : 'close and fight';
+  S.goal = T || follow ? { x: gx, z: gz, R } : null;
+  // every enemy gun he must keep clear of, not only his target's (your consort's broadsides count as much as yours)
+  const threats = smart ? foesOf(S).filter(f => fighting(f) && dist2(S, f) < THREAT_R + 250) : [];
   const near = follow ? Math.hypot(gx - S.x, gz - S.z) : dist;
   let best = S.hdg, bestScore = -1e9;
   for (let d = 0; d < 360; d += 10) { const h = d * D2R, off = Math.abs(wrap(wf - h)) / D2R; if (off < closeOff) continue;
@@ -120,11 +163,20 @@ function thinkShip(S, dt) {
     // (but no reward for windward ground beyond her own range: there it only kept her out of the fight)
     if (tac === 'gauge' && T && !follow && dist < 700) { const up = (nx - T.x) * Math.sin(wf) + (nz - T.z) * Math.cos(wf), ub = Math.max(-1, Math.min(1, up / 120)) * .8;
       sc += Math.hypot(nx - T.x, nz - T.z) > GAUGE_HOLD ? Math.min(0, ub) : ub; }
+    if (smart) { const tx = nx - T.x, tz = nz - T.z;
+      // keep off a loaded enemy beam: the nearer and squarer on it the worse, and far worse bow- or stern-on to her (raked)
+      // (less so lying close to his target with a broadside of his own ready; not at all once he has made up his mind to close)
+      if (!commit) for (const F of threats) { const fx = nx - F.x, fz = nz - F.z, dF = Math.hypot(fx, fz), aF = wrap(Math.atan2(fx, fz) - F.hdg), si = aF > 0 ? 1 : 0;
+        if (dF >= THREAT_R || F.load[si] < .7) continue; const be = Math.abs(Math.abs(aF) / D2R - 90); if (be >= 40) continue;
+        const along = Math.abs(Math.cos(wrap(Math.atan2(-fx, -fz) - h)));
+        sc -= (F === T && readySide && dist < 200 ? .5 : .75) * (1 - be / 40) * Math.min(1, (THREAT_R - dF) / 100) * (1 + 2 * Math.max(0, along - .75) / .25) * (F.load[si] >= 1 ? 1 : .6); }
+      // on the approach, work to windward of her (the weather gauge): then he chooses when to close
+      if (dist > holdD + 60 && dist < 900 && !pounce) sc += Math.max(-1, Math.min(1, (tx * Math.sin(wf) + tz * Math.cos(wf)) / 150)) * .45; }
     // keep clear of every other hull
     for (const o of SHIPS) if (o !== S && !o.gone && !(boarding && o === T)) { const od = Math.hypot(o.x - nx, o.z - nz); if (od < 45) sc -= (45 - od) / 15; }
     if (sc > bestScore) { bestScore = sc; best = h; } }
   // yaw to fire: in a chase, swing broadside-on for a moment, fire, then resume the chase
-  const hold = (T ? (tac === 'gauge' && !ranging(S, T) ? GAUGE_YAW : holdOf(S, T)) : HOLD[S.team]) + 20, fleeing = T && opening(S, T);
+  const fleeing = T && opening(S, T), hold = (T ? (tac === 'gauge' && !ranging(S, T) ? GAUGE_YAW : smart && firstHeld(S, T) ? FIRST_HOLD - 30 : holdOf(S, T)) : HOLD[S.team]) + 20;   // (holding his first broadside he swings to fire only well inside FIRST_HOLD, or he circles her just out of it)
   // running down to board she still gives a broadside first (only the last 60 m are a straight run in)
   if (!follow && (!boarding || dist > 60) && (dist < hold || fleeing && dist < LONG) && !T.sinking) { let yaw = null, cost = 1e9;   // swing to fire only within range, or at a ship getting away
     for (const sd of [1, -1]) { if (S.load[sd < 0 ? 0 : 1] < 1) continue; let h = wrap(brg - sd * Math.PI / 2);
@@ -163,6 +215,8 @@ function thinkShip(S, dt) {
   if (boarding) { if (S.boardSaid !== P.crew && dist < 220) { S.boardSaid = P.crew; say(`${S.Name} is running down on us to board!`, true); }
     // grapnels: close aboard and near enough the same speed
     if (dist < 34 && S.vel.subtract(P.vel).length() < 3.8 && t > S.boardAt) { S.boardAt = t + 20; setTarget(S); startBoard(true); return; } }
+  // guns run out but no shot for 8 s: run them in again (and out once more when there is one)
+  if (S.runAt) for (let i = 0; i < 2; i++) if (S.runAt[i] && t - S.runAt[i] > 8) S.runAt[i] = 0;
   // fire at the target, or at any other enemy that happens to sit on a loaded beam
   const cands = T ? [T, ...foesOf(S).filter(f => f !== T && fighting(f))] : foesOf(S).filter(fighting);
   for (const F of cands) if (tryBroadside(S, F)) break;
@@ -176,18 +230,32 @@ function tryBroadside(S, F) {
   S.ammo = dist < 60 ? 'grape' : dist < 130 ? 'double' : dist < 300 && F.rig > 55 && Math.random() < (S.team === 1 ? .7 : .3) ? 'chain' : 'round';
   const rb = wrap(brg - S.hdg) / D2R, side = rb > 0 ? 1 : -1, si = side < 0 ? 0 : 1, err = rb - side * 90;
   const maxRange = opening(S, F) ? LONG : ranging(S, F) ? RANGE_FIRE : S.loaded[si] === 'chain' ? Math.max(HOLD_CHAIN, holdOf(S, F)) : holdOf(S, F);   // hold fire for close action (a frigate at long gunshot excepted)
-  if (F.sinking || Math.abs(err) >= 26 || dist >= maxRange || S.load[si] < 1 || friendInLine(S, F)) return false;
+  const reach = smartCaptain(S) && firstHeld(S, F) ? Math.min(maxRange, FIRST_HOLD) : maxRange;
+  // a Spanish crew runs its guns out as she comes onto her mark, a little before the guns bear (the player's warning)
+  if (runsOut(S) && !F.sinking && S.load[si] >= 1 && Math.abs(err) < 45 && dist < reach + 40 && !(S.runAt && S.runAt[si])) runOut(S, si, F, dist);
+  if (F.sinking || Math.abs(err) >= 26 || dist >= reach || S.load[si] < 1 || friendInLine(S, F)) return false;
   // train the guns with handspikes (up to 12 degrees), then lay them by working the shot out properly
   const az = Math.max(-12, Math.min(12, -side * err)) * D2R, kind = S.loaded[si];
   const base = elevFor(kind, dist) + Math.atan2(1.4, dist) / D2R - rollOf(S, side);
   // (quoins drawn, a gun could be depressed some 8 degrees: close aboard and heeled toward her she needs it)
   for (const d of SEARCH) { const e = base + d; if (e < -8 || e > 10) continue;
-    if (predict(S, side, kind, e, F, az).hit === 'hull') { S.elev = e; S.train = az; S.tgt = F; fire(S, side); return true; } }
+    if (predict(S, side, kind, e, F, az).hit === 'hull') { S.elev = e; S.train = az; S.tgt = F; return volley(S, side, F, dist); } }
   // close aboard and square on her beam, a gun captain does not wait for a perfect solution: he fires as she rolls
   // toward the enemy (no ship lies alongside an enemy with her guns loaded and silent)
-  if (dist < 160 && Math.abs(err) < 14) { S.elev = Math.max(-8, Math.min(10, base)); S.train = az; S.tgt = F; fire(S, side); return true; }
+  if (dist < 160 && Math.abs(err) < 14) { S.elev = Math.max(-8, Math.min(10, base)); S.train = az; S.tgt = F; return volley(S, side, F, dist); }
   return false;
 }
+/** Does a smart captain still hold his first broadside? Until either ship fires, he is hurt, she is getting away, or the
+ *  stand-off has gone on PATIENCE s. */
+const firstHeld = (S, T) => S.first[0] && S.first[1] && T.first[0] && T.first[1] && S.hull > 92 && S.rig > 92 && !opening(S, T) && !(S.quietT > PATIENCE);
+function runOut(S, si, F, dist) { S.runAt ??= [0, 0]; S.runAt[si] = t;
+  if (F === P && dist < 450 && t > (S.gunCallAt || 0)) { S.gunCallAt = t + 20; say(`${S.Name} runs out her guns!`, true); } }
+/** Give the word: a Spanish crew fires only with its guns run out (RUN_OUT s, the muzzles showing are your warning). */
+function volley(S, side, F, dist) { const si = side < 0 ? 0 : 1;
+  if (runsOut(S)) { if (!S.runAt?.[si]) runOut(S, si, F, dist);
+    if (t - S.runAt[si] < RUN_OUT) return true;
+    S.runAt[si] = 0; }
+  fire(S, side); return true; }
 
 // a ship strikes when her crew, hull and pumps give out; sooner if her consorts are already beaten
 export function aiMorale() { for (const S of SHIPS) { if (S === P || S.struck || S.sinking || S.gone) continue;
