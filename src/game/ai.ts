@@ -63,8 +63,8 @@ function pickTarget(S) {
 }
 // would a broadside at T from S pass close to a friend on the way?
 function friendInLine(S, T) { const dT = dist2(S, T), bT = Math.atan2(T.x - S.x, T.z - S.z);
-  return friendsOf(S).some(f => { if (f.gone) return false; const d = dist2(S, f); if (d > dT + 40) return false;
-    const off = Math.abs(wrap(Math.atan2(f.x - S.x, f.z - S.z) - bT)); return Math.sin(Math.min(off, Math.PI / 2)) * d < 22; }); }
+  return friendsOf(S).some(f => { if (f.gone) return false; const d = dist2(S, f); if (d > dT + 15) return false;
+    const off = Math.abs(wrap(Math.atan2(f.x - S.x, f.z - S.z) - bT)); return off < Math.PI / 2 && Math.sin(off) * d < 18; }); }
 export function thinkAI(dt) { for (const S of SHIPS) if (S !== P || window.__autoP) thinkShip(S, dt); } // __autoP: dev tests let a captain sail your ship
 function thinkShip(S, dt) {
   if ((S.think -= dt) > 0 || S.gone) return; S.think = .4 + Math.random() * .05;
@@ -125,7 +125,8 @@ function thinkShip(S, dt) {
     if (sc > bestScore) { bestScore = sc; best = h; } }
   // yaw to fire: in a chase, swing broadside-on for a moment, fire, then resume the chase
   const hold = (T ? (tac === 'gauge' && !ranging(S, T) ? GAUGE_YAW : holdOf(S, T)) : HOLD[S.team]) + 20, fleeing = T && opening(S, T);
-  if (!follow && !boarding && (dist < hold || fleeing && dist < LONG) && !T.sinking) { let yaw = null, cost = 1e9;   // swing to fire only within range, or at a ship getting away
+  // running down to board she still gives a broadside first (only the last 60 m are a straight run in)
+  if (!follow && (!boarding || dist > 60) && (dist < hold || fleeing && dist < LONG) && !T.sinking) { let yaw = null, cost = 1e9;   // swing to fire only within range, or at a ship getting away
     for (const sd of [1, -1]) { if (S.load[sd < 0 ? 0 : 1] < 1) continue; let h = wrap(brg - sd * Math.PI / 2);
       // a great ship lays her broadside where the enemy will be by the time she has come round
       if (great) { const tt = Math.min(25, turnTime(h)), px = T.x + T.vel.x * tt - (S.x + S.vel.x * tt * .5), pz = T.z + T.vel.z * tt - (S.z + S.vel.z * tt * .5);
@@ -166,6 +167,9 @@ function thinkShip(S, dt) {
   const cands = T ? [T, ...foesOf(S).filter(f => f !== T && fighting(f))] : foesOf(S).filter(fighting);
   for (const F of cands) if (tryBroadside(S, F)) break;
 }
+// elevations to try round the worked-out one: fine steps near it, then wider (heel, roll and both ships' way throw the
+// simple estimate off; with only +-2 degrees a ship lying alongside could find no solution and hold her fire)
+const SEARCH = [0]; for (let d = .25; d <= 4.01; d += d < 2 ? .25 : .5) SEARCH.push(d, -d);
 function tryBroadside(S, F) {
   const dx = F.x - S.x, dz = F.z - S.z, dist = Math.hypot(dx, dz), brg = Math.atan2(dx, dz);
   // shot: chain to cripple at middle range (the Spanish wanted prizes), double shot close in, grape at pistol shot
@@ -177,8 +181,11 @@ function tryBroadside(S, F) {
   const az = Math.max(-12, Math.min(12, -side * err)) * D2R, kind = S.loaded[si];
   const base = elevFor(kind, dist) + Math.atan2(1.4, dist) / D2R - rollOf(S, side);
   // (quoins drawn, a gun could be depressed some 8 degrees: close aboard and heeled toward her she needs it)
-  for (const d of [0, .25, -.25, .5, -.5, .9, -.9, 1.4, -1.4, 2, -2]) { const e = base + d; if (e < -8 || e > 10) continue;
+  for (const d of SEARCH) { const e = base + d; if (e < -8 || e > 10) continue;
     if (predict(S, side, kind, e, F, az).hit === 'hull') { S.elev = e; S.train = az; S.tgt = F; fire(S, side); return true; } }
+  // close aboard and square on her beam, a gun captain does not wait for a perfect solution: he fires as she rolls
+  // toward the enemy (no ship lies alongside an enemy with her guns loaded and silent)
+  if (dist < 160 && Math.abs(err) < 14) { S.elev = Math.max(-8, Math.min(10, base)); S.train = az; S.tgt = F; fire(S, side); return true; }
   return false;
 }
 

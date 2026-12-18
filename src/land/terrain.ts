@@ -93,7 +93,7 @@ export const deep = (x, z) => hAt(x, z) < -2;
  a grid of square blocks round the plaza; the church on the plaza, the governor's house and the cabildo facing it, the
  customs house on the waterfront by the quay, warehouses near the water, houses in the blocks, thatched huts at the edge.
  x, z: centre; w along x, d along z; h: wall height; door: the side on the street (n = -z toward the bay, s = +z, e, w).
- loot: pieces of eight to be had; search: seconds for a full crew of 12 to break in and strip it. */
+ loot: pieces of eight to be had; search: seconds for ten men (two squads) to break in and strip it (sim.ts tasks). */
 const P = 34; // block pitch: 26 m blocks, 8 m streets
 export const BUILDINGS = [];
 const add = b => BUILDINGS.push(b);

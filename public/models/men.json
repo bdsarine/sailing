@@ -2409,6 +2409,30 @@
    "fwd": 0.0,
    "left": -0.0,
    "planted": 78
+  },
+  "idle2": {
+   "n": 65,
+   "len": 2.1333,
+   "loop": true,
+   "fwd": 0.0,
+   "left": -0.0,
+   "planted": 128
+  },
+  "sit": {
+   "n": 109,
+   "len": 3.6,
+   "loop": true,
+   "fwd": 0.0,
+   "left": -0.0,
+   "planted": 216
+  },
+  "crouch": {
+   "n": 33,
+   "len": 1.0667,
+   "loop": true,
+   "fwd": 5.101,
+   "left": -0.0,
+   "planted": 16
   }
  }
 }

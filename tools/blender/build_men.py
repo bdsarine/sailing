@@ -14,7 +14,7 @@ can be played at exactly the speed a man moves, which is what stops feet sliding
 Sources (put them all in $MEN_SRC, default /tmp/men):
   Quaternius modular men .glb: Beach, Farmer, Worker, Casual, Casual2, Suit
       (github.com/trebeljahr/quaternius-showcase, public/glb/modular_men/)
-  KayKit animations: Rig_Medium_General, _MovementBasic, _MovementAdvanced, _CombatMelee, _CombatRanged
+  KayKit animations: Rig_Medium_General, _MovementBasic, _MovementAdvanced, _CombatMelee, _CombatRanged, _Simulation
       (github.com/NoLimitNexus/game-models, library/animations/)
   Universal Animation Library, standard: AnimationLibrary_Godot_Standard.gltf and .bin
       (github.com/J-Ponzo/gltf-universal-animation-library, glTF/)
@@ -61,8 +61,11 @@ CLIPS = [  # ours, rig, source clip, loops
     ('die1', 'UAL', 'Death01', False), ('die2', 'KAY', 'Death_A', False), ('die3', 'KAY', 'Death_B', False),
     ('fire', 'KAY', 'Ranged_2H_Shoot', False), ('reload', 'KAY', 'Ranged_2H_Reload', True), ('bayonet', 'KAY', 'Melee_2H_Attack_Stab', False),
     ('work', 'KAY', 'Interact', True),
+    # for the movement system: a second idle (shifting weight, looking round), sat on a boat's thwart, crouched
+    ('idle2', 'KAY', 'Idle_B', True), ('sit', 'KAY', 'Sit_Chair_Idle', True), ('crouch', 'KAY', 'Crouching', True),
 ]
-KAY_FILES = ['Rig_Medium_General', 'Rig_Medium_MovementBasic', 'Rig_Medium_MovementAdvanced', 'Rig_Medium_CombatMelee', 'Rig_Medium_CombatRanged']
+KAY_FILES = ['Rig_Medium_General', 'Rig_Medium_MovementBasic', 'Rig_Medium_MovementAdvanced', 'Rig_Medium_CombatMelee', 'Rig_Medium_CombatRanged',
+             'Rig_Medium_Simulation']
 RIGS = {}
 
 
