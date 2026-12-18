@@ -186,7 +186,10 @@ function pickShip() {
   m.innerHTML = `<div class="box panel"><h2>Quick battle</h2><p class="sub">Choose the ship you sail.</p><div class="grid">${FLEET.map(([k, n, y, d]) =>
     `<button data-k="${k}" class="${k === cur ? 'primary' : ''}"><b>${n}</b><i>${y}</i><span>${d}</span></button>`).join('')}</div><button class="quiet close">Cancel</button></div>`;
   document.body.append(m);
-  const done = () => m.remove();
+  // while the menu is open it takes the keyboard: Esc closes it, and no key reaches the game underneath
+  const keys = e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); done(); } };
+  addEventListener('keydown', keys, true); addEventListener('keyup', keys, true);
+  const done = () => { m.remove(); removeEventListener('keydown', keys, true); removeEventListener('keyup', keys, true); };
   m.addEventListener('click', e => { if (e.target === m || e.target.closest('.close')) return done();
     const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k; done();
     if (k === cur) return hooks.skirmish();
