@@ -156,10 +156,10 @@ function tasks(u, dt) {
     if (!at) { if (!u.goal) goTo(u, sp.x, sp.z); return; }
     if (u.melee.size) return;
     const near = menAt(u, b); if (!near) return;
-    // the work goes with everyone at this door, with diminishing returns: b.search is for ten men (two squads of five);
-    // one squad takes ~1.75x as long, three or more ~0.8x. Each squad adds its share of that.
+    // the work goes with everyone at this door, with diminishing returns: b.search is for one boat's crew (LOOT_MEN);
+    // half that takes ~1.75x as long, double ~0.6x, and no more than 1.25x the pace. Each squad adds its share of that.
     let all = 0; for (const o of W.units) if (o.team === u.team && o.task && o.task.b === b && o.task.at && !o.melee.size) all += o === u ? near : menAt(o, b);
-    all = Math.max(all, near); const rate = Math.min(1.25, Math.pow(all / 10, .8)), share = near / all;
+    all = Math.max(all, near); const rate = Math.min(1.25, Math.pow(all / LOOT_MEN, .8)), share = near / all;
     b.prog = (b.prog || 0) + dt * rate * share / (b.search * (1 - .5 * (b.breach || 0)));   // a wall stove in by the ship's guns is quicker work
     // breaking in is noisy: somebody may scream (about as likely per house however many break in), and the church bell will ring for certain
     if (!W.alarm && (b.kind === 'church' ? b.prog > .15 : Math.random() < dt * rate * share * (b.loot > 1000 ? .012 : .006))) raiseAlarm(b.kind === 'church' ? 'church' : 'scream');
@@ -410,6 +410,10 @@ export function sailAway() {
 export const atBoats = u => u.home || (live(u) && Math.hypot(u.cx - LANDING.x, u.cz - LANDING.z) < 32);
 
 /* ---------- setting up ---------- */
+/** Squads of five per boat: 1 lands 30 men, 2 lands 60. Raise it to bring the mates' squads back. */
+export const SQUADS_PER_BOAT = 1;
+/** A house's search time (b.search) is for one boat's crew at its door, so the raid keeps its pace whatever the number above. */
+const LOOT_MEN = 5 * SQUADS_PER_BOAT;
 export const CREWS = [['Black Ned\u2019s boat', 'Black Ned\u2019s men', 'Gunner Hale\u2019s men', 'crew'], ['Calico\u2019s boat', 'Calico\u2019s men', 'Jenkins\u2019s men', 'crew'],
   ['Long Tom\u2019s boat', 'Long Tom\u2019s guns', 'Dutch Piet\u2019s guns', 'bucc'], ['The Frenchman\u2019s boat', 'The Frenchman\u2019s men', 'Le Basque\u2019s men', 'crew'],
   ['Old Sam\u2019s boat', 'Old Sam\u2019s men', 'Whistling Dick\u2019s men', 'crew'], ['The jolly boat', 'Diego\u2019s men', 'One-eyed Will\u2019s men', 'crew']];
@@ -419,8 +423,8 @@ export function setupRaid() {
   W.units = []; uid = 0; W.buildings = BUILDINGS; setupSkiffs();
   for (const b of BUILDINGS) { b.taken = !b.loot; b.prog = 0; }
   for (const f of FORTS) { f.load = 1; f.breach = 0; f.silenced = false; }
-  // six boats' crews, each split into two squads of five (the captain's and his mate's); Long Tom's are buccaneers
-  CREWS.forEach(([boat, a, b, ty], i) => [a, b].forEach((nm, h) => {
+  // six boats' crews of SQUADS_PER_BOAT squads of five (the captain's, then his mate's); Long Tom's are buccaneers
+  CREWS.forEach(([boat, a, b, ty], i) => [a, b].slice(0, SQUADS_PER_BOAT).forEach((nm, h) => {
     const p = { x: LANDING.x - 31 + i * 11.5 + h * 5, z: LANDING.z + 2 + h * 9 }; pushAshore(p, 4);   // each squad its own patch of sand
     const u = makeUnit(0, ty, nm, 5, p.x, p.z, 0); u.crew = boat; u.boatIdx = i; u.half = h; W.units.push(u); initSquad(u, true); }));
   // sentries: where the trail comes out of the jungle, the plaza, the quay; a lookout on the hill over the bay mouth
