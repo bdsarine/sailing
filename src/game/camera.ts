@@ -88,18 +88,23 @@ function battleFrame(dt) {
 }
 
 /** How much bigger than the sloop a ship is, for camera distances (the man-of-war: about twice her length, three
- *  times her height of mast): 1 for the sloop. */
+ *  times her height of mast): 1 for the sloop; the schooner about 1.2, the frigate 2, the 74 2.6. */
 export const sizeK = C => Math.max(1, Math.pow(C.L / 17.4, .9));
-/** Where the gunner stands (ship coordinates), side: the side the enemy is on. On the sloop and brigantine, a little to
- *  the other side of the deck, eyes 2.8 m above the waterline. On a great ship, amidships in the waist on the engaged
+/** Where the gunner stands (ship coordinates), side: the side the enemy is on. On the sloop and brigantine (and the
+ *  schooner), a little to the other side of the deck, eyes 2.8 m above the waterline (1.75 m above the deck). On a great ship, amidships in the waist on the engaged
  *  side's gangway, his eye about 0.85 m above the rail (deck + 1.7 is at the rail itself on her tall bulwarks, which
  *  would hide everything but the sky), so he looks over her side and across the water at the enemy. */
 export function gunEye(C, side) {
+  // the schooner: in her waist between the masts, abreast the guns, eyes 1.75 m above her deck (as the sloop's)
+  if (C.rig === 'schooner') { const z = (C.MAST_Z + C.FORE_Z) / 2 - 1; return new V3(-side * .6, C.deckAt(z) + 1.75, z); }
   if (C.rig !== 'ship') return new V3(-side * .6, 2.8, .9);
   // in the fore part of the waist (z about 7: the waist runs -2.9..10.2), 3 m forward of the entering port's gilt
-  // pediment (by the mainmast, build_manofwar.py choose_entry) and 3.5 m short of the forecastle's breast rail
-  const z = (C.MAST_Z + C.FORE_Z) / 2 - .5, rail = C.topY(C.sAt(z)), y = Math.max(C.deckAt(z) + 1.7, rail + .85);
-  return new V3(side * Math.max(0, C.sideX(z, rail) - 1.4), y, z); }
+  // pediment (by the mainmast, build_manofwar.py choose_entry) and 3.5 m short of the forecastle's breast rail.
+  // The frigate and the 74 have gangways along the sides of the open waist (frigate.json / seventyfour.json gangways):
+  // there he stands on the engaged side's gangway, eyes 1.6 m above its planks, looking over the rail
+  const z = (C.MAST_Z + C.FORE_Z) / 2 - .5, rail = C.topY(C.sAt(z)), gw = C.J?.gangways;
+  const y = Math.max(C.deckAt(z) + 1.7, rail + .85, gw ? gw.y + 1.6 : 0);
+  return new V3(side * Math.max(0, C.sideX(z, rail) - (gw ? gw.w * .6 : 1.4)), y, z); }
 /** A great ship's gunner looks out over her side, within this much (radians) of the beam: an enemy fine on the bow or
  *  quarter would otherwise turn his eye along her own deck, at the bulkheads, the boats and the rigging. */
 const GUN_ARC = .55;

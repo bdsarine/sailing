@@ -5,6 +5,26 @@ guarda costa with historically grounded cannon physics, and carry her by boardin
 
 Built with [Babylon.js](https://www.babylonjs.com/), TypeScript and Vite.
 
+## The ships
+
+Choose your ship with the **Ship** button in the settings drawer (the page reloads to rig her; the choice is
+remembered), or on the address: `?ship=sloop|brigantine|manofwar|schooner|frigate|seventyfour` (or `?sloop`, `?brig`,
+`?mow`, `?schooner`, `?frigate`, `?74`).
+
+| Ship | Period | Guns a side | Crew | How she handles |
+| --- | --- | --- | --- | --- |
+| Bermuda sloop | c.1715 | 4 | 80 | Points high, quick on the helm; the consorts and guarda costas are sloops too |
+| Brigantine (16 guns) | c.1715 | 8 | 130 | Faster off the wind, slower to turn and to gather way |
+| Man-of-war, *Golden Lion* (58 guns) | 1660 | 29 (32-, 9-, 5-pdrs) | 300 | A great ship: slow in stays, poor to windward, very hard to sink; reloads in 30 s |
+| Topsail schooner, *Revenge* (10 guns) | c.1760 | 5 four-pounders | 75 | The most weatherly ship in the game and quick in stays; light guns, rolls and slows dead before the wind |
+| Frigate, *Fancy* (32 guns, after HMS *Southampton*, 1757) | c.1760 | 16 (13 × 12-pdr, 3 × 6-pdr) | 210 | The fastest ship off the wind, handier than any great ship; reloads in 18 s |
+| Seventy-four, *Royal Fortune* (after HMS *Bellona*, 1760) | c.1760 | 37 (14 × 32, 14 × 18, 9 × 9-pdr) | 600 | A great ship: her broadside cripples a sloop and beats a frigate, but she is slow in stays; reloads in 24 s |
+
+A great ship's broadside ripples down her side for 8-11 s; the gun console counts the guns as they go off. Each gun's
+shot weight sets the size of its ball and how hard it hits; a ship's hull and rigging toughness (hulls.ts `tough`,
+`rigTough`) sets how much she can take. When you sail one of the great ships (man-of-war, frigate or 74) the Spaniards
+bring their own great ship, the *Santiago*, into a two-ship fight.
+
 The game runs on **WebGPU** where the browser has it (current Chrome and Edge, Safari 26, Firefox 141+ on Windows):
 there the sea is a spectral FFT ocean and ships get physically based lighting from the sky with sun shadows.
 Other browsers, or any browser with `?webgl` added to the URL, get the older WebGL 2 version with a simpler sea.
@@ -35,7 +55,7 @@ npm run typecheck
 | W / S | Make or shorten sail (full, fighting sail, furled) |
 | J / L | Fire port / starboard broadside |
 | R / F | Raise / lower the guns |
-| 1 / 2 / 3 | Round, chain or grape shot (next load) |
+| Q, or 1 / 2 / 3 / 4 | Shot for the next load: round, chain, grape, double |
 | V | Camera: battle, gunner (on deck), ship, free |
 | G | Aim guide on/off |
 | H | Show/hide the key list |
@@ -55,14 +75,16 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | `src/game/camera.ts` | Lights, cameras (orbit and gunner on deck), post-processing, views, camera shake |
 | `src/game/materials.ts` | Materials and procedural textures |
 | `src/game/fx.ts` | Particles (smoke, splashes, splinters, trails) and sound |
-| `src/game/ship.ts` | Hull, sails and rigging, building the four ships, sailing, buoyancy, flooding, collisions; `E` is your current target |
+| `src/game/ship.ts` | Hull, sails and rigging, building the ships (yours, your consorts, the Spaniards), sailing, buoyancy, flooding, collisions; `E` is your current target |
 | `src/game/wakes.ts` | Foam trails on the sea, hull positions for the sea shader (no water inside hulls, waterline foam, bow wave), bow-slam spray |
-| `src/game/hulls.ts` | Ship classes: the Bermuda sloop and the sixteen-gun brigantine (hull size, guns, masts, sail plan, hit boxes, how she sails). You sail the brigantine; add `?sloop` to the address for the sloop |
-| `src/game/model.ts` | Loads `public/models/sloop.glb` and swaps it in for the placeholder hull, spars and guns |
+| `src/game/hulls.ts` | Ship classes: the sloop and brigantine (the sloop's lines, scaled), the man-of-war, and the c.1760 schooner, frigate and 74 (hull size, guns, masts, sail plan, hit boxes, how she sails, reload and toughness) |
+| `src/game/manofwar.json`, `frigate.json`, `seventyfour.json`, `schooner.json` | The bigger ships' lines, decks, gun ports, masts, yards and sails as tables, shared with their Blender builds |
+| `src/game/rig.ts`, `src/game/schooner.ts` | The ship rig (three masts, square sails, lateen mizzen; the 1760 ships' jib-boom and headsails) and the schooner's rig |
+| `src/game/model.ts` | Loads `public/models/<ship>.glb` (one per class) and swaps it in for the placeholder hull, spars and guns; a class whose model is missing keeps its placeholders. The map of part names to sail pivots is at the top |
 | `src/game/gunnery.ts` | Firing, shot flight, hits, damage, raking, volley reports |
-| `src/game/ai.ts` | Every AI captain: target choice, manoeuvre, firing (no friendly fire), the Swallow's orders, morale |
+| `src/game/ai.ts` | Every AI captain: target choice, manoeuvre, firing (no friendly fire), the Swallow's orders, morale; how each class fights (great ships lie broadside-on and wear; the schooner keeps the weather gauge within her own range and rakes; the frigate wears rather than tacks, fights at long gunshot, then closes) |
 | `src/game/aim.ts` | The aim guide |
-| `src/game/boarding.ts` | Boarding: zones, waves, swivels, counter-boarding |
+| `src/game/boarding.ts` | Boarding: zones (from each class's deck: forecastle, waist, quarterdeck), waves, swivels, counter-boarding |
 | `src/game/hud.ts` | Captions, the name and health tags over each ship, compass, gun console |
 | `src/game/game.ts` | Battle flow: setup, fleet news, retargeting, end screens, restart, boarding test |
 | `src/game/input.ts` | Keyboard, touch and buttons |
@@ -81,7 +103,7 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | `src/render/shaders.ts` | WebGL sky and sea shaders (the fallback) |
 | `dev/fft.html` | A test page for the FFT simulation alone (`npm run dev`, then open `/dev/fft.html`) |
 | `docs/` | Roadmap and guides (including how the sloop model is built) |
-| `tools/blender/` | Python scripts that build the sloop in Blender and export `sloop.glb` |
+| `tools/blender/` | Python scripts that build the ships in Blender and export their `.glb` models |
 | `tools/textures/smoke.py` | Draws the lit powder-smoke sprite sheet, `public/textures/smoke.png` |
 
 The game modules import from each other freely. Each module-level variable is only ever assigned inside the module
