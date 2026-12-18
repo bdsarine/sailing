@@ -27,11 +27,25 @@ const ROPE = { standing: { c: new C3(.2, .165, .125), a: .9 }, running: { c: new
 /** Colour a rope line system and fade it with the camera's distance (per frame, only while it is drawn). Also used by
  *  ship.ts for the brigantine's and the sloop's rigging. */
 export function ropeLook(m, kind = 'standing') {
-  const L = ROPE[kind]; m.color = L.c; m.alpha = L.a; m.isPickable = false; m.metadata = { ...(m.metadata || {}), rope: kind, noShadow: true };
-  m.onBeforeRenderObservable.add(() => { const cam = scene.activeCamera; if (!cam) return;
-    const d = V3.Distance(cam.globalPosition, m.getAbsolutePosition()); m.alpha = L.a * Math.max(.22, Math.min(1, 1.15 - d / 260)); });
+  const L = ROPE[kind]; m.color = L.c.clone(); m.alpha = L.a; m.isPickable = false; m.metadata = { ...(m.metadata || {}), rope: kind, noShadow: true };
+  m.onBeforeRenderObservable.add(() => { const cam = scene.activeCamera; if (!cam) return; const k = ropeLight();
+    m.color.set(L.c.r * k.r, L.c.g * k.g, L.c.b * k.b);
+    // a line is a pixel wide at any distance, so a far rig would read as a web far heavier than rope: fade it out by ~450 m
+    const d = V3.Distance(cam.globalPosition, m.getAbsolutePosition()), f = Math.max(0, Math.min(1, 1.2 - d / 350));
+    m.alpha = L.a * Math.pow(f, 1.4); });
   return m;
 }
+/* Lines take no light, so a rope keeps its colour however dark it is. Light it as a thin cord lit from all round: half the
+   sun plus the sky, relative to the day (so by day the ropes are as they were; at dusk, by night, in a storm, they darken
+   with the ships instead of glowing; a lightning flash lights them with everything else). Worked out once a frame. */
+const DAY_ROPE = { r: 1 * 2.1 * .5 + .75 * .18, g: .86 * 2.1 * .5 + .85 * .18, b: .66 * 2.1 * .5 + 1 * .18 };
+const RL = { r: 1, g: 1, b: 1, frame: -1 };
+let _rs, _rh;
+function ropeLight() { const f = scene.getFrameId(); if (RL.frame === f) return RL; RL.frame = f;
+  const s = _rs || (_rs = scene.getLightByName('sun')), h = _rh || (_rh = scene.getLightByName('hemi'));
+  if (!s || !h) return RL; const si = s.isEnabled() ? s.intensity * .5 : 0, hi = h.isEnabled() ? h.intensity : 0;
+  RL.r = Math.min(1.3, (s.diffuse.r * si + h.diffuse.r * hi) / DAY_ROPE.r); RL.g = Math.min(1.3, (s.diffuse.g * si + h.diffuse.g * hi) / DAY_ROPE.g);
+  RL.b = Math.min(1.3, (s.diffuse.b * si + h.diffuse.b * hi) / DAY_ROPE.b); return RL; }
 
 /* ---------- shared materials (made once) ---------- */
 const pennantMats = {};
