@@ -182,11 +182,13 @@ export function makeShip(o) {
   else s.top = makeSail(o.id + 'ts', topPivot, sm.reef);
   resetShip(s); return s;
 }
+/** Seconds a Spanish crew takes to run its guns out before a broadside (ai.ts): the player's warning. */
+export const RUN_OUT = 1.5;
 export function resetShip(s) { const o = s.o;
   Object.assign(s, { x: o.x, z: o.z, hdg: o.hdg * D2R, spd: 3.5, sail: 2, hoist: [1, 1, 1, 1, 1], heel: 0, pitch: 0, roll: 0, y: 0, rudder: 0, steer: 0, bill: [1, 1, 1],
     hull: 100, rig: 100, crew: o.crew, crew0: o.crew, holes: 0, flood: 0, struck: false, sinking: 0, gone: false, flagY: 0,
     load: [1, 1], loaded: ['round', 'round'], ammo: 'round', elev: 1, train: 0, want: o.hdg * D2R, think: 0, pending: [],
-    steerF: 1, yardFall: 0, yardGone: false, armed: [null, null], tilt: [0, 0], tiltAvg: [0, 0], tiltRate: [0, 0], tiltInit: false, warnAt: 0, tgt: null, ramAt: 0, first: [true, true], boardAt: 0 });
+    steerF: 1, yardFall: 0, yardGone: false, armed: [null, null], tilt: [0, 0], tiltAvg: [0, 0], tiltRate: [0, 0], tiltInit: false, warnAt: 0, tgt: null, ramAt: 0, first: [true, true], boardAt: 0, runAt: null, intent: '', goal: null, quietT: 0, lastCall: '' });
   s.topPivot.position.y = 0; s.topPivot.rotation.z = 0; s.sm.redraw();
   s.holesM.forEach(m => m.dispose()); s.holesM.length = 0; s.booms = 0; s.boomMax = undefined; s.hitRun = 0; s.boomAt = undefined;
   s.root.setEnabled(true); s.wake.start(); s.spray.start(); }
@@ -211,10 +213,10 @@ export const P = makeShip({ id: 'p', x: 0, z: 0, hdg: 200, crew: { manofwar: 300
 export const P2 = makeShip({ id: 'p2', x: -150, z: -60, hdg: 200, crew: 66, side: [.27, .24, .2], wale: [.56, .53, .46], inner: [.18, .3, .22], canvas: '#e6dfcc',
   paint: { bands: [[.3, .95, '#3a332c'], [.95, 3, '#8a8478']], lines: [[.95, '#c4b48c']] }, flag: jollyTex });
 // two guarda costas of the Spanish coast guard
-export const E1 = makeShip({ id: 'e', x: 600, z: 560, hdg: 228, crew: 64, fast: 1.06, side: [.4, .19, .12], wale: [.12, .1, .09], canvas: '#efeadc',
+export const E1 = makeShip({ id: 'e', x: 600, z: 560, hdg: 228, crew: 64, side: [.4, .19, .12], wale: [.12, .1, .09], canvas: '#efeadc',
   // Spanish: black below, a red band along the ports, blue above, picked out in gold
   paint: { bands: [[.3, 1.0, '#2c2622'], [1.0, 1.6, '#9a3a2a'], [1.6, 3, '#3c4a6a']], lines: [[1.0, '#c9a24c'], [1.6, '#c9a24c'], [2.1, '#c9a24c']] }, flag: burgundyTex });
-export const E2 = makeShip({ id: 'e2', x: 760, z: 640, hdg: 228, crew: 58, fast: 1.03, side: [.35, .25, .16], wale: [.7, .56, .32], inner: [.3, .22, .14], canvas: '#e7e0ce',
+export const E2 = makeShip({ id: 'e2', x: 760, z: 640, hdg: 228, crew: 58, side: [.35, .25, .16], wale: [.7, .56, .32], inner: [.3, .22, .14], canvas: '#e7e0ce',
   paint: { bands: [[.3, 1.05, '#4a3626'], [1.05, 1.55, '#b89a5c'], [1.55, 3, '#5c3e2c']], lines: [[1.05, '#2a2018'], [1.55, '#2a2018']] }, flag: burgundyTex });
 // the rest of a fleet action: two more consorts for you, four more Spaniards (a brigantine flagship among them).
 // They sit out ordinary fights (benched); a fleet action brings them all in, ten sail in all.
@@ -230,14 +232,14 @@ export function friezeRed(C) { const k = C.kind === 'manofwar' ? 'mow' : C.kind;
   return (typeof window !== 'undefined' && window[k.toUpperCase() + '_FRIEZE_RED_URL']) || `./textures/${k}_frieze_red.png`; }
 // the Spanish flagship: a great ship of war (her friezes red where an English ship's are blue: o.tex swaps the texture).
 // 'side' and 'paint' are unused by her model (her topsides carry their own texture); o.hullTint, if given, multiplies it.
-export const E3 = makeShip({ id: 'e3', x: 920, z: 720, hdg: 228, crew: 300, cls: MANOFWAR, fast: 1.0, side: [.38, .2, .13], wale: [.12, .1, .09], canvas: '#f0ebde',
+export const E3 = makeShip({ id: 'e3', x: 920, z: 720, hdg: 228, crew: 300, cls: MANOFWAR, side: [.38, .2, .13], wale: [.12, .1, .09], canvas: '#f0ebde',
   tex: { frieze: friezeRed(MANOFWAR) },
   paint: { bands: [[.3, 1.1, '#2a2420'], [1.1, 1.65, '#8e3426'], [1.65, 3, '#2e3c5a']], lines: [[1.1, '#c9a24c'], [1.65, '#c9a24c'], [2.2, '#c9a24c']] }, flag: burgundyTex });
-export const E4 = makeShip({ id: 'e4', x: 1080, z: 800, hdg: 228, crew: 60, fast: 1.04, side: [.36, .24, .15], wale: [.66, .54, .3], canvas: '#e9e2cf',
+export const E4 = makeShip({ id: 'e4', x: 1080, z: 800, hdg: 228, crew: 60, side: [.36, .24, .15], wale: [.66, .54, .3], canvas: '#e9e2cf',
   paint: { bands: [[.3, 1.0, '#3e2e22'], [1.0, 1.5, '#a8905a'], [1.5, 3, '#4e3828']], lines: [[1.0, '#2a2018'], [1.5, '#2a2018']] }, flag: burgundyTex });
-export const E5 = makeShip({ id: 'e5', x: 1240, z: 880, hdg: 228, crew: 56, fast: 1.02, side: [.33, .22, .14], wale: [.12, .1, .09], canvas: '#ebe4d2',
+export const E5 = makeShip({ id: 'e5', x: 1240, z: 880, hdg: 228, crew: 56, side: [.33, .22, .14], wale: [.12, .1, .09], canvas: '#ebe4d2',
   paint: { bands: [[.3, 1.0, '#2c2622'], [1.0, 1.55, '#6e3a2a'], [1.55, 3, '#3a3026']], lines: [[1.0, '#b89a54'], [1.55, '#b89a54']] }, flag: burgundyTex });
-export const E6 = makeShip({ id: 'e6', x: 1400, z: 960, hdg: 228, crew: 54, fast: 1.05, side: [.37, .25, .17], wale: [.7, .58, .34], canvas: '#e6dfcb',
+export const E6 = makeShip({ id: 'e6', x: 1400, z: 960, hdg: 228, crew: 54, side: [.37, .25, .17], wale: [.7, .58, .34], canvas: '#e6dfcb',
   paint: { bands: [[.3, 1.05, '#46362a'], [1.05, 1.5, '#b69c62'], [1.5, 3, '#5a4232']], lines: [[1.05, '#2a2018'], [1.5, '#2a2018']] }, flag: burgundyTex });
 export const SHIPS = [P, P2, E1, E2, P3, P4, E3, E4, E5, E6];
 export const RESERVE = [P3, P4, E3, E4, E5, E6];
@@ -352,8 +354,11 @@ export function sailShip(s, dt) {
   s.flagY += ((s.struck ? -20 : 0) - s.flagY) * Math.min(1, dt * .5);
   const fl = V3.TransformNormal(windTo, s.inv).normalize().scale(3.2), fy = C.flagY + s.flagY, fz = s.flagZ ?? C.MAST_Z, f0 = new V3(0, fy, fz), fly = f0.add(new V3(fl.x, 0, fl.z));
   s.flag.set(f0, fly, new V3(0, fy + 2.2, fz), fly.add(new V3(0, 2.2, 0)), new V3(fl.z, 0, -fl.x).normalize(), 0, .55 * w.f, t * 1.7 + s.o.x);
-  // guns run out when loaded, run in when firing
-  for (const g of s.guns) { const L = s.load[g.side < 0 ? 0 : 1]; g.mesh.position.x = g.side * ((g.base ?? g.bx) - (L >= 1 ? 0 : .9 * (1 - Math.min(1, L * 3)))); }
+  // guns run out when loaded, run in when firing. The Spanish captains (s.runAt, ai.ts) keep theirs run in until they
+  // mean to fire, then run them out over RUN_OUT seconds: the muzzles coming out are your warning of a broadside
+  for (const g of s.guns) { const i = g.side < 0 ? 0 : 1, L = s.load[i];
+    const out = s.runAt ? (L >= 1 && s.runAt[i] ? Math.min(1, (t - s.runAt[i]) / RUN_OUT) : 0) : L >= 1 ? 1 : Math.min(1, L * 3);
+    g.mesh.position.x = g.side * ((g.base ?? g.bx) - .9 * (1 - out)); }
   // wake and spray
   const wm = s.root.getWorldMatrix();
   s.wakeEm.copyFrom(V3.TransformCoordinates(new V3(0, .2, C.Z0 - .4), wm)); s.wake.emitRate = s.sinking ? 0 : kn * 6; // churn under the counter; the trail itself is a ribbon on the sea (wakes.ts)
