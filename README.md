@@ -82,7 +82,7 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | `src/game/rig.ts`, `src/game/schooner.ts` | The ship rig (three masts, square sails, lateen mizzen; the 1760 ships' jib-boom and headsails) and the schooner's rig |
 | `src/game/model.ts` | Loads `public/models/<ship>.glb` (one per class) and swaps it in for the placeholder hull, spars and guns; a class whose model is missing keeps its placeholders. The map of part names to sail pivots is at the top |
 | `src/game/gunnery.ts` | Firing, shot flight, hits, damage, raking, volley reports |
-| `src/game/ai.ts` | Every AI captain: target choice, manoeuvre, firing (no friendly fire), the Swallow's orders, morale; how each class fights (great ships lie broadside-on and wear; the schooner keeps the weather gauge and rakes; the frigate fights at long gunshot, then closes) |
+| `src/game/ai.ts` | Every AI captain: target choice, manoeuvre, firing (no friendly fire), the Swallow's orders, morale; how each class fights (great ships lie broadside-on and wear; the schooner keeps the weather gauge within her own range and rakes; the frigate wears rather than tacks, fights at long gunshot, then closes) |
 | `src/game/aim.ts` | The aim guide |
 | `src/game/boarding.ts` | Boarding: zones (from each class's deck: forecastle, waist, quarterdeck), waves, swivels, counter-boarding |
 | `src/game/hud.ts` | Captions, the name and health tags over each ship, compass, gun console |

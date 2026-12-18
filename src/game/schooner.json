@@ -76,7 +76,7 @@
    "name": "topsail",
    "y": 17.6,
    "hw": 3.8,
-   "foot": 13.9,
+   "foot": 13.0,
    "fw": 5.2,
    "hoist": 1
   }
@@ -105,6 +105,19 @@
    24.6
   ]
  ],
+ "CHAINS": {
+  "_doc": "lower deadeyes on the small channels, z fore to aft; at x = half-breadth(z) + 0.34, y = topY(z) - 0.14 (the model's deadeyes); the shrouds end here",
+  "fore": [
+   8.1,
+   7.35,
+   6.6
+  ],
+  "main": [
+   -0.36,
+   -1.11,
+   -1.86
+  ]
+ },
  "STAY": {
   "tack": [
    0,
@@ -131,7 +144,7 @@
    12.6
   ]
  },
- "flagY": 22.0,
+ "flagY": 21.6,
  "HULL_BOX": [
   [
    -3.3,

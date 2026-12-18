@@ -19,6 +19,7 @@ const WANT = [[0, 0, 0, 0, 0], [.78, 1, 1, 1, 0], [1, 1, 1, 1, 1]];
 const YZ = .5;            // the fore yards hang this far forward of the mast
 const JAW = .28;          // gaff and boom jaws sit this far abaft the mast's axis
 const sgn = x => x < 0 ? -1 : 1;
+const BOOM_MAX = 65 * D2R; // the booms swing out no further than this (sailShip allows 80 degrees)
 
 export function buildSchoonerRig(s) {
   const C = s.C, J = C.J, id = s.o.id, root = s.root;
@@ -66,7 +67,9 @@ export function buildSchoonerRig(s) {
   s.fore = makeSail(id + 'fs', s.forePivot, sm, 14);
   const TQ = Q.find(q => !q.noSail), FY = Q.find(q => q.noSail) || TQ;
   const ty = yardOf(TQ), fy = yardOf(FY);
-  s.topsail = { sail: makeSail(id + 'ts', s.topPivot, sm.reef || sm, 12), N: 12, c: [new V3(), new V3(), new V3(), new V3()], clew: [new V3(), new V3()], ph: 3.3,
+  // the topsail: N 16, so its hanging folds stay soft (at 12 the middle one broke into a hard crease that read as a seam);
+  // ONE reef band in 1760 (sm.reef1 where materials.ts offers it; else the topsails' two-band cloth)
+  s.topsail = { sail: makeSail(id + 'ts', s.topPivot, sm.reef1 || sm.reef || sm, 16), N: 16, c: [new V3(), new V3(), new V3(), new V3()], clew: [new V3(), new V3()], ph: 3.3,
     y: TQ.y - .12, hw: TQ.hw - .25, z: ty.z, foot: Math.max(TQ.foot, FY.y + .1), fw: Math.min(TQ.fw, FY.hw - .3), zf: fy.z + .15 };
   // headsails on their stays: the staysail on the forestay (masthead to the bowsprit), the jib on the fore topmast stay (topmast
   // head to the jib-boom); the head of each runs up the stay
@@ -83,13 +86,23 @@ export function buildSchoonerRig(s) {
 
   /* standing rigging (one line system): shrouds, topmast shrouds, stays, backstays, bowsprit rigging */
   const lines = [], sideAt = z => C.halfW(C.sAt(z)), railAt = z => C.topY(C.sAt(z));
-  for (const m of [F, M]) { const zc = m.Z;
+  // the shrouds end at the model's lower deadeyes on the small channels (J.CHAINS: z fore to aft per mast). build_schooner.py
+  // stands each channel's deadeyes in a row at x = halfW + .34, y = topY - .14 of the channel's middle (the mean of its z's);
+  // the rope ends at the top of the disc (r .1). Without CHAINS: three a side on the rail, a little abaft the mast
+  const CHN = J.CHAINS, dead = (key, m) => { const zs = CHN && CHN[key];
+    if (!zs || !zs.length) return [0, 1, 2].map(k => { const z = m.Z - .35 - k * .62; return [z, sideAt(z) + .2, railAt(z) - .1]; });
+    const zc = zs.reduce((a, z) => a + z, 0) / zs.length;
+    return zs.map(z => [z, sideAt(zc) + .34, railAt(zc) - .14 + .08]); };
+  // how far each boom may swing before it would bear on its lee shrouds: the angle of the aftmost deadeye (where the
+  // backstay sets up too) from the mast, less a few degrees for the boom's and the shroud's thickness
+  const swing = {};
+  for (const [key, m] of [['fore', F], ['main', M]]) { const de = dead(key, m), [za, xa, ya] = de[de.length - 1];
+    swing[key] = Math.min(BOOM_MAX, Math.atan2(xa - .25, Math.max(.1, m.z(ya) - za)) - 5 * D2R);
     for (const sd of [-1, 1]) {
-      // three shrouds a side to deadeyes on the rail, a little abaft the mast
-      for (let k = 0; k < 3; k++) { const z = zc - .35 - k * .62; lines.push([new V3(sd * (sideAt(z) + .2), railAt(z) - .1, z), m.at(m.head - .6, -.05).add(new V3(sd * .24, 0, 0))]); }
-      // topmast shroud to the crosstrees, and a topmast backstay down to the rail abaft the shrouds
+      for (const [z, x, y] of de) lines.push([new V3(sd * x, y, z), m.at(m.head - .6, -.05).add(new V3(sd * .24, 0, 0))]);
+      // topmast shroud to the crosstrees, and a topmast backstay set up at the aftmost deadeye
       lines.push([m.at(m.head - .1).add(new V3(sd * .72, 0, 0)), m.at(m.top - .8).add(new V3(sd * .1, 0, 0))]);
-      const zb = zc - 2.6; lines.push([new V3(sd * (sideAt(zb) + .2), railAt(zb) - .1, zb), m.at(m.top - .9).add(new V3(sd * .1, 0, 0))]); } }
+      const [zb, xb, yb] = de[de.length - 1]; lines.push([new V3(sd * xb, yb, zb), m.at(m.top - .9).add(new V3(sd * .1, 0, 0))]); } }
   // stays: the forestay (the staysail's luff, carried to the masthead), the fore topmast stay (the jib's), the main stay to
   // the foremast head and the main topmast stay to the fore topmast head
   lines.push([s.hsStay.T, foreHead], [s.hsJib.T, foreTmHead], [v(J.JIBBOOM[1]), foreTmHead]);
@@ -122,7 +135,7 @@ export function buildSchoonerRig(s) {
 
   s.RS = { F, M, gM, gF, bM, bF, run, runM, runPos: new Float32Array(run.length * 6), mats: [B.Matrix.Identity(), B.Matrix.Identity(), B.Matrix.Identity()], rigLines: [rig],
     ang: [0, 0, 0], qz: new B.Quaternion(), one: new V3(1, 1, 1), wl: new V3(), tv: new V3(), tv2: new V3(), fwd: new V3(0, 0, 1), up: new V3(0, 1, 0), e: [new V3(), new V3(), new V3()],
-    bill: [1, 1, 1], frame: 0, ms: 0, msN: 0, c: [new V3(), new V3(), new V3(), new V3()],
+    bill: [1, 1, 1], frame: 0, ms: 0, msN: 0, swing, c: [new V3(), new V3(), new V3(), new V3()],
     furlM: { sail: s.main, N: 16, clew: [new V3(), new V3()] }, furlF: { sail: s.fore, N: 14, clew: [new V3(), new V3()] } };
 }
 
@@ -160,13 +173,15 @@ export function stepSchoonerRig(s, dt, k) {
   /* the spars swing about the raked masts: the main boom as sailShip swings it (mainPivot.rotation.y), the fore boom a
      little inside it, the fore yards braced as sailShip braces them (topPivot.rotation.y, z when the yard falls) */
   RS.ang[0] += (-lee * boom * .92 - RS.ang[0]) * Math.min(1, dt * 1.5);
-  turn(s.mainPivot, RS.M.ax, s.mainPivot.rotation.y, 0, RS);
+  const sw = RS.swing, aMb = Math.max(-sw.main, Math.min(sw.main, s.mainPivot.rotation.y));   // sailShip swings it up to 80 degrees
+  turn(s.mainPivot, RS.M.ax, aMb, 0, RS);
+  RS.ang[0] = Math.max(-sw.fore, Math.min(sw.fore, RS.ang[0]));
   turn(s.forePivot, RS.F.ax, RS.ang[0], 0, RS);
   turn(s.topPivot, RS.F.ax, s.topPivot.rotation.y, s.topPivot.rotation.z, RS);
   s.forePivot.setEnabled(!onDeck);
 
   /* which way each sail bellies: + local x (gaff sails), + local z (topsail) toward the wind's way */
-  const kb = Math.min(1, dt * 2), aM = s.mainPivot.rotation.y, aF = RS.ang[0], aT = s.topPivot.rotation.y;
+  const kb = Math.min(1, dt * 2), aM = aMb, aF = RS.ang[0], aT = s.topPivot.rotation.y;
   RS.bill[0] += (sgn(Math.cos(aM) * wl.x - Math.sin(aM) * wl.z) - RS.bill[0]) * kb;
   RS.bill[1] += (sgn(Math.cos(aF) * wl.x - Math.sin(aF) * wl.z) - RS.bill[1]) * kb;
   RS.bill[2] += (sgn(Math.sin(aT) * wl.x + Math.cos(aT) * wl.z) - RS.bill[2]) * kb;

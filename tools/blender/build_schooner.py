@@ -798,9 +798,10 @@ def build_deck_fittings():
             zc = (z0 + z1) / 2; s = sAt(zc); w = halfW(s); yy = topYz(zc) - .28
             box(b, (side * (w + .2), yy, zc), (.4, .07, z1 - z0), 'wood')
             for zz in dz:          # lower deadeyes: discs standing on the channel's edge, faces outboard
-                x = side * (w + .34)
-                cyl(b, (x - .035, yy + .14, zz), (x + .035, yy + .14, zz), .1, .1, 'dark', 10)
-                cyl(b, (x, yy + .03, zz), (side * (halfW(sAt(zz)) + .07), topY0(sAt(zz)) - .78, zz), .018, .018, 'iron', 4)
+                # at x = halfW(z) + .34, y = topY(z) - .14 for each deadeye's own z (schooner.json CHAINS: the shrouds end here)
+                x = side * (halfW(sAt(zz)) + .34); yd = topYz(zz) - .14
+                cyl(b, (x - .035, yd, zz), (x + .035, yd, zz), .1, .1, 'dark', 10)
+                cyl(b, (x, yd - .11, zz), (side * (halfW(sAt(zz)) + .07), topY0(sAt(zz)) - .78, zz), .018, .018, 'iron', 4)
     # swivels on their rail stocks
     for side in (-1, 1):
         for z in J['swivels']:
@@ -977,6 +978,9 @@ def set_channels():
     fy, fz = mast_deck_z(fore_axis); my, mz = mast_deck_z(main_axis)
     CHANNELS[:] = [(fz - 1.85, fz + .2, [fz - .05, fz - .8, fz - 1.55]),
                    (mz - 1.25, mz + .75, [mz + .5, mz - .25, mz - 1.0])]
+    ch = J.get('CHAINS')
+    if ch:                 # the JSON's deadeye z's (rig and model share them); the channel spans carry them
+        CHANNELS[:] = [(min(ch[k]) - .3, max(ch[k]) + .25, sorted(ch[k], reverse=True)) for k in ('fore', 'main')]
 
 
 def main():

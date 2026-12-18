@@ -302,7 +302,7 @@
   "_doc": "double steering wheel on the quarterdeck abaft the mizzen (tiller ropes); r wheel radius",
   "at": [
    0,
-   3.65,
+   3.8,
    -14.4
   ],
   "r": 0.75,
@@ -323,7 +323,50 @@
   "mizzen": [
    -14.4,
    -11.4
-  ]
+  ],
+  "deadeyes": {
+   "_doc": "lower deadeye z per mast, fore to aft: shrouds then backstays. The Blender build and rig.ts both use these, so the ropes land on the model's deadeyes",
+   "fore": {
+    "shrouds": [
+     14.438,
+     14.075,
+     12.622,
+     12.258,
+     11.895,
+     11.532
+    ],
+    "backstays": [
+     10.332,
+     9.992,
+     9.652
+    ]
+   },
+   "main": {
+    "shrouds": [
+     0.211,
+     -0.178,
+     -0.566,
+     -0.955,
+     -2.434,
+     -2.822,
+     -3.211
+    ],
+    "backstays": [
+     -4.351,
+     -4.691,
+     -5.031
+    ]
+   },
+   "mizzen": {
+    "shrouds": [
+     -12.015,
+     -12.355,
+     -12.695,
+     -13.035
+    ],
+    "backstays": []
+   }
+  }
  },
  "GUNS": {
   "_doc": "per side (mirrored). y: centre of the port above the waterline; port w x h (m); lids: top-hinged, raised open, RED inside; lb: shot weight. The muzzle sits 0.6-0.8 m outside the hull surface when run out. Upper-deck ports only; quarterdeck and forecastle 6-pdrs fire through ports in the barricade (no lids).",
@@ -413,7 +456,7 @@
      "name": "course",
      "y": 14.8,
      "hw": 9.3,
-     "foot": 5.4,
+     "foot": 6.1,
      "fw": 9.8,
      "hoist": "courses"
     },
@@ -482,27 +525,27 @@
     "_doc": "yard from fore to peak; the sail is cut off at the mast: tack (at the mast, low), throat (on the yard at the mast), peak, clew (sheeted to an outrigger over the stern)",
     "fore": [
      0,
-     9.6,
+     8.8,
      -8.4
     ],
     "peak": [
      0,
-     21.2,
+     20.4,
      -22.0
     ],
     "tack": [
      0,
-     4.5,
+     5.9,
      -12.2
     ],
     "throat": [
      0,
-     13.1,
+     12.3,
      -12.5
     ],
     "clew": [
      0,
-     5.4,
+     6.8,
      -21.6
     ],
     "hoist": "mizzen"
@@ -518,7 +561,7 @@
     }
    ],
    "crossjack": {
-    "y": 12.6,
+    "y": 13.1,
     "hw": 7.45
    }
   }
@@ -554,7 +597,7 @@
    "y": 9.2,
    "z": 26.0,
    "hw": 6.5,
-   "foot": 3.2,
+   "foot": 5.0,
    "fw": 7.0,
    "hoist": "sprit"
   }
@@ -569,13 +612,13 @@
    ],
    "head": [
     0,
-    27.8,
+    26.0,
     13.4
    ],
    "clew": [
     0,
-    6.6,
-    20.6
+    7.8,
+    22.6
    ],
    "hoist": "sprit"
   },
@@ -587,13 +630,13 @@
    ],
    "head": [
     0,
-    27.0,
+    25.4,
     13.3
    ],
    "clew": [
     0,
     5.6,
-    18.8
+    20.8
    ],
    "hoist": "sprit"
   }
@@ -621,8 +664,8 @@
   ],
   "ensign": [
    0,
-   6.4,
-   -20.4
+   5.0,
+   -19.55
   ]
  },
  "HULL_BOX": [

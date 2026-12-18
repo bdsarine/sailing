@@ -60,6 +60,9 @@ SEEDS = {'frigate': 1757, 'seventyfour': 1760, 'schooner': 1763}
 # the shaded side never goes black and the sunlit side never glares under the game's direct boost (directIntensity 1.6).
 OAK = np.array([.545, .450, .330], F)
 OAK_GREY = np.array([.53, .50, .45], F)          # boards bleached silvery
+# the rated ships' topsides: oak oiled and varnished, a sober honey / yellow ochre (Serres' and Brooking's sides read
+# warm, not grey-beige): mid tone about sRGB (165, 125, 80) after the weather, every strake its own tone
+OAK_VARNISH = np.array([.655, .49, .305], F)
 TAR = np.array([.150, .135, .118], F)            # weathered tar: black, but not a hole in the picture
 PITCH = np.array([.16, .13, .10], F)             # seam pitch on natural wood (subtle)
 STUFF = np.array([.80, .78, .70], F)             # 'white stuff' (tallow, sulphur, white lead), off-white
@@ -96,26 +99,34 @@ def rated_layout(cfg):
     c0 = up[1] + .07; c1 = c0 + .30 if len(tiers) == 1 else c0 + .36
     ch = cfg.get('channels', {}).get('y')
     if ch: c1 = max(c1, ch)                              # the channels sit on the channel wale
-    Z += [(y, c0, 'plank'), (c0, c1, 'chwale'), (c1, c1 + .045, 'fillet'), (c1 + .045, 8.95, 'blue'),
-          (8.95, 9.0, 'fillet'), (9.0, 12.0, 'under')]
-    info = dict(tiers=tiers, main_wales=(mbot, mtop), channel_wale=(c0, c1), blue_from=c1 + .045)
+    Z += [(y, c0, 'plank'), (c0, c1, 'chwale'), (c1, c1 + .045, 'fillet')]
+    yb = c1 + .045
+    if len(tiers) > 1:
+        # the 74: her waist bulwark stays bright (varnished) from the channel wale to a black sheer moulding level with
+        # the waist rail; only the upper strakes of the barricades (quarterdeck, poop, forecastle) above it are blue
+        yr = min(r for _, r in cfg['rail']) + .25
+        if yr - yb > .4:
+            Z += [(yb, yr - .145, 'plank'), (yr - .145, yr - .045, 'chwale'), (yr - .045, yr, 'fillet')]
+            yb = yr
+    Z += [(yb, 8.95, 'blue'), (8.95, 9.0, 'fillet'), (9.0, 12.0, 'under')]
+    info = dict(tiers=tiers, main_wales=(mbot, mtop), channel_wale=(c0, c1), blue_from=yb)
     if len(tiers) > 1: info['middle_wales'] = (lo[1] + .22, up[0] - .22)
     return Z, info
 
 
 # ---------------------------------------------------------------------------------------------- shared painting
-def oak_planking(H, W, ppx, ppy, X, Y, S, period, rng, base=OAK, sat=1.0):
+def oak_planking(H, W, ppx, ppy, X, Y, S, period, rng, base=OAK, sat=1.0, grey_amt=.28, tone_amt=.05):
     """Natural oiled oak on a strake list S; returns (col, P, g1, g2, g3)."""
     P = plank_field(Y, X, S, period, rng)
     sid = P['sid']; ns = len(S)
     g1, g2, g3 = wood_grain(H, W, ppx, ppy, rng, sid)
-    tone = rng.normal(0, 1, ns)[sid][:, None] * .05 + (P['along'] - .5) * rng.normal(0, .045, ns)[sid][:, None]
+    tone = rng.normal(0, 1, ns)[sid][:, None] * tone_amt + (P['along'] - .5) * rng.normal(0, .045, ns)[sid][:, None]
     temp = rng.normal(0, 1, ns)[sid][:, None]
     grey = np.clip(rng.normal(0, 1, ns), 0, None)[sid][:, None]
     col = base * (1 + tone)[..., None]
     col = mix(col, col * np.array([1.035, .975, .92], F), np.clip(temp * .3, 0, 1))       # a warmer board
     col = mix(col, col * np.array([.985, 1.01, 1.03], F), np.clip(-temp * .3, 0, 1))      # a cooler one
-    col = mix(col, OAK_GREY * (1 + tone)[..., None], np.clip(grey * .28, 0, .5))          # weathered silvery
+    col = mix(col, OAK_GREY * (1 + tone)[..., None], np.clip(grey * grey_amt, 0, .5))     # weathered silvery
     col = col * (1 + .025 * g1 + .012 * g2 + .045 * g3)[..., None]
     lum = col.mean(-1, keepdims=True)
     col = lum + (col - lum) * sat
@@ -208,7 +219,7 @@ def topsides(kind, W=1024, H=2048, upper='blue'):
     Z, L = rated_layout(cfg)
     S = strakes(Z, rng, width=.28)
     kinds = np.array([s[2] for s in S])
-    col, P, g1, g2, g3 = oak_planking(H, W, ppx, ppy, X, Y, S, 4.0, rng)
+    col, P, g1, g2, g3 = oak_planking(H, W, ppx, ppy, X, Y, S, 4.0, rng, base=OAK_VARNISH, grey_amt=.15, tone_amt=.065)
     sid, f = P['sid'], P['f']
     kd = kinds[sid][:, None]
     is_plank = kd == 'plank'; is_black = np.isin(kd, ('wale', 'wstuff', 'chwale'))
@@ -523,7 +534,7 @@ def netting(W=1024, H=384, seed=1758):
     edges = np.concatenate([[0], np.cumsum(widths)])
     lean = rng.uniform(-.03, .03, len(widths))
     xs = X - (V - .5) * lean[np.clip(np.searchsorted(edges, X[0], side='right') - 1, 0, len(widths) - 1)][None, :]
-    xs = xs + .012 * gnoise(H, W, 20, 3, rng)
+    xs = xs + .006 * gnoise(H, W, 40, 6, rng)
     rid = np.clip(np.searchsorted(edges, xs % 2.0, side='right') - 1, 0, len(widths) - 1)
     e0 = edges[rid]; w = widths[rid]
     fx = np.clip(((xs % 2.0) - e0) / w, 0, 1)
@@ -534,16 +545,25 @@ def netting(W=1024, H=384, seed=1758):
     pal = np.array([[.68, .62, .50], [.58, .56, .51], [.70, .67, .59], [.63, .56, .44], [.53, .52, .49]], F)
     base = pal[(tone * len(pal)).astype(int)][rid]
     cn = gnoise(H, W, 2, 2, rng); cn2 = gnoise(H, W, 12, 8, rng)
-    weave = .025 * np.sin(X * 2 * np.pi / .004) * 0 + .02 * gnoise(H, W, .6, .6, rng)
-    col = base * (.70 + .38 * roundx ** .7 + .05 * cn + .06 * cn2 + weave)[..., None]
-    # folds of the rolled cloth (spiral edge) and lashings: 3 turns per roll
-    fold = np.clip(np.sin((V * hm / .09 + fx * 1.3 + rid * .37) * 2 * np.pi) * 3 - 2.4, 0, 1) * .3
+    # each roll a soft canvas cylinder (not a rough lump): smooth light across its round, a sheen on the crown, long
+    # soft creases running up the roll where the cloth was rolled and squeezed, a faint weave, broad stains
+    low = gnoise(H, W, 90, 60, rng)                                  # broad, soft tone changes along the row
+    crease = gnoise(H, W, 140, 5, rng)                               # long thin creases up each roll
+    crease2 = gnoise(H, W, 70, 9, rng)
+    weave = .012 * np.sin(X * 2 * np.pi / .006) * np.sin(V * hm * 2 * np.pi / .006)
+    shade = .64 + .42 * roundx ** .55 + .06 * np.clip(roundx - .75, 0, 1) / .25        # round + a crown sheen
+    col = base * (shade * (1 + .035 * low + .012 * cn) + weave)[..., None]
+    cr = np.clip(np.abs(crease) - .9, 0, 1) * .55 + np.clip(np.abs(crease2) - 1.1, 0, 1) * .35
+    col = col * (1 - cr * roundx ** .3)[..., None]
+    col = mix(col, col * np.array([.88, .85, .80], F), np.clip(low - .6, 0, 1) * .5)     # old stains, browner
+    fold = np.zeros_like(V)
+    # lashings: three turns of tarred spunyarn round each roll, bedded into the cloth
     lash = np.zeros_like(fold)
     for lv in (.22, .5, .76):
         lash = np.maximum(lash, np.clip(1 - np.abs(V - lv - (fx - .5) * .04) / .012, 0, 1))
-    col = col * (1 - fold * .35)[..., None]
-    col = mix(col, np.array([.36, .30, .22], F), lash * .8)
-    col = mix(col, np.array([.14, .12, .10], F), (1 - roundx) ** 4 * .7)                 # dark gaps between rolls
+    col = mix(col, col * (.82 + .1 * roundx)[..., None], np.clip(lash * 3, 0, 1) * .5)  # the cloth pinched in by it
+    col = mix(col, np.array([.22, .18, .13], F) * (.7 + .5 * roundx)[..., None], lash * .85)
+    col = mix(col, np.array([.10, .09, .08], F), (1 - roundx) ** 5 * .75)                # dark gaps between rolls
     # the hammock cloth over the top (tarred canvas), drooping between the stanchions every ~1 m
     sag = .035 * np.sin(np.pi * ((X % 1.0) / 1.0)) ** 2
     cloth = sstep(.86 - sag - .01, .86 - sag + .01, V)
@@ -554,7 +574,7 @@ def netting(W=1024, H=384, seed=1758):
     m = .15
     a = (X + V * hm) / m; b = (X - V * hm) / m
     da = np.abs(a - np.round(a)) * m; db = np.abs(b - np.round(b)) * m
-    cord = np.clip(1 - np.minimum(da, db) / .006, 0, 1) * (1 - cloth)
+    cord = np.clip(1.4 - np.minimum(da, db) / .005, 0, 1) * (1 - cloth)
     knot = np.clip(1 - np.sqrt(da ** 2 + db ** 2) / .012, 0, 1) * (1 - cloth)
     col = mix(col, np.array([.13, .11, .09], F) * (1 + .2 * cn)[..., None], np.clip(cord * .9 + knot, 0, 1))
     # salt and grime

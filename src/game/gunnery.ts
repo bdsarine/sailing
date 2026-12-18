@@ -77,8 +77,9 @@ export function fire(s, side) {
  *  wrecks a sloop without simply deleting her. Every gun's g.lb comes from its class (the JSON's GUNS tiers: the
  *  frigate's 12s and 6s, the 74's 32s, 18s and 9s; the schooner's C.gunLb 4s; the sloop's and brigantine's none, i.e. 6).
  *  The same lb sizes the ball in flight (discharge). Duels worked out with these numbers (Node, NullEngine, 150 m, each
- *  side's best laid broadsides, four trials): a 74 leaves a sloop at 70-95% hull after one broadside and needs about six
- *  to finish her (the man-of-war about the same); 74 against frigate, the 74 beats her in about 3.5 broadsides (85 s)
+ *  side's best laid broadsides, two to four trials): a 74 leaves a sloop at 70-95% hull after one broadside and needs
+ *  six to eight to finish her (the man-of-war about the same), and five
+ *  for the 1660 man-of-war; 74 against frigate, the 74 beats her in about 3.5 broadsides (85 s)
  *  and the frigate needs about 6 (115 s), so the frigate's hope is her speed and handiness, raking and not lying
  *  beam to beam; schooner and sloop are an even match, the brigantine beats the schooner on guns. */
 export const shotK = g => g?.lb ? Math.pow(g.lb / 6, .3) : 1;

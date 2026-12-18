@@ -193,7 +193,13 @@ def port_list():
             if tier == 'lower': gd, opn = J.get('lowerDeck', 1.0), False
             elif tier == 'upper':
                 gd = upper_deck(z); opn = abs(dseg(z) - gd) < .3
-            else: gd, opn = dseg(z), True
+            else:
+                gd, opn = dseg(z), True
+                # a barricade gun under a higher deck (the 74's aftmost quarterdeck guns under the poop) stands on the
+                # deck it fires from: the next segment forward, carried aft under the higher one
+                if gd > g['y'] - h / 2 - .05:
+                    i = seg_of(z)
+                    gd = min(dseg(z, j) for j in (max(0, i - 1), min(len(SEGS) - 1, i + 1)))
             out.append(dict(tier=tier, z=z, y=g['y'], w=w, h=h, lids=g.get('lids', tier in ('lower', 'upper')),
                             open=opn, deck=gd, lb=g['lb'], z0=z - w / 2, z1=z + w / 2, y0=g['y'] - h / 2, y1=g['y'] + h / 2))
     sw = J.get('sweeps')
@@ -391,7 +397,7 @@ def make_materials():
         own = tex_path(f'{SHIP}_{fn}', f'{SHIP}_{name}_albedo') if fn else tex_path(f'{SHIP}_{name}_albedo')
         nrm = tex_path(f'{SHIP}_{fn}_n', f'{SHIP}_{name}_normal') if fn else None
         mr = tex_path(f'{SHIP}_{fn}_mr', f'{SHIP}_{name}_mr') if fn else None
-        MATS[name] = material(name, (1, 1, 1) if own else col, own, nrm if own else None, rough, metal, mr if own else None)
+        MATS[name] = material(name, (1, 1, 1) if own else col, own, nrm if own else None, rough, metal, mr if own and name in ('gilt', 'glass') else None)   # (the game reads an mr map on gilt and glass only)
         if name == 'hull_side': TEXSIDE = bool(own) and os.environ.get('ZONES') != '1'
 
 
@@ -1125,63 +1131,162 @@ def build_wales():
 CH = J['channels']
 SHROUDS_N = {'frigate': {'fore': 6, 'main': 7, 'mizzen': 4}, 'seventyfour': {'fore': 8, 'main': 9, 'mizzen': 5}}[SHIP]
 BACKSTAYS_N = {'fore': 3, 'main': 3, 'mizzen': 0}
+DE_R, DE_T = (.15, .065) if BIG else (.125, .055)     # deadeye radius, half thickness
+CH_OUT, CH_UP = .62, .55                              # rope ends (the upper deadeye) out from sideX and up from CH.y
+CHAIN_SLANT = .75                                     # the most a chain's foot may stand fore or aft of its deadeye
+PORT_CLEAR = .07                                      # a chain passes at least this far fore or aft of a port opening
 
 
-def spread(z0, z1, n, forbid, mind=.36):
-    """n positions, fore to aft, spread evenly along [z0, z1] less the forbidden intervals (the gun ports above the
-    channel: a run-out gun must not fire through a deadeye). If that crowds them under `mind`, the ports are ignored."""
-    def free_iv(fb):
-        ivs = [(z0, z1)]
-        for a, c in fb:
-            nv = []
-            for p, q in ivs:
-                if c <= p or a >= q: nv.append((p, q)); continue
-                if a > p: nv.append((p, a))
-                if c < q: nv.append((c, q))
-            ivs = nv
-        return [(p, q) for p, q in ivs if q - p > 1e-3]
-    for fb in (forbid, []):
-        ivs = free_iv(fb); L = sum(q - p for p, q in ivs)
-        if n == 0: return [], True
-        if L / n < mind and fb: continue
-        out = []
-        for k in range(n):
-            s = (k + .5) / n * L
-            for p, q in ivs:
-                if s <= q - p + 1e-9: out.append(p + s); break
-                s -= q - p
-        return sorted(out, reverse=True), bool(fb) or not forbid
-    return [], False
+def shroud_hi(name, k, nshroud):
+    """The upper end (at the masthead) of rope k of a channel (shrouds first, then backstays), starboard side."""
+    m = MAST[name]; mz = m['z']
+    if k < nshroud: return (.42, m['top'] - .4, mz - .05 * k)
+    kb = k - nshroud
+    top = m['topmast'] - .5 if kb < 2 else (m['truck'] - 1.6 if m['truck'] > m['topmast'] + .5 else m['topmast'] - .3)
+    return (.25, top, mz)
+
+
+def rope_lo(z, y): return (sideX(z, y) + CH_OUT, y + CH_UP, z)
+
+
+def chain_line(z, y, hi, maxs=CHAIN_SLANT):
+    """The chain under the deadeye at z: (top, foot z, crossed ports). It runs straight from the strap under the lower
+    deadeye down to its plate on the black band under the upper ports, carrying on the line of the shroud; its foot is
+    moved fore or aft (at most CHAIN_SLANT) until the whole line passes clear of every port opening it would cross, as
+    real chains were led between the ports. crossed is [] when clear, else the ports it could not avoid."""
+    lo = rope_lo(z, y)
+    d = norm(sub(hi, lo))
+    low = sub(lo, mul(d, (lo[1] - (y + .13)) / d[1]))
+    top = sub(low, mul(d, .12))
+    near = [tp for tp in HOLES if tp['y0'] < top[1] and tp['y1'] > chain_foot(z) - .05]
+
+    def hits(zf_):
+        ft = chain_foot(zf_); out = []
+        for tp in near:
+            ya, yb = max(tp['y0'] - .05, ft), min(tp['y1'] + .08, top[1])
+            if ya >= yb: continue
+            za_ = lerp(zf_, top[2], (ya - ft) / (top[1] - ft))
+            zb_ = lerp(zf_, top[2], (yb - ft) / (top[1] - ft))
+            if max(za_, zb_) > tp['z0'] - PORT_CLEAR and min(za_, zb_) < tp['z1'] + PORT_CLEAR: out.append(tp)
+        return out
+    # the natural foot: the shroud's line carried on down to the band
+    ft = chain_foot(z)
+    znat = top[2] - d[2] * (top[1] - ft) / d[1]
+    znat = min(max(znat, z - .25), z + .25)
+    first = hits(znat)
+    if not first: return top, znat, []
+    for k in range(1, int(2 * CHAIN_SLANT / .03) + 1):
+        for c in (znat + k * .03, znat - k * .03):
+            if abs(c - z) <= maxs and not hits(c): return top, c, []
+    return top, znat, first
+
+
+def _free(z0, z1, forbid):
+    ivs = [(z0, z1)]
+    for a, c in forbid:
+        nv = []
+        for p, q in ivs:
+            if c <= p or a >= q: nv.append((p, q)); continue
+            if a > p: nv.append((p, a))
+            if c < q: nv.append((c, q))
+        ivs = nv
+    return [(p, q) for p, q in ivs if q - p > 1e-3]
+
+
+def _spread(ivs, n):
+    L = sum(q - p for p, q in ivs); out = []
+    for k in range(n):
+        s = (k + .5) / n * L
+        for p, q in reversed(ivs):                    # fore to aft
+            if s <= q - p + 1e-9: out.append(q - s); break
+            s -= q - p
+    return out, (L / n if n else 9)
+
+
+def auto_deadeyes(name):
+    """Deadeye z (fore to aft: shrouds then backstays), clear of (a) the barricade ports above the channel (the shrouds
+    must not stand in front of a quarterdeck or forecastle gun) and (b) the upper-deck ports under it, so every chain is
+    led down between two ports. The shrouds are spread evenly along the channel's free length (a generous margin round
+    the ports first, then less); the backstays follow abaft the aftmost shroud, packed at the first clear places (on
+    the channel carried aft, as the backstay stools were), so the shrouds keep their room."""
+    y = CH['y']; z0, z1 = CH[name]
+    ns, nb = SHROUDS_N[name], BACKSTAYS_N[name]
+    above = [(p['z0'] - .2, p['z1'] + .2) for p in GUN_PORTS if p['y1'] > y and p['y0'] < y + 1.8]
+    below = [p for p in HOLES if p['y0'] < y and p['y1'] > chain_foot(p['z']) - .05]
+    mind = 2 * DE_R + .05
+    def ok_at(z, k, maxs=.4): return not chain_line(z, y, shroud_hi(name, k, ns), maxs)[2] and not any(a < z < c for a, c in above)
+    shrouds = None
+    for m in (.12, .08, .04, 0, -.04, -.08, -.12):
+        fb = above + [(p['z0'] - m, p['z1'] + m) for p in below]
+        zs, gap = _spread(_free(z0 + .18, z1 - .18, fb), ns)
+        if gap >= mind and all(ok_at(z, k) for k, z in enumerate(zs)): shrouds = zs; break
+    if shrouds is None: shrouds, _ = _spread([(z0 + .18, z1 - .18)], ns)      # will fail the check, loudly
+    back = []; z = shrouds[-1] if shrouds else z1
+    sp = mind + .04
+    for k in range(nb):
+        z -= sp
+        for _ in range(200):
+            if ok_at(z, ns + k, .3): break
+            z -= .02
+        back.append(z)
+    return [round(v, 3) for v in shrouds + back]
+
+
+def deadeye_source():
+    """Where the deadeye z lists come from: DEADEYES=<file> (a channels.deadeyes-style JSON, a scratch override),
+    DEADEYES=auto (computed here), else the JSON's channels.deadeyes, else computed."""
+    env = os.environ.get('DEADEYES')
+    if env and env != 'auto':
+        d = json.load(open(env)); d = d.get(SHIP, d); return d.get('deadeyes', d), 'file ' + env
+    if env != 'auto' and CH.get('deadeyes'): return CH['deadeyes'], 'json channels.deadeyes'
+    return None, 'auto'
 
 
 def channel_spec():
-    out = []
+    out = []; bad = []
     y = CH['y']
+    src, how = deadeye_source()
     for name in ('fore', 'main', 'mizzen'):
         z0, z1 = CH[name]
-        m = MAST[name]; mz = m['z']
-        forbid = [(p['z0'] - .2, p['z1'] + .2) for p in GUN_PORTS if p['y1'] > y and p['y0'] < y + 1.8]
-        own = (CH.get('shrouds') or {}).get(name)
-        ns, nb = SHROUDS_N[name], BACKSTAYS_N[name]
-        if own:
-            zs = sorted(own, reverse=True); clear = True
+        ns = SHROUDS_N[name]
+        if src and name in src:
+            zs = list(src[name].get('shrouds', [])) + list(src[name].get('backstays', []))
+            ns = len(src[name].get('shrouds', []))
         else:
-            zs, clear = spread(z0 + .22, z1 - .22, ns + nb, forbid)
+            zs = auto_deadeyes(name)
         shrouds, back = zs[:ns], zs[ns:]
-        lines = []
-        for k, z in enumerate(shrouds):
-            lines.append((z, (sideX(z, y) + .62, y + .55, z), (.42, m['top'] - .4, mz - .05 * k)))
-        for k, z in enumerate(back):
-            top = m['topmast'] - .5 if k < 2 else (m['truck'] - 1.6 if m['truck'] > m['topmast'] + .5 else m['topmast'] - .3)
-            lines.append((z, (sideX(z, y) + .62, y + .55, z), (.25, top, mz)))
+        above = [p for p in GUN_PORTS if p['y1'] > y and p['y0'] < y + 1.8]
+        lines = []; clear = True
+        for k, z in enumerate(zs):
+            hi = shroud_hi(name, k, ns)
+            top, zf, crossed = chain_line(z, y, hi)
+            blocks = [p for p in above if p['z0'] - .2 < z < p['z1'] + .2]
+            if crossed or blocks:
+                clear = False
+                bad.append(f"{name} deadeye z {z}: chain crosses ports {[p['z'] for p in crossed]}, "
+                           f"stands before barricade ports {[p['z'] for p in blocks]}")
+            for a in zs[:k]:
+                if abs(a - z) < 2 * DE_R + .02: clear = False; bad.append(f'{name} deadeyes {a} and {z} overlap')
+            lines.append((z, rope_lo(z, y), hi, top, zf))
+        if zs: z0, z1 = min(z0, min(zs) - .25), max(z1, max(zs) + .25)          # the plank carries every deadeye
         out.append(dict(name=name, z0=z0, z1=z1, y=y, w=CH['w'], deadeyes=[round(z, 3) for z in shrouds],
                         backstays=[round(z, 3) for z in back], lines=lines, clear=clear))
+    print('deadeyes from', how)
+    if os.environ.get('DEADEYES_WRITE'):
+        dd = {c['name']: {'shrouds': c['deadeyes'], 'backstays': c['backstays']} for c in out}
+        p = os.environ['DEADEYES_WRITE']
+        allv = json.load(open(p)) if os.path.exists(p) else {}
+        allv[SHIP] = dd
+        json.dump(allv, open(p, 'w'), indent=1)
+        print('wrote deadeyes to', p)
+    if bad and os.environ.get('ALLOW_PORT_CLASH') != '1':
+        raise SystemExit('build_rated: CHANNELS NOT PORT-CLEAR (' + how + '):\n  ' + '\n  '.join(bad) +
+                         '\n  (DEADEYES=auto computes clear positions; DEADEYES_WRITE=<file> writes them out)')
     return out
 
 
 CHANNELS = channel_spec()
 SWIVELS = J.get('swivels', {}).get('z', [])
-DE_R, DE_T = (.15, .065) if BIG else (.125, .055)     # deadeye radius, half thickness
 GW = J.get('gangways')
 GANGWAYS = dict(y=GW['y'], z0=GW['z'][0], z1=GW['z'][1], w=GW['w']) if GW else None
 
@@ -1193,7 +1298,7 @@ def build_upperworks():
         for ch in CHANNELS:
             chy, wout = ch['y'], ch['w']
             pairs = []
-            for z, lo, hi in ch['lines']:
+            for z, lo, hi, ctop, czf in ch['lines']:
                 lo = (side * lo[0], lo[1], lo[2]); hi = (side * hi[0], hi[1], hi[2])
                 d = norm(sub(hi, lo))
                 ylo = chy + .13                                         # the lower deadeye just above the channel
@@ -1202,7 +1307,7 @@ def build_upperworks():
                 nx = norm(cross(d, (0, 0, 1)))
                 if nx[0] * side < 0: nx = mul(nx, -1)                   # the disc's face, out of the plane of the shroud
                 za = norm(cross(nx, d))
-                pairs.append((z, low, upp, d, nx, za))
+                pairs.append((z, low, upp, d, nx, za, (side * ctop[0], ctop[1], ctop[2]), czf))
             z0, z1 = ch['z0'], ch['z1']
             prof = []
             for k in range(9):
@@ -1223,33 +1328,16 @@ def build_upperworks():
                 q = surf(zk, chy - .65, side)
                 prism_pts = [add(p, mul(n, wout * .8)), add(p, mul(n, -.02)), add(q, mul(n, -.02))]
                 beam(b, lerp_v(prism_pts[0], prism_pts[2], .0), add(prism_pts[2], mul(n, .02)), .1, .08, 'wood', up=(0, 0, 1))
-            for z, low, upp, d, nx, za in pairs:
+            for z, low, upp, d, nx, za, top, zf in pairs:
                 # deadeyes: flat elm discs (0.31 m across, 0.12 thick, rounded rims), wood brown, in the plane of the shroud
                 for c in (low, upp):
-                    lathe(b, add(c, mul(nx, -DE_T)), add(c, mul(nx, DE_T)), [(0, DE_R * .78), (.5, DE_R), (1, DE_R * .78)], 'wood', 10)
+                    lathe(b, add(c, mul(nx, -DE_T)), add(c, mul(nx, DE_T)), [(0, DE_R * .78), (.5, DE_R), (1, DE_R * .78)], 'hull_black', 12)
                 # lanyards: three parts rove between the deadeyes
                 for o in (-.065, 0, .065):
                     e = .035 if o == 0 else -.02
                     tube(b, [add(add(upp, mul(za, o)), mul(d, -.06 + e)), add(add(low, mul(za, o)), mul(d, .06 - e))], .016, 'dark', 3)
-                # chain: from the strap under the lower deadeye past the channel down to the chain plate on the wale
-                # the chain runs straight from the strap to its plate; its foot is moved fore or aft until the
-                # whole line passes clear of every port it would cross (so it never runs across an opening)
-                top = sub(low, mul(d, .12))
-                near = [tp for tp in HOLES if tp['y1'] < chy + .05 and tp['y1'] > chain_foot(z) - .05]
-                def clear(zf_):
-                    ft = chain_foot(zf_)
-                    for tp in near:
-                        ya, yb = max(tp['y0'] - .05, ft), min(tp['y1'] + .08, top[1])
-                        if ya >= yb: continue
-                        za_ = lerp(zf_, top[2], (ya - ft) / (top[1] - ft))
-                        zb_ = lerp(zf_, top[2], (yb - ft) / (top[1] - ft))
-                        if max(za_, zb_) > tp['z0'] - .07 and min(za_, zb_) < tp['z1'] + .07:
-                            return False
-                    return True
-                zf = z - .2
-                for k in range(61):
-                    c = z - .2 + (k + 1) // 2 * .04 * (1 if k % 2 else -1)
-                    if clear(c): zf = c; break
+                # chain: from the strap under the lower deadeye past the channel down to its plate on the black band
+                # under the upper ports, led between the ports (channel_spec checked every one; chain_line)
                 foot = chain_foot(zf)
                 pf = surf(zf, foot, side); nf = surf_n(zf, foot, side)
                 bot = add(pf, mul(nf, .08))
@@ -1332,6 +1420,11 @@ def build_upperworks():
         dy = dseg(zb_, hi_seg)
         zr = zb_ + (.12 if hi_seg == bi + 1 else -.12)
         xw = surf(zb_, dy + .5)[0] - T - .02
+        # stop short of a barricade gun's carriage beside the break (the frigate's forecastle 6-pdr)
+        for p in GUN_PORTS:
+            if p['tier'] in ('quarterdeck', 'forecastle') and abs(p['z'] - zr) < .65:
+                L_ = GUN_SPEC.get(p['lb'], (2.4,))[0]
+                xw = min(xw, sideX(p['z'], p['y'] - .05) - T - .02 - L_ * .52 - .12)
         hr = .95
         box(b, (0, dy + hr, zr), (2 * xw, .1, .2), 'wood')
         box(b, (0, dy + .08, zr), (2 * xw, .1, .2), 'wood')
@@ -1348,11 +1441,8 @@ def build_upperworks():
         for k in range(1, nst + 1):
             t = k / (nst + 1)
             box(b, (0, lerp(dl, dy, t), lerp(zb_ + sgn * 1.2, zb_ + sgn * .05, t)), (1.15, .05, .26), 'wood')
-    # ---- the ensign staff at the taffrail, raking aft
-    ey = J['FLAG'].get('ensign', [0, TTOP + 1, zT(TTOP)])
-    a = (0, TTOP - .4, zT(TTOP) + .15); c = (0, ey[1] + 4.5, ey[2] - .7)
-    lathe(b, a, c, [(0, .09), (.85, .065), (.93, .05), (1, .045)], 'spar', 8)
-    cyl(b, add(c, (0, -.02, 0)), add(c, (0, .1, 0)), .09, .09, 'spar', 8)
+    # (no ensign staff here: rig.ts makes it at J.FLAG.ensign, with the ensign on it; rated_decor keeps the lanterns
+    # clear of it)
     return b.finish(merge=0, sharp=35)
 
 
@@ -1786,8 +1876,8 @@ def build_guns(root):
             xb = xm - L
             def P(lx, ly=0., lz=0.): return (side * lx, y + ly, z + lz)
             lathe(b, P(xb - .14), P(xm), [(0, 0), (.025, rb * .45), (.05, rb), (.3, rb * .96), (.31, rb * 1.05), (.33, rb * .9),
-                                          (.9, rm * .95), (.96, rm * 1.15), (1, rm * 1.1)], 'iron', 10)
-            cyl(b, P(xm - .02), P(xm + .006), rm * .55, rm * .55, 'dark', 8)        # the bore
+                                          (.9, rm * .95), (.96, rm * 1.15), (1, rm * 1.1)], 'iron', 12)
+            cyl(b, P(xm - .02), P(xm + .006), rm * .55, rm * .55, 'dark', 12)       # the bore
             # truck carriage (red ochre) run out hard against the inside of the side
             dk = p['deck']
             cl = L * .52; xc1 = sideX(z, y - .05) - T - .02; xc0 = xc1 - cl

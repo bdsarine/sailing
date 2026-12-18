@@ -606,7 +606,7 @@ def G_default(p):
     return (-p[0], -p[2], p[1])
 
 
-def to_object(mesh, root, ctx=None):
+def to_object(mesh, root, ctx=None, smooth=False):
     """Blender object from game-space geometry. G mirrors, so every face is reversed to stay outward."""
     G = _get(ctx, 'G') or G_default
     names = []
@@ -620,9 +620,25 @@ def to_object(mesh, root, ctx=None):
     uvl = me.uv_layers.new(name='UVMap')
     sc = [UV_SCALE.get(nm, 1.5) for nm in names]
     gp = gilt_patches(me.materials[names.index('gilt')]) if 'gilt' in names else None
+    cen = sum((v.co for v in me.vertices), Vector()) / max(1, len(me.vertices))
     for poly, (fidx, mt, uv) in zip(me.polygons, mesh.F):
         if uv is not None and len(uv) == poly.loop_total:
             for li, q in zip(poly.loop_indices, reversed(uv)): uvl.data[li].uv = q
+            continue
+        if mt == 'gilt' and gp and smooth:
+            # one gold patch, mapped continuously round a vertical axis (cylindrical: u round, v up), so the gilt's
+            # normal map keeps one orientation over the figure; the seam faces aft, into the ship
+            pats, shadow, rad = gp
+            cu, cv = pats[0]
+            k = rad * .3 / .6
+            ang = []
+            for li in poly.loop_indices:
+                c = me.vertices[me.loops[li].vertex_index].co - cen
+                ang.append((math.atan2(c.x, -c.y), c.z))
+            if max(a for a, _ in ang) - min(a for a, _ in ang) > math.pi:
+                ang = [(a + 2 * math.pi if a < 0 else a, z) for a, z in ang]
+            for li, (a, z) in zip(poly.loop_indices, ang):
+                uvl.data[li].uv = (cu + a * .15 * k, cv + z * k)
             continue
         if mt == 'gilt' and gp:
             n = poly.normal; ax = max(range(3), key=lambda i: abs(n[i]))
@@ -648,7 +664,7 @@ def to_object(mesh, root, ctx=None):
             u, v = [(c.y, c.z), (c.x, c.z), (c.x, c.y)][ax]
             uvl.data[li].uv = (u / k, v / k)
     me.validate(); me.update()
-    if hasattr(me, 'set_sharp_from_angle'): me.set_sharp_from_angle(angle=math.radians(38))
+    if hasattr(me, 'set_sharp_from_angle') and not smooth: me.set_sharp_from_angle(angle=math.radians(38))
     old = bpy.data.objects.get(mesh.name)
     if old is not None: old.name = mesh.name + '_old'
     ob = bpy.data.objects.new(mesh.name, me)
@@ -677,9 +693,21 @@ class Stern:
         self.s = 1.0 if self.big else .8                       # carving scale
         # lanterns: (r, body height) by position; the taffrail arch kept under their bowls
         self.lan = []
+        # the ensign staff is the game's (rig.ts: from J.FLAG.ensign up 6.4 m, raking .25 aft, 0.17 m thick at the
+        # foot): a lantern it would stand through is carried aft on its bracket until it is clear
+        ens = J.get('FLAG', {}).get('ensign')
         for x, y, z in st.get('lanterns', []):
             mid = abs(x) < .1
             r, hb = ((.3, .56) if mid else (.25, .46)) if self.big else (.24, .44)
+            if ens and abs(x - ens[0]) < r * 1.2 + .2:
+                ylo, yhi = y - hb / 2 - .25, y + hb / 2 + .12          # bracket to the dome's shoulder
+                if ylo < ens[1] + 6.4 and yhi > ens[1]:
+                    ys = min(max(ens[1], ylo), ens[1] + 6.4)
+                    zs = ens[2] - .25 * (ys - ens[1]) / 6.4
+                    need = r * 1.16 + .085 + .08
+                    if abs(z - zs) < need and z > zs - need:
+                        z = zs - need
+                        print(f'rated_decor: lantern at x {x} moved aft to z {z:.2f}, clear of the ensign staff')
             self.lan.append((x, y, z, r, hb))
         hwt = H.hwT(self.ytop)
         self.a0, self.a1 = .18, (.45 if self.big else .32)
@@ -775,14 +803,16 @@ class Stern:
             self.band(ty + .12, lo, 'frieze')
         for i, (y0, y1) in enumerate(win):
             self.moulding(y0 - .06, .08, .06)
-            self.moulding(y1 + .06, .08, .06)
+            # the frigate keeps two levels of gilt (the moulding under her lights and the taffrail's); the mouldings
+            # over her lights and under the taffrail are plain black
+            self.moulding(y1 + .06, .08, .06, 'gilt' if self.big else 'hull_black')
             if i + 1 < len(win):
                 a, b = y1 + .12, win[i + 1][0] - .12
                 if self.walk and i == 0: continue           # under the balcony roof
                 if b - a > .1: self.band(a, min(b, a + .48), 'frieze')
         top = yt - .12
         self.band(max(win[-1][1] + .12, top - .46), top, 'frieze')
-        self.moulding(yt - .06, .1, .08)
+        self.moulding(yt - .06, .1, .08, 'gilt' if self.big else 'hull_black')
 
     def windows(self):
         """Tiers of small-paned sash lights across the transom with plain pilasters between them."""
@@ -1091,7 +1121,9 @@ class Decor:
 
     def build(self):
         m = self.m
+        self.m = self.lion_mesh = Mesh('decor_lion')
         self.lion()
+        self.m = m
         mk = m.mark()
         self.frieze()
         self.hances()
@@ -1221,19 +1253,17 @@ class Decor:
 
     # ------------------------------------------------------------ quarterdeck port frames
     def qd_frames(self):
-        """Plain carved frames round the quarterdeck barricade ports (ochre), no wreaths: a moulded frame and a small
-        cornice block over it."""
+        """Plain painted surrounds round the quarterdeck barricade ports: a slim black lining, no carving and no gilt
+        (gilt port wreaths and frames were a 17th-century touch; by 1757-60 the barricade ports were plain)."""
         H, m = self.H, self.m
         for p in H.PORTS:
             if p['tier'] != 'quarterdeck': continue
             z, y, w, h = p['z'], p['y'], p['w'], p['h']
             pl = lambda u, v, hh, z=z, y=y: H.SP(z + u, y + v, hh + .01)
-            a, b, bw = w / 2 + .005, h / 2 + .005, .065
+            a, b, bw = w / 2 + .005, h / 2 + .005, .045
             for q in (rect(-a - bw, -b - bw, a + bw, -b), rect(-a - bw, b, a + bw, b + bw),
                       rect(-a - bw, -b, -a, b), rect(a, -b, a + bw, b)):
-                relief(m, q, pl, .04, 'gilt', .015)
-            relief(m, [(-a - bw - .04, b + bw), (a + bw + .04, b + bw), (a + bw, b + bw + .06), (-a - bw, b + bw + .06)],
-                   pl, .05, 'gilt', .015)
+                relief(m, q, pl, .022, 'hull_black', .008)
 
     # ------------------------------------------------------------ hammock nettings
     def netting_ranges(self):
@@ -1387,36 +1417,72 @@ class Decor:
         knee += [(zst - .1, ytop)] + [(H.stem_z(y) - .1, y) for y in (lerp(ybot, ytop, .5), ybot)]
         return dict(knee=knee, top=(hd['z1'] - .15, ytop), platform_y=hd['y'], z0=hd['z0'], z1=hd['z1'], proxy=True)
 
-    def rail_curve(self, k, n=18):
-        """Head rail k (0 = upper): from the bow just forward of the cathead's supporter, along the bow (kept clear of
-        the planking) and sagging, then up to the knee head behind the figure. Points (starboard)."""
+    def plat_w(self, z):
+        """Half-width of the head grating at real station z (as build_rated builds it), 0 outside it."""
+        H = self.H; HI = self.head_info(); hy = HI.get('platform_y', self.hd['y'])
+        zp0 = H.stem_z(hy) - .25; hz = HI['top'][0] - .5
+        kw = .26 if self.big else .2
+        hw0 = abs(H.surf(H.Z1 - .3, hy)[0]) * .8
+        plat = [(zp0, hw0), (lerp(zp0, hz, .45), hw0 * .62), (lerp(zp0, hz, .8), hw0 * .32), (hz, kw + .05)]
+        if z < zp0: return hw0
+        return lt(plat, z)
+
+    def rail_curve(self, k, n=34):
+        """Head rail k (0 = upper): an S-sweep in profile and a hugging curve in plan. It leaves the bow just forward of
+        the cathead's supporter, runs down along the bow planking (fastened to it), curving down through the stem to
+        its lowest point over the head grating, then sweeps up forward into the back of the figure (the upper rail)
+        or into the knee of the head under it (the lower rails). In plan it lies on the bow, then follows the edge of
+        the head grating in to the knee. Points (starboard)."""
         H = self.H; hd = self.hd; HI = self.head_info()
         tz, ty = HI['top']
+        py = HI.get('platform_y', hd['y'])
+        fx, fy, fz = hd['figurehead']
         nr = 3 if self.big else 2
         kw = .26 if self.big else .2
         r = self.rail_r(k)
-        sp = .5 if self.big else .42
-        ya = hd['catheadY'] - .4 - sp * k
-        A = H.SP(hd['catheadZ'] + .55 + .25 * k, ya, r + .02)
         s = self.s
-        yf = ty + (.72 - .3 * k) * s
-        F = V(kw + r + .02, yf, tz - (.62 - .14 * k) * s)
-        sag = (.34 - .08 * k) * s
-        raw = []
+        q = k / max(1, nr - 1)                                       # 0 upper .. 1 lowest
+        # start on the bow, just forward of the cathead and under it
+        ya = hd['catheadY'] - (.42 + (.95 if self.big else .75) * q) * s
+        A = H.SP(hd['catheadZ'] + (.5 + .45 * q) * s, ya, r + .02)
+        # the lowest point: a little forward of the stem's face, over the grating
+        zst = H.stem_z(py + .5)
+        zl = zst + (.3 + .25 * q) * s
+        yl = py + (.5 - .38 * q) * s
+        # the fore end: the upper rail into the back of the figure (at its shoulders), the lower ones into the knee
+        if k == 0: zf, yf = min(fz, tz) - .48 * s, max(fy + .12 * s, ty + .85 * s)
+        else: zf, yf = tz - (.42 + .3 * q) * s, ty + (.5 - .35 * q) * s
+        # profile: horizontal at the bow, curving down (concave) to an inflection, flattening at the low point
+        # (convex), then rising ever more steeply into the head: a cubic Hermite through four points
+        zi = lerp(A.z, zl, .55); yi = lerp(ya, yl, .62)
+        knots = [(A.z, ya, 0.), (zi, yi, -1.5 * (ya - yl) / (zl - A.z)), (zl, yl, 0.), (zf, yf, 2.4 * (yf - yl) / (zf - zl))]
+
+        def prof_y(z):
+            for (z0, y0, m0), (z1, y1, m1) in zip(knots, knots[1:]):
+                if z <= z1 or (z1, y1, m1) == knots[-1]:
+                    h = z1 - z0; t = min(1, max(0, (z - z0) / h))
+                    return ((2 * t ** 3 - 3 * t * t + 1) * y0 + (t ** 3 - 2 * t * t + t) * h * m0 +
+                            (-2 * t ** 3 + 3 * t * t) * y1 + (t ** 3 - t * t) * h * m1)
+        flare = (.1 - .08 * q) * s                                   # the upper rails stand a little further out
+        xf_ = kw + r + .015
+        pts = []
         for i in range(n + 1):
             t = i / n
-            z = lerp(A.z, F.z, t)
-            y = lerp(ya, yf, t ** 1.5) - sag * math.sin(math.pi * t) ** 1.3
-            xt = lerp(A.x, F.x, t)
+            t2 = t ** .85                                            # a little closer spacing toward the head
+            z = lerp(A.z, zf, t2)
+            y = prof_y(z)
             xb = H.x_at(z, y)
-            x = max(xt, xb + r + .025, kw + r + .015)
-            raw.append(V(x, y, z))
-        pts = [raw[0]]                                   # light smoothing of the bend where it leaves the bow
-        for i in range(1, n):
-            q = (raw[i - 1] + raw[i] * 2 + raw[i + 1]) / 4
-            q.x = max(q.x, raw[i].x)
-            pts.append(q)
-        pts.append(raw[-1])
+            xp = self.plat_w(z) + r + .03 + flare * (1 - t2)
+            # leave the bow smoothly: a soft maximum of the planking and the grating edge, closing to the knee at the end
+            xs = (max(xb + r + .025, .01) ** 8 + xp ** 8) ** .125
+            w = smooth(.82, 1.0, t2)
+            x = lerp(xs, xf_, w)
+            x = max(x, xb + r + .025, xf_)
+            pts.append(V(x, y, z))
+        # light smoothing (keep the ends)
+        for _ in range(2):
+            pts = [pts[0]] + [V(max((pts[i - 1].x + 2 * pts[i].x + pts[i + 1].x) / 4, H.x_at(pts[i].z, pts[i].y) + r + .02),
+                                (pts[i - 1].y + 2 * pts[i].y + pts[i + 1].y) / 4, pts[i].z) for i in range(1, n)] + [pts[-1]]
         return pts
 
     def rail_r(self, k): return (.075 if k == 0 else .06) * (1.15 if self.big else 1)
@@ -1430,13 +1496,25 @@ class Decor:
         nr = 3 if self.big else 2
         rails = [self.rail_curve(k) for k in range(nr)]
         for k, pts in enumerate(rails):
-            tube(m, pts, self.rail_r(k), 6, 'hull_black')
-        # head timbers: from the grating up to the upper rail, crossing the lower rails
-        for t in (.62, .82) if not self.big else (.55, .7, .85):
-            i = round(t * (len(rails[0]) - 1))
-            p = rails[0][i]
-            base = V(p.x - .03, py - .05, p.z + .05)
-            beam(m, base, p + V(0, .02, 0), .09, .11, 'hull_black', up=(1, 0, 0))
+            tube(m, pts, self.rail_r(k), 8, 'hull_black')
+        # head timbers: standing on the grating's edge, up past the lower rails to the upper rail, raking a little
+        # forward like the stem (3 on the frigate, 4 on the 74), between the stem and the knee's head
+        def at_z(pts, z):
+            for p0, p1 in zip(pts, pts[1:]):
+                if p0.z <= z <= p1.z:
+                    t = (z - p0.z) / max(1e-6, p1.z - p0.z); return p0.lerp(p1, t)
+            return pts[-1] if z > pts[-1].z else pts[0]
+        zst = H.stem_z(py + .3)
+        zend = rails[0][-1].z - .35 * self.s
+        nt = 4 if self.big else 3
+        for j in range(nt):
+            zt = lerp(zst + .15, zend, j / (nt - 1))
+            top = at_z(rails[0], zt)
+            zb = zt - .12
+            xb_ = max(self.plat_w(zb) - .02, (.26 if self.big else .2) + .06)
+            base = V(xb_, py - .02, zb)
+            top = V(top.x - .01, top.y + .03, top.z)
+            beam(m, base, top, .1 if self.big else .085, .12 if self.big else .1, 'hull_black', up=(1, 0, 0))
         # cheeks: from the bow planking forward along the knee's side; the trailboard between them
         kx = .26 if self.big else .2              # the knee's half-thickness (build_rated: kw)
         zst = H.stem_z(ty)
@@ -1525,7 +1603,9 @@ class Decor:
     def lion(self):
         """Crowned lion rampant on the knee head, leaping forward over the cutwater (the English convention of the
         1750s): compact and upright, hind legs braced on the knee head, forepaws raised, a heavy ruffled mane, the head
-        looking ahead under a crown, the tail curled up along the back. Worn gilt / yellow ochre (material gilt)."""
+        looking ahead under a crown, the tail curled up along the back. Worn gilt / yellow ochre (material gilt).
+        Built round and fine enough to take smooth normals (its own object, joined into decor: no hard edges, the gilt
+        mapped continuously over it), so it reads as carving close to, not as facets."""
         m = self.m
         HI = self.head_info()
         fx, fy, fz = self.hd['figurehead']
@@ -1539,62 +1619,74 @@ class Decor:
         u, v = perp(ax, (1, 0, 0))                    # u across (x), v up-and-back
         hip = base + S(0, .4, -.18)
         chest = hip + ax * (.68 * s)
-        # body: lean loins, a deep chest
-        lathe(m, hip - ax * (.16 * s), chest + ax * (.08 * s),
-              [(0, .07 * s), (.12, .2 * s), (.38, .2 * s), (.65, .26 * s), (.88, .31 * s), (1, .22 * s)],
-              10, G_, ref=(1, 0, 0), sx=.8, sy=1.0)
-        # mane: a heavy hood round the neck and behind the head, ruffled by locks trailing back
+        # body: lean loins swelling to a deep chest
+        lathe(m, hip - ax * (.2 * s), chest + ax * (.12 * s),
+              [(0, .02 * s), (.05, .12 * s), (.14, .19 * s), (.3, .2 * s), (.45, .2 * s), (.62, .25 * s), (.78, .3 * s),
+               (.9, .29 * s), (.97, .2 * s), (1, .06 * s)], 16, G_, ref=(1, 0, 0), sx=.82, sy=1.0)
+        # mane: a heavy hood round the neck and behind the head, ruffled by two rows of locks trailing back
         mc = chest + ax * (.06 * s) + S(0, .06, -.03)
-        ellipsoid(m, mc, (.3 * s, .31 * s, .24 * s), G_, d=ax, ref=(1, 0, 0), seg=10, rings=6)
-        for k in range(10):
-            a = 2 * math.pi * (k + .5) / 10
-            p = mc + (u * math.cos(a) * .85 + v * math.sin(a)) * (.25 * s) - ax * (.08 * s)
-            d = (-ax * .8 + (u * math.cos(a) + v * math.sin(a))).normalized()
-            ellipsoid(m, p, (.1 * s, .085 * s, .12 * s), G_, d=d, seg=6, rings=3)
+        ellipsoid(m, mc, (.29 * s, .31 * s, .25 * s), G_, d=ax, ref=(1, 0, 0), seg=16, rings=10)
+        for row, (nl, rr, back, sz) in enumerate(((12, .24, .06, 1.0), (10, .19, .2, .85))):
+            for k in range(nl):
+                a = 2 * math.pi * (k + .5 * row + .5) / nl
+                if math.sin(a) < -.75: continue                           # none under the chin
+                p = mc + (u * math.cos(a) * .9 + v * math.sin(a)) * (rr * s) - ax * (back * s)
+                d = (-ax * 1.1 + (u * math.cos(a) + v * math.sin(a)) * .8).normalized()
+                ellipsoid(m, p, (.095 * s * sz, .075 * s * sz, .15 * s * sz), G_, d=d, seg=8, rings=6)
         # head, thrust forward out of the mane, looking ahead and a little down
         hd = V(0, -.15, 1).normalized()
         hc = mc + S(0, .1, .2)
-        ellipsoid(m, hc, (.16 * s, .17 * s, .18 * s), G_, d=hd, seg=10, rings=6)
-        ellipsoid(m, hc + hd * (.16 * s) + S(0, -.05, 0), (.105 * s, .085 * s, .1 * s), G_, d=hd, seg=8, rings=4)   # muzzle
-        ellipsoid(m, hc + hd * (.11 * s) + S(0, -.15, 0), (.075 * s, .05 * s, .08 * s), G_, d=hd, seg=6, rings=3)   # jaw
-        ellipsoid(m, hc + hd * (.25 * s) + S(0, -.03, 0), (.045 * s, .035 * s, .03 * s), 'dark', d=hd, seg=5, rings=2)  # nose
+        ellipsoid(m, hc, (.155 * s, .165 * s, .18 * s), G_, d=hd, seg=16, rings=10)
+        ellipsoid(m, hc + hd * (.15 * s) + S(0, -.05, 0), (.105 * s, .085 * s, .11 * s), G_, d=hd, seg=12, rings=7)  # muzzle
+        ellipsoid(m, hc + hd * (.1 * s) + S(0, -.15, 0), (.075 * s, .05 * s, .085 * s), G_, d=hd, seg=10, rings=5)    # jaw
+        ellipsoid(m, hc + hd * (.25 * s) + S(0, -.03, 0), (.045 * s, .032 * s, .03 * s), 'dark', d=hd, seg=8, rings=4)  # nose
         for sg in (-1, 1):
-            ellipsoid(m, hc + S(sg * .12, .13, -.04), (.04 * s, .055 * s, .03 * s), G_, d=(0, 1, 0), seg=6, rings=3)   # ears
-            ellipsoid(m, hc + hd * (.14 * s) + S(sg * .07, .06, 0), (.028 * s, .022 * s, .022 * s), 'dark', d=hd, seg=5, rings=2)
+            ellipsoid(m, hc + S(sg * .12, .13, -.04), (.04 * s, .055 * s, .03 * s), G_, d=(0, 1, 0), seg=8, rings=5)   # ears
+            ellipsoid(m, hc + hd * (.135 * s) + S(sg * .07, .065, 0), (.026 * s, .02 * s, .02 * s), 'dark', d=hd, seg=6, rings=4)
+            ellipsoid(m, hc + hd * (.15 * s) + S(sg * .075, .085, -.01), (.05 * s, .018 * s, .03 * s), G_,   # brows
+                      d=hd, ref=(1, 0, 0), seg=8, rings=4)
+            ellipsoid(m, hc + hd * (.17 * s) + S(sg * .06, -.06, 0), (.05 * s, .045 * s, .06 * s), G_, d=hd, seg=8, rings=5)  # whisker pads
         # crown: band, five rounded fleurons, arched cap, orb
         cb = hc + S(0, .12, -.02)
-        lathe(m, cb, cb + S(0, .08, 0), [(0, .135 * s), (.5, .15 * s), (1, .145 * s)], 10, G_)
+        lathe(m, cb, cb + S(0, .08, 0), [(0, .135 * s), (.15, .148 * s), (.5, .152 * s), (.85, .148 * s), (1, .14 * s)], 16, G_)
         for k in range(5):
             a = 2 * math.pi * k / 5 + .3
             ellipsoid(m, cb + S(.135 * math.cos(a), .12, .135 * math.sin(a)), (.035 * s, .055 * s, .025 * s), G_,
-                      d=(0, 1, 0), ref=(-math.sin(a), 0, math.cos(a)), seg=5, rings=3)
-        ellipsoid(m, cb + S(0, .1, 0), (.11 * s, .075 * s, .11 * s), G_, d=(0, 1, 0), seg=8, rings=3)
-        ellipsoid(m, cb + S(0, .2, 0), (.035 * s, .035 * s, .035 * s), G_, seg=5, rings=3)
-        # forelegs raised forward, paws out (one higher than the other)
+                      d=(0, 1, 0), ref=(-math.sin(a), 0, math.cos(a)), seg=8, rings=5)
+        ellipsoid(m, cb + S(0, .1, 0), (.11 * s, .075 * s, .11 * s), G_, d=(0, 1, 0), seg=14, rings=6)
+        ellipsoid(m, cb + S(0, .2, 0), (.035 * s, .035 * s, .035 * s), G_, seg=8, rings=5)
+        # forelegs raised forward, paws out (one higher than the other): smooth limbs, a bend at the elbow
         sh_ = chest - ax * (.06 * s) + S(0, -.1, .02)
-        for sg, lift in ((1, .26), (-1, .08)):
+        for sg, lift in ((1, .1), (-1, -.02)):                       # reaching forward, clear of the face
             a = sh_ + S(sg * .17, 0, 0)
-            b = a + S(sg * .03, .02 + lift * .5, .3)
-            c = b + S(0, .14 + lift, .16)
-            tube(m, [a, b, c], [.105 * s, .08 * s, .068 * s], 7, G_)
-            ellipsoid(m, c + S(0, .04, .04), (.08 * s, .07 * s, .09 * s), G_, d=(0, .5, 1), seg=7, rings=4)
+            b = a + S(sg * .05, .02 + lift * .5, .3)
+            c = b + S(sg * .02, .08 + lift, .22)
+            path = [a, a.lerp(b, .5) + S(0, -.02, 0), b, b.lerp(c, .5) + S(0, -.01, .02), c]
+            tube(m, path, [.11 * s, .095 * s, .08 * s, .072 * s, .066 * s], 12, G_)
+            ellipsoid(m, a, (.12 * s, .12 * s, .13 * s), G_, d=(0, .3, 1), seg=10, rings=6)                    # shoulder
+            ellipsoid(m, c + S(0, .04, .04), (.08 * s, .07 * s, .095 * s), G_, d=(0, .5, 1), seg=12, rings=7)
         # haunches and hind legs braced on the knee head
         for sg in (-1, 1):
             th = hip + S(sg * .16, .02, .02)
-            ellipsoid(m, th, (.13 * s, .23 * s, .2 * s), G_, d=(0, .8, .6), seg=8, rings=5)
+            ellipsoid(m, th, (.13 * s, .23 * s, .2 * s), G_, d=(0, .8, .6), seg=14, rings=8)
             knee = th + S(sg * .04, -.12, .22)
             hock = th + S(sg * .05, -.3, -.08)
             foot = V(sg * .15 * s, base.y + .04, hock.z + .1 * s)
-            tube(m, [th + S(0, .04, .04), knee, hock, foot], [.11 * s, .085 * s, .065 * s, .055 * s], 6, G_)
-            ellipsoid(m, foot + S(0, 0, .07), (.065 * s, .05 * s, .11 * s), G_, d=(0, 0, 1), seg=6, rings=3)
+            path = [th + S(0, .04, .04), knee, knee.lerp(hock, .5) + S(0, 0, .03), hock, foot]
+            tube(m, path, [.11 * s, .088 * s, .075 * s, .066 * s, .056 * s], 10, G_)
+            ellipsoid(m, foot + S(0, 0, .07), (.065 * s, .05 * s, .11 * s), G_, d=(0, 0, 1), seg=10, rings=6)
         # tail curled up along the back, with a tuft
         t0 = hip - ax * (.15 * s) + S(0, .03, 0)
-        path = [t0 + S(0, a_, b_) for a_, b_ in ((0, 0), (-.08, -.1), (.06, -.2), (.3, -.2), (.46, -.08), (.5, .04))]
-        tube(m, path, [r * s for r in (.05, .046, .042, .038, .034, .03)], 5, G_)
-        ellipsoid(m, path[-1] + S(0, .03, .07), (.065 * s, .055 * s, .11 * s), G_, d=(0, .3, 1), seg=6, rings=4)
+        ctl = [(0, 0), (-.08, -.1), (.06, -.2), (.3, -.2), (.46, -.08), (.5, .04)]
+        path = []
+        for i in range(len(ctl) - 1):                                   # a smoother curl: midpoints between the knots
+            path.append(t0 + S(0, *ctl[i])); path.append(t0 + S(0, (ctl[i][0] + ctl[i + 1][0]) / 2, (ctl[i][1] + ctl[i + 1][1]) / 2))
+        path.append(t0 + S(0, *ctl[-1]))
+        tube(m, path, [s * (.05 - .02 * i / (len(path) - 1)) for i in range(len(path))], 8, G_)
+        ellipsoid(m, path[-1] + S(0, .03, .07), (.065 * s, .055 * s, .11 * s), G_, d=(0, .3, 1), seg=10, rings=6)
         # the carved bracket on the knee head it stands on
-        lathe(m, base + S(0, -.25, -.3), base + S(0, .03, .18), [(0, .07), (.3, .11), (.75, .14), (1, .12)], 8, G_,
-              sx=1.0, sy=.6)
+        lathe(m, base + S(0, -.25, -.3), base + S(0, .03, .18), [(0, .07), (.15, .09), (.3, .11), (.55, .13), (.75, .14), (.9, .135), (1, .12)],
+              14, G_, sx=1.0, sy=.6)
 
 
 # ================================================================ entry point
@@ -1611,8 +1703,17 @@ def build(root, J, ctx=None):
     H = Hull(J, ctx)
     st = Stern(H, J)
     sm = st.build()
-    dm = Decor(H, J, st).build()
+    dc = Decor(H, J, st)
+    dm = dc.build()
     out = Parts(stern=to_object(sm, root, ctx), decor=to_object(dm, root, ctx))
-    print(f'rated_decor ({J.get("kind")}): stern {sm.tris()} tris, decor {dm.tris()} tris, total {sm.tris() + dm.tris()}'
+    lm = dc.lion_mesh
+    if lm.F:                              # the figurehead: smooth all over, the gilt mapped continuously; joined into decor
+        lo = to_object(lm, root, ctx, smooth=True)
+        dob = out['decor']
+        with bpy.context.temp_override(active_object=dob, selected_editable_objects=[dob, lo], object=dob):
+            bpy.ops.object.join()
+        dm_tris = dm.tris() + lm.tris()
+    else: dm_tris = dm.tris()
+    print(f'rated_decor ({J.get("kind")}): stern {sm.tris()} tris, decor {dm_tris} tris (lion {lm.tris()}), total {sm.tris() + dm_tris}'
           f'{" (proxy hull)" if H.proxy else ""}')
     return out

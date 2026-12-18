@@ -294,7 +294,9 @@ export function sailShip(s, dt) {
   s.root.computeWorldMatrix(true); s.root.getWorldMatrix().invertToRef(s.inv);
   // sails
   const irons = off < C.irons, flut = (irons ? .35 : off < C.irons + 6 ? .12 : 0) + .08 * W.gust * W.gale, ragged = (100 - s.rig) / 100 * .25;
-  const boom = Math.max(4, Math.min(80, (off - 38) * .62)) * D2R;
+  // the main boom swings off to 80 degrees running; the schooner's long main boom only to 65, or it passes between her
+  // lee main shrouds (in practice it brought up against them)
+  const boom = Math.max(4, Math.min(C.rig === 'schooner' ? 65 : 80, (off - 38) * .62)) * D2R;
   s.mainPivot.rotation.y += (-lee * boom - s.mainPivot.rotation.y) * Math.min(1, dt * 1.5);
   s.topPivot.rotation.y += (lee * Math.max(0, Math.min(38, (180 - off) * .42)) * D2R - s.topPivot.rotation.y) * Math.min(1, dt * 1.2);
   const bsign = (node, local) => Math.sign(V3.Dot(V3.TransformNormal(local, node.getWorldMatrix()).normalize(), windTo)) || 1;

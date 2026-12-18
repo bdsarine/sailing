@@ -40,7 +40,16 @@ const GREAT_HOLD = 270;
    - the 74 is a great ship (C.turn < .6), as the man-of-war: she lays herself broadside-on early and holds it, wears
      rather than tacks, and leads her target as she comes round (the code for great ships below). */
 const TACTIC = { schooner: 'gauge', frigate: 'range' };
-const RANGE_R = 230, RANGE_FIRE = 330;
+// the frigate opens at long gunshot, but not beyond it: at 330 m her twelves threw three broadsides into the sea
+const RANGE_R = 230, RANGE_FIRE = 280;
+// the schooner holds the gauge at a range her own guns reach: with the plain captain's 220 m she hung at 250-290 m to
+// windward, just out of her own range and well inside a sloop's, and lost the long-range exchange
+const GAUGE_HOLD = 300;
+// but she only swings broadside-on to fire once she has borne down within this: further off she keeps closing, and fires
+// only if her guns happen to bear (yawing at 240 m to windward with every broadside reloaded, she never came closer)
+const GAUGE_YAW = 170;
+/** How far off a captain opens fire (round and double shot) at a ship that is not getting away. */
+const holdOf = (S, T) => ranging(S, T) ? RANGE_FIRE : S.C.turn < .6 ? GREAT_HOLD : TACTIC[S.C.kind] === 'gauge' ? GAUGE_HOLD : HOLD[S.team];
 /** Is a 'range' captain still fighting at long gunshot? Until her target is cut up or she is hurt herself. */
 const ranging = (S, T) => TACTIC[S.C.kind] === 'range' && T && !T.sinking && !T.struck && T.hull > 55 && T.rig > 45 && S.hull > 45 && S.crew > S.crew0 * .5;
 const opening = (S, T) => ((T.vel.x - S.vel.x) * (T.x - S.x) + (T.vel.z - S.vel.z) * (T.z - S.z)) / Math.max(1, Math.hypot(T.x - S.x, T.z - S.z)) > 2.5;   // is she drawing clear away (2.5 m/s or more)?
@@ -69,7 +78,10 @@ function thinkShip(S, dt) {
     : (S.crew >= P.crew * 1.2 || S.crew >= P.crew * .9 && (P.hull < 70 || P.rig < 60) || P.hull < 45 || P.rig < 35));
   // how long she takes to come round: her rate of turn at full helm (ship.ts sailShip), degrees per second
   const kn = S.spd / .5144, turnRate = C.turn * (3 + 7 * Math.min(kn / 6, 1)), turnTime = h => Math.abs(wrap(h - S.hdg)) / D2R / turnRate;
-  const closeOff = Math.max(58, C.irons + 6), vsGreat = TC && TC.rig === 'ship' && !great, tac = TACTIC[C.kind];
+  const closeOff = Math.max(58, C.irons + 6), vsGreat = TC && TC.rig === 'ship' && !great, tac = TACTIC[C.kind], holdD = tac === 'gauge' ? GAUGE_HOLD : HOLD[S.team];
+  // a ship that is slow in stays (the frigate: irons 64, a long hull) wears like a great ship: tacking, she hangs head to
+  // wind and falls into irons
+  const wears = great || tac === 'range';
   if (!T && !follow) { S.sail = 1; S.steer = 0; return; }
   // where to go: fighting range of the target, or station on your weather quarter
   let gx, gz, R, dist = 1e9, brg = 0, readySide = 0;
@@ -91,11 +103,13 @@ function thinkShip(S, dt) {
     const nd = Math.hypot(gx - nx, gz - nz), dl = wrap(h - S.hdg), aw = wrap(wf - S.hdg);
     // going about costs way (and a great ship may hang in stays): stay on this tack unless the other is clearly better
     const tackCost = Math.sign(aw) === Math.sign(dl) && Math.abs(aw) < Math.abs(dl) && great ? 2 : 0;
-    let sc = -tackCost - Math.abs(nd - R) / (near > 400 ? 50 : near > HOLD[S.team] + 60 ? 40 : 90) + sp * .06 - Math.abs(wrap(h - S.hdg)) / Math.PI * (great ? 1.2 : .5);
+    let sc = -tackCost - Math.abs(nd - R) / (near > 400 ? 50 : near > holdD + 60 ? 40 : 90) + sp * .06 - Math.abs(wrap(h - S.hdg)) / Math.PI * (great ? 1.2 : .5);
     if (follow) sc -= Math.abs(wrap(h - P.hdg)) / Math.PI * (near < 80 ? 2 : .3); // on station: sail as she sails
-    else if (dist < HOLD[S.team] + (great ? 180 : 60)) { const rb = wrap(brg - h) / D2R, err = readySide ? Math.abs(rb - readySide * 90) : Math.min(Math.abs(rb - 90), Math.abs(rb + 90));
+    else if (dist < holdD + (great ? 180 : 60)) { const rb = wrap(brg - h) / D2R, err = readySide ? Math.abs(rb - readySide * 90) : Math.min(Math.abs(rb - 90), Math.abs(rb + 90));
       // a great ship lays herself broadside-on early and holds it: she has the guns, and cannot swing quickly
-      sc -= err / 90 * (dist < 300 ? (great ? 2.6 : 1.8) : great ? 1.6 : .8);
+      // (the schooner's four-pounders tell only close in: holding the gauge, she uses it to bear down, and lies beam-on
+      // only once within 170 m, or she hangs at long range to windward and loses the long-range exchange)
+      sc -= err / 90 * (tac === 'gauge' && dist > 170 ? .5 : dist < 300 ? (great ? 2.6 : 1.8) : great ? 1.6 : .8);
       // a good captain crosses the enemy's bow or stern: there his whole broadside bears and hers cannot
       const ax = wrap(Math.atan2(nx - T.x, nz - T.z) - T.hdg); if (readySide) sc += Math.abs(Math.cos(ax)) * 1.1;
       // and against a great ship a small one keeps off her beam, where 29 guns bear, and works round to rake her
@@ -103,28 +117,43 @@ function thinkShip(S, dt) {
       // the schooner rakes whatever she fights: across the bow or stern, never long on the beam
       if (tac === 'gauge') sc += Math.abs(Math.cos(ax)) * .9 - (Math.hypot(nx - T.x, nz - T.z) < 200 ? Math.max(0, Math.abs(Math.sin(ax)) - .6) * 1.2 : 0); }
     // the schooner keeps to windward of her enemy (the weather gauge): she can always bear down, he cannot come up to her
-    if (tac === 'gauge' && T && !follow && dist < 700) { const up = (nx - T.x) * Math.sin(wf) + (nz - T.z) * Math.cos(wf); sc += Math.max(-1, Math.min(1, up / 120)) * .8; }
+    // (but no reward for windward ground beyond her own range: there it only kept her out of the fight)
+    if (tac === 'gauge' && T && !follow && dist < 700) { const up = (nx - T.x) * Math.sin(wf) + (nz - T.z) * Math.cos(wf), ub = Math.max(-1, Math.min(1, up / 120)) * .8;
+      sc += Math.hypot(nx - T.x, nz - T.z) > GAUGE_HOLD ? Math.min(0, ub) : ub; }
     // keep clear of every other hull
     for (const o of SHIPS) if (o !== S && !o.gone && !(boarding && o === T)) { const od = Math.hypot(o.x - nx, o.z - nz); if (od < 45) sc -= (45 - od) / 15; }
     if (sc > bestScore) { bestScore = sc; best = h; } }
   // yaw to fire: in a chase, swing broadside-on for a moment, fire, then resume the chase
-  const hold = (ranging(S, T) ? RANGE_FIRE : great ? GREAT_HOLD : HOLD[S.team]) + 20, fleeing = T && opening(S, T);
+  const hold = (T ? (tac === 'gauge' && !ranging(S, T) ? GAUGE_YAW : holdOf(S, T)) : HOLD[S.team]) + 20, fleeing = T && opening(S, T);
   if (!follow && !boarding && (dist < hold || fleeing && dist < LONG) && !T.sinking) { let yaw = null, cost = 1e9;   // swing to fire only within range, or at a ship getting away
     for (const sd of [1, -1]) { if (S.load[sd < 0 ? 0 : 1] < 1) continue; let h = wrap(brg - sd * Math.PI / 2);
       // a great ship lays her broadside where the enemy will be by the time she has come round
       if (great) { const tt = Math.min(25, turnTime(h)), px = T.x + T.vel.x * tt - (S.x + S.vel.x * tt * .5), pz = T.z + T.vel.z * tt - (S.z + S.vel.z * tt * .5);
         h = wrap(Math.atan2(px, pz) - sd * Math.PI / 2); }
-      if (Math.abs(wrap(wf - h)) / D2R < C.irons + 4) continue; const c = Math.abs(wrap(h - S.hdg)); if (c < cost) { cost = c; yaw = h; } }
+      if (Math.abs(wrap(wf - h)) / D2R < (wears && !great ? closeOff : C.irons + 4)) continue;
+      // the c.1760 captains never swing through the wind to fire: the frigate would wear right round, and the schooner,
+      // slowed to fighting sail, hung in stays and lay in irons under the enemy's guns; she goes about only with way on
+      if (tac && !great) { const dl = wrap(h - S.hdg), aw = wrap(wf - S.hdg); if (Math.sign(aw) === Math.sign(dl) && Math.abs(aw) < Math.abs(dl) && (wears || kn < 6)) continue; }
+      const c = Math.abs(wrap(h - S.hdg)); if (c < cost) { cost = c; yaw = h; } }
     if (yaw !== null) best = yaw; }
   if (T === P) { const ax = wrap(Math.atan2(S.x - P.x, S.z - P.z) - P.hdg) / D2R, rbE = Math.abs(Math.abs(wrap(brg - S.hdg) / D2R) - 90);
     if (dist < 450 && rbE < 25 && t > S.warnAt && (Math.abs(ax) < 28 || Math.abs(ax) > 152)) { S.warnAt = t + 18;
       say(`${S.Name} is crossing our ${Math.abs(ax) < 28 ? 'bow' : 'stern'}!`, true); } }
   S.want = best; S.steer = Math.max(-1, Math.min(1, wrap(S.want - S.hdg) / (25 * D2R)));
-  if (great) { // she wears rather than tacks: a great ship slow in stays would hang in irons, so she turns the long way,
-    // away from the wind; and if she has fallen into irons she bears away on whichever side she is
+  if (tac && !wears) { // the schooner is quick in stays, but not from a standstill: at fighting sail, slowed in the press of
+    // action, she went about at 2 kn, hung head to wind and lay in irons under the sloop's guns. So she goes about only with
+    // way on her (4 kn): until then she keeps a good full on this tack to gather it; and in irons she pays off at once
+    const dlt = wrap(S.want - S.hdg), a = wrap(wf - S.hdg), offNow = Math.abs(a) / D2R;
+    if (offNow < C.irons - 2 && kn < 3) S.steer = a > 0 ? -1 : 1;
+    else if (Math.sign(a) === Math.sign(dlt) && Math.abs(a) < Math.abs(dlt) && kn < 4) S.steer = Math.max(-1, Math.min(1, wrap(wf - Math.sign(a) * (closeOff + 10) * D2R - S.hdg) / (25 * D2R))); }
+  if (wears) { // she wears rather than tacks: a great ship slow in stays would hang in irons, so she turns the long way,
+    // away from the wind; and if she has fallen into irons she bears away on whichever side she is. (The frigate too: with
+    // irons at 64 degrees and her length she hung in stays even from 7 kn, and lay there at 1-3 kn under the enemy's guns.)
     const dlt = wrap(S.want - S.hdg), a = wrap(wf - S.hdg), offNow = Math.abs(a) / D2R;
     if (offNow < C.irons + 2) S.steer = a > 0 ? -1 : 1;
     else if (Math.abs(dlt) > 5 * D2R && Math.sign(a) === Math.sign(dlt) && Math.abs(a) < Math.abs(dlt) + C.irons * D2R) S.steer = -Math.sign(dlt);
+    // a ship that wears keeps her head at or above her close-hauled margin, never pinching up into the wind
+    else if (!great && offNow < closeOff && Math.sign(dlt) === Math.sign(a)) S.steer = -Math.sign(a) * Math.min(1, (closeOff - offNow) / 6);
     else S.steer = Math.max(-1, Math.min(1, dlt / (12 * D2R))); }   // and puts her helm hard over sooner
   if (follow) S.sail = near < 60 ? 1 : 2;
   else { const away = (T.vel.x * (T.x - S.x) + T.vel.z * (T.z - S.z)) / Math.max(1, dist) > 0; // is she running from us?
@@ -142,7 +171,7 @@ function tryBroadside(S, F) {
   // shot: chain to cripple at middle range (the Spanish wanted prizes), double shot close in, grape at pistol shot
   S.ammo = dist < 60 ? 'grape' : dist < 130 ? 'double' : dist < 300 && F.rig > 55 && Math.random() < (S.team === 1 ? .7 : .3) ? 'chain' : 'round';
   const rb = wrap(brg - S.hdg) / D2R, side = rb > 0 ? 1 : -1, si = side < 0 ? 0 : 1, err = rb - side * 90;
-  const maxRange = opening(S, F) ? LONG : ranging(S, F) ? RANGE_FIRE : S.loaded[si] === 'chain' ? HOLD_CHAIN : S.C.turn < .6 ? GREAT_HOLD : HOLD[S.team];   // hold fire for close action (a frigate at long gunshot excepted)
+  const maxRange = opening(S, F) ? LONG : ranging(S, F) ? RANGE_FIRE : S.loaded[si] === 'chain' ? Math.max(HOLD_CHAIN, holdOf(S, F)) : holdOf(S, F);   // hold fire for close action (a frigate at long gunshot excepted)
   if (F.sinking || Math.abs(err) >= 26 || dist >= maxRange || S.load[si] < 1 || friendInLine(S, F)) return false;
   // train the guns with handspikes (up to 12 degrees), then lay them by working the shot out properly
   const az = Math.max(-12, Math.min(12, -side * err)) * D2R, kind = S.loaded[si];

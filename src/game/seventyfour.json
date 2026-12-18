@@ -365,7 +365,55 @@
   "mizzen": [
    -17.6,
    -13.4
-  ]
+  ],
+  "deadeyes": {
+   "_doc": "lower deadeye z per mast, fore to aft: shrouds then backstays. The Blender build and rig.ts both use these, so the ropes land on the model's deadeyes",
+   "fore": {
+    "shrouds": [
+     19.242,
+     18.888,
+     18.532,
+     18.178,
+     17.822,
+     17.468,
+     17.112,
+     15.857
+    ],
+    "backstays": [
+     15.467,
+     14.118,
+     13.728
+    ]
+   },
+   "main": {
+    "shrouds": [
+     1.403,
+     0.969,
+     0.535,
+     -1.039,
+     -1.473,
+     -1.906,
+     -2.34,
+     -2.774,
+     -4.603
+    ],
+    "backstays": [
+     -4.993,
+     -5.383,
+     -5.773
+    ]
+   },
+   "mizzen": {
+    "shrouds": [
+     -14.27,
+     -14.66,
+     -15.05,
+     -15.44,
+     -15.83
+    ],
+    "backstays": []
+   }
+  }
  },
  "GUNS": {
   "_doc": "as frigate.json. Lower and upper decks have top-hinged lids, RED inside; quarterdeck/forecastle 9-pdrs fire through ports in the barricade without lids. Upper-deck ports are staggered against the lower ones.",
@@ -468,7 +516,7 @@
      "name": "course",
      "y": 21.4,
      "hw": 12.8,
-     "foot": 7.0,
+     "foot": 8.0,
      "fw": 13.4,
      "hoist": "courses"
     },
@@ -537,27 +585,27 @@
     "_doc": "as frigate.json",
     "fore": [
      0,
-     11.6,
+     11.1,
      -8.5
     ],
     "peak": [
      0,
-     28.6,
+     28.1,
      -28.8
     ],
     "tack": [
      0,
-     6.1,
+     7.4,
      -14.7
     ],
     "throat": [
      0,
-     17.0,
+     16.5,
      -15.0
     ],
     "clew": [
      0,
-     8.0,
+     9.8,
      -28.2
     ],
     "hoist": "mizzen"
@@ -573,7 +621,7 @@
     }
    ],
    "crossjack": {
-    "y": 16.2,
+    "y": 16.7,
     "hw": 9.15
    }
   }
@@ -638,8 +686,8 @@
    ],
    "clew": [
     0,
-    9.0,
-    27.6
+    10.0,
+    28.8
    ],
    "hoist": "sprit"
   },
@@ -656,8 +704,8 @@
    ],
    "clew": [
     0,
-    7.8,
-    26.0
+    9.0,
+    27.2
    ],
    "hoist": "sprit"
   }
@@ -685,8 +733,8 @@
   ],
   "ensign": [
    0,
-   10.2,
-   -26.9
+   8.7,
+   -26.25
   ]
  },
  "HULL_BOX": [

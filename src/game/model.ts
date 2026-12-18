@@ -77,6 +77,14 @@ const LOOK = {
 const MOW_SIDE = { tint: [.9, .96, .96], rough: .78, env: 1.3, spec: .6, fill: [.15, .14, .13] };
 // materials whose ship-rig texture (textures_mow.py, the c.1760 texture painter's) is final colour
 const FINAL = new Set(['hull_side', 'gilt', 'deck', 'frieze', 'netting', 'blue']);
+// the c.1760 ships (textures_1760.py): their inboard red is painted into the texture too, and the schooner wears her own
+// period paint (honey planking, black wales that follow her sheer, red inboard) in place of the sloop's merchant bands
+const FINAL_1760 = { ship: new Set([...FINAL, 'hull_inner']), schooner: new Set(['hull_side', 'hull_inner', 'deck']) };
+/** The materials whose model texture is the final colour for this class (no tint, no painted bands), or null. */
+const finalFor = C => C?.era === 1760 ? FINAL_1760[C.rig] || null : C?.rig === 'ship' ? FINAL : null;
+// textures a model brings that the materials below never use: a metal-roughness map is read only on gilt and glass, so
+// any other (the c.1760 topsides' frigate_topside_mr / seventyfour_topside_mr) is freed on loading rather than held
+const MR_USED = new Set(['gilt', 'glass']);
 
 const PARTS = {}; // per model: name -> { origin: V3, meshes: Mesh[] } in game space
 
@@ -98,6 +106,8 @@ async function loadParts(url, C) {
     (out[name] ||= { origin, meshes: [] }).meshes.push(m);
   }
   for (const n of c.transformNodes) if (!out[n.name]) n.dispose();
+  for (const mat of c.materials) if (mat.metallicTexture && !MR_USED.has(mat.name)) { const t = mat.metallicTexture; mat.metallicTexture = null;
+    if (!c.materials.some(o => o.metallicTexture === t || o.albedoTexture === t || o.bumpTexture === t)) t.dispose(); }
   // a part this scheme does not know: still shown (fixed to the hull), but say so, so the map above can be put right
   const known = new Set(KNOWN[scheme(C)]), odd = Object.keys(out).filter(n => !known.has(n) && !/^gun_[SP]\d/.test(n) && !(scheme(C) !== 'ship' && n.startsWith('yard_')));
   if (odd.length) console.warn(`${C?.model}: parts not in model.ts's map (shown fixed to the hull): ${odd.join(', ')}`);
@@ -165,12 +175,14 @@ function materialsFor(s) {
     m.albedoColor = new C3(...col).toLinearSpace(); m.metallic = look.metal || 0; m.roughness = look.rough;
     m.directIntensity = 1.6; // the planking reads in the sun (strake highlights, paint, weather) without relighting the scene
     // the man-of-war's topsides are painted in the model's own texture (varnished wood, friezes, wreaths): no bands
-    // laid over them, only an optional per-ship multiply tint
-    if (key === 'hull_side' && s.C.rig === 'ship') { m.albedoTexture = pbr?.albedoTexture || null; m.albedoColor = new C3(...(o.hullTint || MOW_SIDE.tint)).toLinearSpace(); }
-    else if (key === 'hull_side' && o.paint) { m.albedoTexture = paintedHull(o.id, o.paint); m.albedoColor = new C3(1, 1, 1); }
+    // laid over them, only an optional per-ship multiply tint. Her tint takes the copper out of the 1660 texture; the
+    // c.1760 ships' textures already carry their final colour, so theirs is neutral (white) unless o.hullTint says otherwise
+    const fin = finalFor(s.C), era = s.C.era === 1760, sideTint = () => new C3(...(o.hullTint || (era ? [1, 1, 1] : MOW_SIDE.tint))).toLinearSpace();
+    if (key === 'hull_side' && s.C.rig === 'ship') { m.albedoTexture = pbr?.albedoTexture || null; m.albedoColor = sideTint(); }
+    else if (key === 'hull_side' && o.paint && !fin?.has(key)) { m.albedoTexture = paintedHull(o.id, o.paint); m.albedoColor = new C3(1, 1, 1); }
     else if (pbr?.albedoTexture) m.albedoTexture = pbr.albedoTexture;
-    // the man-of-war's painted textures (textures_mow.py) carry their final colour: no tint over them
-    if (s.C.rig === 'ship' && pbr?.albedoTexture && FINAL.has(key)) m.albedoColor = key === 'hull_side' ? new C3(...(o.hullTint || MOW_SIDE.tint)).toLinearSpace() : new C3(1, 1, 1);
+    // the painted textures (textures_mow.py, textures_1760.py) carry their final colour: no tint over them
+    if (fin && pbr?.albedoTexture && fin.has(key)) m.albedoColor = key === 'hull_side' ? sideTint() : new C3(1, 1, 1);
     if (s.C.rig === 'ship' && key === 'hull_side') { m.roughness = MOW_SIDE.rough; m.environmentIntensity = MOW_SIDE.env; m.specularIntensity = MOW_SIDE.spec;
       if (m.albedoTexture) { m.emissiveTexture = m.albedoTexture; m.emissiveColor = new C3(...MOW_SIDE.fill); } }
     if (look.env !== undefined) m.environmentIntensity = look.env;
@@ -206,10 +218,12 @@ function dress(s, parts) {
   const shipRig = s.C.rig === 'ship';
   // an older model with the mizzen topsail yard and crossjack merged into yard_mizzen: let them all follow the lateen
   if (shipRig && parts.yard_mizzen && !parts.yard_miztop) s.mizTopFollow = true;
-  // the rig's flag staffs stay unless the model brings its own
-  if (shipRig && parts.staffs && s.staffs) { s.staffs.dispose(); s.staffs = null; }
+  // the rig's flag staffs stay unless the model brings its own; on the c.1760 ships the rig's staffs are the only ones
+  // (the ensign is placed on them), so a 'staffs' part in their model is left out rather than shown as a second staff
+  const ownStaffs = shipRig && parts.staffs && s.C.era !== 1760;
+  if (ownStaffs && s.staffs) { s.staffs.dispose(); s.staffs = null; }
   for (const [name, part] of Object.entries(parts)) {
-    if (isGun(name)) continue;
+    if (isGun(name) || (name === 'staffs' && shipRig && !ownStaffs)) continue;
     const pv = pivotOf(name, s.C), pivot = pv ? s[pv] : null;
     if (pv && !pivot) console.warn(`${s.o.id}: no ${pv} for ${name}; it stays fixed to the hull`);
     const h = holder(s, name, part, pivot || s.root);
