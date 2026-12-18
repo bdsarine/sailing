@@ -22,6 +22,7 @@ import { W, LANDING, live } from './sim';
 import { hAt, coastD, BOUNDS, pushAshore, inside } from './terrain';
 import { pathFor } from './nav';
 import { orderGroupMove, formUp } from './squad';
+import { V } from './view';
 
 /* ---------- the boat ---------- */
 const LEN = 6.6, BEAM = 1.9, SEAT_H = .5, FLOOR_H = .18;
@@ -36,6 +37,9 @@ const SL = { Z0: -8, L: 17.4, BEAM: 3.05, DROP: .72, Y: -.1 };
 const sS = lz => ((lz - SL.Z0) / SL.L) * 2 - 1;
 const topY = lz => { const s = sS(lz); return 1.75 + .5 * s * s + .35 * Math.pow(Math.max(s, 0), 3); };
 export const deckY = lz => topY(lz) - SL.DROP + SL.Y;
+/** Her deck where men stand, as the view measured it from her model once it has loaded (so a man coming over the rail
+ *  lands on the planks he is then drawn on), else the hull formula. */
+const deckH = lz => { const v = V.deckAt ? V.deckAt(lz) : null; return v ?? deckY(lz); };
 const halfW = lz => { const s = sS(lz); return s > 0 ? SL.BEAM * (1 - Math.pow(s, 2.1)) : SL.BEAM * (1 - .3 * s * s); };
 /** Where men climb her side, in her frame: the battens and man-ropes at the gangway, and the main chains by the mast. */
 const CLIMB = [{ lz: -.7, kind: 'ladder' }, { lz: 3.2, kind: 'chains' }];
@@ -65,6 +69,7 @@ function makeSkiff(name, x, z, hdg) {
 /** The ship's boats for the raid: drawn up on the sand at the head of the cove, bows up the beach, side by side. */
 export function setupSkiffs() {
   W.skiffs = []; sid = 0; inited = false;
+  for (const p of DECK) p.man = null;   // a raid again: her deck is clear (the last raid's men are gone)
   if (!WC) waterGrid();   // the boats' water map, once per page (~40 ms), so the first row order does not hitch
   const n = 6;   // ten seats each: sixty men, the landing party
   for (let i = 0; i < n; i++) { const sk = placeBeached(NAMES[i], LANDING.x - (n - 1) * 3.4 + i * 6.8 + rnd(.6), LANDING.z - 14); sk.hdg += rnd(.12); settle(sk); W.skiffs.push(sk); }
@@ -443,7 +448,7 @@ function riderStep(sk, st, dt) {
       const rail = topY(c.lz) + SL.Y + .05, hw = halfW(c.lz);
       let lx, y;
       if (k < .8) { const a = smooth01(k / .8); lx = side * (hw + .28 - .1 * a); y = m.bh0 + (rail - .35 - m.bh0) * a; m.anim = 'climb'; }
-      else { const a = smooth01((k - .8) / .2); lx = side * (hw - .1 - .9 * a); y = rail - .35 + Math.sin(a * Math.PI) * .5 + (deckY(c.lz) - rail + .35) * a; m.anim = 'climb'; }
+      else { const a = smooth01((k - .8) / .2); lx = side * (hw - .1 - .9 * a); y = rail - .35 + Math.sin(a * Math.PI) * .5 + (deckH(c.lz) - rail + .35) * a; m.anim = 'climb'; }
       shipToWorld(lx, c.lz, P); m.x = P.x; m.z = P.z; m.y = y; m.v = 0; m.yaw = wrapA(S.hdg - side * Math.PI / 2);
       if (k >= 1) { st.man = null; onDeck(sk, m, lx, c.lz); } break; }
   }
@@ -505,7 +510,7 @@ function deckStep(dt) {
     else { m.v = 0; m.anim = 'idle';
       if (W.t > m.bIdle) { m.bIdle = W.t + 3 + Math.random() * 6; m.bLook = Math.random() < .6 ? Math.sign(p.lx || 1) * Math.PI / 2 + rnd(.7) : rnd(Math.PI); } // looks out over the side, or about him
       m.bYaw = turnTo(m.bYaw ?? 0, m.bLook, dt * 1.5); }
-    shipToWorld(m.slx, m.slz, P); m.x = P.x; m.z = P.z; m.y = deckY(m.slz); m.yaw = wrapA(S.hdg + (m.bYaw || 0)); } }
+    shipToWorld(m.slx, m.slz, P); m.x = P.x; m.z = P.z; m.y = deckH(m.slz); m.yaw = wrapA(S.hdg + (m.bYaw || 0)); } }
 }
 /** The squads: in a boat (every live man seated), landed, or aboard the sloop (bank their plunder there). */
 function squadsStep() {

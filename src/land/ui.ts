@@ -293,11 +293,11 @@ function bindInput() {
     else if (k === 'KeyS' || k === 'KeyX' || k === 'Backspace') { if (us.length) { for (const u of us) cancelEmbark(u); ord.stop(us); } preview = null; ack(us); drawMarks(); }
     else if (k === 'KeyH') { const on = !us.every(holdOf); if (us.length) { ord.hold(us, on); for (const u of us) u.card && u.card.classList.toggle('hold', holdOf(u)); } ack(us); }
     else if (k === 'KeyR') { const on = !us.every(u => u.stance === 'rush'); for (const u of us) setStance(u, on ? 'rush' : 'loose'); ack(us); }
-    else if (k === 'KeyB') { const f = onFoot(); for (const u of f) ord.boats(u); if (f.length) { mark(LANDING.x, LANDING.z, 'boats', f); drawMarks(); } ack(f); }
+    else if (k === 'KeyB') { const f = onFoot(); for (const u of f) { cancelEmbark(u); ord.boats(u); } if (f.length) { mark(LANDING.x, LANDING.z, 'boats', f); drawMarks(); } ack(f); }
     else if (k === 'KeyF') { follow = !follow; if (follow) focus(us); }
     else if (k === 'KeyV') { fightCam = !fightCam; say(fightCam ? 'Fight camera: down among the blades (V to leave)' : 'Fight camera off'); if (!fightCam) { cam.beta = Math.min(cam.beta, 1.05); } }
     else if (k === 'KeyC') { const t = hover && hover.team ? hover : null, f = onFoot();
-      for (const u of f) { const e2 = t || nearestFoe(u); if (e2) ord.attack(u, e2, true); } if (t) { flash(t.ban); mark(t.cx, t.cz, 'attack', f); drawMarks(); } ack(f); } });
+      for (const u of f) { const e2 = t || nearestFoe(u); if (e2) { cancelEmbark(u); ord.attack(u, e2, true); } } if (t) { flash(t.ban); mark(t.cx, t.cz, 'attack', f); drawMarks(); } ack(f); } });
   addEventListener('keyup', e => { keys[e.code] = false; }); addEventListener('blur', () => { keys = {}; });
 }
 /* ---------- telling the player an order was taken ---------- */

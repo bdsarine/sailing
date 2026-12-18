@@ -23,7 +23,7 @@
 // path. Everyone (both sides) goes through rvo.rvoStep with a priority, then a cheap overlap pass.
 import { W, fighting } from './sim';
 import { hAt, coastD, pushOut, pushAshore } from './terrain';
-import { water, walkable, paceFor, clearance, corridorAhead, pathFor, lineClear, flowField, onQuay, groundClass } from './nav';
+import { water, walkable, paceFor, clearance, corridorAhead, pathFor, lineClear, flowField, onQuay, groundClass, depthAt } from './nav';
 import { rvoStep } from './rvo';
 
 const TAU = Math.PI * 2;
@@ -155,7 +155,7 @@ function initMan(u, m) {
  *  their slots (a fresh squad standing easy). */
 export function initSquad(u, place = false) {
   u.anchor = { x: u.x, z: u.z }; u.orders = []; u.dest = null; u.formation = 'spread'; u.holdPos = !!u.hold; u.slotOf = []; u.way = u.way || [];
-  u.sq = { hd: u.face, fh: u.face, face: u.face, ring: true, form: 'spread', moving: false, arrived: true, go: 0, v: 0, vx: 0, vz: 0, lag: 0, k: -1,
+  u.sq = { hd: u.face, fh: u.face, face: u.face, ring: true, form: 'spread', moving: false, arrived: true, go: 0, v: 0, vl: 0, waitT: 0, pressT: 0, vx: 0, vz: 0, lag: 0, k: -1,
     fileT: 0, chkT: Math.random() * .25, blkT: .5, blockT: 0, lcx: u.x, lcz: u.z, yield: null, flow: null, needPath: false, fresh: false, pace: 1,
     tr: new Float32Array(TN * 2), th: 0, tn: 0, t0: 0, vWalk: u.T.speed, vRun: u.T.run, look: [{ x: 0, z: 0 }, { x: 0, z: 0 }, { x: 0, z: 0 }, { x: 0, z: 0 }], lookN: 0 };
   for (const m of u.men) initMan(u, m);
@@ -174,7 +174,8 @@ export function setDest(u, x, z, o = {}) {
   const fresh = !!(o.fresh || sq.fresh || sq.arrived); sq.fresh = false;
   u.dest = { x, z, face: o.face ?? null }; u.goal = u.dest;
   sq.flow = o.flow || null; sq.shared = o.shared || null; sq.t0 = W.t;
-  sq.fox = sq.flow ? x - sq.flow.gx : 0; sq.foz = sq.flow ? z - sq.flow.gz : 0;   // this squad's offset from the group's click point sq.yield = null; sq.blockT = 0;
+  sq.fox = sq.flow ? x - sq.flow.gx : 0; sq.foz = sq.flow ? z - sq.flow.gz : 0;   // this squad's offset from the group's click point
+  sq.yield = null; sq.blockT = 0;
   if (fresh) startMove(u, o.path ? o.path[0] : u.dest);
   if (o.path) { u.way = o.path.slice(); sq.needPath = false; }
   else if (sq.flow) { u.way = [{ x, z }]; sq.needPath = false; }
@@ -195,7 +196,7 @@ function startMove(u, p0) {
   const c = Math.min(Math.abs(mf), Math.hypot(dx, dz));     // the anchor goes to the front, but not past the goal
   u.x = cx + Math.sin(sq.hd) * c; u.z = cz + Math.cos(sq.hd) * c;
   if (!walkable(u.x, u.z)) { u.x = cx; u.z = cz; }
-  resetTrail(u); sq.v = 0;
+  resetTrail(u); sq.v = 0; sq.vl = 0;
   sq.form = ''; setForm(u, form, true);
   // the leader (slot 0) moves first, 50-80 ms after the word; the rest by 200 ms, each in his own time
   const t = W.t, lead = .05 + Math.random() * .03;
@@ -205,7 +206,7 @@ function startMove(u, p0) {
 /** Arrived (or told to stop): spread out round the anchor, facing outward, the drag direction or the enemy. */
 function arrive(u) {
   const sq = u.sq;
-  u.goal = null; if (u.way) u.way.length = 0; sq.moving = false; sq.arrived = true; sq.v = 0; sq.vx = sq.vz = 0; sq.flow = null; sq.yield = null; sq.needPath = false;
+  u.goal = null; if (u.way) u.way.length = 0; sq.moving = false; sq.arrived = true; sq.v = 0; sq.vl = 0; sq.vx = sq.vz = 0; sq.flow = null; sq.yield = null; sq.needPath = false;
   let f = null;
   if (u.target && u.target.men) f = Math.atan2(u.target.cx - u.x, u.target.cz - u.z);
   else if (u.dest && u.dest.face != null) f = u.dest.face;
@@ -221,7 +222,7 @@ function nextOrArrive(u) {
 /* ---------- the anchor ---------- */
 function stepAnchor(u, dt) {
   const sq = u.sq; sq.vx = sq.vz = 0;
-  if (u.melee.size) { sq.v = 0; u.speed = 0; mirror(u); return; }     // a fight: sim.ts keeps the anchor on the men
+  if (u.melee.size) { sq.v = 0; sq.vl = 0; u.speed = 0; mirror(u); return; }     // a fight: sim.ts keeps the anchor on the men
   if (!u.goal) { if (!sq.arrived) arrive(u); }
   else if (W.t >= sq.go) {
     let wx = 0, wz = 0, have = false; const g = u.goal;
@@ -244,16 +245,25 @@ function stepAnchor(u, dt) {
       else if (!sq.needPath) nextOrArrive(u);
     }
     if (have) {
-      const dx = wx - u.x, dz = wz - u.z, d = Math.hypot(dx, dz) || 1e-6;
+      const dx = wx - u.x, dz = wz - u.z, d = Math.hypot(dx, dz) || 1e-6; let ux = dx / d, uz = dz / d;
       const run = u.stance === 'rush' || u.charge || u.state === 'rout';
       // the slowest man's pace, the going under the anchor, the plunder; easing off while men are still falling in
       let v = (run ? sq.vRun * (1 - .4 * u.fatigue) : sq.vWalk) * sq.pace * clamp(1.35 - sq.lag / 5, .15, 1) * (1 - Math.min(.35, u.loot / 9000)) * (u.state === 'waver' ? .85 : 1);
       if (sq.yield) v = 0;
-      sq.v += clamp(v - sq.v, -dt * 5, dt * 2.2);
-      const s = Math.min(d, sq.v * dt); u.x += dx / d * s; u.z += dz / d * s; sq.vx = dx / d * sq.v; sq.vz = dz / d * sq.v;
-      sq.hd = turn(sq.hd, Math.atan2(dx, dz), dt * 3);
+      // keep the squad's own ground: ease off behind a squad ahead in the same lane, edge sideways from one alongside
+      // (not near the destination, whose spots are already apart, nor where the ground gives no room)
+      // the sideways step is its own velocity, so a squad held up behind another still fans out past it where there is room
+      let vl = 0; const vb = v;
+      if (!rout(u) && !(u.target && u.target.men)) { separation(u, ux, uz); v *= SEPV;   // (not running, nor closing with an enemy)
+        if (SEPL) { const g = u.goal, k = SEPL * clamp(Math.hypot(g.x - u.x, g.z - u.z) / 12 - .35, 0, 1) * Math.min(1, d / 4);
+          if (k && sideOk(u.x, u.z, ux * .5 + uz * Math.sign(k), uz * .5 - ux * Math.sign(k))) vl = vb * k * .7; } }
+      sq.v += clamp(v - sq.v, -dt * 5, dt * 2.2); sq.vl += clamp(vl - sq.vl, -dt * 2.5, dt * 2.5);
+      const s = Math.min(d, sq.v * dt); let nx = u.x + ux * s + uz * sq.vl * dt, nz = u.z + uz * s - ux * sq.vl * dt;
+      if (sq.vl && !walkable(nx, nz)) { sq.vl = 0; nx = u.x + ux * s; nz = u.z + uz * s; }
+      u.x = nx; u.z = nz; sq.vx = ux * sq.v + uz * sq.vl; sq.vz = uz * sq.v - ux * sq.vl;
+      const sp = Math.hypot(sq.vx, sq.vz); if (sp > .15) sq.hd = turn(sq.hd, Math.atan2(sq.vx, sq.vz), dt * 3);
       trailPush(u);
-    } else sq.v = Math.max(0, sq.v - dt * 5);
+    } else { sq.v = Math.max(0, sq.v - dt * 5); sq.vl = 0; }
   }
   if (!sq.moving) sq.hd = turn(sq.hd, sq.face, dt * 2.5);
   // every quarter second: the going, the formation for the room there is, who gives way on a narrow quay
@@ -263,7 +273,7 @@ function stepAnchor(u, dt) {
       let look = u.way;
       if (sq.flow && sq.flow.ready) { let x = u.x, z = u.z; sq.lookN = 0;
         for (let i = 0; i < 4; i++) { const d = sq.flow.dirAt(x, z, DIR); if (!d) break; x += d.x * 3; z += d.z * 3; sq.look[i].x = x; sq.look[i].z = z; sq.lookN++; }
-        look = sq.look; if (sq.lookN < 4) look = sq.look.slice(0, sq.lookN); }
+        look = sq.look; for (let i = sq.lookN; i < 4; i++) { sq.look[i].x = i ? sq.look[i - 1].x : u.x; sq.look[i].z = i ? sq.look[i - 1].z : u.z; } }   // short: the rest repeat the last point (no allocation)
       let c = corridorAhead(u.x, u.z, look, 9);
       sampleTrail(u, 6); c = Math.min(c, clearance(PX, PZ) || 99);
       sampleTrail(u, 3); c = Math.min(c, clearance(PX, PZ) || 99);
@@ -282,6 +292,51 @@ function stepAnchor(u, dt) {
   mirror(u);
 }
 function mirror(u) { const sq = u.sq; u.anchor.x = u.x; u.anchor.z = u.z; u.speed = sq.v; u.face = sq.hd; }
+/** Squads keep their own ground on the move, a loose band of small parties rather than one crowd: each squad is a
+ *  body (its men's middle sq.bx/bz and reach sq.br, from stepSquads) and wants GAP metres of open ground between it and
+ *  the next. Into SEPV: the speed factor for this squad (it eases off behind a squad ahead in its lane, so on a quay or
+ *  trail they go one after another, not through each other); into SEPL: how hard to edge sideways (+ right) away from
+ *  squads alongside or standing in the way. f = the anchor's unit direction of travel. */
+const GAP = 3.5;
+let SEPV = 1, SEPL = 0;
+const rout = u => u.state === 'rout';
+function separation(u, fx, fz) {
+  const sq = u.sq, rx = fz, rz = -fx, ax = sq.bx, az = sq.bz, ar = sq.br; SEPV = 1; SEPL = 0; if (!sq.foot) return;
+  const hx = Math.sin(sq.hd), hz = Math.cos(sq.hd);
+  for (const o of W.units) { const q = o.sq; if (o === u || o.team !== 0 || !q || !q.foot || o.state === 'gone') continue;
+    const dx = q.bx - ax, dz = q.bz - az, D = ar + q.br + GAP, d2 = dx * dx + dz * dz; if (d2 > D * D) continue;
+    const d = Math.sqrt(d2) || 1e-3, lon = dx * fx + dz * fz, la = dx * rx + dz * rz, w = (D - d) / D;
+    const ohx = Math.sin(q.hd), ohz = Math.cos(q.hd), same = hx * ohx + hz * ohz;
+    if (q.moving && same > .3) {
+      // a squad ahead in my lane, going my way: I keep my distance
+      // (if each is ahead of the other, the one with more of the way left gives way; a squad kept waiting long presses on)
+      if (lon > 1 && Math.abs(la) < ar + q.br + 1 && W.t > sq.pressT) { const mutual = -(dx * ohx + dz * ohz) > 1;
+        if (!mutual || q.rem < sq.rem - .5 || (q.rem <= sq.rem + .5 && o.id < u.id)) { const dmin = ar + q.br + .8; SEPV = Math.min(SEPV, clamp((d - dmin) / (D - dmin), 0, 1)); } }
+      if (lon < -1) continue;            // one coming up behind: it is the one to give ground
+    }
+    let side = la > .4 ? -1 : la < -.4 ? 1 : same < 0 ? 1 : u.id < o.id ? 1 : -1;   // head on: each keeps to his right
+    SEPL += side * w * (q.moving ? 1.6 : 2.6); }
+  SEPL = clamp(SEPL, -1.1, 1.1);
+  if (SEPV < .25) { if ((sq.waitT += DT) > 6) { sq.waitT = 0; sq.pressT = W.t + 2; } } else sq.waitT = Math.max(0, sq.waitT - DT);
+}
+let DT = .05;
+/** Room to edge that way: open ground (not into a wall, the water's edge or slower going). */
+function sideOk(x, z, nx, nz) { const px = x + nx * 2.5, pz = z + nz * 2.5; if (!walkable(px, pz)) return false;
+  const c0 = clearance(x, z), c1 = clearance(px, pz); if (c1 < Math.min(c0, 2.6) - .2) return false;
+  const p0 = paceFor(x, z), p1 = paceFor(px, pz); return p1 >= Math.min(p0 * .85, .8); }   // off the trail into open scrub, not into the jungle
+/** Each squad's body for separation: the middle of its men on foot and how far they reach from it. */
+function bodies() {
+  for (const u of W.units) { const sq = u.sq; if (u.team !== 0 || !sq) continue; sq.foot = false; if (u.state === 'gone' || u.boat || u.onShip) continue;
+    let n = 0, x = 0, z = 0; for (const m of u.men) if (free(m)) { x += m.x; z += m.z; n++; } if (!n) continue;
+    x /= n; z /= n; let r = 0; for (const m of u.men) if (free(m)) { const e = (m.x - x) ** 2 + (m.z - z) ** 2; if (e > r) r = e; }
+    sq.bx = x; sq.bz = z; sq.br = clamp(Math.sqrt(r) + .4, 1.4, 4.5); sq.foot = true;
+    // how much of its way is left (who goes first in a lane)
+    let rem = 0; const g = u.goal;
+    if (sq.moving && g) { const f = sq.flow && sq.flow.done ? sq.flow.distAt(u.x, u.z) : Infinity;   // the group's field at its own feet: one yardstick for all
+      if (f < 1e8) rem = f; else { let px = u.x, pz = u.z; const w = u.way; if (w) for (let i = 0; i < w.length; i++) { rem += Math.hypot(w[i].x - px, w[i].z - pz); px = w[i].x; pz = w[i].z; }
+        rem += Math.hypot(g.x - px, g.z - pz); } }
+    sq.rem = rem; }
+}
 /** Two squads meeting head on in a narrow place: the one that came into it first keeps going; the other halts and
  *  steps to the side until it has passed. */
 function yieldCheck(u, c) {
@@ -385,7 +440,7 @@ function integrate(dt) {
     const f = m.foe && m.foe.alive ? m.foe : null;
     const want = f ? Math.atan2(f.x - m.x, f.z - m.z) : t - (m.shotT || -9) < 1.2 ? m.yaw : v > .4 ? Math.atan2(ex, ez) : (m.faceWant ?? u.face);
     m.yaw = turn(m.yaw, want, dt * (v > .4 || f ? 10 : 3.5));
-    const wet = hAt(m.x, m.z) < .05 && !onQuay(m.x, m.z) && water(m.x, m.z).kind === 'shallow';
+    const wet = depthAt(m.x, m.z) > .06;   // shallow water (deep is blocked; the quay deck is dry); allocation-free
     m.anim = wet ? 'wade' : v > .5 && (m.sprint || v > u.T.speed * 1.22) ? 'run' : v > .4 ? 'walk' : 'idle'; }
 }
 /** Nobody stands inside anybody: whatever avoidance left, near pairs are pushed apart (a 1.5 m hash, no allocation). */
@@ -403,7 +458,8 @@ function separate(n, dt) {
 /** Every simulation step, from sim.ts: the player's squads (anchor and men), then everyone's avoidance and moves (the
  *  enemy's men come with a preferred velocity from sim.ts moveMen). */
 export function stepSquads(dt) {
-  const t0 = performance.now(); let paths = 1; PB = 1;   // A* calls a step: one for a squad, one for a man
+  const t0 = performance.now(); let paths = 1; PB = 1; DT = dt;   // A* calls a step: one for a squad, one for a man
+  bodies();
   for (const u of W.units) {
     if (u.team !== 0 || u.state === 'gone') continue;
     if (!u.sq) initSquad(u);
@@ -426,7 +482,7 @@ function snapWalk(p) { if (walkable(p.x, p.z)) return p;
   for (let r = 1.5; r <= 14; r += 1.5) for (let a = 0; a < 8; a++) { const x = p.x + Math.sin(a * TAU / 8) * r, z = p.z + Math.cos(a * TAU / 8) * r; if (walkable(x, z)) { p.x = x; p.z = z; return p; } }
   return p; }
 /** Each squad's own spot round the click point, keeping their places relative to one another (turned to the drag
- *  facing, if any), at least ~8.5 m apart and on walkable ground; a shared flow field for big moves. */
+ *  facing, if any), at least ~10.5 m apart and on walkable ground; a shared flow field for big moves. */
 function planGroup(units, x, z, o) {
   const us = ours(units), n = us.length; if (!n) return [];
   const q = !!o.queue, face = o.face ?? null;
@@ -438,10 +494,15 @@ function planGroup(units, x, z, o) {
     if (mo > R) for (const v of off) { v.x *= R / mo; v.z *= R / mo; }
     if (face != null && Math.hypot(x - Cx, z - Cz) > 1) { const r = face - Math.atan2(x - Cx, z - Cz), c = Math.cos(r), s = Math.sin(r);
       for (const v of off) { const vx = v.x * c + v.z * s, vz = -v.x * s + v.z * c; v.x = vx; v.z = vz; } }
-    for (let it = 0; it < 12; it++) for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    // apart enough that each squad keeps its own ground when it spreads out there (~10.5 m between spots; facing a
+    // way, ~13 m side by side, as each stands in a shallow arc across that way)
+    const hf = face != null ? face : Math.atan2(x - Cx, z - Cz), fx = Math.sin(hf), fz = Math.cos(hf), ws = face != null ? 1 / 1.25 : 1;
+    for (const v of off) { const lo = v.x * fx + v.z * fz, la = (v.x * fz - v.z * fx) * ws; v.x = la; v.z = lo; }   // (lateral scaled, along)
+    for (let it = 0; it < 16; it++) for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
       const a = off[i], b = off[j]; let dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
-      if (d >= 8.5) continue; if (d < 1e-3) { dx = Math.cos(i + j); dz = Math.sin(i + j); d = 1; } const k = (8.5 - d) / 2 / d;
+      if (d >= 10.5) continue; if (d < 1e-3) { dx = Math.cos(i + j); dz = Math.sin(i + j); d = 1; } const k = (10.5 - d) / 2 / d;
       a.x -= dx * k; a.z -= dz * k; b.x += dx * k; b.z += dz * k; }
+    for (const v of off) { const la = v.x / ws, lo = v.z; v.x = la * fz + lo * fx; v.z = -la * fx + lo * fz; }
   }
   const far = Math.hypot(x - Cx, z - Cz);
   const flow = n >= 4 || far > 180 ? flowField(x, z, { from: base }) : null;

@@ -152,14 +152,20 @@ function tasks(u, dt) {
     k.at = at;
     if (!at) { if (!u.goal) goTo(u, sp.x, sp.z); return; }
     if (u.melee.size) return;
-    let near = 0; for (const m of u.men) if (m.alive && !m.aboard && Math.hypot(m.x - b.doorX, m.z - b.doorZ) < 12) near++;
-    b.prog = (b.prog || 0) + dt * (near / 12) / (b.search * (1 - .5 * (b.breach || 0)));   // a wall stove in by the ship's guns is quicker work
-    // breaking in is noisy: somebody may scream, and the church bell will ring for certain
-    if (!W.alarm && (b.kind === 'church' ? b.prog > .15 : Math.random() < dt * (b.loot > 1000 ? .012 : .006))) raiseAlarm(b.kind === 'church' ? 'church' : 'scream');
+    const near = menAt(u, b); if (!near) return;
+    // the work goes with everyone at this door, with diminishing returns: b.search is for ten men (two squads of five);
+    // one squad takes ~1.75x as long, three or more ~0.8x. Each squad adds its share of that.
+    let all = 0; for (const o of W.units) if (o.team === u.team && o.task && o.task.b === b && o.task.at && !o.melee.size) all += o === u ? near : menAt(o, b);
+    all = Math.max(all, near); const rate = Math.min(1.25, Math.pow(all / 10, .8)), share = near / all;
+    b.prog = (b.prog || 0) + dt * rate * share / (b.search * (1 - .5 * (b.breach || 0)));   // a wall stove in by the ship's guns is quicker work
+    // breaking in is noisy: somebody may scream (about as likely per house however many break in), and the church bell will ring for certain
+    if (!W.alarm && (b.kind === 'church' ? b.prog > .15 : Math.random() < dt * rate * share * (b.loot > 1000 ? .012 : .006))) raiseAlarm(b.kind === 'church' ? 'church' : 'scream');
     if (b.prog >= 1) { b.taken = true; u.loot += b.loot; u.task = null; W.events.push({ kind: 'looted', u, b, value: b.loot }); if (b.pile) W.piles = W.piles.filter(p => p !== b); }
   }
   if (k.kind === 'boats' && !u.goal) u.task = null;
 }
+/** A unit's men close enough to a building's door to be at work on it. */
+function menAt(u, b) { let n = 0; for (const m of u.men) if (m.alive && !m.aboard && !m.ride && Math.hypot(m.x - b.doorX, m.z - b.doorZ) < 12) n++; return n; }
 /** A crew at the boats hands its plunder down into them. */
 function bank(u) { if (u.team || !u.loot || !fighting(u) || Math.hypot(u.cx - LANDING.x, u.cz - LANDING.z) > 24) return;
   W.banked += u.loot; W.events.push({ kind: 'banked', u, value: u.loot }); u.loot = 0; }
@@ -374,7 +380,7 @@ export function sailAway() {
   if (W.result) return;
   const ours = W.units.filter(u => u.team === 0); let left = 0, leftLoot = 0;
   for (const u of ours) { const at = atBoats(u);
-    if (at) { W.banked += u.loot; u.loot = 0; } else if (live(u)) { left += u.n; leftLoot += u.loot; for (const m of u.men) if (m.alive) m.left = true; } }
+    if (at) { W.banked += u.loot; u.loot = 0; } else if (live(u)) { leftLoot += u.loot; for (const m of u.men) if (m.alive) { m.left = true; left++; } } }   // count the living, not u.n (a man killed this step would count twice)
   const dead = ours.reduce((a, u) => a + u.men.filter(m => !m.alive).length, 0), men0 = ours.reduce((a, u) => a + u.n0, 0);
   W.result = { banked: W.banked, dead, left, leftLoot, men: men0 - dead - left, men0, alarm: W.alarm, t: W.t, looted: BUILDINGS.filter(b => b.taken && b.loot).length };
   W.events.push({ kind: 'end', result: W.result });
@@ -394,7 +400,7 @@ export function setupRaid() {
   for (const f of FORTS) { f.load = 1; f.breach = 0; f.silenced = false; }
   // six boats' crews, each split into two squads of five (the captain's and his mate's); Long Tom's are buccaneers
   CREWS.forEach(([boat, a, b, ty], i) => [a, b].forEach((nm, h) => {
-    const p = { x: LANDING.x - 28 + i * 11 + h * 4, z: LANDING.z + 3 + h * 7 }; pushAshore(p, 4);
+    const p = { x: LANDING.x - 31 + i * 11.5 + h * 5, z: LANDING.z + 2 + h * 9 }; pushAshore(p, 4);   // each squad its own patch of sand
     const u = makeUnit(0, ty, nm, 5, p.x, p.z, 0); u.crew = boat; u.boatIdx = i; u.half = h; W.units.push(u); initSquad(u, true); }));
   // sentries: where the trail comes out of the jungle, the plaza, the quay; a lookout on the hill over the bay mouth
   [['Centinelas del camino', -104, 14, -Math.PI / 2, 0], ['Centinelas de la plaza', 2, 12, Math.PI, 0], ['Centinelas del muelle', -30, -44, 0, 0], ['Vigía del cerro', LOOKOUT.x, LOOKOUT.z, Math.PI, 420]]
