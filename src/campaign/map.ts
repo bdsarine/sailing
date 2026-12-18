@@ -132,7 +132,7 @@ function render() {
   $('cWait').onclick = () => { camp.day += 91; camp.hull = Math.min(100, camp.hull + 25); camp.rig = Math.min(100, camp.rig + 25);
     if (camp.consort.alive) { camp.consort.hull = Math.min(100, camp.consort.hull + 25); camp.consort.rig = Math.min(100, camp.consort.rig + 25); }
     hear(); note(`A season in ${p.name}. It is ${fmtDate(camp.day)}.`); save(); placeShip(); render(); };
-  $('cSkirm').onclick = () => hooks.skirmish(); $('cLand').onclick = () => hooks.land();
+  $('cSkirm').onclick = () => pickShip(); $('cLand').onclick = () => hooks.land();
 }
 let noteT = 0;
 function note(text) { let n = $('cnote'); if (!n) { n = document.createElement('div'); n.id = 'cnote'; root.append(n); } n.textContent = text; n.classList.add('on'); clearTimeout(noteT); noteT = setTimeout(() => n.classList.remove('on'), 3200); }
@@ -169,3 +169,28 @@ export function showChart() { root.hidden = false; document.body.classList.add('
   if (camp.voyage && !camp.over) loop(); }
 export function hideChart() { root.hidden = true; document.body.classList.remove('on-chart'); cancelAnimationFrame(raf); }
 export const chartOpen = () => !root.hidden;
+
+/* ---------- quick battle: which ship you sail ---------- */
+// Ships are built when the page loads, so a different ship means a reload (?ship=..#battle goes straight into the fight).
+const FLEET = [
+  ['sloop', 'Bermuda sloop', 'c.1715', 'The fast, weatherly pirate sloop: a crew of 80 and a few light guns. Quick to turn, easily hurt.'],
+  ['brigantine', 'Brigantine', 'c.1715', 'Sixteen guns and a crew of 130. Handy under oars and sail; a match for a sloop and a half.'],
+  ['manofwar', 'Man-of-war', '1660', 'The Golden Lion: a great ship of the Commonwealth navy, with a crew of 300. Slow to answer the helm, hard to sink.'],
+  ['schooner', 'Schooner', 'c.1760', 'A fore-and-aft rigged privateer of 75 men. Very close-winded and quick, lightly gunned.'],
+  ['frigate', 'Frigate', 'c.1760', 'A 32-gun frigate with a crew of 210: fast, well gunned, the eyes of the fleet.'],
+  ['seventyfour', 'Seventy-four', 'c.1760', 'A third-rate ship of the line, 74 guns and 600 men. The heaviest broadside afloat.'],
+];
+function pickShip() {
+  let cur = 'manofwar'; try { cur = hooks.ship || localStorage.getItem('sailing.ship') || cur; } catch (e) {}
+  const m = document.createElement('div'); m.id = 'shipPick';
+  m.innerHTML = `<div class="box panel"><h2>Quick battle</h2><p class="sub">Choose the ship you sail.</p><div class="grid">${FLEET.map(([k, n, y, d]) =>
+    `<button data-k="${k}" class="${k === cur ? 'primary' : ''}"><b>${n}</b><i>${y}</i><span>${d}</span></button>`).join('')}</div><button class="quiet close">Cancel</button></div>`;
+  document.body.append(m);
+  const done = () => m.remove();
+  m.addEventListener('click', e => { if (e.target === m || e.target.closest('.close')) return done();
+    const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k; done();
+    if (k === cur) return hooks.skirmish();
+    try { localStorage.setItem('sailing.ship', k); } catch (e2) {}
+    const q = new URLSearchParams(location.search); for (const x of ['sloop', 'brig', 'brigantine', 'mow', 'manofwar', 'schooner', 'frigate', '74', 'seventyfour']) q.delete(x); q.set('ship', k);
+    location.href = location.pathname + '?' + q.toString().replace(/=(?=&|$)/g, '') + '#battle'; });
+}

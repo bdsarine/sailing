@@ -260,3 +260,14 @@ body.on-land .lban{pointer-events:none}
    game offers a 'Comment' box on any selection) */
 html, body, body * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 input, textarea { -webkit-user-select: text; user-select: text; }
+/* quick battle: choose your ship */
+#shipPick{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(10,8,5,.6)}
+#shipPick .box{width:min(760px,94vw);max-height:92vh;overflow:auto;padding:18px 20px;color:#f4efe2;background:rgba(24,19,13,.96)}
+#shipPick h2{margin:0 0 2px;font:400 22px 'IM Fell English',Georgia,serif}
+#shipPick .sub{margin:0 0 12px;opacity:.7;font-size:13px}
+#shipPick .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px}
+#shipPick .grid button{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;padding:10px 12px;white-space:normal}
+#shipPick .grid b{font:600 15px Spectral,serif}
+#shipPick .grid i{font-size:12px;opacity:.65}
+#shipPick .grid span{font-size:12.5px;line-height:1.35;opacity:.85}
+#shipPick .close{margin-top:12px}
