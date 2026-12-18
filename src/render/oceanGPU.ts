@@ -31,9 +31,6 @@ fn skyCol(d: vec3f, sunDir: vec3f) -> vec3f { let y = max(d.y, 0.);
   if (uniforms.storm.x > 0.) { // the overcast's low masses darken the sky above the horizon band (what the sea reflects), and the flash
     c = mix(c, uniforms.cloud * 1.15, uniforms.storm.x * .45 * smoothstep(.03, .3, y)) * (1. - .15 * uniforms.storm.y);
     c += FLASH * uniforms.storm.z * flashW(d) * (.08 + .16 * smoothstep(0., .2, y)); }
-  if (uniforms.nite.y > 0.) { // night: gunfire lights the haze low over the sea toward it (palette.ts nite, night.ts)
-    let g = pow(max(dot(normalize(d.xz + vec2f(1e-5)), vec2f(sin(uniforms.nite.z), cos(uniforms.nite.z))) * .5 + .5, 0.), uniforms.nite.w);
-    c += GUNC * uniforms.nite.y * g * (exp(-abs(d.y) * 16.) * .9 + exp(-abs(d.y) * 4.) * .15); }
   if (d.y < 0.) { c = mix(c, uniforms.low, clamp(-d.y * 6., 0., 1.)); }
   return c; }
 // night: stars, fading toward the horizon's haze (palette.ts nite.x)

@@ -20,9 +20,6 @@ vec3 skyCol(vec3 d){ float y=max(d.y,0.);
   if(storm.x>0.){ // the overcast's low masses darken the sky above the horizon band (what the sea reflects), and the flash
     c=mix(c,cloud*1.15,storm.x*.45*smoothstep(.03,.3,y))*(1.-.15*storm.y);
     c+=FLASH*storm.z*flashW(d)*(.08+.16*smoothstep(0.,.2,y)); }
-  if(nite.y>0.){ // night: gunfire lights the haze low over the sea toward it (palette.ts nite, night.ts)
-    float g=pow(max(dot(normalize(d.xz+1e-5),vec2(sin(nite.z),cos(nite.z)))*.5+.5,0.),nite.w);
-    c+=GUNC*nite.y*g*(exp(-abs(d.y)*16.)*.9+exp(-abs(d.y)*4.)*.15); }
   if(d.y<0.) c=mix(c,low,clamp(-d.y*6.,0.,1.));
   return c; }
 // night: stars, fading toward the horizon's haze (palette.ts nite.x)
