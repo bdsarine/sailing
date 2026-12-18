@@ -81,7 +81,7 @@ ${wgslInf(1, 'matricesIndices[1]', 'matricesWeights[1]')}${wgslInf(2, 'matricesI
 `;
 
 export async function loadMen(scene, url, max = 260) {
-  const metaUrl = url.replace(/\.glb$/, '.json');
+  const metaUrl = window.MEN_META_URL || url.replace(/\.glb$/, '.json');   // the packaged game gives the model as data, so it names the json separately
   const [c, meta] = await Promise.all([B.LoadAssetContainerAsync(url, scene, { pluginExtension: '.glb' }),
     fetch(metaUrl).then(r => r.ok ? r.json() : { clips: {} }).catch(() => ({ clips: {} }))]);
   c.addAllToScene();
