@@ -1,0 +1,364 @@
+// @ts-nocheck
+// The WebGPU sea: an FFT ocean (thousands of waves from a JONSWAP spectrum, computed on the GPU in three cascades of
+// 250 m, 17 m and 5 m), drawn on a radial mesh centred on the camera, with foam where waves fold (the Jacobian),
+// light through the crests, sky reflection, sun glitter, and the hull mask / waterline foam / bow wave of each ship.
+// The largest cascade is read back to the CPU so ships float, and shots splash, on the swell that is drawn.
+import * as BABYLON from '@babylonjs/core';
+import { WavesGenerator } from './fft/wavesGenerator';
+import { WavesSettings } from './fft/wavesSettings';
+import { ComputeHelper } from './fft/computeHelper';
+import { PAL_UNIFORMS, DAY_PAL, applyPal, isV4 } from './palette';
+
+const B = BABYLON;
+
+/* ---------- shared WGSL: sky colour, noise, the sloop's half-beam, the hull foam ---------- */
+/** The palette's uniforms (palette.ts), declared in each shader that uses skyCol. */
+const PALU = PAL_UNIFORMS.map(k => `uniform ${k}: ${isV4(k) ? 'vec4f' : 'vec3f'};`).join(' ');
+const COMMON = /* wgsl */`
+// the palette (palette.ts) comes in as uniforms: both shaders that include this declare them
+// storm.x cloud cover, y darkness, z the lightning's flash, w its bearing (> 9: all round); stormB.xy cloud drift, zw wind
+const FLASH = vec3f(.68, .78, 1.);
+// how much of a flash this direction gets: the whole sky some, toward the bolt most
+fn flashW(d: vec3f) -> f32 { let b = uniforms.storm.w; if (b > 9.) { return 1.; }
+  return .15 + 1.25 * pow(max(dot(normalize(d.xz + vec2f(1e-5)), vec2f(sin(b), cos(b))) * .5 + .5, 0.), 4.); }
+fn skyCol(d: vec3f, sunDir: vec3f) -> vec3f { let y = max(d.y, 0.);
+  var c = mix(uniforms.hor, uniforms.zen, pow(y, .42));
+  let s = max(dot(d, sunDir), 0.);
+  c += uniforms.sunC * (pow(s, 6.) * .32 + pow(s, 48.) * .55 + pow(s, 14.) * .25 * uniforms.look.w) * uniforms.look.z;
+  let az = max(dot(normalize(d.xz + vec2f(1e-5)), normalize(sunDir.xz + vec2f(1e-5))), 0.);
+  c += uniforms.sunC * pow(az, 3.) * exp(-y * 9.) * .45 * uniforms.look.w;
+  if (uniforms.storm.x > 0.) { // the overcast's low masses darken the sky above the horizon band (what the sea reflects), and the flash
+    c = mix(c, uniforms.cloud * 1.15, uniforms.storm.x * .45 * smoothstep(.03, .3, y)) * (1. - .15 * uniforms.storm.y);
+    c += FLASH * uniforms.storm.z * flashW(d) * (.08 + .16 * smoothstep(0., .2, y)); }
+  if (d.y < 0.) { c = mix(c, uniforms.low, clamp(-d.y * 6., 0., 1.)); }
+  return c; }
+fn hash2(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453); }
+fn vnoise(p: vec2f) -> f32 { let i = floor(p); var f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(hash2(i), hash2(i + vec2f(1., 0.)), f.x), mix(hash2(i + vec2f(0., 1.)), hash2(i + vec2f(1., 1.)), f.x), f.y); }
+fn fbm(p0: vec2f) -> f32 { var p = p0; var v = 0.; var a = .5; for (var i = 0; i < 5; i++) { v += a * vnoise(p); p *= 2.03; a *= .5; } return v; }
+// three octaves, for broad shapes whose fine detail nobody sees (the storm's warps, rifts and scud, foam streaks): cheaper
+fn fbm3(p: vec2f) -> f32 { return .5 * vnoise(p) + .25 * vnoise(p * 2.03) + .125 * vnoise(p * 4.12) + .0625; }
+fn halfW(z: f32) -> f32 { let s = clamp((z + 8.) / 17.4 * 2. - 1., -1., 1.); if (s > 0.) { return 3.05 * (1. - pow(s, 2.1)); } return 3.05 * (1. - .3 * s * s); }
+`;
+const HULL = /* wgsl */`
+// one ship: (x, z, heading, speed m/s). Returns foam; sets inside when the point is within the hull's outline.
+fn hullFoam(sh: vec4f, k: vec4f, q: vec2f, t: f32, inside: ptr<function, f32>) -> f32 {
+  let d = q - sh.xy; let sn = sin(sh.z); let cs = cos(sh.z);
+  var lz = d.x * sn + d.y * cs; let lx = d.x * cs - d.y * sn; var ax = abs(lx);
+  if (k.x > 0.) { lz = (lz - k.z) / k.x + .7; ax = ax / k.y; }   // every hull is the sloop's outline, stretched (hulls.ts seaK)
+  if (abs(lz) > 260. || ax > 90.) { return 0.; }
+  let w = halfW(lz); let spd = clamp(sh.w / 4.6, 0., 1.2);
+  // (kept well inside the outline: a great ship's stretched outline overshoots her real stern; see shaders.ts)
+  if (lz > -7.2 && lz < 8.9 && ax < w * .88 - .12) { *inside = 1.; return 0.; }
+  let zc = clamp(lz, -8., 9.4);
+  var dd = ax - w; if (lz != zc) { dd = length(vec2f(max(ax - halfW(zc), 0.), lz - zc)); }
+  let n = vnoise(q * 1.7 + vec2f(t * .6, -t * .4)) * .6 + vnoise(q * 4.1 - t * .9) * .4;
+  var f = exp(-max(dd, 0.) / (.45 + .5 * spd)) * (.25 + .75 * spd) * (.7 + .6 * n);
+  f *= 1. + 1.4 * smoothstep(3., 9.4, lz) * spd;
+  let a = 9.4 - lz;
+  if (a > 0.) { let arm = halfW(max(lz, -8.)) + a * .354; let band = .5 + a * .035;
+    f += exp(-pow((ax - arm) / band, 2.)) * spd * exp(-a / (7. + 12. * spd)) * n * n * 1.3;
+    f += exp(-pow((ax - arm * .62) / (band * 1.5), 2.)) * spd * exp(-a / 10.) * .35 * n; }
+  // (soft, ragged and wandering at its edges: a ruled hard edge read as a straight white band astern)
+  let b = -8. - lz; if (b > 0.) { let wd = (1.6 + b * .12) * (.8 + .5 * n); let cx = sin(b * .31 + t * .35 + sh.x * .1) * .35 * min(1., b / 5.);
+    f += (1. - smoothstep(wd * .35, wd, abs(sign(lx) * ax - cx))) * smoothstep(0., 2.5, b) * exp(-b / (5. + 7. * spd)) * spd * (.25 + .95 * n * n); }
+  return f;
+}`;
+
+/* ---------- the storm's clouds (sky only) ---------- */
+// After Backhuysen's and van de Velde's gales: heavy rolling masses of slate with umber and olive in them, darker
+// underneath, lit at the edges where a rift opens toward the sun; ragged scud driving low and fast with the wind; rain
+// curtains hanging to the sea; the horizon lost in grey rain. d: the view direction, c: the sky behind, sd: d . sun.
+// The lightning lights the clouds from inside. Same as shaders.ts (GLSL).
+const STORM_CLOUDS = /* wgsl */`
+fn stormClouds(d: vec3f, c: vec3f, sd: f32) -> vec3f {
+  let S = uniforms.storm.x; let y = max(d.y, 0.); let dk = 1. - .15 * uniforms.storm.y; let hl = length(d.xz);
+  let n2 = d.xz / (hl + 1e-5); let w = uniforms.stormB.zw; let sxz = normalize(uniforms.sunDir.xz + vec2f(1e-5));
+  let p = d.xz / (y + .1); let uv = p * 1.2 - uniforms.stormB.xy;
+  let u = uv + (vec2f(fbm3(uv * .45 + vec2f(1.7)), fbm3(uv * .45 + vec2f(9.2))) - vec2f(.5)) * .9;
+  let m = fbm(u); let mu = fbm(u - n2 * .11 * smoothstep(0., .6, hl) + sxz * .06);
+  let rd = normalize(uniforms.sunDir + vec3f(0., .12, 0.)); let rr = dot(d, rd);
+  let rz = smoothstep(.88, .99, rr + (fbm3(u * .6 + vec2f(5.3)) - .5) * .25) * S;
+  let th = mix(.8, .37, S) + dot(n2, w) * .14 * (1. - S) + rz * .3;
+  let cov = smoothstep(th, th + .16, m); let rf = rz * (1. - smoothstep(th - .15, th + .05, m));
+  let sh = clamp(.55 + (m - mu) * 5., 0., 1.); let core = smoothstep(th + .08, th + .4, m);
+  let bl = smoothstep(.35, .95, rr); let hi = smoothstep(.12, .7, y); let tn = vnoise(u * .7 + vec2f(9.));
+  let tint = mix(mix(vec3f(1.05, .98, .88), vec3f(.95, 1., 1.04), smoothstep(.3, .5, tn)), vec3f(.99, 1.01, .91), smoothstep(.62, .78, tn));
+  var cc = uniforms.cloud * tint * (mix(.55, 1.25, sh) * mix(1., .65, core) * mix(1., .62, bl * core) * mix(1., .62, hi) * mix(.88, 1.1, vnoise(u * 5. + vec2f(3.))));
+  let edge = smoothstep(th - .02, th + .05, m) * (1. - smoothstep(th + .05, th + .22, m));
+  let lit = (1. - core) * (.2 * sh * sd * sd + 1.2 * edge * bl * S + .35 * sh * (1. - bl) * (1. - hi));
+  cc = mix(cc, uniforms.cloudLit, clamp(lit, 0., 1.) * .85) * dk;
+  var o = mix(c * (1. + .12 * S) * mix(1.05, .82, hi) + uniforms.sunC * .6 * rf * dk, cc, cov);
+  let ps = p * 1.3 - uniforms.stormB.xy * 3.6; let sw = vec2f(dot(ps, w), dot(ps, vec2f(-w.y, w.x)));
+  let sc = smoothstep(.55, .75, fbm3(vec2f(sw.x * .95, sw.y * 1.05) + (u - uv) * .8 + vec2f(17.))) * smoothstep(0., .04, y) * (1. - smoothstep(.12, .35, y)) * S;
+  o = mix(o, uniforms.cloud * vec3f(.8, .78, .74) * dk, sc * .7);
+  let pr = vec2f(n2.y, -n2.x); let a = n2 + pr * y * dot(pr, w) * 1.4;
+  let rc = smoothstep(.42, .72, vnoise(n2 * 2.6 + uniforms.stormB.xy * .25 + vec2f(3.)));
+  let st = vnoise(a * 70. + vec2f(0., y * 3.)) * .5 + vnoise(a * 190.) * .5;
+  let band = smoothstep(0., .012, y) * (1. - smoothstep(.06, .2, y));
+  o = mix(o, o * .6 + uniforms.cloud * .12 * dk, rc * band * (.4 + .6 * st) * .7 * S);
+  o = mix(o, c, exp(-y * 24.) * .85);
+  return o + FLASH * uniforms.storm.z * flashW(d) * (.08 + .5 * cov * (1. - .6 * core) + .25 * sc); }`;
+
+/* ---------- sky ---------- */
+const SKY_V = /* wgsl */`
+attribute position: vec3f;
+uniform worldViewProjection: mat4x4f;
+varying vDir: vec3f;
+@vertex fn main(input: VertexInputs) -> FragmentInputs {
+  vertexOutputs.vDir = vertexInputs.position;
+  vertexOutputs.position = uniforms.worldViewProjection * vec4f(vertexInputs.position, 1.);
+}`;
+const SKY_F = /* wgsl */`
+uniform sunDir: vec3f;
+uniform time: f32;
+${PALU}
+varying vDir: vec3f;
+${COMMON}
+${STORM_CLOUDS}
+@fragment fn main(input: FragmentInputs) -> FragmentOutputs {
+  let d = normalize(input.vDir); var c = skyCol(d, uniforms.sunDir);
+  let s = max(dot(d, uniforms.sunDir), 0.); c += uniforms.disc * smoothstep(.9993, .9997, s);
+  if (d.y > .01 && uniforms.storm.x < .999) { let uv = d.xz / (d.y + .12) * 1.4 + vec2f(uniforms.time * .006, uniforms.time * .002);
+    let cl = smoothstep(.48, .78, fbm(uv)); let lit = pow(s, 3.);
+    let cc = mix(uniforms.cloud, uniforms.cloudLit, lit) * mix(.82, 1.08, fbm(uv * 2. + 3.));
+    c = mix(c, cc, cl * smoothstep(.01, .22, d.y) * .85 * (1. - uniforms.storm.x)); }
+  if (uniforms.storm.x > 0. && d.y > -.05) { c = stormClouds(d, c, s); }
+  fragmentOutputs.color = vec4f(c, 1.);
+}`;
+
+/* ---------- sea ---------- */
+const SEA_V = /* wgsl */`
+attribute position: vec3f;
+uniform world: mat4x4f;
+uniform viewProjection: mat4x4f;
+uniform camPos: vec3f;
+uniform L0: f32; uniform L1: f32; uniform L2: f32;
+uniform lodScale: f32;
+var disp0: texture_2d<f32>; var disp0Sampler: sampler;
+var disp1: texture_2d<f32>; var disp1Sampler: sampler;
+var disp2: texture_2d<f32>; var disp2Sampler: sampler;
+varying vWorld: vec3f;
+varying vLod: vec4f;
+@vertex fn main(input: VertexInputs) -> FragmentInputs {
+  var wp = (uniforms.world * vec4f(vertexInputs.position, 1.)).xyz;
+  let xz = wp.xz; let dist = max(1., length(uniforms.camPos - wp));
+  let l0 = min(uniforms.lodScale * uniforms.L0 / dist, 1.);
+  let l1 = min(uniforms.lodScale * uniforms.L1 / dist, 1.);
+  let l2 = min(uniforms.lodScale * uniforms.L2 / dist, 1.);
+  // far away the mesh is coarse: read the big cascade from a blurrier mip so distant swell does not shimmer
+  let spacing = max(.5, length(xz - uniforms.camPos.xz) * .045);
+  let mip0 = 0.;
+  var d = textureSampleLevel(disp0, disp0Sampler, xz / uniforms.L0, mip0).xyz * l0;
+  let big = d.y;
+  d += textureSampleLevel(disp1, disp1Sampler, xz / uniforms.L1, 0.).xyz * l1 * step(spacing, 3.);
+  d += textureSampleLevel(disp2, disp2Sampler, xz / uniforms.L2, 0.).xyz * l2 * step(spacing, 1.);
+  wp += d;
+  vertexOutputs.vWorld = wp;
+  // w: how far this point stands above the big swell around it, for light glowing through the crests
+  vertexOutputs.vLod = vec4f(l0, l1, l2, max(d.y - big * .8 + .26, 0.) / 4.7);
+  vertexOutputs.position = uniforms.viewProjection * vec4f(wp, 1.);
+}`;
+const SEA_F = /* wgsl */`
+uniform camPos: vec3f;
+uniform sunDir: vec3f;
+uniform time: f32;
+uniform L0: f32; uniform L1: f32; uniform L2: f32;
+uniform foamBias: f32;
+uniform ship0: vec4f; uniform ship1: vec4f; uniform ship2: vec4f; uniform ship3: vec4f;
+uniform shipK0: vec4f; uniform shipK1: vec4f; uniform shipK2: vec4f; uniform shipK3: vec4f;
+uniform focus: f32; uniform rainK: vec4f;
+${PALU}
+var der0: texture_2d<f32>; var der0Sampler: sampler;
+var der1: texture_2d<f32>; var der1Sampler: sampler;
+var der2: texture_2d<f32>; var der2Sampler: sampler;
+var turb0: texture_2d<f32>; var turb0Sampler: sampler;
+var turb1: texture_2d<f32>; var turb1Sampler: sampler;
+var turb2: texture_2d<f32>; var turb2Sampler: sampler;
+varying vWorld: vec3f;
+varying vLod: vec4f;
+${COMMON}
+${HULL}
+
+fn rainHash(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453); }
+// rain on the sea (rain.ts sets rainK: x how hard it rains 0..1, y a clock): rings spreading from drops close to the
+// camera, as a slope to add to the normal (xy), and the white of the freshest splashes (z)
+fn rainRings(q: vec2f, dist: f32) -> vec3f {
+  var o = vec3f(0.); let amt = uniforms.rainK.x; if (amt < .01 || dist > 45.) { return o; } let nl = select(1, 2, dist < 22.);   // rings only near the eye
+  for (var l = 0; l < 2; l++) { if (l >= nl) { break; } let sc = select(2.9, 1.7, l == 0); let p = q * sc + f32(l) * 31.7; let id = floor(p); let f = fract(p);
+    for (var j = -1; j <= 1; j++) { for (var i = -1; i <= 1; i++) {
+      let g = vec2f(f32(i), f32(j)); let c = id + g; let h = rainHash(c); let h2 = rainHash(c + 17.3);
+      if (h2 > amt * .85 + .1) { continue; }
+      let ph = uniforms.rainK.y * (.8 + .6 * h) + h * 7.; let cyc = floor(ph); let age = fract(ph);
+      let d = f - g - (.15 + .7 * vec2f(rainHash(c + cyc * .37), rainHash(c + cyc * .71 + 5.)));
+      let r = length(d); let x = (r - age * .6) * 26.;
+      let env = (1. - age) * (1. - age) * exp(-x * x * .09);
+      o = vec3f(o.xy + d / max(r, .001) * sin(x) * env * sc, o.z + (1. - smoothstep(0., .15, age)) * (1. - smoothstep(.02, .09, r)));
+    } } }
+  let fade = amt * (1. - smoothstep(12., 45., dist));
+  return vec3f(o.xy * .07 * fade, min(o.z, 1.) * fade);
+}
+
+@fragment fn main(input: FragmentInputs) -> FragmentOutputs {
+  let p = input.vWorld; let q = p.xz; let t = uniforms.time; let lod = input.vLod;
+  let uv0 = q / uniforms.L0; let uv1 = q / uniforms.L1; let uv2 = q / uniforms.L2;
+  // slopes from all three cascades -> the normal; the Jacobian (how much the surface folds) -> whitecaps
+  let der = textureSample(der0, der0Sampler, uv0) + textureSample(der1, der1Sampler, uv1) * lod.y + textureSample(der2, der2Sampler, uv2) * lod.z;
+  let jac = textureSample(turb0, turb0Sampler, uv0).x + textureSample(turb1, turb1Sampler, uv1).x + textureSample(turb2, turb2Sampler, uv2).x;
+  var inside = 0.;
+  var hf = hullFoam(uniforms.ship0, uniforms.shipK0, q, t, &inside) + hullFoam(uniforms.ship1, uniforms.shipK1, q, t, &inside) + hullFoam(uniforms.ship2, uniforms.shipK2, q, t, &inside) + hullFoam(uniforms.ship3, uniforms.shipK3, q, t, &inside);
+  if (inside > .5) { discard; } // never draw the sea inside a hull
+  let slope = vec2f(der.x / (1. + der.z), der.y / (1. + der.w));
+  var n = normalize(vec3f(-slope.x, 1., -slope.y));
+  let toCam = uniforms.camPos - p; let dist = length(toCam); let v = toCam / dist; let rr = rainRings(q, dist); n = normalize(n + vec3f(rr.x, 0., rr.y));
+  var foam = clamp((-jac + uniforms.foamBias) * 2.4, 0., 1.);
+  var brk = .55 + .9 * vnoise(q * 1.3 + vec2f(t * .2, 0.));
+  if (uniforms.storm.x > 0.) { // a gale tears the breaking crests' foam downwind into streaks (not round blotches)
+    let w = uniforms.stormB.zw; let wq = vec2f(dot(q, w), dot(q, vec2f(-w.y, w.x)));
+    brk = mix(brk, smoothstep(.3, .75, fbm3(vec2f(wq.x * .28 - t * .3, wq.y * 1.9))) * 1.3, uniforms.storm.x); }
+  foam = clamp(foam * brk + hf * .9, 0., 1.);
+  // water body: deep blue-green, lit from within where a crest stands up against the sun
+  let L = uniforms.sunDir;
+  let H = normalize(-n + L);
+  let sss = pow(clamp(dot(v, -H), 0., 1.), 5.) * 30. * .15;
+  let deep = vec3f(.011, .056, .099) * 2.1 * uniforms.look.y;
+  var body = mix(deep, clamp(deep + vec3f(.154, .886, .99) * sss * lod.w * .55 * uniforms.look.y, vec3f(0.), vec3f(1.)), lod.z);
+  if (uniforms.storm.x > 0.) { let l = dot(body, vec3f(.3, .55, .15)); body = mix(body, vec3f(.8, 1.05, .92) * l * .8 + vec3f(.008, .014, .011), uniforms.storm.x * .9); } // a dark grey-green under the overcast
+  // reflection of the sky, Fresnel weighted; the sun's glitter, sharper close to, blurrier far off
+  let ndv = max(dot(n, v), 0.); let fres = (.02 + .98 * pow(1. - ndv, 5.)) * (1. - .3 * uniforms.storm.x);
+  var rd = reflect(-v, n); rd.y = abs(rd.y);
+  let sky = skyCol(rd, L);
+  let rough = mix(1400., 160., clamp(dist / 900., 0., 1.));
+  let sp = max(dot(rd, L), 0.);
+  var col = mix(body, sky, fres) + uniforms.disc * .333 * (pow(sp, rough) * 7. + pow(sp, 60.) * (.12 + .5 * uniforms.look.w)) * (1. - foam);
+  let fl = .6 + .4 * max(dot(n, L), 0.);
+  if (uniforms.storm.x > 0.) { // spindrift: foam blown off the crests lies in streaks along the wind
+    let w = uniforms.stormB.zw; let wq = vec2f(dot(q, w), dot(q, vec2f(-w.y, w.x)));
+    let sq = vec2f(wq.x - t * 1.2, wq.y);
+    let sk = smoothstep(.62, .9, vnoise(sq * vec2f(.03, .5)) * .6 + vnoise(sq * vec2f(.12, 1.7) + vec2f(5.)) * .4) * smoothstep(.4, .7, vnoise(q * .05 + vec2f(t * .02)));
+    foam = max(foam, sk * .45 * uniforms.storm.x * exp(-dist * .003)); }
+  // foam under the overcast takes its grey light: greyer and dimmer than the sunlit white
+  let S = uniforms.storm.x; let fc = mix(uniforms.foamC, vec3f(dot(uniforms.foamC, vec3f(.3, .5, .2))) * vec3f(.96, 1., .99), .5 * S) * (1. - .38 * S) * (1. - .2 * uniforms.storm.y);
+  col = mix(col, fc * fl, foam * (.9 - .15 * S));
+  // haze toward the horizon, into the same sky
+  col = mix(col, vec3f(dot(col, vec3f(.3, .45, .25))) * 1.08 + .015, uniforms.rainK.x * .35); col = mix(col, uniforms.foamC * .8, rr.z * .45);
+  var fd = normalize(p - uniforms.camPos); fd.y = max(fd.y, 0.);
+  col += FLASH * uniforms.storm.z * flashW(fd) * (.04 + .4 * foam);   // the flash on the water and its foam
+  let fg = 1. - exp(-pow(max(dist - uniforms.focus, 0.) * .00085 * uniforms.look.x, 1.5));   // haze begins past what the camera is looking at
+  fragmentOutputs.color = vec4f(mix(col, skyCol(fd, L), fg), 1.);
+}`;
+
+/** A disc of rings around the camera: 0.6 m apart close to, growing 4% per ring out to about 8 km. */
+function radialMesh(scene) {
+  const RINGS = 160, SEG = 256, pos = [], idx = [];
+  pos.push(0, 0, 0);
+  for (let i = 1; i <= RINGS; i++) { const r = 15 * (Math.pow(1.04, i) - 1);
+    for (let j = 0; j < SEG; j++) { const a = j / SEG * Math.PI * 2; pos.push(Math.cos(a) * r, 0, Math.sin(a) * r); } }
+  for (let j = 0; j < SEG; j++) idx.push(0, 1 + j, 1 + (j + 1) % SEG);
+  for (let i = 1; i < RINGS; i++) for (let j = 0; j < SEG; j++) {
+    const a = 1 + (i - 1) * SEG + j, b = 1 + (i - 1) * SEG + (j + 1) % SEG, c = a + SEG, d = b + SEG;
+    idx.push(a, c, b, b, c, d); }
+  const m = new B.Mesh('fftSea', scene), vd = new B.VertexData();
+  vd.positions = pos; vd.indices = idx; vd.applyToMesh(m);
+  m.alwaysSelectAsActiveMesh = true; m.isPickable = false;
+  return m;
+}
+
+/** Wind speed in m/s for the spectrum, from the game's wind index. */
+const WIND_MS = [5.5, 8.5, 11.5];
+/** Target RMS wave height (m) for each wind: about 0.9, 1.5 and 2.2 m significant height. The spectrum is scaled to hit it. */
+const SIGMA = [.22, .38, .55];
+
+export class OceanGPU {
+  /** pal: the palette to draw with (palette.ts PAL for the battle, changed in place; a fixed one otherwise). */
+  constructor(scene, sky, sunDir, pal = DAY_PAL) {
+    this.scene = scene; this.sunDir = sunDir; this.pal = pal;
+    this.settings = new WavesSettings();
+    Object.assign(this.settings, { depth: 500, lambda: 1 });
+    // 256 x 256 per cascade; ?fft=64 (or 128) for slow machines and software-rendered tests
+    this.N = [64, 128, 256].includes(+new URLSearchParams(location.search).get('fft')) ? +new URLSearchParams(location.search).get('fft') : 256;
+    this.gen = new WavesGenerator(this.N, this.settings, scene, { setTexture() {} }, null);
+    this.L = this.gen.lengthScale;
+    // the sky
+    const skyMat = new B.ShaderMaterial('skyGPU', scene, { vertexSource: SKY_V, fragmentSource: SKY_F },
+      { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', ...PAL_UNIFORMS], shaderLanguage: B.ShaderLanguage.WGSL });
+    skyMat.backFaceCulling = false; skyMat.disableDepthWrite = true; sky.material = skyMat; this.skyMat = skyMat;
+    // the sea
+    this.mesh = radialMesh(scene);
+    const mat = new B.ShaderMaterial('seaGPU', scene, { vertexSource: SEA_V, fragmentSource: SEA_F }, {
+      attributes: ['position'],
+      uniforms: ['world', 'viewProjection', 'camPos', 'sunDir', 'time', 'L0', 'L1', 'L2', 'lodScale', 'foamBias', 'ship0', 'ship1', 'ship2', 'ship3', 'shipK0', 'shipK1', 'shipK2', 'shipK3', 'focus', "rainK", ...PAL_UNIFORMS],
+      samplers: ['disp0', 'disp1', 'disp2', 'der0', 'der1', 'der2', 'turb0', 'turb1', 'turb2'],
+      shaderLanguage: B.ShaderLanguage.WGSL });
+    mat.backFaceCulling = false; this.mat = mat; this.mesh.material = mat;
+    for (let i = 0; i < 3; i++) { const c = this.gen.getCascade(i); mat.setTexture('disp' + i, c.displacement); mat.setTexture('der' + i, c.derivatives); }
+    mat.setFloat('L0', this.L[0]); mat.setFloat('L1', this.L[1]); mat.setFloat('L2', this.L[2]); mat.setFloat('lodScale', 7.13); mat.setFloat('foamBias', 2.72);
+    this.ships = [0, 1, 2, 3].map(() => new B.Vector4(1e6, 1e6, 0, 0)); this.shipK = [0, 1, 2, 3].map(() => new B.Vector4(1, 1, .7, 0));
+    this.wind = { idx: -1, from: 1e9 };
+    this.waveMul = 1; // the test slider's multiplier on the wind's wave height
+  }
+  /** Target RMS wave height (m) for the current wind and slider. Significant wave height is about 4x this. */
+  sigma() { return SIGMA[Math.max(0, this.wind.idx)] * this.waveMul; }
+  /** Scale the sea for testing: m times the wind's usual height. The spectrum is rebuilt and recalibrated. */
+  setWaveMul(m) {
+    if (Math.abs(m - this.waveMul) < 1e-3) return;
+    if (this.gain) this.gain *= Math.pow(m / this.waveMul, 2); // energy goes as height squared: a close first guess
+    this.waveMul = m;
+    if (this.wind.idx < 0) return;
+    this.calib = 0; const w = this.wind; this.wind = { idx: -1, from: 1e9 }; this.setWind(w.idx, this._windTo, true);
+  }
+  /** Retune the spectrum when the wind changes: windTo is the direction the wind blows toward. */
+  setWind(idx, windTo, recalibrating = false) {
+    this._windTo = windTo;
+    const ang = Math.atan2(windTo.z, windTo.x) * 180 / Math.PI;
+    if (idx === this.wind.idx && Math.abs(ang - this.wind.from) < 1) return;
+    this.wind = { idx, from: ang };
+    const ms = WIND_MS[idx];
+    if (!recalibrating) { this.calib = 0; this.gain = Math.pow(SIGMA[idx] * this.waveMul / 2.5, 2); } this.readAt = this.gen.reads || 0; // first guess at the gain, refined by measurement below
+    Object.assign(this.settings.local, { scale: this.gain, windSpeed: ms, windDirection: ang, fetch: 150000, spreadBlend: .9, swell: .3, peakEnhancement: 3.3, shortWavesFade: .02 });
+    // a long swell from a little off the wind, left by weather far to windward
+    Object.assign(this.settings.swell, { scale: .55 * this.gain, windSpeed: ms * .9, windDirection: ang + 20, fetch: 600000, spreadBlend: 1, swell: 1, peakEnhancement: 3.3, shortWavesFade: .02 });
+    this.gen.initializeCascades(); this.warm = 0;
+  }
+  setShip(i, x, z, hdg, spd, kl = 1, kb = 1, kc = .7) { this.ships[i].set(x, z, hdg, spd); this.shipK[i].set(kl, kb, kc, 0); }
+  /** Once a frame, before drawing. */
+  update(time, cam) {
+    // compute shaders compile asynchronously and a dispatch before they are ready does nothing: keep building the
+    // initial spectrum for the first frames so it is there once they are
+    if ((this.warm = (this.warm || 0) + 1) < 90) this.gen.initializeCascades();
+    this.gen.update(time);
+    // calibrate: measure the RMS height of the read-back swell and rescale the spectrum toward the target, a few times
+    if (this.calib < 4 && this.warm > 30 && (this.gen.reads || 0) > (this.readAt || 0) + 1 && this.gen.waterHeightMap) {
+      this.readAt = this.gen.reads;
+      const m = this.gen.waterHeightMap, H = B.FromHalfFloat; let ss = 0, n = 0;
+      for (let i = 1; i < m.length; i += 4 * 7) { const v = H(m[i]); ss += v * v; n++; }
+      const sig = Math.sqrt(ss / n), want = this.sigma();
+      if (sig < 1e-3) { /* not running yet */ } else if (Math.abs(sig / want - 1) > .08) { this.gain *= Math.pow(want / sig, 2); this.calib++; const w = this.wind; this.wind = { idx: -1, from: 1e9 }; this.setWind(w.idx, this._windTo, true); }
+      else this.calib = 4; }
+    const mat = this.mat, cp = cam.globalPosition;
+    // keep the disc under the camera, snapped so its rings do not crawl over the waves
+    this.mesh.position.set(Math.round(cp.x / 4) * 4, 0, Math.round(cp.z / 4) * 4);
+    for (let i = 0; i < 3; i++) mat.setTexture('turb' + i, this.gen.getCascade(i).turbulence);
+    mat.setVector3('camPos', cp); mat.setVector3('sunDir', this.sunDir); mat.setFloat('time', time); mat.setFloat('focus', Math.max(0, (cam.radius || 0) - 150));
+    this.ships.forEach((s, i) => mat.setVector4('ship' + i, s)); this.shipK.forEach((k, i) => mat.setVector4('shipK' + i, k));
+    this.skyMat.setVector3('sunDir', this.sunDir); this.skyMat.setFloat('time', time);
+    applyPal(mat, this.pal); applyPal(this.skyMat, this.pal);
+  }
+  /** Water height at (x, z) from the read-back of the largest cascade (horizontal displacement undone by iteration). */
+  heightAt(x, z) {
+    const map = this.gen.waterHeightMap; if (!map) return 0;
+    let px = x, pz = z, d = this._disp(px, pz);
+    for (let i = 0; i < 3; i++) { px = x - d[0]; pz = z - d[2]; d = this._disp(px, pz); }
+    return d[1];
+  }
+  _disp(x, z) {
+    const map = this.gen.waterHeightMap, N = this.N, L = this.L[0], H = B.FromHalfFloat;
+    const fx = x / L * N, fz = z / L * N, x0 = Math.floor(fx), z0 = Math.floor(fz), tx = fx - x0, tz = fz - z0;
+    const o = [0, 0, 0];
+    for (const [dx, dz, w] of [[0, 0, (1 - tx) * (1 - tz)], [1, 0, tx * (1 - tz)], [0, 1, (1 - tx) * tz], [1, 1, tx * tz]]) {
+      const i = ((((z0 + dz) % N) + N) % N * N + ((((x0 + dx) % N) + N) % N)) * 4;
+      o[0] += H(map[i]) * w; o[1] += H(map[i + 1]) * w; o[2] += H(map[i + 2]) * w; }
+    return o;
+  }
+}
+export { ComputeHelper };

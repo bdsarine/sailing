@@ -1,0 +1,513 @@
+// @ts-nocheck
+// The raid's controls and screen, Red Alert style. Left-click selects (a squad, a skiff, the sloop), left-drag draws a
+// box, Shift adds; Ctrl+1-9 makes a control group, 1-9 calls it up (twice quickly: the camera goes to it); a double-click
+// takes every squad of that kind in view. Right-click gives the order: the ground = go there (several squads each get
+// their own spot round it), an enemy = attack, a house = break in, a skiff = get in, the boats = run for them with the
+// plunder; with a skiff (or squads sitting in one) the water or the shore = row there, the sloop = go alongside and climb
+// aboard. Right-drag = go there and face that way; Shift + right-click = waypoints; S stop, H hold. The ring where the
+// order points and the route the squads will take are drawn in the same frame as the click (the #lmarks SVG overlay).
+// Also: a card per squad grouped by boat's crew, a banner over every squad and every house worth breaking into, the state
+// of the town, pause and slow motion, Sail away, and the camera (arrows / screen edge / middle-drag / Q E / wheel).
+import { audio, actx } from '../game/fx';
+const actxNow = () => actx;
+import { hAt, BOUNDS, BUILDINGS, coastD, pushAshore } from './terrain';
+import { W, live, fighting, orderAttack, orderRaid, orderBoats, setStance, sailAway, atBoats, DAWN, SHIP, orderSail, orderBombard, ceaseFire, setShot, targetPoint, LANDING } from './sim';
+import { orderGroupMove, orderStop, orderHold, previewMove } from './squad';
+import { orderEmbark, orderSkiffMove, orderBoardShip, skiffAt, skiffOf, cancelEmbark } from './boats';
+import { water } from './nav';
+import { V } from './view';
+
+const $ = id => document.getElementById(id);
+const ICON = {
+  musket: '<path d="M3.5 20.5 19.5 4.5"/><path d="M3.5 20.5l2.6.9 2.3-3"/><path d="M15 9l1.6 1.6"/>',
+  longgun: '<path d="M2.5 21.5 21.5 2.5"/><path d="M2.5 21.5l2.4.6 1.8-2.6"/><circle cx="20.5" cy="3.5" r=".6"/>',
+  cutlass: '<path d="M6 18C9 15 15.5 10 19.5 3.5c-1 4.8-5 10-11 15.5"/><path d="M4 15.5l4.5 4.5"/><path d="M5.2 19.8l-1.6 1.6"/>',
+  machete: '<path d="M5 19 17.5 6.5c1.5-1.5 3.5-1.3 3.5.5 0 1.2-1 2.3-2.2 3.2L8 19.5"/><path d="M3.5 17.5l3 3"/>',
+  fire: '<circle cx="9" cy="13" r="4"/><circle cx="15" cy="10" r="5"/>', melee: '<path d="M5 19 19 5M9 5l10 10M5 15l4 4M15 19l4-4"/>',
+  waver: '<path d="M12 4v10"/><circle cx="12" cy="19" r="1.2"/>', rout: '<path d="M6 21V4l10 3-10 3"/><path d="M14 15l5 5M19 15l-5 5"/>',
+  run: '<path d="M5 6l6 6-6 6M12 6l6 6-6 6"/>', hold: '<path d="M8 5v14M16 5v14"/>', play: '<path d="M7 5l12 7-12 7z"/>',
+  coin: '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v8M9.5 10c0-1 1-1.6 2.5-1.6s2.5.6 2.5 1.6-1 1.4-2.5 1.6-2.5.6-2.5 1.7 1 1.6 2.5 1.6 2.5-.6 2.5-1.6"/>',
+  church: '<path d="M12 2v5M10 4h4"/><path d="M5 21V11l7-4 7 4v10z"/><path d="M10 21v-5h4v5"/>', house: '<path d="M4 11l8-6 8 6"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/>',
+  crate: '<rect x="4" y="7" width="16" height="13"/><path d="M4 7l3-3h10l3 3M4 7l16 13M20 7 4 20"/>', chest: '<rect x="4" y="9" width="16" height="10" rx="1"/><path d="M4 12h16M4 9c0-3 3-4 8-4s8 1 8 4"/><path d="M11 12v3h2v-3"/>',
+  crown: '<path d="M4 18h16l1-10-5 4-4-7-4 7-5-4z"/>', boat: '<path d="M3 14h18l-3 5H6z"/><path d="M12 14V4l6 7h-6"/>', ship: '<path d="M2 15h20l-3 5H5z"/><path d="M11 15V2M11 3l7 9h-7M11 5L5 12h6"/>', grape: '<circle cx="9" cy="10" r="2.3"/><circle cx="15" cy="10" r="2.3"/><circle cx="12" cy="14.5" r="2.3"/><circle cx="9" cy="19" r="2.3"/><circle cx="15" cy="19" r="2.3"/>', round: '<circle cx="12" cy="12" r="7"/>', fort: '<path d="M3 21V9h3v2h3V9h6v2h3V9h3v12z"/><path d="M10 21v-5a2 2 0 0 1 4 0v5"/><path d="M12 9V3l4 1.5-4 1.5"/>', bell: '<path d="M6 17c0-6 1.5-11 6-11s6 5 6 11z"/><path d="M4 17h16"/><circle cx="12" cy="19.5" r="1.4"/>' };
+ICON.anchor = '<circle cx="12" cy="5" r="2"/><path d="M12 7v13M7 11h10M4 14c1 4 4 6 8 6s7-2 8-6"/>';
+const svg = (k, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
+const KIND_ICON = { church: 'church', governor: 'crown', customs: 'chest', warehouse: 'crate', house: 'house', hut: 'house', fort: 'fort', pile: 'chest' };
+const fmt = n => Math.round(n).toLocaleString('en');
+const mmss = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+
+let root, sel = [], skSel = [], shipSel = false, hover = null, hoverB = null, hoverSk = null, ghost = null, paused = false, slow = false, ended = false, logT = 0, sailWarn = 0;
+/** Control groups 1-9: { us: squads, sk: skiffs, ship }. A squad is in one group at a time, as in the old games. */
+let groups = [], lastGroup = { n: 0, t: 0 };
+export const ui = { paused: () => paused, speed: () => (slow ? .5 : 1) };
+/** The orders the controls give, through one object so a test can watch them (and a stub can stand in). */
+export const ord = { groupMove: orderGroupMove, stop: orderStop, hold: orderHold, preview: previewMove, embark: orderEmbark, skiffMove: orderSkiffMove, boardShip: orderBoardShip, attack: orderAttack, raid: orderRaid, boats: orderBoats, sail: orderSail, bombard: orderBombard };
+/** For tests and the dev console: what is selected, and the groups. */
+export const state = () => ({ sel: [...sel], skSel: [...skSel], shipSel, groups: groups.map(g => g && { us: [...g.us], sk: [...g.sk], ship: g.ship }) });
+let onExit = () => {}, onAgain = () => {};
+const cam = new Proxy({}, { get: (_, k) => V.cam[k], set: (_, k, v) => { V.cam[k] = v; return true; } });
+
+/** The boat's crew a squad came ashore with (sim.ts sets u.crew). */
+const crewOf = u => u.crew || u.name;
+const crewShort = s => String(s).replace(/[’']s boat$/, '’s').replace(/^The /, '');
+/** The skiff a squad sits in, if every man of it still standing is seated in the same one. */
+function seatedIn(u) { const b = skiffOf(u); if (b) return b; let r = null; for (const m of u.men) { if (!m.alive) continue; if (!m.ride || (r && m.ride !== r)) return null; r = m.ride; } return r; }
+const holdOf = u => !!(u.holdPos ?? u.hold);
+
+/* ---------- building the screen ---------- */
+export function mount(hooks) {
+  onExit = hooks.exit; onAgain = hooks.again;
+  if (!root) { root = document.createElement('div'); root.id = 'landui'; document.body.append(root); bindInput(); }
+  root.innerHTML = `
+    <div class="lstate"><div id="ltown"></div><div class="lplunder">${svg('coin')}<b id="lbank">0</b><span>aboard</span><em id="lcarry"></em><span class="lmen">${svg('cutlass')}<b id="lmen"></b></span></div></div>
+    <div class="lctl">
+      <button id="lsail" type="button" title="Push off with every crew at the boats; anyone else is left behind">${svg('boat')} Sail away</button>
+      <button id="lpause" type="button" title="Pause · Space">${svg('hold')}</button>
+      <button id="lslow" type="button" title="Slow motion · T" aria-pressed="false">½×</button>
+      <button id="lhelpb" type="button" title="Controls" aria-pressed="true">?</button>
+      <button id="lexit" type="button" title="Leave the raid">To the chart</button></div>
+    <svg id="lmarks" aria-hidden="true"></svg><div id="lbanners"></div><div id="lbox" hidden></div>
+    <div id="lpaused" hidden>Paused · <kbd>Space</kbd> to resume · orders can still be given</div>
+    <div id="llog" aria-live="polite"></div>
+    <div id="lcards" role="group" aria-label="Your squads"></div>
+    <div id="lhelp"><b>Dawn.</b> Your boats are in a hidden cove down the coast. The trail through the hills comes out by the town. Break into the houses and carry the plunder back to the boats before the soldiers come up the royal road.<br>
+      The castle at the bay mouth and the two forts by the town will fire on the sloop once the town is awake; stove in their walls or storm their gates to silence them. A lookout on the hill watches the sea.<br>
+      <b>Left-click</b> a squad, a boat or the sloop to select · drag a box for several · <kbd>Shift</kbd> adds · double-click a squad for all of its kind in view · <kbd>Ctrl</kbd><kbd>A</kbd> all · <kbd>Esc</kbd> or click open ground to let go<br>
+      <b>Right-click</b> to order: the ground to go there · an enemy to attack · a building (it lights up gold) to break in · a boat to get in · the landing to run for the boats with the plunder<br>
+      <b>Right-drag</b> to go there and face the way you drag · <kbd>Shift</kbd>+right-click for waypoints · <kbd>S</kbd> stop · <kbd>H</kbd> hold ground (no chasing)<br>
+      <kbd>Ctrl</kbd><kbd>1</kbd>–<kbd>9</kbd> make a group · <kbd>1</kbd>–<kbd>9</kbd> call it up, twice to look at it (each boat’s crew starts as a group)<br>
+      <b>Boats</b>: with a boat or the men in it selected, right-click the water or the shore to row there · the sloop to go alongside and climb aboard<br>
+      <b>Your sloop</b> (<kbd>0</kbd> or click her): right-click the sea to sail, the land or a fort to bombard · <kbd>G</kbd> round or grape · <kbd>H</kbd> cease fire<br>
+      <kbd>R</kbd> rush (sprint, no firing) · <kbd>C</kbd> charge the nearest · <kbd>B</kbd> back to the boats · <kbd>Space</kbd> pause · <kbd>T</kbd> slow<br>
+      Your crews fight with pistol and cutlass: they fire once as they close, then it is blades. Left alone, they go for any enemy who comes near or shoots at them (not when holding). Buccaneers stand off and shoot.<br>
+      Sentries see what is in front of them: creep up from behind or through cover, then rush them. A shot wakes the town.<br>
+      <b>Camera</b>: arrow keys or the screen edge to scroll · <b>middle-drag</b> (or right-drag with nothing selected) to drag the map · <kbd>Alt</kbd>+drag or <kbd>Q</kbd><kbd>E</kbd> turn · wheel zoom · <kbd>F</kbd> follow · <kbd>V</kbd> fight camera</div>
+    <div id="lend" class="panel" hidden><h2></h2><p></p><dl></dl><button id="lagain" type="button" class="primary">Raid again</button> <button id="lchart" type="button" class="quiet">To the chart</button></div>`;
+  $('lpause').onclick = () => setPause(!paused); $('lslow').onclick = () => setSlow(!slow);
+  $('lhelpb').onclick = () => { const h = $('lhelp'); h.hidden = !h.hidden; $('lhelpb').setAttribute('aria-pressed', !h.hidden); };
+  $('lexit').onclick = () => onExit(); $('lagain').onclick = () => onAgain(); $('lchart').onclick = () => onExit(); $('lsail').onclick = trySail;
+  setTimeout(() => { if ($('lhelp') && !$('lhelp').hidden) { $('lhelp').hidden = true; $('lhelpb').setAttribute('aria-pressed', false); } }, 30000);
+  for (const b of BUILDINGS) if (b.loot) addBuildingBanner(b);
+  sel = []; skSel = []; shipSel = false; hover = null; hoverB = null; hoverSk = null; ghost = null; ended = false; sailWarn = 0; marks = []; preview = null; dragFace = null; lastMarks = null;
+  // each boat's crew starts as a control group, 1 to 5
+  groups = new Array(10).fill(null); const crews = [];
+  for (const u of W.units) if (!u.team) { const c = crewOf(u); if (!crews.includes(c)) crews.push(c); }
+  crews.forEach((c, i) => { if (i < 9) groups[i + 1] = { us: W.units.filter(u => !u.team && crewOf(u) === c), sk: [], ship: false }; });
+  W.units.forEach(addUnit);
+  { const c = document.createElement('button'); c.type = 'button'; c.className = 'lcard lship'; c.id = 'lshipcard';
+    c.innerHTML = `<kbd>0</kbd>${svg('ship', 'ty')}<b>Your sloop</b><em id="lshipst"></em><span class="lt lammo" title="Shot: G to change"></span><span class="sides"><i><s id="lsp"></s></i><i><s id="lss"></s></i></span><span class="ackt">Aye aye!</span>`;
+    c.title = 'Your sloop: four 6-pounders a side. Select her (0), then right-click the sea to sail or the land to bombard. Round shot to 480 m, grape to 170 m (G). Her shot falls on friend and foe alike.';
+    c.addEventListener('click', e => { if (e.target.closest('.lammo')) { toggleShot(); return; } pickShip(e.shiftKey); }); $('lcards').append(c); }
+  setPause(false); setSlow(false);
+  focus(W.units.filter(u => !u.team), true);
+}
+export function unmount() { if (root) root.innerHTML = ''; }
+function addUnit(u) { const b = document.createElement('div'); b.className = 'lban ' + (u.team ? 'es' : 'en');
+  b.innerHTML = `${svg(u.T.icon, 'ty')}<b>${u.name}</b><i><s></s></i>${svg('waver', 'st')}${svg('hold', 'hd')}${svg('coin', 'lt')}<u class="cg"></u><span class="ackt">Aye!</span>`;
+  $('lbanners').append(b); u.ban = b; u.banBar = b.querySelector('s'); u.banCg = b.querySelector('.cg');
+  if (u.team) return;
+  // the squad's card goes with the rest of its boat's crew
+  const crew = crewOf(u), cards = $('lcards'); let box = [...cards.children].find(e => e.dataset.crew === crew);
+  if (!box) { box = document.createElement('div'); box.className = 'lcrew'; box.dataset.crew = crew;
+    box.innerHTML = `<button type="button" class="lcrewn" title="Select the whole crew (double-click: look at them)">${crewShort(crew)}</button><div class="lsqs"></div>`;
+    box.firstChild.addEventListener('click', e => { const us = W.units.filter(o => !o.team && crewOf(o) === crew && fighting(o)); selectUnits(us, e.shiftKey); ack(us, true); });
+    box.firstChild.addEventListener('dblclick', () => focus(W.units.filter(o => !o.team && crewOf(o) === crew && live(o))));
+    const ship = $('lshipcard'); ship ? cards.insertBefore(box, ship) : cards.append(box); }
+  const row = box.lastChild, k = row.children.length;
+  u.short = u.name.replace(/[’']s (men|guns)$/, '').replace(/^The /, '') || ROMAN[k];
+  const c = document.createElement('button'); c.type = 'button'; c.className = 'lcard lsq' + (u.type === 'bucc' ? ' bucc' : '');
+  c.innerHTML = `<u class="cg"></u>${svg(u.T.icon, 'ty')}<b>${u.short}</b><em></em><span class="st"></span><span class="lt">${svg('coin')}</span><i><s></s></i>`;
+  c.dataset.tip = (u.type === 'bucc' ? 'Buccaneers: long guns that shoot far and true; poor at close quarters' : 'Five of a boat’s crew: a brace of pistols and a cutlass each. They fire once as they close, then it is blades') + ` (${u.name}, ${crew})`;
+  c.addEventListener('click', e => pick(u, e.shiftKey)); c.addEventListener('dblclick', () => focus([u]));
+  row.append(c); u.card = c; u.cardEls = { em: c.querySelector('em'), lt: c.querySelector('.lt'), bar: c.querySelector('i s'), st: c.querySelector('.st'), cg: c.querySelector('.cg') }; }
+function addBuildingBanner(b) { const el = document.createElement('div'); el.className = 'lhouse ' + b.kind;
+  el.innerHTML = `${svg(KIND_ICON[b.kind])}<span class="v">${fmt(b.loot)}</span><b>${b.name === 'Casa' ? '' : b.name}</b><i><s></s></i>`;
+  el.title = `${b.name === 'Casa' ? 'A house' : b.name}: ${b.what} · about ${fmt(b.loot)} pieces of eight · right-click with squads selected to break in`;
+  $('lbanners').append(el); b.ban = el; }
+
+function setPause(p) { paused = p; $('lpause').innerHTML = svg(p ? 'play' : 'hold'); $('lpause').setAttribute('aria-pressed', p); $('lpaused').hidden = !p; $('lpause').title = p ? 'Resume · Space' : 'Pause · Space'; }
+function setSlow(s) { slow = s; $('lslow').setAttribute('aria-pressed', s); }
+function say(text, bad) { const el = document.createElement('div'); el.textContent = text; if (bad) el.className = 'bad'; const log = $('llog'); log.append(el);
+  while (log.children.length > 3) log.firstChild.remove(); setTimeout(() => { el.style.opacity = 0; setTimeout(() => el.remove(), 900); }, 4500); }
+function trySail() { if (W.result) return; const ours = W.units.filter(u => u.team === 0 && live(u) && !atBoats(u));
+  if (ours.length && W.t - sailWarn > 6) { sailWarn = W.t; say(`${ours.length} squad${ours.length > 1 ? 's are' : ' is'} still ashore and will be left behind. Sail away again to leave them.`, true); return; }
+  sailAway(); }
+
+/* ---------- selection ---------- */
+function clearSel() { sel = []; skSel = []; shipSel = false; }
+function pickShip(add = false) { if (W.ship.sunk) return; if (!add) { sel = []; skSel = []; } shipSel = true; shipAck(true); }
+function toggleShot() { setShot(W.ship.ammo === 'round' ? 'grape' : 'round'); shipAck(); }
+function shipAck(quiet = false) { const c = $('lshipcard'); if (c) { c.classList.remove('ack'); void c.offsetWidth; c.classList.add('ack'); } if (!quiet) blip(1); }
+function pick(u, add) { if (!live(u) || u.team) return; if (add) sel = sel.includes(u) ? sel.filter(o => o !== u) : [...sel, u]; else { sel = [u]; skSel = []; shipSel = false; } }
+function pickSkiff(s, add) { if (add) skSel = skSel.includes(s) ? skSel.filter(o => o !== s) : [...skSel, s]; else { skSel = [s]; sel = []; shipSel = false; } }
+function selectUnits(us, add) { if (add) sel = [...new Set([...sel, ...us])]; else { sel = [...us]; skSel = []; shipSel = false; } }
+const selectable = () => sel.filter(u => fighting(u));
+/** The skiffs the selection commands: the ones selected, and the ones the selected squads are sitting in. */
+function ridesSel() { const r = skSel.filter(s => W.skiffs && W.skiffs.includes(s)); for (const u of selectable()) { const s = seatedIn(u); if (s && !r.includes(s)) r.push(s); } return r; }
+const onFoot = () => selectable().filter(u => !seatedIn(u));
+function setGroup(n) { const us = selectable(), sk = [...skSel];
+  for (let i = 1; i <= 9; i++) if (groups[i]) groups[i].us = groups[i].us.filter(u => !us.includes(u));   // a squad belongs to one group
+  groups[n] = us.length || sk.length || shipSel ? { us, sk, ship: shipSel } : null;
+  say(groups[n] ? `Group ${n}: ${us.length ? us.length + ' squad' + (us.length > 1 ? 's' : '') : ''}${sk.length ? (us.length ? ', ' : '') + sk.length + ' boat' + (sk.length > 1 ? 's' : '') : ''}${shipSel ? (us.length || sk.length ? ' and ' : '') + 'the sloop' : ''}` : `Group ${n} cleared`); }
+function recallGroup(n, add) { const g = groups[n]; if (!g) return;
+  const us = g.us.filter(u => fighting(u)), sk = g.sk.filter(s => W.skiffs && W.skiffs.includes(s)); if (!us.length && !sk.length && !(g.ship && !W.ship.sunk)) return;
+  const now = performance.now(), twice = lastGroup.n === n && now - lastGroup.t < 400; lastGroup = { n, t: now };
+  if (add) { sel = [...new Set([...sel, ...us])]; skSel = [...new Set([...skSel, ...sk])]; shipSel = shipSel || (g.ship && !W.ship.sunk); }
+  else { sel = us; skSel = sk; shipSel = g.ship && !W.ship.sunk; }
+  ack(us, true);
+  if (twice) { const pts = [...us.filter(u => live(u)), ...sk.map(s => ({ cx: s.x, cz: s.z }))]; if (!pts.length && shipSel) pts.push({ cx: W.ship.x, cz: W.ship.z }); focus(pts); } }
+const groupOf = u => { for (let i = 1; i <= 9; i++) if (groups[i] && groups[i].us.includes(u)) return i; return 0; };
+
+/* ---------- orders ---------- */
+function attackWith(t) { const us = onFoot(); if (!us.length || !live(t)) return; for (const u of us) { cancelEmbark(u); } for (const u of us) ord.attack(u, t, u.stance === 'rush' || (u.type === 'crew' && u.stance !== 'hold' && !holdOf(u))); flash(t.ban); }
+function raidWith(b) { const us = onFoot(); if (!us.length || b.taken) return; for (const u of us) { cancelEmbark(u); ord.raid(u, b); } flash(b.ban); }
+function flash(el) { if (el) { el.classList.remove('targ'); void el.offsetWidth; el.classList.add('targ'); } }
+/** A move order for squads on foot: the sim spreads several squads round the point; the route preview is drawn now. */
+function moveSquads(us, x, z, opts) { if (!us.length) return;
+  if (!opts.queue) for (const u of us) cancelEmbark(u);
+  let pv = null; try { pv = ord.preview(us, x, z, opts); } catch (e) { pv = null; }
+  ord.groupMove(us, x, z, opts);
+  if (pv) preview = { t: performance.now(), list: pv, kind: opts.queue ? 'queue' : 'move' }; }
+/** Row the skiffs to a point: several spread out a boat's length or two apart. False if none of them can go. */
+function rowSkiffs(rides, x, z, opts) { let ok = false; rides.forEach((s, i) => { const a = i * 2.4, r = i ? 9 : 0; if (ord.skiffMove(s, x + Math.cos(a) * r, z + Math.sin(a) * r, opts) !== false) ok = true; }); return ok; }
+
+/* ---------- pointer and keys ---------- */
+let down = null, keys = {}, touches = new Map(), pinch = null;
+function unitAt(px, py) {
+  for (const u of W.units) { const b = u.ban; if (!b || !live(u) || b.style.display === 'none') continue; const r = b.getBoundingClientRect(); if (px >= r.left && px <= r.right && py >= r.top && py <= r.bottom) return u; }
+  let best = null, bd = 16 * 16;
+  for (const u of W.units) { if (!live(u)) continue; for (const m of u.men) { if (!m.alive || m.aboard || m.ride) continue; const s = V.toScreen(m.x, (m.y ?? hAt(m.x, m.z)) + 1, m.z); if (!s) continue;
+    const d = (s.x - px) ** 2 + (s.y - py) ** 2; if (d < bd) { bd = d; best = u; } } }
+  return best; }
+/** The skiff under a screen point: by the ground point, or within 22 px of its middle on screen. */
+function skiffAtScreen(px, py, g) { if (!W.skiffs || !W.skiffs.length) return null; if (g) { const s = skiffAt(g.x, g.z); if (s) return s; }
+  let best = null, bd = 22 * 22; for (const s of W.skiffs) { const q = V.toScreen(s.x, .6, s.z); if (!q) continue; const d = (q.x - px) ** 2 + (q.y - py) ** 2; if (d < bd) { bd = d; best = s; } } return best; }
+function labelAt(px, py) { for (const h of [...BUILDINGS, ...W.piles]) { const el = h.ban; if (!el || h.taken || el.style.display === 'none') continue; const r = el.getBoundingClientRect(); if (px >= r.left && px <= r.right && py >= r.top && py <= r.bottom) return h; } return null; }
+function houseAt(px, py) { const b = V.buildingAt(px, py) || labelAt(px, py); return b && !b.taken ? b : W.piles.find(p => !p.taken && (() => { const s = V.toScreen(p.x, hAt(p.x, p.z) + .5, p.z); return s && Math.hypot(s.x - px, s.y - py) < 18; })()) || null; }
+let mouse = { x: -1, y: -1, in: false }, lastClick = { t: 0, u: null };
+const NONE = { kind: 'none' };
+/** What a right-click here would do with what is selected (also the cursor shown over it). */
+function intent(px, py) {
+  const u = unitAt(px, py), g = V.groundAt(px, py), onShip = !W.ship.sunk && !u && V.shipAt(px, py);
+  if (shipSel && !sel.length && !skSel.length) {
+    if (u && u.team && live(u)) return { kind: inReach(u.cx, u.cz) ? 'bombard' : 'far', u, t: u };
+    if (u) return { kind: 'select', u };
+    const b = V.buildingAt(px, py); if (b) return { kind: inReach(b.x, b.z) ? 'bombard' : 'far', b, t: b };
+    if (!g) return NONE;
+    if (hAt(g.x, g.z) < -1.5) return { kind: 'sail', g };
+    return { kind: inReach(g.x, g.z) ? 'bombard' : 'far', t: { x: g.x, z: g.z } }; }
+  const sk = skiffAtScreen(px, py, g), rides = ridesSel(), foot = onFoot();
+  if (!foot.length && !rides.length) return u && !u.team ? { kind: 'select', u } : onShip ? { kind: 'ship' } : sk ? { kind: 'select', sk } : NONE;
+  if (onShip && rides.length) return { kind: 'board', rides };
+  if (u && u.team && live(u) && foot.length) return { kind: 'attack', u };
+  if (sk && foot.length && !rides.includes(sk)) return { kind: 'embark', sk };
+  const b = foot.length ? houseAt(px, py) : null; if (b) return { kind: 'raid', b };
+  if (!g) return NONE;
+  const w = water(g.x, g.z), cd = coastD(g.x, g.z);
+  if (rides.length && (w.kind !== 'dry' || cd < 10)) return { kind: 'row', g, rides, foot };
+  if (!foot.length) return NONE;
+  if (w.kind === 'deep') { if (cd > -8) pushAshore(g, 1.5); else return NONE; }   // just off the beach: to the water's edge
+  if (Math.hypot(g.x - LANDING.x, g.z - LANDING.z) < 12) return { kind: 'boats', g };   // the landing itself: run for the boats (bank the plunder)
+  return { kind: 'move', g };
+}
+const inReach = (x, z) => Math.hypot(x - W.ship.x, z - W.ship.z) <= SHIP.range[W.ship.ammo];
+/** Right-click (or the release of a right-drag, with face) at a screen point: give the order and draw it at once. */
+function command(px, py, shift, face) {
+  let it = intent(px, py); if (it.kind === 'boats' && face !== undefined) it = { kind: 'move', g: it.g };   // a facing drag at the landing is a plain move
+  const us = onFoot(), opts = { queue: !!shift }; if (face !== undefined) opts.face = face;
+  if (shipSel && !sel.length && !skSel.length) {
+    if (it.kind === 'sail') { ord.sail(it.g.x, it.g.z); if (W.ship.goal) mark(W.ship.goal.x, W.ship.goal.z, 'sail', []); shipAck(); }
+    else if (it.kind === 'bombard' || it.kind === 'far') { ord.bombard(it.t); const p = targetPoint(it.t); if (p) mark(p.x, p.z, 'attack', []); if (it.t.ban) flash(it.t.ban); shipAck(); }
+    drawMarks(); return; }
+  let acked = us;
+  if (it.kind === 'attack') { attackWith(it.u); mark(it.u.cx, it.u.cz, 'attack', us); }
+  else if (it.kind === 'raid') { raidWith(it.b); mark(it.b.doorX, it.b.doorZ, 'raid', us); }
+  else if (it.kind === 'embark') { ord.embark(us, it.sk); mark(it.sk.x, it.sk.z, 'embark', us); }
+  else if (it.kind === 'board') { let ok = false; for (const s of it.rides) if (ord.boardShip(s) !== false) ok = true; if (!ok) { say('Not enough men in the boat to row her out to the sloop.', true); drawMarks(); return; } mark(W.ship.x, W.ship.z, 'board', []); acked = riders(it.rides); }
+  else if (it.kind === 'row') { if (!rowSkiffs(it.rides, it.g.x, it.g.z, opts) && !it.foot.length) { say('The boat cannot go there, or has too few men in her to row.', true); drawMarks(); return; } mark(it.g.x, it.g.z, 'row', [], face);
+    acked = riders(it.rides); if (it.foot.length && water(it.g.x, it.g.z).kind !== 'deep') { moveSquads(it.foot, it.g.x, it.g.z, opts); acked = acked.concat(it.foot); } }
+  else if (it.kind === 'boats') { for (const u of us) { cancelEmbark(u); ord.boats(u); } mark(LANDING.x, LANDING.z, 'boats', us); }
+  else if (it.kind === 'move') { moveSquads(us, it.g.x, it.g.z, opts); mark(it.g.x, it.g.z, shift ? 'queue' : 'move', us, face); }
+  else return;
+  ack(acked); drawMarks();   // the ring and the route in this very frame
+}
+const riders = rides => selectable().filter(u => rides.includes(seatedIn(u)));
+/** Left-click: select what is under the pointer, or let go of the selection on open ground. */
+function leftClick(px, py, shift) {
+  const u = unitAt(px, py);
+  if (u && !u.team) { const now = performance.now();
+    if (now - lastClick.t < 320 && lastClick.u === u) selectUnits(W.units.filter(o => !o.team && o.type === u.type && fighting(o) && inView(o)), shift);   // double-click: all of its kind in view
+    else pick(u, shift); lastClick = { t: now, u }; return; }
+  if (!u && !W.ship.sunk && V.shipAt(px, py)) { pickShip(shift); return; }
+  const sk = skiffAtScreen(px, py, V.groundAt(px, py)); if (sk && !u) { pickSkiff(sk, shift); return; }
+  if (!shift) clearSel(); }
+const inView = o => { const s = V.toScreen(o.cx, hAt(o.cx, o.cz), o.cz); return s && s.x >= 0 && s.y >= 0 && s.x <= innerWidth && s.y <= innerHeight; };
+/** World heading (atan2(dx, dz), as the sim's u.face and m.yaw) of a drag from screen point a to b, on the ground. */
+function dragHeading(g0, px, py) { const g1 = V.groundAt(px, py); if (!g0 || !g1) return null; const dx = g1.x - g0.x, dz = g1.z - g0.z; if (dx * dx + dz * dz < .25) return null; return Math.atan2(dx, dz); }
+function bindInput() {
+  const canvas = document.getElementById('c');
+  canvas.addEventListener('contextmenu', e => { if (active()) e.preventDefault(); });
+  canvas.addEventListener('pointerdown', e => { if (!active()) return; audio();
+    if (e.pointerType === 'touch') { touches.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now() }); if (touches.size === 2) pinch = pinchState(); return; }
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events have no live pointer */ }
+    const b = e.altKey && (e.button === 0 || e.button === 1) ? 'turn' : e.button === 0 ? 'left' : e.button === 1 ? 'pan' : e.button === 2 ? 'right' : null; if (!b) return;
+    down = { b, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, shift: e.shiftKey, moved: false };
+    if (b === 'right') { down.orders = onFoot().length > 0 || ridesSel().length > 0 || shipSel; if (down.orders) down.g0 = V.groundAt(e.clientX, e.clientY); } });
+  canvas.addEventListener('pointermove', e => { if (!active()) return; mouse = { x: e.clientX, y: e.clientY, in: true };
+    if (e.pointerType === 'touch') { const t = touches.get(e.pointerId); if (!t) return; const dx = e.clientX - t.x, dy = e.clientY - t.y; t.x = e.clientX; t.y = e.clientY;
+      if (touches.size === 1) panBy(dx, dy); else if (pinch) { const p = pinchState(); cam.radius = clamp(cam.radius * pinch.d / p.d, cam.lowerRadiusLimit, cam.upperRadiusLimit); cam.alpha += p.a - pinch.a; pinch = p; } return; }
+    if (!down) { const it = intent(e.clientX, e.clientY); hover = it.u || null; hoverB = it.b || null; hoverSk = it.sk || null; canvas.style.cursor = CURSOR[it.kind] || 'default'; return; }
+    const dx = e.clientX - down.x, dy = e.clientY - down.y, mx = e.clientX - down.lx, my = e.clientY - down.ly; down.lx = e.clientX; down.ly = e.clientY;
+    if (Math.hypot(dx, dy) > 8) down.moved = true;
+    if (down.b === 'turn') { cam.alpha -= mx * .005; cam.beta = clamp(cam.beta - my * .004, cam.lowerBetaLimit, cam.upperBetaLimit); return; }
+    if (down.b === 'pan' || (down.b === 'right' && !down.orders)) { if (down.moved) { panBy(mx, my); canvas.style.cursor = 'grabbing'; } return; }   // drag the map
+    if (down.b === 'right' && down.moved && down.g0 && !(shipSel && !sel.length && !skSel.length)) {   // drag out the facing
+      const h = dragHeading(down.g0, e.clientX, e.clientY), g1 = h === null ? null : V.groundAt(e.clientX, e.clientY);
+      dragFace = h === null ? null : { x: down.g0.x, z: down.g0.z, face: h, len: clamp(Math.hypot(g1.x - down.g0.x, g1.z - down.g0.z), 6, 40) }; drawMarks(); return; }
+    if (down.b === 'left' && down.moved) { const bx = $('lbox'); bx.hidden = false; Object.assign(bx.style, { left: Math.min(down.x, e.clientX) + 'px', top: Math.min(down.y, e.clientY) + 'px', width: Math.abs(dx) + 'px', height: Math.abs(dy) + 'px' }); } });
+  canvas.addEventListener('pointerleave', () => { mouse.in = false; });
+  const up = e => { if (!active()) return;
+    if (e.pointerType === 'touch') { const t = touches.get(e.pointerId); touches.delete(e.pointerId); pinch = null;
+      if (t && Math.hypot(t.x - t.x0, t.y - t.y0) < 10 && performance.now() - t.t < 400) tap(e.clientX, e.clientY); return; }
+    if (!down) return; const d = down; down = null; $('lbox').hidden = true;
+    if (d.b === 'left') { if (d.moved) boxSelect(d.x, d.y, e.clientX, e.clientY, d.shift || e.shiftKey); else leftClick(e.clientX, e.clientY, d.shift || e.shiftKey); }
+    else if (d.b === 'right' && d.orders) {
+      const face = d.moved && d.g0 ? dragHeading(d.g0, e.clientX, e.clientY) : null; markLen = dragFace ? dragFace.len : 9; dragFace = null;
+      if (face !== null) command(d.x, d.y, d.shift || e.shiftKey, face); else command(e.clientX, e.clientY, d.shift || e.shiftKey); }
+    canvas.style.cursor = 'default'; };
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('wheel', e => { if (!active()) return; e.preventDefault(); cam.radius = clamp(cam.radius * (1 + Math.sign(e.deltaY) * Math.min(.25, Math.abs(e.deltaY) * .0012)), cam.lowerRadiusLimit, cam.upperRadiusLimit); }, { passive: false });
+  addEventListener('keydown', e => { if (!active() || e.target.tagName === 'INPUT') return; keys[e.code] = true; const k = e.code, ctrl = e.ctrlKey || e.metaKey;
+    if (['Space', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(k)) e.preventDefault();
+    if (ctrl && /^(Digit|Numpad)[1-9]$/.test(k)) e.preventDefault();   // Ctrl+1-9 is ours, not the browser's tabs
+    if (e.repeat) return;
+    const us = selectable();
+    if (/^(Digit|Numpad)[1-9]$/.test(k)) { const n = +k.slice(-1); if (ctrl) setGroup(n); else recallGroup(n, e.shiftKey); }
+    else if (k === 'Space') setPause(!paused); else if (k === 'KeyT') setSlow(!slow);
+    else if (k === 'Escape') clearSel();
+    else if (k === 'Digit0' || k === 'Numpad0') pickShip(e.shiftKey);
+    else if (k === 'KeyG') toggleShot();
+    else if (shipSel && !us.length && (k === 'KeyH' || k === 'KeyS' || k === 'KeyX')) { ceaseFire(); W.ship.goal = null; shipAck(); }
+    else if (k === 'KeyA' && ctrl) { e.preventDefault(); shipSel = false; skSel = []; sel = W.units.filter(u => !u.team && fighting(u)); }
+    else if (k === 'KeyS' || k === 'KeyX' || k === 'Backspace') { if (us.length) { for (const u of us) cancelEmbark(u); ord.stop(us); } preview = null; ack(us); drawMarks(); }
+    else if (k === 'KeyH') { const on = !us.every(holdOf); if (us.length) { ord.hold(us, on); for (const u of us) u.card && u.card.classList.toggle('hold', holdOf(u)); } ack(us); }
+    else if (k === 'KeyR') { const on = !us.every(u => u.stance === 'rush'); for (const u of us) setStance(u, on ? 'rush' : 'loose'); ack(us); }
+    else if (k === 'KeyB') { const f = onFoot(); for (const u of f) { cancelEmbark(u); ord.boats(u); } if (f.length) { mark(LANDING.x, LANDING.z, 'boats', f); drawMarks(); } ack(f); }
+    else if (k === 'KeyF') { follow = !follow; if (follow) focus(us); }
+    else if (k === 'KeyV') { fightCam = !fightCam; say(fightCam ? 'Fight camera: down among the blades (V to leave)' : 'Fight camera off'); if (!fightCam) { cam.beta = Math.min(cam.beta, 1.05); } }
+    else if (k === 'KeyC') { const t = hover && hover.team ? hover : null, f = onFoot();
+      for (const u of f) { const e2 = t || nearestFoe(u); if (e2) { cancelEmbark(u); ord.attack(u, e2, true); } } if (t) { flash(t.ban); mark(t.cx, t.cz, 'attack', f); drawMarks(); } ack(f); } });
+  addEventListener('keyup', e => { keys[e.code] = false; }); addEventListener('blur', () => { keys = {}; });
+}
+/* ---------- telling the player an order was taken ---------- */
+const CUR = (body, hx = 16, hy = 16) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32' fill='none' stroke-linecap='round' stroke-linejoin='round'>${body}</svg>`)}") ${hx} ${hy}, auto`;
+const CURSOR = {
+  select: 'pointer',
+  move: CUR(`<circle cx='16' cy='16' r='6' stroke='#000' stroke-width='4' opacity='.5'/><circle cx='16' cy='16' r='6' stroke='#9fe08a' stroke-width='2'/><path d='M16 3v6M16 23v6M3 16h6M23 16h6' stroke='#9fe08a' stroke-width='2.4'/>`),
+  attack: CUR(`<circle cx='16' cy='16' r='9' stroke='#000' stroke-width='4' opacity='.5'/><circle cx='16' cy='16' r='9' stroke='#ff6a50' stroke-width='2.2'/><path d='M16 2v9M16 21v9M2 16h9M21 16h9' stroke='#ff6a50' stroke-width='2.4'/><circle cx='16' cy='16' r='1.6' fill='#ff6a50'/>`),
+  raid: CUR(`<circle cx='16' cy='16' r='10' fill='#2a1c08' fill-opacity='.55' stroke='#f2d06a' stroke-width='2.2'/><path d='M16 10v12M13 13c0-1.4 1.3-2 3-2s3 .6 3 2-1.3 1.8-3 2-3 .8-3 2.2 1.3 2 3 2 3-.6 3-2' stroke='#f2d06a' stroke-width='2'/>`),
+  boats: CUR(`<path d='M16 5v19M10 11h12M6 18c1 5 5 8 10 8s9-3 10-8' stroke='#000' stroke-width='4' opacity='.5'/><path d='M16 5v19M10 11h12M6 18c1 5 5 8 10 8s9-3 10-8' stroke='#8fd0f0' stroke-width='2.4'/><circle cx='16' cy='5' r='2' stroke='#8fd0f0' stroke-width='2'/>`),
+  ship: 'pointer',
+  sail: CUR(`<path d='M16 4v16M10 9h12M7 16c1.5 6 5 9 9 9s7.5-3 9-9' stroke='#000' stroke-width='4' opacity='.5'/><path d='M16 4v16M10 9h12M7 16c1.5 6 5 9 9 9s7.5-3 9-9' stroke='#8fd0f0' stroke-width='2.4'/><path d='M4 27c3-2 5-2 8 0s5 2 8 0 5-2 8 0' stroke='#8fd0f0' stroke-width='1.6'/>`),
+  bombard: CUR(`<circle cx='16' cy='16' r='11' stroke='#000' stroke-width='4' opacity='.5'/><circle cx='16' cy='16' r='11' stroke='#ff8a3c' stroke-width='2'/><circle cx='16' cy='16' r='5' fill='#2a1408' stroke='#ff8a3c' stroke-width='2'/><path d='M16 1v6M16 25v6M1 16h6M25 16h6' stroke='#ff8a3c' stroke-width='2.4'/>`),
+  far: CUR(`<circle cx='16' cy='16' r='11' stroke='#000' stroke-width='4' opacity='.4'/><circle cx='16' cy='16' r='11' stroke='#c9b9a0' stroke-width='2' stroke-dasharray='3 3'/><circle cx='16' cy='16' r='4' stroke='#c9b9a0' stroke-width='2'/>`),
+  none: 'default' };
+Object.assign(CURSOR, { queue: CURSOR.move, embark: CURSOR.boats, row: CURSOR.sail,
+  board: CUR(`<path d='M10 29V5M22 29V5M10 9h12M10 15h12M10 21h12M10 27h12' stroke='#000' stroke-width='4' opacity='.5'/><path d='M10 29V5M22 29V5M10 9h12M10 15h12M10 21h12M10 27h12' stroke='#8fd0f0' stroke-width='2.2'/>`) });
+const MARK_COL = { move: '#9fe08a', queue: '#c8e88a', attack: '#ff6a50', raid: '#f2d06a', boats: '#8fd0f0', sail: '#8fd0f0', row: '#8fd0f0', embark: '#8fd0f0', board: '#8fd0f0' };
+let marks = [], preview = null, dragFace = null;
+/** A ring where the order points (an arrow for the facing), and a line from each squad to it, fading over a second. */
+let markLen = 9;
+function mark(x, z, kind, us, face) { marks.push({ x, z, kind, t: performance.now(), us: [...us], face, len: markLen }); markLen = 9; if (marks.length > 8) marks.shift(); }
+let ackT = 0;
+/** "Aye!" over the squads that took the order, and a short call. */
+function ack(us, quiet = false) { if (!us.length) return;
+  for (const u of us) { const b = u.ban; if (!b) continue; b.classList.remove('ack'); void b.offsetWidth; b.classList.add('ack'); }
+  const now = performance.now(); if (quiet || now - ackT < 120) return; ackT = now; blip(us.length); }
+function blip(n) { const a = actxNow(); if (!a) return; const t = a.currentTime;
+  for (const [f, dt] of [[520, 0], [700, .07]]) { const o = a.createOscillator(), g = a.createGain(); o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0, t + dt); g.gain.linearRampToValueAtTime(.06, t + dt + .01); g.gain.exponentialRampToValueAtTime(.001, t + dt + .12); o.connect(g); g.connect(a.destination); o.start(t + dt); o.stop(t + dt + .15); } }
+const gy = (x, z) => Math.max(0, hAt(x, z)) + .25;
+const P = q => q.x.toFixed(1) + ',' + q.y.toFixed(1);
+/** A world polyline as an SVG points list (split where it goes off screen). */
+function polyPts(pts, x0, z0) { let s = ''; if (x0 !== undefined) { const q = V.toScreen(x0, gy(x0, z0), z0); if (q) s += P(q) + ' '; }
+  for (const p of pts) { const q = V.toScreen(p.x, gy(p.x, p.z), p.z); if (q) s += P(q) + ' '; } return s; }
+/** An arrow on the ground from (x, z) along heading face, len metres. */
+function arrow(x, z, face, len, c, op) { const sx = Math.sin(face), sz = Math.cos(face), a = V.toScreen(x, gy(x, z), z), b = V.toScreen(x + sx * len, gy(x + sx * len, z + sz * len), z + sz * len); if (!a || !b) return '';
+  const hl = Math.min(3.5, Math.max(2, len * .25)), hw = hl * .65, bx = x + sx * (len - hl), bz = z + sz * (len - hl), l = V.toScreen(bx + sz * hw, gy(bx, bz), bz - sx * hw), r = V.toScreen(bx - sz * hw, gy(bx, bz), bz + sx * hw);
+  return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#000" stroke-width="5" opacity="${op * .35}"/><line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${c}" stroke-width="2.5" opacity="${op}"/>` +
+    (l && r ? `<path d="M${P(l)} L${P(b)} L${P(r)}" stroke="${c}" stroke-width="2.5" fill="none" opacity="${op}"/>` : ''); }
+function ring(x, z, r, c, op, w = 2) { const q = V.toScreen(x, gy(x, z), z); if (!q) return ''; const k = clamp(110 / (q.d || 110), .6, 3);
+  return `<ellipse cx="${q.x}" cy="${q.y}" rx="${r * k}" ry="${r * k * .45}" stroke="${c}" stroke-width="${w}" fill="none" opacity="${op}"/>`; }
+export function drawMarks() { const svgEl = $('lmarks'); if (!svgEl) return; const now = performance.now(); marks = marks.filter(m => now - m.t < 1100);
+  let html = '';
+  // the route each squad will take (previewMove), drawn the moment the order is given, then fading
+  if (preview) { const k = (now - preview.t) / 1600; if (k >= 1) preview = null; else { const c = MARK_COL[preview.kind] || MARK_COL.move, op = (1 - k) * .85;
+    for (const p of preview.list) { if (!p || !p.path || !live(p.u)) continue; const pts = polyPts(p.path);
+      if (pts) html += `<polyline points="${pts}" fill="none" stroke="#000" stroke-width="4" opacity="${op * .3}"/><polyline points="${pts}" fill="none" stroke="${c}" stroke-width="2" stroke-dasharray="6 5" opacity="${op}"/>`;
+      if (p.slots) for (const s of p.slots) { if (!s) continue; const q = V.toScreen(s.x, gy(s.x, s.z), s.z); if (q) html += `<circle cx="${q.x}" cy="${q.y}" r="2.6" fill="${c}" opacity="${op}"/>`; } } } }
+  // the queued waypoints of the selected squads (and of everyone while Shift is held)
+  const showAll = keys.ShiftLeft || keys.ShiftRight;
+  for (const u of sel) { if (!live(u)) continue; const q = u.orders || [], d = u.dest; if (!q.length && !(showAll && d)) continue;
+    const pts = [], ends = [], c = MARK_COL.queue;
+    if (d) { if (u.way && u.way.length) for (const w of u.way) pts.push(w); pts.push(d); ends.push(d); }
+    for (const o of q) { if (o.path && o.path.length) for (const w of o.path) pts.push(w); pts.push(o); ends.push(o); }
+    html += `<polyline points="${polyPts(pts, u.cx, u.cz)}" fill="none" stroke="${c}" stroke-width="1.6" stroke-dasharray="3 5" opacity=".75"/>`;
+    for (const p of ends) { const s = V.toScreen(p.x, gy(p.x, p.z), p.z); if (!s) continue;
+      html += `<path d="M${s.x} ${s.y - 5}l5 5-5 5-5-5z" fill="${c}" fill-opacity=".35" stroke="${c}" stroke-width="1.4" opacity=".9"/>`; if (p.face !== undefined && p.face !== null) html += arrow(p.x, p.z, p.face, 6, c, .7); } }
+  // the selected boats
+  if (W.skiffs) for (const s of W.skiffs) { const on = skSel.includes(s); if (!on && hoverSk !== s) continue; html += ring(s.x, s.z, 9, on ? '#e6c25a' : '#8fd0f0', on ? .95 : .6, on ? 2.2 : 1.4);
+    if (on && s.goal) { const pts = polyPts(s.way && s.way.length ? s.way : [s.goal], s.x, s.z); if (pts) html += `<polyline points="${pts}" fill="none" stroke="#8fd0f0" stroke-width="1.5" stroke-dasharray="4 5" opacity=".7"/>`; } }
+  // order rings
+  for (const m of marks) { const k = (now - m.t) / 1100, c = MARK_COL[m.kind], p = V.toScreen(m.x, gy(m.x, m.z), m.z); if (!p) continue;
+    const r = 6 + 22 * Math.min(1, k * 2.5), op = 1 - k;
+    if (k < .7 && !preview) for (const u of m.us) { if (!live(u)) continue; const q = V.toScreen(u.cx, hAt(u.cx, u.cz) + .5, u.cz); if (q) html += `<line x1="${q.x}" y1="${q.y}" x2="${p.x}" y2="${p.y}" stroke="${c}" stroke-width="1.5" stroke-dasharray="5 5" opacity="${(.7 - k) * 1.2}"/>`; }
+    html += `<ellipse cx="${p.x}" cy="${p.y}" rx="${r}" ry="${r * .45}" stroke="${c}" stroke-width="2.5" fill="none" opacity="${op}"/><ellipse cx="${p.x}" cy="${p.y}" rx="4" ry="2" fill="${c}" opacity="${op}"/>`;
+    if (m.face !== undefined && m.face !== null) html += arrow(m.x, m.z, m.face, m.len || 9, c, op); }
+  // a right-drag in progress: where they will stand and which way they will look
+  if (dragFace) { html += ring(dragFace.x, dragFace.z, 8, MARK_COL.move, .9, 2.5) + arrow(dragFace.x, dragFace.z, dragFace.face, dragFace.len, MARK_COL.move, .95); }
+  // the sloop: her reach on the ground while she is selected, and what she is firing at
+  const S = W.ship;
+  if (S && shipSel) { const R = SHIP.range[S.ammo], pts = []; for (let i = 0; i <= 48; i++) { const a = i / 48 * 6.2832, x = S.x + Math.cos(a) * R, z = S.z + Math.sin(a) * R, q = V.toScreen(x, Math.max(0, hAt(x, z)) + .3, z); if (q) pts.push(q.x.toFixed(0) + ',' + q.y.toFixed(0)); else pts.push(''); }
+    html += `<polyline points="${pts.filter(Boolean).join(' ')}" fill="none" stroke="${S.ammo === 'grape' ? '#ffb86b' : '#ff8a3c'}" stroke-width="1.5" stroke-dasharray="8 6" opacity=".7"/>`; }
+  const tp = S && targetPoint(S.target); if (tp) { const q = V.toScreen(tp.x, Math.max(0, hAt(tp.x, tp.z)) + .5, tp.z), o = V.toScreen(S.x, 3, S.z);
+    if (q) { html += `<circle cx="${q.x}" cy="${q.y}" r="11" stroke="#ff8a3c" stroke-width="2" fill="none" opacity=".85"/><path d="M${q.x - 16} ${q.y}h8M${q.x + 8} ${q.y}h8M${q.x} ${q.y - 16}v8M${q.x} ${q.y + 8}v8" stroke="#ff8a3c" stroke-width="2" opacity=".85"/>`;
+      if (shipSel && o) html += `<line x1="${o.x}" y1="${o.y}" x2="${q.x}" y2="${q.y}" stroke="#ff8a3c" stroke-width="1" stroke-dasharray="3 6" opacity=".55"/>`; } }
+  if (html !== lastMarks) { svgEl.innerHTML = html; lastMarks = html; } }
+let lastMarks = null;
+/** A house or a pile of plunder: its banner over it while it is worth showing. */
+function houseBanner(h, anyFoot) { const b = h.ban; if (!b) return;
+  if (h.taken) { if (b.style.display !== 'none') b.style.display = 'none'; return; }
+  const top = hAt(h.x, h.z) + (h.h ? h.h + (h.kind === 'fort' ? 3 : Math.min(h.w, h.d) * .35) + (h.kind === 'church' ? 12 : 0) + 2 : 2), s = V.toScreen(h.x, top, h.z);
+  const worth = h.kind === 'fort' || h.loot >= 1000 || h.pile, want = worth || hoverB === h || (h.prog || 0) > 0 || (anyFoot && s && s.d < 380);   // small houses only when there are squads to send
+  if (!s || s.d > 700 || !want) { if (b.style.display !== 'none') b.style.display = 'none'; return; }
+  const k = clamp(1.1 - s.d / 900, .65, 1); b.style.display = ''; b.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-100%) scale(${k})`;
+  b.classList.toggle('hov', hoverB === h); b.classList.toggle('busy', (h.prog || 0) > 0);
+  if (!h.banBar) h.banBar = b.querySelector('s'); h.banBar.style.width = ((h.prog || 0) * 100) + '%'; }
+const active = () => !!root && root.childElementCount > 0 && document.body.classList.contains('on-land');
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function boxSelect(x0, y0, x1, y1, add) { const [a, b] = [Math.min(x0, x1), Math.max(x0, x1)], [c, d] = [Math.min(y0, y1), Math.max(y0, y1)];
+  const inBox = (x, y, z) => { const s = V.toScreen(x, y, z); return s && s.x >= a && s.x <= b && s.y >= c && s.y <= d; };
+  const got = W.units.filter(u => !u.team && fighting(u) && u.men.some(m => m.alive && !m.aboard && inBox(m.x, (m.y ?? hAt(m.x, m.z)) + 1, m.z)));
+  const sks = got.length ? [] : (W.skiffs || []).filter(s => inBox(s.x, .6, s.z));   // squads first; the boats only when the box holds no men
+  if (add) { sel = [...new Set([...sel, ...got])]; skSel = [...new Set([...skSel, ...sks])]; }
+  else if (got.length || sks.length) { sel = got; skSel = sks; shipSel = false; }
+  else clearSel(); }
+function tap(x, y) { const it = intent(x, y);
+  if (it.kind === 'select' || it.kind === 'ship' || it.kind === 'none') leftClick(x, y, false); else command(x, y, false); }
+function pinchState() { const [a, b] = [...touches.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, a: Math.atan2(b.y - a.y, b.x - a.x) * .5 }; }
+function nearestFoe(u) { let best = null, bd = 1e9; for (const o of W.units) if (o.team !== u.team && fighting(o)) { const d = Math.hypot(o.cx - u.cx, o.cz - u.cz); if (d < bd) { bd = d; best = o; } } return best; }
+
+/* ---------- camera ---------- */
+let follow = false, flyTo = null, fightCam = false;
+/** Drag the ground with a finger: (dx, dy) in screen pixels. */
+function panBy(dx, dy) { const k = cam.radius * .0022, fx = -Math.cos(cam.alpha), fz = -Math.sin(cam.alpha), rx = fz, rz = -fx;
+  cam.target.x += (-rx * dx + fx * dy) * k; cam.target.z += (-rz * dx + fz * dy) * k; flyTo = null; follow = false; }
+function focus(us, snap = false) { if (!us.length) return; let x = 0, z = 0; for (const u of us) { x += u.cx; z += u.cz; } x /= us.length; z /= us.length;
+  // the opening view: from the hills behind the cove, looking out over the boats to the sloop at anchor offshore
+  if (snap) { cam.target.set(x + 10, Math.max(0, hAt(x + 10, z - 40)), z - 40); cam.radius = 190; cam.beta = .9; cam.alpha = Math.PI / 2 + .5; } else flyTo = { x, z }; }
+function camera(dt) {
+  // the arrow keys and the screen edge scroll (WASD is gone: S is stop, A goes with Ctrl)
+  const s = cam.radius * .9 * dt * (keys.ShiftLeft || keys.ShiftRight ? 2.2 : 1), a = cam.alpha, fx = -Math.cos(a), fz = -Math.sin(a), rx = -fz, rz = fx;
+  let mx = 0, mz = 0;
+  if (keys.ArrowUp) { mx += fx; mz += fz; } if (keys.ArrowDown) { mx -= fx; mz -= fz; }
+  if (keys.ArrowRight) { mx -= rx; mz -= rz; } if (keys.ArrowLeft) { mx += rx; mz += rz; }
+  if (mx || mz) { flyTo = null; follow = false; }
+  // the screen edge scrolls, as in the old real-time games
+  if (mouse.in && !down && document.hasFocus()) { const E = 10, w = innerWidth, h = innerHeight;
+    if (mouse.x < E) { mx += rx; mz += rz; } if (mouse.x > w - E) { mx -= rx; mz -= rz; } if (mouse.y < E) { mx += fx; mz += fz; } if (mouse.y > h - E) { mx -= fx; mz -= fz; } }
+  cam.target.x += mx * s; cam.target.z += mz * s;
+  if (keys.KeyQ) cam.alpha += dt * 1.2; if (keys.KeyE) cam.alpha -= dt * 1.2;
+  if (fightCam) {   // low and close over the nearest hand-to-hand fight (your selected crews' first), or over the selection
+    const tgt = cam.target, near = W.units.filter(u => live(u) && u.melee.size);
+    let best = null, bd = 1e9; for (const u of near) { const d = Math.hypot(u.cx - tgt.x, u.cz - tgt.z) * (sel.includes(u) ? .3 : 1); if (d < bd) { bd = d; best = u; } }
+    const f = best || selectable()[0]; if (f) flyTo = { x: f.cx, z: f.cz };
+    cam.radius += (26 - cam.radius) * Math.min(1, dt * 1.5); cam.beta += (1.1 - cam.beta) * Math.min(1, dt * 1.5); cam.alpha += dt * .05; }   // high enough to see over the scrub
+  if (follow) { const us = selectable(); if (us.length) { let x = 0, z = 0; for (const u of us) { x += u.cx; z += u.cz; } flyTo = { x: x / us.length, z: z / us.length }; } }
+  if (flyTo) { const k = Math.min(1, dt * 3); cam.target.x += (flyTo.x - cam.target.x) * k; cam.target.z += (flyTo.z - cam.target.z) * k; if (!follow && Math.hypot(flyTo.x - cam.target.x, flyTo.z - cam.target.z) < .5) flyTo = null; }
+  cam.target.x = clamp(cam.target.x, BOUNDS.x0 - 60, BOUNDS.x1 + 60); cam.target.z = clamp(cam.target.z, BOUNDS.z0 - 60, BOUNDS.z1 + 40);
+  cam.target.y += (Math.max(0, hAt(cam.target.x, cam.target.z)) + 2 - cam.target.y) * Math.min(1, dt * 4);
+  const p = cam.position; if (p.y < Math.max(0, hAt(p.x, p.z)) + 3) cam.beta = Math.max(cam.lowerBetaLimit, cam.beta - dt * 2);
+}
+
+/* ---------- each frame ---------- */
+const STATE_WORD = { ok: '', waver: 'wavering', rout: 'running for the boats', gone: 'aboard' };
+const FORM_WORD = { wedge: 'in a wedge', line: 'in line', file: 'in single file', column: 'in column', spread: 'spread out' };
+let hlList = [];
+export function frame(dt) {
+  camera(dt);
+  for (const u of W.units) if (!u.ban) addUnit(u);           // militia and soldiers arriving
+  for (const p of W.piles) if (!p.ban) addBuildingBanner(p);  // plunder thrown down
+  if (sel.some(u => !fighting(u))) sel = sel.filter(u => fighting(u));
+  if (skSel.length && W.skiffs && skSel.some(s => !W.skiffs.includes(s))) skSel = skSel.filter(s => W.skiffs.includes(s));
+  if (shipSel && W.ship.sunk) shipSel = false;
+  V.marks(sel, hover && live(hover) ? hover : null, ghost); drawMarks();
+  { hlList.length = 0; if (hoverB && hoverB.w && onFoot().length) hlList.push(hoverB); for (const u of sel) if (u.task && u.task.b && u.task.b.w && !hlList.includes(u.task.b)) hlList.push(u.task.b); V.highlight(hlList); }
+  // banners: squads and companies
+  for (const u of W.units) { const b = u.ban; if (!b) continue;
+    if (!live(u)) { if (b.style.display !== 'none') b.style.display = 'none'; continue; }
+    const s = V.toScreen(u.cx, hAt(u.cx, u.cz) + 4.8, u.cz); if (!s) { if (b.style.display !== 'none') b.style.display = 'none'; continue; }
+    const k = clamp(1.15 - s.d / 900, .6, 1); b.style.display = ''; b.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-100%) scale(${k})`;
+    b.classList.toggle('sel', sel.includes(u)); b.classList.toggle('hov', hover === u); b.classList.toggle('loot', u.loot > 0);
+    b.classList.toggle('waver', u.state === 'waver'); b.classList.toggle('rout', u.state === 'rout'); b.classList.toggle('spot', u.type === 'sentry' && u.spotT > 0 && !W.alarm);
+    if (!u.team) { b.classList.toggle('hold', holdOf(u)); const g = groupOf(u), gs = g ? String(g) : ''; if (u.banCg.textContent !== gs) u.banCg.textContent = gs; }
+    const w = (u.n / u.n0 * 100) + '%'; if (u.banBar.style.width !== w) u.banBar.style.width = w; }
+  // banners: houses and chests worth taking
+  const anyFoot = onFoot().length > 0;
+  for (const h of BUILDINGS) houseBanner(h, anyFoot); for (const h of W.piles) houseBanner(h, anyFoot);
+  // cards
+  for (const u of W.units) { const c = u.card; if (!c) continue; const E = u.cardEls;
+    c.classList.toggle('sel', sel.includes(u)); c.classList.toggle('out', !fighting(u));
+    c.classList.toggle('waver', u.state === 'waver'); c.classList.toggle('rout', u.state === 'rout'); c.classList.toggle('hold', holdOf(u)); c.classList.toggle('loot', u.loot > 0);
+    const n = String(u.n); if (E.em.textContent !== n) E.em.textContent = n;
+    const g = groupOf(u), gs = g ? String(g) : ''; if (E.cg.textContent !== gs) E.cg.textContent = gs;
+    const mor = clamp((u.eff ?? u.morale) / 80, 0, 1), w = Math.round(mor * 100) + '%'; if (E.bar.style.width !== w) E.bar.style.width = w; const bc = mor < .3 ? 'low' : mor < .5 ? 'mid' : ''; if (E.bar.className !== bc) E.bar.className = bc;
+    const seat = seatedIn(u), stk = !live(u) ? '' : u.state === 'rout' ? 'rout' : u.melee.size ? 'melee' : u.state === 'waver' ? 'waver' : seat ? 'boat' : u.task && u.task.at ? KIND_ICON[u.task.b.kind] : holdOf(u) ? 'hold' : u.stance === 'rush' ? 'run' : u.fireTgt && W.alarm ? 'fire' : u.men.some(m => m.onShip) ? 'ship' : '';
+    if (E.st.dataset.v !== stk) { E.st.innerHTML = stk ? svg(stk) : ''; E.st.dataset.v = stk; }
+    if ((W.t * 2 | 0) !== u.tipT) { u.tipT = W.t * 2 | 0;   // the tooltip twice a second, not every frame
+      c.title = c.dataset.tip + (g ? ` · group ${g}` : '') + (holdOf(u) ? ' · holding (H)' : '') + (STATE_WORD[u.state] ? ' · ' + STATE_WORD[u.state] : '') + (FORM_WORD[u.formation] && u.dest ? ' · ' + FORM_WORD[u.formation] : '') + (seat ? ' · in the boat' : '') + ` · spirit ${Math.round(mor * 100)}%` + (u.fatigue > .6 ? ' · tired' : '') + (u.loot ? ` · carrying ${fmt(u.loot)}` : ''); } }
+  { const S = W.ship, c = $('lshipcard'); if (S && c) { c.classList.toggle('sel', shipSel);
+      $('lsp').style.width = S.load[0] * 100 + '%'; $('lss').style.width = S.load[1] * 100 + '%'; $('lsp').classList.toggle('full', S.load[0] >= 1); $('lss').classList.toggle('full', S.load[1] >= 1);
+      const am = c.querySelector('.lammo'); if (am.dataset.v !== S.ammo) { am.dataset.v = S.ammo; am.innerHTML = svg(S.ammo) + (S.ammo === 'grape' ? 'Grape' : 'Round'); }
+      $('lshipst').textContent = S.sunk ? 'sunk' : (S.why === 'shoal' ? 'too shallow to close' : S.target ? 'firing' : S.goal ? 'under way' : 'at anchor') + ` · hull ${Math.round(S.hull)}%`;
+      c.classList.toggle('out', S.sunk); c.classList.toggle('rout', !S.sunk && S.hull < 35); } }
+  // the town, the plunder, the men
+  const tw = $('ltown');
+  if (!W.alarm) tw.innerHTML = `<span class="quiet">The town sleeps</span> · full light in ${mmss(DAWN - W.t)}`;
+  else if (W.t < W.soldiersAt) tw.innerHTML = `${svg('bell')}<span class="loud">The bell is ringing</span> · soldiers on the royal road in <b>${mmss(W.soldiersAt - W.t)}</b>`;
+  else tw.innerHTML = `${svg('bell')}<span class="loud">Soldiers in the town</span>`;
+  $('lbank').textContent = fmt(W.banked);
+  const carry = W.units.reduce((a, u) => a + (u.team ? 0 : u.loot), 0); $('lcarry').textContent = carry ? `+ ${fmt(carry)} carried` : '';
+  const ours = W.units.filter(u => !u.team); $('lmen').textContent = `${ours.reduce((a, u) => a + (live(u) ? u.n : 0), 0)}/${ours.reduce((a, u) => a + u.n0, 0)}`;
+  $('lsail').classList.toggle('primary', ours.some(u => fighting(u) && atBoats(u)) || ours.every(u => !fighting(u) || atBoats(u)));
+  // news
+  for (const e of W.events) { const ours = e.u && e.u.team === 0, nm = e.u && e.u.name;
+    if (e.kind === 'alarm') say({ sentry: 'A sentry shouts: the alarm is raised!', shot: 'The shot wakes the town!', church: 'The church bell is ringing!', scream: 'A scream from the house: the town is waking!', dawn: 'Full daylight: the town is awake.',
+      ship: 'The lookout has seen the sloop: a gun from the castle, and the bell!', guns: 'Our guns wake the town!' }[e.why] || 'The alarm is raised!', true);
+    else if (e.kind === 'spotted') say(e.ship ? `${nm} have seen the sloop. They will give the alarm!` : `${nm} have seen something. Quick, before they shout!`, true);
+    else if (e.kind === 'fortfire' && !e.f.fireSaid) { e.f.fireSaid = true; say(`${e.f.name} opens fire on the sloop!`, true); }
+    else if (e.kind === 'shiphit' && W.t - (W.hitSaid || -99) > 8) { W.hitSaid = W.t; say(`The sloop is hit! Hull ${Math.round(W.ship.hull)}%.`, true); }
+    else if (e.kind === 'sunk') say('The sloop is going down! The boats will have to carry everyone out.', true);
+    else if (e.kind === 'silenced') say(`${e.f.name} is silenced: ${e.how === 'taken' ? 'its gate forced and its gunners fled' : 'its walls stove in'}.`);
+    else if (e.kind === 'looted') say(`${nm} come out with ${e.b.what}: ${fmt(e.value)} pieces of eight.`);
+    else if (e.kind === 'banked') say(`${nm} stow ${fmt(e.value)} in the boats.`);
+    else if (e.kind === 'dropped') say(`${nm} throw down their plunder and run!`, true);
+    else if (e.kind === 'arrive' && e.u.type === 'soldiers') say(`${nm}: soldiers march in on the royal road!`, true);
+    else if (e.kind === 'arrive' && W.t - logT > 8) { logT = W.t; say('Townsmen with muskets are turning out.', true); }
+    else if (e.kind === 'rout') say(ours ? `${nm} break and run for the boats!` : `${nm} break and run!`, ours);
+    else if (e.kind === 'rally') say(ours ? `${nm} rally.` : `${nm} rally.`, !ours);
+    else if (e.kind === 'charge' && ours) say(`${nm} fall on ${e.v.name}!`);
+    else if (e.kind === 'engage' && W.t - (e.u.engSaid || -99) > 20) { e.u.engSaid = W.t; say(`${nm}: cutlasses out, they go for ${e.v.name}!`); }
+    else if (e.kind === 'impact' && e.wall && e.wall.ban && !e.wall.hitSaid) { e.wall.hitSaid = true; say(`Our shot crashes into ${e.wall.name === 'Casa' ? 'a house' : e.wall.name}: the walls are stove in.`); }
+    else if (e.kind === 'impact' && e.killed && e.killed.length) { const ours = e.killed.filter(m => m.unit.team === 0).length, theirs = e.killed.length - ours;
+      if (ours) say(`Our own shot falls among ${e.killed.find(m => m.unit.team === 0).unit.name}! ${ours} down.`, true); else if (theirs > 1 && W.t - logT > 3) { logT = W.t; say(`The sloop's ${e.grape ? 'grape' : 'shot'} cuts down ${theirs} of them.`); } }
+    else if (e.kind === 'end') showEnd(e.result); }
+}
+function showEnd(R) { if (ended) return; ended = true;
+  const el = $('lend'); el.hidden = false, sel = [];
+  const good = R.banked >= 3000 && R.dead + R.left < R.men0 * .35, share = R.men ? R.banked / R.men : 0;
+  el.querySelector('h2').textContent = !R.banked ? 'Nothing to show for it' : good ? 'Away with the plunder' : 'A bloody morning';
+  el.querySelector('p').textContent = R.alarm ? `The boats pull out of the cove with the bell still ringing behind them.` : `The boats slip out of the cove before the town is even awake.`;
+  el.querySelector('dl').innerHTML = `<dt>Plunder</dt><dd>${fmt(R.banked)} pieces of eight</dd><dt>Houses broken into</dt><dd>${R.looted}</dd>
+    <dt>Killed</dt><dd>${R.dead}</dd>${R.left ? `<dt>Left ashore</dt><dd>${R.left}${R.leftLoot ? ` (with ${fmt(R.leftLoot)})` : ''}</dd>` : ''}<dt>Each man’s share</dt><dd>${fmt(share)}</dd>`; }

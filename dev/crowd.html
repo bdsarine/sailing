@@ -1,0 +1,22 @@
+<!doctype html><html><body style="margin:0"><canvas id="c" style="width:100vw;height:100vh;display:block"></canvas>
+<script type="module">
+import { B, V3 } from '/src/game/core';
+import { loadMen, LOOKS } from '/src/land/men';
+const q = new URLSearchParams(location.search);
+const canvas = document.getElementById('c'), engine = new B.Engine(canvas, true), scene = new B.Scene(engine);
+scene.clearColor = new B.Color4(.55, .6, .65, 1);
+const cam = new B.ArcRotateCamera('cam', -Math.PI / 2 + (+(q.get('a') || 2.7)), 1.25, +(q.get('r') || 14), new V3(5, .8, 4), scene);
+new B.HemisphericLight('h', new V3(.3, 1, -.5), scene).intensity = 1.1;
+const sun = new B.DirectionalLight('s', new V3(-.5, -1, .4), scene); sun.intensity = 1.2; sun.position = new V3(20, 40, -20);
+B.MeshBuilder.CreateGround('g', { width: 60, height: 60 }, scene);
+const t0 = performance.now(), men = await loadMen(scene, '/models/men.glb');
+window.bakeMs = performance.now() - t0; window.clipList = Object.entries(men.clips).map(([k, v]) => k + ':' + v.n);
+const clips = (q.get('clips') || 'idle,walk,run,cut1,cut2,parry,guard,hit,die1,fire,bayonet,reload').split(',');
+let T = +(q.get('t') || .35);
+scene.onBeforeRenderObservable.add(() => {
+  if (!q.get('t')) T += engine.getDeltaTime() / 1000;
+  LOOKS.forEach((look, i) => clips.forEach((cl, j) => { if (j > 3 && i % 2) return; const loop = !/die|hit|cut|parry|fire|bayonet|reload/.test(cl);
+    men.put(men.crowds[look], i * 1.3, 0, j * 1.6, 0, 0, cl, T * (loop ? 1 : .999), loop); }));
+  men.flush(); });
+window.ready = true; engine.runRenderLoop(() => scene.render());
+</script></body></html>

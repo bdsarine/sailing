@@ -1,5 +1,15 @@
 // @ts-nocheck
 // Entry point: per-frame loop, adaptive quality and start-up.
+import { RESERVE, bench, P3, P4, E3, E4, E5, E6 } from './game/ship';
+import { fleet, benchReserves } from './game/game';
+import { shadowLOD } from './game/lighting';
+import { stepDebris } from './game/debris';
+import { stepWeather, W, setStorm } from './game/weather';
+import { stepWindFx } from './game/windfx';
+import { stepRain } from './game/rain';
+import { stepLightning } from './game/lightning';
+import { stormLight } from './game/light';
+import { drops, seaHear } from './game/fx';
 import './errors';
 import { AMMO, RELOAD } from './sim/ballistics';
 import { wrap } from './sim/sailing';
@@ -8,14 +18,19 @@ import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, 
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './game/camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './game/materials';
 import { dot, stream, fx, rnd, burst, smoke, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './game/fx';
-import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, E, SHIPS, sailShip } from './game/ship';
-import { gunLay, rollOf, ballMat, ballBase, trail, shots, pool, hurtFlash, gauss, fire, discharge, segBox, killShot, hitShip, stepShots, noteSplash, report, watchRoll } from './game/gunnery';
+import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip, separateShips } from './game/ship';
+import { gunLay, rollOf, ballMat, ballBase, trail, shots, pool, hurtFlash, gauss, fire, discharge, segBox, killShot, hitShip, stepShots, stepAmmo, ammoBlast, noteSplash, report, watchRoll } from './game/gunnery';
 import { thinkAI, aiMorale } from './game/ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './game/aim';
 import { ZONES, deckAt, K_FIGHT, WAVE, CROSS, WAVE_CD, SWIVEL_CD, HANDS_AT_SAILS, makeMan, MAN, barMat, board, zoneDefs, boardReady, homeIn, DECK, homeOnP, zoneMid, reserveCount, spawnMan, startBoard, endBoard, killIn, count, pois, sendWave, swivel, cutLoose, stepBoard, boardCam, updateBoardHud } from './game/boarding';
-import { say, pct, updateHud, helpOn, setHelp } from './game/hud';
-import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld } from './game/game';
+import { say, pct, updateHud, helpOn, setHelp, updateTags } from './game/hud';
+import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld, mode, setMode, campaignBattle } from './game/game';
 import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './game/input';
+import { useSloopModel } from './game/model';
+import { setupLighting } from './game/lighting';
+import { updateWakes, resetWakes } from './game/wakes';
+import { chartHooks } from './campaign/map';
+import { start as startLand } from './land/land';
 
 let paused = false, last = performance.now(), hud = 0;
 document.addEventListener('visibilitychange', () => { paused = document.hidden; last = performance.now(); });
@@ -24,32 +39,51 @@ const DPR = Math.min(devicePixelRatio || 1, 2);
 let ema = 16, quality = 1, slow = 0, fast = 0, warm = 0;
 const applyQuality = () => engine.setHardwareScalingLevel(quality / DPR);
 let frameErrs = 0;
+scene.onAfterRenderObservable.add(() => { if (mode === 'battle') try { updateTags(); } catch (e) { if (frameErrs++ < 3) window.__err('Tags', e); } });
 scene.onBeforeRenderObservable.add(() => { try { frame(); } catch (e) { if (frameErrs++ < 3) window.__err('Frame', e); } });
 function frame() {
   const now = performance.now(), dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now;
-  if (paused) return;
-  advanceWorld(dt);
-  smoke.gravity = windTo.scale(WINDS[windIdx].ms * .3).add(new V3(0, .25, 0));
-  P.steer = (keys.left ? -1 : 0) + (keys.right ? 1 : 0);
-  thinkAI(dt); watchRoll(dt);
-  for (const s of SHIPS) { sailShip(s, dt);
-    const crewF = Math.max(.25, Math.min(1, s.crew / (s.crew0 * .5)));
-    for (let i = 0; i < 2; i++) if (s.load[i] < 1 && !s.sinking) s.load[i] = Math.min(1, s.load[i] + dt / RELOAD * crewF); }
-  stepShots(dt); stepBoard(dt); aiMorale(); checkEnd(); updateAim();
-  updateCamera(dt); updateWorldVisuals(P.x, P.z);
+  if (paused || mode !== 'battle') return;
+  tick(dt);
   if ((hud += dt) > .12) { hud = 0; const rel = wrap(wf - P.hdg); updateHud(Math.abs(rel) / D2R, rel > 0 ? -1 : 1); }
   ema = ema * .95 + engine.getDeltaTime() * .05;
   if ((warm += dt) > 4) { slow = ema > 28 ? slow + dt : 0; fast = ema < 14 ? fast + dt : 0;
     if (slow > 3 && quality < 1.75) { quality += .25; applyQuality(); slow = 0; }
     if (fast > 6 && quality > 1) { quality -= .25; applyQuality(); fast = 0; } }
 }
+// one step of the simulation (also driven directly by the dev-only sim() hook for fast tests)
+// dev-only: per-system timing of the frame's work (window.__tprof = {} turns it on; totals in ms by system)
+const TP = !import.meta.env.DEV ? (k, f) => f() : (k, f) => { const P_ = window.__tprof; if (!P_) return f(); const a = performance.now(); f(); P_[k] = (P_[k] || 0) + performance.now() - a; };
+function tick(dt) {
+  TP('weather', () => { stepWeather(dt); advanceWorld(dt); });
+  P.steer = (keys.left ? -1 : 0) + (keys.right ? 1 : 0);
+  TP('ai', () => { thinkAI(dt); watchRoll(dt); });
+  TP('sail', () => { for (const s of SHIPS) { sailShip(s, dt);
+    const crewF = Math.max(.25, Math.min(1, s.crew / (s.crew0 * .5)));
+    for (let i = 0; i < 2; i++) if (s.load[i] < 1 && !s.sinking) s.load[i] = Math.min(1, s.load[i] + dt / (s.C.reload || RELOAD) * crewF); } });
+  TP('separate', separateShips); TP('wakes', () => updateWakes(dt));
+  TP('shots', () => { stepShots(dt); stepAmmo(dt); }); TP('debris', () => stepDebris(dt, drops)); TP('board', () => stepBoard(dt));
+  TP('shadowLOD', () => shadowLOD(dt, scene.activeCamera)); TP('misc', () => { aiMorale(); checkEnd(); updateAim(); });
+  TP('camera', () => { updateCamera(dt); stepWindFx(dt, SHIPS); seaHear(dt); }); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
+  TP('storm', () => { stepRain(dt); stepLightning(dt); stormLight(dt); });
+  TP('worldvis', () => updateWorldVisuals(seaAt.x, seaAt.z));
+}
 function fit() { applyQuality(); engine.resize(); const tall = engine.getRenderWidth() < engine.getRenderHeight();
   for (const c of [cam, gunCam]) c.fovMode = tall ? B.Camera.FOVMODE_HORIZONTAL_FIXED : B.Camera.FOVMODE_VERTICAL_FIXED;
   cam.fov = tall ? 1.25 : .9; gunCam.fov = tall ? 1.45 : 1.05; }
 addEventListener('resize', fit); fit();
 windTo.set(-Math.sin(wf), 0, -Math.cos(wf));
-randomizeWorld(); resetShip(P); resetShip(E);
+randomizeWorld(); SHIPS.forEach(resetShip); benchReserves();
 for (const s of SHIPS) sailShip(s, 0);
-engine.runRenderLoop(() => { try { scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
-scene.executeWhenReady(() => { load.classList.add('gone'); setTimeout(() => load.remove(), 900);
-  if (location.hash === '#boarding') boardTest(); else announce(); });
+engine.runRenderLoop(() => { if (mode !== 'battle') return; try { scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
+useSloopModel(SHIPS).finally(() => { setupLighting(SHIPS); scene.executeWhenReady(() => { load.classList.add('gone'); setTimeout(() => load.remove(), 900);
+  const land = () => startLand();
+  chartHooks({ battle: campaignBattle, skirmish: restart, land }); $('landb').addEventListener('click', land);
+  if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else if (location.hash === '#land') land(); else setMode('chart'); }); });
+// dev-only handle for poking at the scene from the console or test scripts
+if (import.meta.env.DEV) Object.assign(window, { __game: { B, scene, engine, cam, gunCam, camTarget, P, P2, E1, E2, P3, P4, E3, E4, E5, E6, SHIPS, fire, startBoard, sendWave, ZONES, get board() { return board; }, boardTest, restart, get view() { return view; }, setView, setTarget, hitShip, ammoBlast, shots, get E() { return E; },
+W, setStorm, get weather() { return import('./game/weather'); }, get windfx() { return import('./game/windfx'); }, get lightning() { return import('./game/lightning'); }, get rain() { return import('./game/rain'); },
+  get fx() { return import('./game/fx'); },
+  get world() { return import('./game/world'); },
+  get land() { return Promise.all([import('./land/sim'), import('./land/view').then(m => m.V), import('./land/ui')]); },
+  sim(sec) { for (let i = 0; i < sec * 20; i++) tick(.05); } } });

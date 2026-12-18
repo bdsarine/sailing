@@ -3,3 +3,7 @@ dist/
 .DS_Store
 *.log
 .vite/
+tools/blender/tex/
+*.blend1
+__pycache__/
+tools/map/node_modules

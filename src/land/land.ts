@@ -1,0 +1,24 @@
+// @ts-nocheck
+// Entry to the raid ashore: switches the page from the naval game to the town and back.
+import { engine } from '../game/core';
+import { mode, setMode } from '../game/game';
+import { W, step, setupRaid } from './sim';
+import { navWarm } from './nav';
+import { initView } from './view';
+import { mount, unmount, frame, ui } from './ui';
+
+let looping = false;
+export function start() {
+  const { scene, build, sync } = initView();
+  setupRaid(); navWarm(); build();
+  document.body.classList.add('on-land'); setMode('land');
+  mount({ exit, again: start });
+  if (!looping) { looping = true;
+    scene.onBeforeRenderObservable.add(() => {
+      const real = Math.min(.05, engine.getDeltaTime() / 1000), dt = ui.paused() ? 0 : real * ui.speed();
+      // the simulation in steps of at most 1/20 s
+      let left = dt; while (left > 1e-4) { const h = Math.min(.05, left); step(h); left -= h; }
+      sync(dt); frame(real); W.events.length = 0; });
+    engine.runRenderLoop(() => { if (mode === 'land') scene.render(); }); }
+}
+function exit() { document.body.classList.remove('on-land'); unmount(); setMode('chart'); }

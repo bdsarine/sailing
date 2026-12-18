@@ -6,7 +6,9 @@ const D2R = Math.PI / 180;
 export const AMMO = {
   round: { name: 'Round', m: 2.72, d: .089, v0: 450, spread: .3, balls: 1, cdFix: 0, rigP: .3, rigD: 3 },
   chain: { name: 'Chain', m: 2.9, d: .089, area: .03, v0: 380, spread: 1.4, balls: 1, cdFix: 1.05, rigP: .8, rigD: 9 },
-  grape: { name: 'Grape', m: .3, d: .045, v0: 420, spread: 2.6, balls: 9, cdFix: 0, rigP: .2, rigD: .6 } };
+  grape: { name: 'Grape', m: .3, d: .045, v0: 420, spread: 2.6, balls: 9, cdFix: 0, rigP: .2, rigD: .6 },
+  // two round shot on one charge: slower and wilder, so only worth it close aboard, where it is murderous
+  double: { name: 'Double', m: 2.72, d: .089, v0: 330, spread: 1.2, balls: 2, cdFix: 0, rigP: .3, rigD: 3 } };
 export const RHO = 1.2, G = 9.81, RELOAD = 15; // seconds; sped up for play (period crews took one to two minutes)
 export const cdSphere = M => M < .7 ? .47 : M < 1 ? .47 + (M - .7) / .3 * .45 : M < 1.3 ? .92 : .9;
 export const dragK = (a, v) => .5 * RHO * (a.cdFix || cdSphere(v / 343)) * (a.area || Math.PI * a.d * a.d / 4) / a.m;
