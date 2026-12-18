@@ -10,6 +10,7 @@ import { PAL_UNIFORMS, DAY_PAL, applyPal } from '../render/palette';
 import { hAt, coastD, kindAt, COVER, vn, smooth, BUILDINGS, FORTS, PLAZA, QUAY, COVE, LOOKOUT, BOUNDS, COAST } from './terrain';
 import { W, live, SHIP, SWING } from './sim';
 import { loadMen } from './men';
+import { onQuay } from './nav';
 
 export const V: any = {};
 export function initView() { if (!V.scene) Object.assign(V, create()); return V; }
@@ -290,16 +291,64 @@ function create() {
       m.receiveShadows = true; if (!/fern|bush|mangrove|rock/.test(name)) sg.addShadowCaster(m, false); }
     palm.setEnabled(false);
   }).catch(e => console.warn('Plants not loaded for the raid:', e));
-  // the boats, drawn up in the cove
-  // a ship's boat: a hull with pointed bow and square stern, thwarts and oars shipped
-  const boat = (() => { const H = [.36, .25, .16], IN = [.5, .38, .26];
-    const hull = box(1.8, .55, 4.4, 0, .28, -.4, H), bow = B.MeshBuilder.CreateCylinder('bow', { diameter: 1.8, height: .55, tessellation: 3 }, scene);
-    bow.rotation.y = Math.PI / 2; bow.scaling.set(1, 1, 1.4); bow.position.set(0, .28, 2.2); bow.bakeCurrentTransformIntoVertices(); paint(bow, H);
-    const floor = box(1.5, .06, 4, 0, .5, -.3, IN), th1 = box(1.6, .08, .25, 0, .55, -1.2, IN), th2 = box(1.6, .08, .25, 0, .55, .6, IN);
-    const oar = box(.08, .06, 4.6, .4, .62, -.2, [.55, .45, .3]), oar2 = box(.08, .06, 4.6, -.4, .62, -.2, [.55, .45, .3]);
-    return solid('lboat', [hull, bow, floor, th1, th2, oar, oar2], .05); })();
-  { const bl = []; for (let i = 0; i < 5; i++) { const x = COVE.x - 14 + i * 7; let z = COVE.z; while (coastD(x, z) < .4 && z < COVE.z + 80) z += .5; z += r() * 1.5;
-    bl.push(B.Matrix.Compose(new V3(1, 1, 1), B.Quaternion.FromEulerAngles(0, rnd(.35), 0), new V3(x, Math.max(hAt(x, z), 0) - .15, z))); } instances(boat, bl); }
+  /* ---------- the ship's boats ----------
+     A hull with pointed bow (+z) and square stern, two thwarts; the oars are separate meshes: lying shipped along the
+     thwarts, or out at the rowlocks sweeping with the stroke. Drawn from W.skiffs (boats.ts) once it has entries;
+     until then five boats lie drawn up in the cove. */
+  // her frame as boats.ts: 6.6 m long (stern -3.3, stem +3.3), 1.9 m beam, bottom boards .18 and thwarts .5 above the
+  // waterline she rests at (s.y); the keel .2 below it
+  const BOAT_MAX = 24, OAR_MAX = BOAT_MAX * 8, SEAT_TOP = .5, OARC = [.55, .45, .3];
+  const boat = (() => { const H = [.34, .23, .15], IN = [.52, .4, .28], RAIL = [.42, .3, .2], parts = [];
+    parts.push(box(1.62, .1, 5.5, 0, -.15, -.55, H), box(.1, .84, 5.4, .9, .21, -.6, H), box(.1, .84, 5.4, -.9, .21, -.6, H), box(1.9, .84, .1, 0, .21, -3.27, H));
+    for (const sd of [1, -1]) { const p = box(.1, .84, 1.52, sd * .45, .21, 2.7, H, Math.atan2(-.9 * sd, 1.2)); parts.push(p); }
+    parts.push(box(.9, .1, 1.1, 0, -.15, 2.6, H), box(.13, .98, .13, 0, .27, 3.28, H));                 // the bottom under her bow, the stem
+    parts.push(box(1.56, .04, 5.2, 0, .16, -.5, IN));                                                       // bottom boards
+    for (const dz of [-1.55, -.5, .55, 1.6]) parts.push(box(1.76, .07, .26, 0, SEAT_TOP - .035, dz, IN)); // thwarts
+    parts.push(box(1.7, .07, .62, 0, SEAT_TOP - .035, -2.85, IN), box(.9, .07, .4, 0, SEAT_TOP - .035, 2.55, IN));   // stern sheets, bow seat
+    parts.push(box(.12, .07, 5.4, .9, .66, -.6, RAIL), box(.12, .07, 5.4, -.9, .66, -.6, RAIL), box(1.9, .07, .12, 0, .66, -3.27, RAIL));   // gunwales, transom cap
+    return solid('lboat', parts, .05); })();
+  const shipped = solid('lboatoars', [box(.08, .06, 4.4, .42, .56, -.3, OARC), box(.08, .06, 4.4, -.42, .56, -.3, OARC), box(.08, .06, 4.4, .2, .62, -.1, OARC)], .05);
+  // one oar, pivoting at its rowlock (the origin): the loom inboard (-x) to the oarsman's hands, the blade outboard (+x)
+  const oarMesh = solid('loar', [box(4.2, .055, .065, .8, 0, 0, OARC), box(.8, .025, .18, 2.55, 0, 0, [.5, .4, .27]), box(.3, .065, .075, -1.15, 0, 0, [.4, .3, .2])], .05);
+  const HB = new Float32Array(BOAT_MAX * 16), SB = new Float32Array(BOAT_MAX * 16), OB = new Float32Array(OAR_MAX * 16);
+  for (const [m, b] of [[boat, HB], [shipped, SB], [oarMesh, OB]]) { m.hasVertexAlpha = false; m.thinInstanceSetBuffer('matrix', b, 16, false); m.thinInstanceCount = 0; m.alwaysSelectAsActiveMesh = true; m.isPickable = false; m.receiveShadows = true; }
+  const COVE_BOATS = []; for (let i = 0; i < 5; i++) { const x = COVE.x - 14 + i * 7; let z = COVE.z; while (coastD(x, z) < .4 && z < COVE.z + 80) z += .5; z += r() * 1.5;
+    COVE_BOATS.push(B.Matrix.Compose(new V3(1, 1, 1), B.Quaternion.FromEulerAngles(0, rnd(.35), 0), new V3(x, Math.max(hAt(x, z), 0) + .05, z))); }
+  let coveShown = false;
+  function showCove() { coveShown = true; COVE_BOATS.forEach((M, i) => { M.copyToArray(HB, i * 16); M.copyToArray(SB, i * 16); });
+    boat.thinInstanceCount = shipped.thinInstanceCount = COVE_BOATS.length; oarMesh.thinInstanceCount = 0;
+    boat.thinInstanceBufferUpdated('matrix'); shipped.thinInstanceBufferUpdated('matrix'); }
+  showCove();
+  /** The stroke: boats.ts may give s.oar (radians, one stroke per turn); else the boat keeps its own steady stroke. */
+  const oarPh = s => s.oar ?? s.oarPhase ?? (t * 2.5 + s.id * 1.7);
+  const _bm = new B.Matrix(), _bq = new B.Quaternion(), _bp = new V3(), _one = new V3(1, 1, 1), _om = new B.Matrix(), _om2 = new B.Matrix(), _bv = new V3();
+  /** A skiff's placement into _bm: at s.y with s.pitch (bow up +) from boats.ts; afloat it rides a little low and rocks
+   *  on the swell (and surges with each pull), beached it lies canted on the sand. */
+  function skiffPose(s) {
+    const ph = t * 1.3 + s.id * 2.1, afloat = s.state !== 'beached'; let y = s.y ?? 0, pitch = -(s.pitch || 0), roll;
+    if (afloat) { y += -.1 + Math.sin(ph) * .045; pitch += Math.sin(ph * .8 + 1) * .02; roll = Math.sin(ph * .9) * .035;
+      const k = s.oars || 0; if (k > 0) { const o = oarPh(s); pitch += Math.cos(o) * .01 * k; } }
+    else roll = s.id % 2 ? .045 : -.045;
+    B.Quaternion.RotationYawPitchRollToRef(s.hdg, pitch, roll, _bq); _bp.set(s.x, y, s.z); B.Matrix.ComposeToRef(_one, _bq, _bp, _bm); }
+  /** Oar i at its rowlock on one side (+1 starboard) at z in the boat (_bm): swept, its blade dipped or raised, drawn in. */
+  function putOar(i, side, z, sw, el, inb) { B.Matrix.RotationYawPitchRollToRef(side > 0 ? sw : Math.PI - sw, 0, el, _om);
+    _om.setTranslationFromFloats(side * (.9 - inb), .7, z); _om.multiplyToRef(_bm, _om2); _om2.copyToArray(OB, i * 16); }
+  function drawSkiffs() {
+    const L = W.skiffs; if (!L || !L.length) { if (!coveShown) showCove(); return; }
+    coveShown = false; let nh = 0, ns = 0, no = 0;
+    for (const s of L) { if (nh >= BOAT_MAX) break; skiffPose(s); _bm.copyToArray(HB, nh++ * 16);
+      const k = s.oars ?? (s.state === 'rowing' ? 1 : 0);
+      if (k < .5) _bm.copyToArray(SB, ns++ * 16);                                // oars lying along the thwarts
+      if (k > .02) { const o = oarPh(s), sweep = -.42 * Math.cos(o) * k, elev = (-.1 - .12 * Math.sin(o)) * k + (1 - k) * .25, inb = (1 - k) * 2.4;
+        // each oarsman pulls the oar on the side away from him (single-banked); without seats, two a side
+        const seats = s.seats; let any = false;
+        if (seats) for (const st of seats) { if (!st.row || !st.man || !st.man.alive || no >= OAR_MAX) continue; any = true; putOar(no++, st.dx > 0 ? -1 : 1, st.dz - .35, sweep, elev, inb); }
+        if (!any && !seats) for (let j = 0; j < 4 && no < OAR_MAX; j++) putOar(no++, j & 1 ? -1 : 1, j < 2 ? -1.9 : .2, sweep, elev, inb); } }
+    boat.thinInstanceCount = nh; shipped.thinInstanceCount = ns; oarMesh.thinInstanceCount = no;
+    boat.thinInstanceBufferUpdated('matrix'); shipped.thinInstanceBufferUpdated('matrix'); oarMesh.thinInstanceBufferUpdated('matrix'); }
+  /** How much higher a point of a skiff is drawn than boats.ts reckons it (the swell, the roll): added to m.y. */
+  function skiffDY(s, x, z) { skiffPose(s); const dx = x - s.x, dz = z - s.z, c = Math.cos(s.hdg), sn = Math.sin(s.hdg), lz = dx * sn + dz * c;
+    V3.TransformCoordinatesFromFloatsToRef(dx * c - dz * sn, 0, lz, _bm, _bv); return _bv.y - ((s.y ?? 0) + lz * Math.sin(s.pitch || 0)); }
   // dropped plunder: a sea chest
   const chest = solid('lchest', [box(1, .6, .7, 0, .3, 0, [.38, .24, .13]), box(1.04, .1, .74, 0, .62, 0, [.78, .62, .25])]); chest.setEnabled(false);
 
@@ -378,6 +427,9 @@ function create() {
 
   /* ---------- the sloop ---------- */
   const shipNode = new B.TransformNode('lship', scene), shipParts = [];
+  // her deck height in her own frame, a metre at a time from 10 m abaft her middle (measured from the model when it loads)
+  const DECK0 = 10, DECK = new Float32Array(24).fill(1.1); let deckReady = false;
+  const deckAt = lz => DECK[Math.max(0, Math.min(DECK.length - 1, Math.floor(lz + DECK0)))];
   const LOOKS = { hull_side: [.3, .19, .11], wale: [.56, .4, .14], hull_inner: [.3, .2, .13], hull_black: [.07, .06, .05], hull_bottom: [.86, .84, .78],
     deck: [.78, .7, .6], wood: [.72, .62, .5], spar: [.62, .48, .32], iron: [.08, .08, .09], dark: [.03, .025, .02] };
   const shipMats = {}; for (const [k, c] of Object.entries(LOOKS)) { const m = new B.StandardMaterial('lsm_' + k, scene); m.diffuseColor = new C3(...c); m.specularColor = new C3(.06, .06, .06); m.backFaceCulling = false; shipMats[k] = m; }
@@ -391,6 +443,15 @@ function create() {
     const box = {}; for (const m of c.meshes) m.computeWorldMatrix(true); for (const m of c.meshes) { if (!m.getTotalVertices()) continue; m.isPickable = false; m.material = shipMats[m.material?.name] || shipMats.wood; sg.addShadowCaster(m, false); shipParts.push(m);
       const nm = (/_primitive\d+$/.test(m.name) && m.parent ? m.parent.name : m.name); m.computeWorldMatrix(true); const bb = m.getBoundingInfo().boundingBox;
       const mn = box[nm]?.mn || new V3(1e9, 1e9, 1e9), mx = box[nm]?.mx || new V3(-1e9, -1e9, -1e9); box[nm] = { mn: V3.Minimize(mn, bb.minimumWorld), mx: V3.Maximize(mx, bb.maximumWorld) }; }
+    // her deck: the highest upward-facing surface inside the bulwarks, metre by metre along her length (men stand on it)
+    { const got = new Float32Array(DECK.length).fill(-1);
+      for (const m of c.meshes) { const nm = (/_primitive\d+$/.test(m.name) && m.parent ? m.parent.name : m.name); if (nm !== 'hull' || !m.getTotalVertices()) continue;
+        const P = m.getVerticesData(B.VertexBuffer.PositionKind), N = m.getVerticesData(B.VertexBuffer.NormalKind), wm = m.getWorldMatrix(); if (!P || !N) continue;
+        for (let i = 0; i < P.length; i += 3) { V3.TransformNormalFromFloatsToRef(N[i], N[i + 1], N[i + 2], wm, _bv); const L = _bv.length() || 1; if (_bv.y / L < .85) continue;
+          V3.TransformCoordinatesFromFloatsToRef(P[i], P[i + 1], P[i + 2], wm, _bv); if (Math.abs(_bv.x) > 1.6 || _bv.y > 2) continue;
+          const k = Math.floor(_bv.z + DECK0); if (k >= 0 && k < DECK.length && _bv.y > got[k]) got[k] = _bv.y; } }
+      let last = got.find(v => v > 0) ?? -1; for (let k = 0; k < DECK.length; k++) { if (got[k] > 0) last = got[k]; if (last > 0) DECK[k] = last; }
+      deckReady = got.some(v => v > 0); }
     // sails set: the gaff mainsail between boom and gaff, a jib to the bowsprit, the square topsail under its yard
     const bm = box.boom, gf = box.gaff, bs = box.bowsprit, ms = box.mast, ty = box.topsail_yard;
     if (bm && gf && ms) quad('lmain', [[0, bm.mx.y, bm.mx.z], [0, bm.mx.y, bm.mn.z + .3], [0, gf.mx.y - .2, gf.mn.z + .3], [0, gf.mn.y + .2, gf.mx.z]]);
@@ -438,7 +499,7 @@ function create() {
   /* ---------- shadows ---------- */
   const sg = new B.CascadedShadowGenerator(1024, sun);
   Object.assign(sg, { numCascades: 3, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .006, normalBias: .03, darkness: .3 });
-  for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, palm, boat, town, roofs, ball, crown]) sg.addShadowCaster(m, false);
+  for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, palm, boat, shipped, oarMesh, town, roofs, ball, crown]) sg.addShadowCaster(m, false);
 
   /* ---------- the people: real figures once they have loaded (the block men stand in until then) ---------- */
   let FIG = null;
@@ -446,26 +507,93 @@ function create() {
     .catch(e => console.warn('Figures not loaded for the raid:', e));
   const LOOK = u => u.type === 'crew' ? ['pirate_a', 'pirate_b', 'pirate_c', 'pirate_d'] : u.type === 'bucc' ? ['bucc'] : u.type === 'militia' ? ['militia_a', 'militia_b'] : ['soldier'];
   const GUN = u => u.type !== 'crew' && u.type !== 'militia';
-  /** Which clip a man is in and how far through it, from what the simulation says he is doing. */
+  /* what a man looks like this frame (act, then place), in scratch so the hot loop allocates nothing */
+  let _clip = 'idle', _ct = 0, _loop = true, _pitch = 0, _mx = 0, _my = 0, _mz = 0;
+  const SIT_DROP = .55;           // from a thwart's top down to the feet of a figure in the sit clip
+  const QUAY_TOP = 1.28;          // the quay's planking
+  const WADE_FLOOR = -1.05;       // a wading man stands on the bottom; never deeper than this (waist deep)
+  /** Which clip a man is in and how far through it, from what the simulation says he is doing: dying, fighting and firing
+   *  first (as before), then m.anim from the movement system (sit, climb, wade, walk, run, crouch), then work and idle. */
   function act(u, m, dt) {
-    if (!m.alive) return [m.i % 2 ? 'die2' : 'die1', (W.t - m.deadT) * (m.i % 2 ? 1.6 : 1.1), false];
+    _pitch = 0; _loop = true;
+    if (!m.alive) { _clip = m.i % 2 ? 'die2' : 'die1'; _ct = (W.t - m.deadT) * (m.i % 2 ? 1.6 : 1.1); _loop = false; return; }
+    const an = m.anim, aboard = an === 'sit' || an === 'climb' || !!m.ride;
     const sw = W.t - m.swingT, pa = W.t - m.parryT, st = W.t - m.stagT, sh = W.t - (m.shotT || -9);
-    if (m.foe || u.melee.size) {
-      if (sw >= 0 && sw < .8) return [GUN(u) ? 'bayonet' : ['cut1', 'cut2', 'cut3'][(m.i + Math.floor(m.swingT)) % 3], sw * (GUN(u) ? 2 : 1.35), false];
-      if (st >= 0 && st < .6) return ['hit', st * 1.2, false];
-      if (pa >= 0 && pa < .7) return ['parry', pa * 1.6, false];
-      return [GUN(u) ? 'idle' : 'guard', W.t + m.i * .37, true]; }
-    if (GUN(u) && sh >= 0 && sh < 1.1) return ['fire', sh, false];
-    if (m.v > .5) { const run = m.v > 2.7; m.gait = (m.gait || 0) + dt * m.v / (run ? 4.2 : 1.45); return [run ? 'run' : 'walk', m.gait, true]; }
-    if (u.task && u.task.at) return ['work', W.t + m.i * .53, true];
-    if (GUN(u) && m.load < 1 && W.alarm) return ['reload', (1 - m.load) * u.T.reload * .1 + m.i * .2, true];
-    return ['idle', W.t * .9 + m.i * .61, true];
+    if (m.foe || u.melee.size && !aboard) {
+      if (sw >= 0 && sw < .8) { _clip = GUN(u) ? 'bayonet' : CUTS[(m.i + Math.floor(m.swingT)) % 3]; _ct = sw * (GUN(u) ? 2 : 1.35); _loop = false; return; }
+      if (st >= 0 && st < .6) { _clip = 'hit'; _ct = st * 1.2; _loop = false; return; }
+      if (pa >= 0 && pa < .7) { _clip = 'parry'; _ct = pa * 1.6; _loop = false; return; }
+      _clip = GUN(u) ? 'idle' : 'guard'; _ct = W.t + m.i * .37; return; }
+    if (GUN(u) && sh >= 0 && sh < 1.1 && !aboard) { _clip = 'fire'; _ct = sh; _loop = false; return; }
+    if (an === 'sit') { _clip = 'sit'; _ct = W.t * .5 + m.i * .7;
+      if (m.rowing && m.ride) _pitch = (.2 * Math.cos(oarPh(m.ride)) - .04) * (m.ride.oars ?? 1);   // forward to the catch, back on the pull
+      return; }
+    if (an === 'climb') { m.gait = (m.gait || 0) + dt * 1.5; _clip = 'work'; _ct = m.gait; _pitch = .1; return; }   // hand over hand, leaning in to the hull
+    if (an === 'wade') { if (m.v > .25) { m.gait = (m.gait || 0) + dt * Math.max(.8, m.v) / 1.7; _clip = 'walk'; _ct = m.gait; _pitch = .08; return; } }  // a slow, high-stepping push
+    else if (m.v > .5 || m.hop != null) { const run = m.v > 2.7 || an === 'run' && m.v > 2.2; m.gait = (m.gait || 0) + dt * Math.max(m.v, m.hop != null ? 1.4 : 0) / (run ? 4.2 : 1.45);
+      _clip = run ? 'run' : 'walk'; _ct = m.gait; return; }
+    if (u.task && u.task.at) { _clip = 'work'; _ct = W.t + m.i * .53; return; }
+    if (GUN(u) && m.load < 1 && W.alarm) { _clip = 'reload'; _ct = (1 - m.load) * u.T.reload * .1 + m.i * .2; return; }
+    if (an === 'crouch') { _clip = 'crouch'; _ct = W.t * .6 + m.i * .4; return; }
+    // standing: mostly the easy idle; now and then (a different moment for each man) shifting his weight and looking round
+    const T = W.t + m.i * 5.3 + u.id * 2.1, seg = Math.floor(T / 7.5), tin = T - seg * 7.5, k2 = FIG.clips.idle2;
+    if (k2 && (seg * 7 + m.i * 3 + u.id) % 4 === 0 && tin < k2.len) { _clip = 'idle2'; _ct = tin; _loop = false; return; }
+    _clip = 'idle'; _ct = W.t * .9 + m.i * .61;
   }
+  const CUTS = ['cut1', 'cut2', 'cut3'];
+  /** Where his feet are drawn: on the sloop's deck, in a skiff, at m.y (climbing, hopping), on the quay, on the ground, or
+   *  on the bottom in the shallows. */
+  function place(u, m) {
+    _mx = m.x; _mz = m.z; const S = W.ship, an = m.anim;
+    if (m.onShip && S) { const dx = m.x - S.x, dz = m.z - S.z, c = Math.cos(S.hdg), sn = Math.sin(S.hdg), lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+      V3.TransformCoordinatesFromFloatsToRef(lx, deckReady ? deckAt(lz) : (m.y ?? 1) + .1, lz, shipNode.getWorldMatrix(), _bv);
+      _mx = _bv.x; _my = _bv.y; _mz = _bv.z; return; }
+    if (an === 'climb' && m.y != null) { _my = m.y + (S ? shipNode.position.y + .1 : 0); return; }     // her side rises and falls with her
+    if (m.ride) { _my = (m.y ?? (m.ride.y ?? 0) + SEAT_TOP) + skiffDY(m.ride, m.x, m.z); if (_clip === 'sit') _my -= SIT_DROP; return; }
+    if (m.y != null && m.alive) { _my = m.y; if (_clip === 'sit') _my -= SIT_DROP; return; }
+    const h = hAt(m.x, m.z); _my = onQuay(m.x, m.z) ? Math.max(h, QUAY_TOP) : h < WADE_FLOOR ? WADE_FLOOR : h;
+  }
+  /* wading: small splashes at the knees as they push through, rings spreading on the water round their legs */
+  const RIP_MAX = 128, RX = new Float32Array(RIP_MAX), RZ = new Float32Array(RIP_MAX), RA = new Float32Array(RIP_MAX).fill(-1), RS = new Float32Array(RIP_MAX), RL = new Float32Array(RIP_MAX);
+  let ripHead = 0;
+  const ripple = (() => { const N = 128, tx = new B.DynamicTexture('lripT', { width: N, height: N }, scene, true), g = tx.getContext();
+    g.clearRect(0, 0, N, N); for (let k = 0; k < 3; k++) { g.strokeStyle = `rgba(255,255,255,${[.5, .18, .25][k]})`; g.lineWidth = [3, 8, 1.5][k]; g.beginPath(); g.arc(N / 2, N / 2, N / 2 - 8 - k * 3, 0, 6.283); g.stroke(); }
+    tx.update(); tx.hasAlpha = true;
+    const m = B.MeshBuilder.CreateGround('lripple', { width: 1, height: 1 }, scene), mt = new B.StandardMaterial('lripM', scene);
+    mt.diffuseTexture = tx; mt.useAlphaFromDiffuseTexture = true; mt.disableLighting = true; mt.emissiveColor = new C3(.72, .76, .76); mt.specularColor = new C3(0, 0, 0); mt.zOffset = -3; mt.backFaceCulling = false;
+    m.material = mt; m.isPickable = false; m.alwaysSelectAsActiveMesh = true; m.hasVertexAlpha = true;
+    const M = new Float32Array(RIP_MAX * 16), Cb = new Float32Array(RIP_MAX * 4); m.thinInstanceSetBuffer('matrix', M, 16, false); m.thinInstanceSetBuffer('color', Cb, 4, false); m.thinInstanceCount = 0;
+    return { m, M, Cb }; })();
+  function addRipple(x, z, size, life) { const i = ripHead; ripHead = (ripHead + 1) % RIP_MAX; RX[i] = x; RZ[i] = z; RA[i] = 0; RS[i] = size; RL[i] = life; }
+  function drawRipples(dt) { const M = ripple.M, C = ripple.Cb; let n = 0;
+    for (let i = 0; i < RIP_MAX; i++) { if (RA[i] < 0) continue; RA[i] += dt; const k = RA[i] / RL[i]; if (k >= 1) { RA[i] = -1; continue; }
+      const sc = .35 + RS[i] * Math.sqrt(k), a = (1 - k) * (1 - k) * .32, o = n * 16;
+      M[o] = sc; M[o + 1] = 0; M[o + 2] = 0; M[o + 3] = 0; M[o + 4] = 0; M[o + 5] = 1; M[o + 6] = 0; M[o + 7] = 0; M[o + 8] = 0; M[o + 9] = 0; M[o + 10] = sc; M[o + 11] = 0;
+      M[o + 12] = RX[i]; M[o + 13] = .07; M[o + 14] = RZ[i]; M[o + 15] = 1; C[n * 4] = C[n * 4 + 1] = C[n * 4 + 2] = 1; C[n * 4 + 3] = a; n++; }
+    ripple.m.thinInstanceCount = n; if (n) { ripple.m.thinInstanceBufferUpdated('matrix'); ripple.m.thinInstanceBufferUpdated('color'); } }
+  const SPL_MAX = 256, SPL = new Float32Array(SPL_MAX * 3); let splHead = 0, splTail = 0;
+  const splash = (() => { const ps = new B.ParticleSystem('lsplash', 600, scene); ps.particleTexture = smokeTex;
+    Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 7, spriteCellChangeSpeed: 0, spriteRandomStartCell: true,
+      updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD, minLifeTime: .35, maxLifeTime: .7, minSize: .1, maxSize: .26, emitRate: 0, minEmitPower: 1, maxEmitPower: 1,
+      gravity: new V3(0, -6, 0), color1: new B.Color4(.95, .97, .98, .55), color2: new B.Color4(.88, .92, .94, .4), colorDead: new B.Color4(.9, .93, .95, 0) });
+    ps.emitter = V3.Zero();
+    ps.startPositionFunction = (wm, pos) => { if (splTail === splHead) { pos.set(0, -50, 0); return; } const o = splTail * 3; pos.set(SPL[o] + rnd(.12), SPL[o + 1], SPL[o + 2] + rnd(.12)); splTail = (splTail + 1) % SPL_MAX; };
+    ps.startDirectionFunction = (wm, dir) => dir.set(rnd(.5), .9 + Math.random() * .9, rnd(.5)); ps.start(); return ps; })();
+  function addSplash(x, z, n) { for (let k = 0; k < n; k++) { const nx = (splHead + 1) % SPL_MAX; if (nx === splTail) return; const o = splHead * 3; SPL[o] = x; SPL[o + 1] = .1; SPL[o + 2] = z; splHead = nx;
+    splash.manualEmitCount = Math.max(0, splash.manualEmitCount) + 1; } }
+  /** A wading man stirs the water: as he pushes on, a splash at each knee in turn and a ring; standing, now and then a ring. */
+  function wadeFx(m, dt) { if (_my > -.12 || m.ride || m.onShip || m.y != null || !m.alive) return;
+    const moving = m.v > .25; m.wfx = (m.wfx ?? Math.random()) - dt; if (m.wfx > 0) return;
+    if (moving) { m.wfx = .32 + Math.random() * .12; m.wleg = !m.wleg; const s = m.wleg ? .17 : -.17, c = Math.cos(m.yaw), sn = Math.sin(m.yaw);
+      const x = m.x + c * s + sn * .3, z = m.z - sn * s + c * .3; addSplash(x, z, 2); addRipple(x, z, 1.1, 1.3); }
+    else { m.wfx = 1.6 + Math.random() * 2; addRipple(m.x, m.z, .8, 2.2); } }
+  const FIGS3 = [MEN, BLADES, FOLK];
   function drawPeople(dt) {
-    for (const F of [MEN, BLADES, FOLK]) { F.coat.thinInstanceCount = F.kit.thinInstanceCount = 0; if (F.arm) F.arm.thinInstanceCount = F.blade.thinInstanceCount = 0; }
+    for (const F of FIGS3) { F.coat.thinInstanceCount = F.kit.thinInstanceCount = 0; if (F.arm) F.arm.thinInstanceCount = F.blade.thinInstanceCount = 0; }
     for (const u of W.units) { const looks = LOOK(u);
       for (const m of u.men) { if (m.aboard || m.left && W.result) continue;
-        const [clip, t, loop] = act(u, m, dt); FIG.put(FIG.crowds[looks[(m.i * 7 + u.id) % looks.length]], m.x, hAt(m.x, m.z), m.z, m.yaw, 0, clip, t, loop); } }
+        act(u, m, dt); place(u, m); if (dt > 0) wadeFx(m, dt);
+        FIG.put(FIG.crowds[looks[(m.i * 7 + u.id) % looks.length]], _mx, _my, _mz, m.yaw, _pitch, _clip, _ct, _loop); } }
     for (const p of W.folk) { if (p.gone || p.delay > 0) continue; p.gait = (p.gait || 0) + dt * 3.2 / 4.2; FIG.put(FIG.crowds.folk, p.x, hAt(p.x, p.z), p.z, p.yaw, 0, 'run', p.gait + p.i * .3, true); }
     FIG.flush();
   }
@@ -495,10 +623,16 @@ function create() {
     const k = (a - .62) / .38; return [-.35 + (GUARD + .35) * k, .35 * (1 - k)]; }
 
   /* ---------- each frame ---------- */
-  let t = 0, bellT = -1, sinkT = 0;
+  let t = 0, bellT = -1, sinkT = 0; const _ms = new V3(), _mp = new V3(), _mq = new B.Quaternion();
   function sync(dt) {
     t += dt;
+    // the sloop rides the swell (placed first: men on her deck stand on it)
+    const S = W.ship; if (S) { if (S.sunk) sinkT += dt; else sinkT = 0; const sk = Math.min(1, sinkT / 25);   // she goes down by the head, slowly
+      shipNode.position.set(S.x, Math.sin(t * .7) * .25 - .1 - sk * sk * 16, S.z); shipNode.rotation.set(Math.sin(t * .6 + 1) * .015 + sk * .25, S.hdg, Math.sin(t * .5) * .04 + sk * .12); shipNode.setEnabled(sk < 1);
+      shipNode.computeWorldMatrix(true); }
+    drawSkiffs();
     if (FIG) drawPeople(dt);
+    drawRipples(dt); if (PV.fade > 0) { PV.age += dt > 0 ? dt : 1 / 60; PV.alpha(Math.max(0, 1 - PV.age / PV.fade)); }
     for (const u of W.units) { const melee = u.melee.size > 0, rout = u.state === 'rout';
       if (u.flag === undefined) { u.flag = null; if (u.type !== 'sentry' && u.type !== 'militia') { const pole = B.MeshBuilder.CreateCylinder('lpole', { height: 3.4, diameter: .07, tessellation: 5 }, scene); pole.material = poleMat;
         const cloth = B.MeshBuilder.CreatePlane('lcloth', { width: 1, height: .68 }, scene); cloth.material = flagMats[u.team]; cloth.parent = pole; cloth.position.set(.53, 1.3, 0);
@@ -518,8 +652,8 @@ function create() {
           if (st >= 0 && st < .45) { pitch -= .3 * (1 - st / .45); }                                          // rocked back by the cut
           if (u.task && u.task.at) yaw += Math.sin(t * 3 + m.i * 1.7) * .5; } // busy at the door
         pose(F, m, yaw, pitch, y); arm(F, m, ap, ar, drawn || !m.alive && F === BLADES); }
-      const f = u.flag; if (f) { const show = live(u) && u.state !== 'rout'; f.setEnabled(show);
-        if (show) { const x = u.cx - Math.sin(u.face) * 1, z = u.cz - Math.cos(u.face) * 1; f.position.set(x, hAt(x, z) + 1.7, z);
+      const f = u.flag; if (f) { const show = live(u) && u.state !== 'rout' && !u.boat && !u.onShip;   // no colours planted in a boat or on her deck f.setEnabled(show);
+        if (show) { const x = u.cx - Math.sin(u.face) * 1, z = u.cz - Math.cos(u.face) * 1; f.position.set(x, Math.max(hAt(x, z), onQuay(x, z) ? QUAY_TOP : -.6) + 1.7, z);
           f.rotation.y = Math.atan2(windTo.x, windTo.z) - Math.PI / 2 + Math.sin(t * 2.3 + u.id) * .25; f.cloth.rotation.y = Math.sin(t * 5 + u.id) * .15; } } }
     if (!FIG) { flush2(MEN); flush2(BLADES); }
     if (!FIG) for (const p of W.folk) { if (p.k == null) dress(FOLK, p, PAL.folk); if (p.k == null) continue;
@@ -542,9 +676,7 @@ function create() {
     }
     if (bellT >= 0) { if (bellT === 0 || Math.floor((bellT + dt) / 1.7) > Math.floor(bellT / 1.7)) bell(0); bellT += dt; if (bellT > 40) bellT = -1; }
     // the sloop rides the swell; her shot flies in long arcs
-    const S = W.ship; if (S) { if (S.sunk) sinkT += dt; else sinkT = 0; const sk = Math.min(1, sinkT / 25);   // she goes down by the head, slowly
-      shipNode.position.set(S.x, Math.sin(t * .7) * .25 - .1 - sk * sk * 16, S.z); shipNode.rotation.set(Math.sin(t * .6 + 1) * .015 + sk * .25, S.hdg, Math.sin(t * .5) * .04 + sk * .12); shipNode.setEnabled(sk < 1);
-      let n = 0; for (const b of S.balls) { if (b.t < 0 || n >= 400) continue; const k = b.t / b.tf, x = b.x0 + (b.x1 - b.x0) * k, z = b.z0 + (b.z1 - b.z0) * k;
+    if (S) { let n = 0; for (const b of S.balls) { if (b.t < 0 || n >= 400) continue; const k = b.t / b.tf, x = b.x0 + (b.x1 - b.x0) * k, z = b.z0 + (b.z1 - b.z0) * k;
         const ya = b.y0 ?? 1.6, yb = b.atShip ? 1.5 : hAt(b.x1, b.z1), y = (ya + (yb - ya) * k) + b.L * .05 * 4 * k * (1 - k) * (b.grape ? .6 : 1); B.Matrix.TranslationToRef(x, Math.max(y, 0), z, _m); _m.copyToArray(BB, n++ * 16); }
       ball.thinInstanceCount = n; ball.thinInstanceBufferUpdated('matrix'); }
     for (const e of W.events) {
@@ -564,8 +696,9 @@ function create() {
       ff.pole.rotation.y = Math.atan2(windTo.x, windTo.z) - Math.PI / 2 + Math.sin(t * 1.7 + ff.f.id) * .2; }
     if (ocean) { ocean.setWind(0, windTo); ocean.update(t, cam); }
     { const k = Math.max(0, 1 - W.t / 900); mist.m.alpha = .45 * k; mist.plane.setEnabled(k > .02);   // burns off over a quarter of an hour
-      if (k > .02) mist.L.forEach((p, i) => { B.Matrix.ComposeToRef(new V3(p.s, 1, p.s * .6), B.Quaternion.FromEulerAngles(0, p.a + t * .004, 0), new V3(p.x + Math.sin(t * .02 + i) * 6, p.y, p.z + t * .15 % 40), _m); _m.copyToArray(mist.buf, i * 16); });
-      mist.plane.thinInstanceBufferUpdated('matrix'); }
+      if (k > .02) { for (let i = 0; i < mist.L.length; i++) { const p = mist.L[i]; _ms.set(p.s, 1, p.s * .6); B.Quaternion.RotationYawPitchRollToRef(p.a + t * .004, 0, 0, _mq); _mp.set(p.x + Math.sin(t * .02 + i) * 6, p.y, p.z + t * .15 % 40);
+        B.Matrix.ComposeToRef(_ms, _mq, _mp, _m); _m.copyToArray(mist.buf, i * 16); }
+        mist.plane.thinInstanceBufferUpdated('matrix'); } }
     surf.t.uOffset = t * .02; surf.t.vOffset = Math.sin(t * .55) * .12; surf.m.material.alpha = .5 + .2 * Math.sin(t * .55);
   }
 
@@ -575,6 +708,79 @@ function create() {
     if (ghost) for (const g of ghost) put(GHOST, g.x, g.z, .07);
     flush(SEL); flush(HOV); flush(FOE); flush(GHOST);
   }
+
+  /* ---------- order preview: a painted line along each path, a chalk ring at each man's end slot, a facing arrow ----------
+     V.preview(paths, slots, faceArrow, opts) draws them at once (the same frame as the click); V.preview() clears.
+     paths: [[{x, z}, ...], ...], or squad.previewMove's [{ path, slots }] (then slots may be left out);
+     slots: [{x, z}, ...] (or an array of such arrays); faceArrow: { x, z, face, len } (face: radians, 0 = +z) or null;
+     opts.fade: seconds to fade out over (0 = stays until the next call). */
+  const PV = (() => {
+    const MAXP = 1400, pos = new Float32Array(MAXP * 6), uvs = new Float32Array(MAXP * 4), col = new Float32Array(MAXP * 8), nrm = new Float32Array(MAXP * 6), idx = new Uint32Array((MAXP - 1) * 6);
+    for (let i = 0; i < MAXP; i++) { nrm[i * 6 + 1] = nrm[i * 6 + 4] = 1; }
+    for (let k = 0; k < MAXP - 1; k++) { const a = k * 2, o = k * 6; idx[o] = a; idx[o + 1] = a + 2; idx[o + 2] = a + 1; idx[o + 3] = a + 1; idx[o + 4] = a + 2; idx[o + 5] = a + 3; }
+    const line = new B.Mesh('lpath', scene), vd = new B.VertexData(); vd.positions = pos; vd.uvs = uvs; vd.colors = col; vd.normals = nrm; vd.indices = idx; vd.applyToMesh(line, true);
+    line.isPickable = false; line.alwaysSelectAsActiveMesh = true; line.hasVertexAlpha = true;
+    // a soft, slightly ragged brush stroke the colour of old hemp, with the faint twist of a rope in it
+    const tex = (() => { const Wd = 32, Ht = 256, t = new B.DynamicTexture('lpathT', { width: Wd, height: Ht }, scene, true), g = t.getContext(), im = g.createImageData(Wd, Ht);
+      for (let j = 0; j < Ht; j++) for (let i = 0; i < Wd; i++) { const u = (i + .5) / Wd * 2 - 1, edge = .78 + .14 * vn(j * .09, 3.1) + .08 * vn(j * .31, 7);
+        const a = Math.max(0, 1 - Math.pow(Math.abs(u) / edge, 3)) * (.78 + .22 * vn(i * .4, j * .12)), tw = .9 + .1 * Math.sin(u * 2.2 + j / Ht * 6.283 * 6) * (.6 + .4 * vn(j * .05, 11)), k = (j * Wd + i) * 4;
+        im.data[k] = im.data[k + 1] = im.data[k + 2] = 255 * tw; im.data[k + 3] = 255 * Math.min(1, a * 1.1); }
+      g.putImageData(im, 0, 0); t.update(); t.hasAlpha = true; t.wrapV = B.Texture.WRAP_ADDRESSMODE; return t; })();
+    const mat = new B.StandardMaterial('lpathM', scene); mat.diffuseTexture = tex; mat.useAlphaFromDiffuseTexture = true; mat.disableLighting = true;
+    mat.diffuseColor = new C3(0, 0, 0); mat.emissiveColor = new C3(.5, .39, .24); mat.specularColor = new C3(0, 0, 0); mat.backFaceCulling = false; mat.zOffset = -6; mat.alpha = .75; line.material = mat;
+    const chalk = (name, draw, size) => { const N = 128, t = new B.DynamicTexture(name + 'T', { width: N, height: N }, scene, true), g = t.getContext(); g.clearRect(0, 0, N, N); draw(g, N); t.update(); t.hasAlpha = true;
+      const m = B.MeshBuilder.CreateGround(name, { width: size, height: size }, scene), mt = new B.StandardMaterial(name + 'M', scene);
+      mt.diffuseTexture = t; mt.useAlphaFromDiffuseTexture = true; mt.disableLighting = true; mt.diffuseColor = new C3(0, 0, 0); mt.emissiveColor = new C3(.8, .75, .62); mt.specularColor = new C3(0, 0, 0); mt.backFaceCulling = false; mt.zOffset = -6; mt.alpha = .8;
+      m.material = mt; m.isPickable = false; m.alwaysSelectAsActiveMesh = true; return m; };
+    // a ring brushed on in two passes that do not quite meet
+    const ring = chalk('lslot', (g, N) => { g.lineCap = 'round'; for (const [a0, a1, w, al, r] of [[.3, 5.9, 7, .75, N / 2 - 14], [2.2, 8.3, 3, .45, N / 2 - 11]]) {
+      g.strokeStyle = `rgba(255,255,255,${al})`; g.lineWidth = w; g.beginPath(); g.arc(N / 2, N / 2, r, a0, a1); g.stroke(); } }, 1.1);
+    const RMAX = 320, RM = new Float32Array(RMAX * 16); ring.thinInstanceSetBuffer('matrix', RM, 16, false); ring.thinInstanceCount = 0;
+    // the facing arrow: a long brushed shaft and an open head, pointing along +z of its plane
+    const arrow = chalk('lface', (g, N) => { g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 7;
+      g.beginPath(); g.moveTo(N / 2, N - 8); g.lineTo(N / 2, 14); g.stroke(); g.lineWidth = 8; g.beginPath(); g.moveTo(N / 2 - 26, 40); g.lineTo(N / 2, 12); g.lineTo(N / 2 + 26, 40); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 3; g.beginPath(); g.moveTo(N / 2 + 3, N - 14); g.lineTo(N / 2 + 2, 22); g.stroke(); }, 1);
+    arrow.setEnabled(false);
+    const gy = (x, z) => onQuay(x, z) ? QUAY_TOP + .06 : Math.max(hAt(x, z), .02) + .1;
+    const SX = new Float32Array(MAXP), SZ = new Float32Array(MAXP);
+    let n = 0;     // ribbon pairs written
+    function pair(x, z, nx, nz, w, v, a) { if (n >= MAXP) return; const y = gy(x, z), o = n * 6, c = n * 8;
+      pos[o] = x + nx * w; pos[o + 1] = y; pos[o + 2] = z + nz * w; pos[o + 3] = x - nx * w; pos[o + 4] = y; pos[o + 5] = z - nz * w;
+      uvs[n * 4] = 0; uvs[n * 4 + 1] = v; uvs[n * 4 + 2] = 1; uvs[n * 4 + 3] = v;
+      col[c] = col[c + 1] = col[c + 2] = col[c + 4] = col[c + 5] = col[c + 6] = 1; col[c + 3] = col[c + 7] = a; n++; }
+    /** Zero-width pairs at the last vertex: they join one path to the next (or fill the tail) without drawing anything. */
+    function pin() { if (n === 0 || n >= MAXP) return; const o = (n - 1) * 6, x = pos[o], y = pos[o + 1], z = pos[o + 2];
+      pos[n * 6] = pos[n * 6 + 3] = x; pos[n * 6 + 1] = pos[n * 6 + 4] = y; pos[n * 6 + 2] = pos[n * 6 + 5] = z; col[n * 8 + 3] = col[n * 8 + 7] = 0; n++; }
+    function strip(P) { if (!P || P.length < 2) return;
+      // resample: a point every metre or so, so the line lies on the ground over rises and hollows
+      let m = 0; SX[m] = P[0].x; SZ[m] = P[0].z; m++;
+      for (let i = 1; i < P.length && m < 600; i++) { const ax = P[i - 1].x, az = P[i - 1].z, bx = P[i].x, bz = P[i].z, d = Math.hypot(bx - ax, bz - az), k = Math.max(1, Math.ceil(d / 1.1));
+        for (let j = 1; j <= k && m < 600; j++) { SX[m] = ax + (bx - ax) * j / k; SZ[m] = az + (bz - az) * j / k; m++; } }
+      if (m < 2) return; drew = true; let L = 0; for (let i = 1; i < m; i++) L += Math.hypot(SX[i] - SX[i - 1], SZ[i] - SZ[i - 1]);
+      if (n > 0) { pin(); }   // from the end of the last path
+      const start = n; let acc = 0;
+      for (let i = 0; i < m && n < MAXP - 2; i++) { if (i) acc += Math.hypot(SX[i] - SX[i - 1], SZ[i] - SZ[i - 1]);
+        const i0 = Math.max(0, i - 1), i1 = Math.min(m - 1, i + 1); let tx = SX[i1] - SX[i0], tz = SZ[i1] - SZ[i0]; const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+        const head = Math.min(1, acc / 2.5), tail = Math.min(1, (L - acc) / 1.5), w = .11 + .05 * head * tail;   // tapered at both ends, faded in from the men
+        if (i === 0 && start > 0) { pair(SX[0], SZ[0], 0, 0, 0, 0, 0); }   // a zero-width pair here, so the join quad is empty
+        pair(SX[i], SZ[i], -tz, tx, w, acc / 1.7, .25 + .75 * Math.min(head, 1) * Math.min(1, tail * 1.5)); } }
+    let nr = 0, drew = false;
+    function slot(x, z) { if (nr >= RMAX) return; B.Matrix.TranslationToRef(x, gy(x, z) + .01, z, _m); _m.copyToArray(RM, nr++ * 16); }
+    function preview(paths, slots, face, opts = {}) {
+      n = 0; nr = 0; drew = false;
+      if (paths) for (const p of paths) { if (!p) continue; if (Array.isArray(p)) { strip(p); if (!slots && p.length) { const e = p[p.length - 1]; slot(e.x, e.z); } }
+        else { strip(p.path); if (p.slots && p.slots.length) for (const q of p.slots) slot(q.x, q.z); else if (!slots && p.path && p.path.length) { const e = p.path[p.path.length - 1]; slot(e.x, e.z); } } }
+      if (slots) for (const q of slots) { if (!q) continue; if (Array.isArray(q)) { for (const r of q) if (r) slot(r.x, r.z); } else slot(q.x, q.z); }
+      while (n < MAXP) { if (n === 0) { pos.fill(0, 0, 6); col.fill(0, 0, 8); n = 1; continue; } pin(); }
+      line.updateVerticesData(B.VertexBuffer.PositionKind, pos); line.updateVerticesData(B.VertexBuffer.UVKind, uvs); line.updateVerticesData(B.VertexBuffer.ColorKind, col);
+      line.setEnabled(drew); ring.thinInstanceCount = nr; ring.thinInstanceBufferUpdated('matrix'); ring.setEnabled(nr > 0);
+      if (face && face.face != null) { const L = face.len || 5, fx = Math.sin(face.face), fz = Math.cos(face.face), cx = face.x + fx * L / 2, cz = face.z + fz * L / 2;
+        arrow.setEnabled(true); arrow.scaling.set(Math.min(2.2, .9 + L * .12), 1, L); arrow.rotation.y = face.face; arrow.position.set(cx, Math.max(gy(face.x, face.z), gy(cx, cz), gy(face.x + fx * L, face.z + fz * L)) + .03, cz); }
+      else arrow.setEnabled(false);
+      api.fade = opts.fade || 0; api.age = 0; alpha(1); }
+    function alpha(k) { mat.alpha = .75 * k; ring.material.alpha = .75 * k; arrow.material.alpha = .75 * k; const on = k > .01; if (!on) { line.setEnabled(false); ring.setEnabled(false); arrow.setEnabled(false); } }
+    const api = { preview, alpha, fade: 0, age: 0 };
+    preview(null, null, null); return api; })();
 
   /* ---------- picking and projection ---------- */
   function groundAt(px, py) {
@@ -616,5 +822,5 @@ function create() {
   /** Is a screen point on the sloop? (within her length, projected) */
   function shipAt(px, py) { const S = W.ship; if (!S) return false; const a = toScreen(S.x, 4, S.z), b = toScreen(S.x + Math.sin(S.hdg) * 9, 4, S.z + Math.cos(S.hdg) * 9); if (!a || !b) return false;
     const r = Math.max(26, Math.hypot(a.x - b.x, a.y - b.y)); return Math.hypot(px - a.x, py - a.y) < r; }
-  return { scene, cam, sunDir, ocean, build, sync, marks, groundAt, buildingAt, toScreen, highlight, shipAt };
+  return { scene, cam, sunDir, ocean, build, sync, marks, groundAt, buildingAt, toScreen, highlight, shipAt, preview: PV.preview, deckAt: lz => deckReady ? deckAt(lz) - .1 : null };
 }

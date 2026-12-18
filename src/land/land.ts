@@ -3,13 +3,14 @@
 import { engine } from '../game/core';
 import { mode, setMode } from '../game/game';
 import { W, step, setupRaid } from './sim';
+import { navWarm } from './nav';
 import { initView } from './view';
 import { mount, unmount, frame, ui } from './ui';
 
 let looping = false;
 export function start() {
   const { scene, build, sync } = initView();
-  setupRaid(); build();
+  setupRaid(); navWarm(); build();
   document.body.classList.add('on-land'); setMode('land');
   mount({ exit, again: start });
   if (!looping) { looping = true;

@@ -9,7 +9,8 @@ crowds. Hats and weapons are modelled here and bound rigidly to the head and the
 Sources (put them in $MEN_SRC, default /tmp/men):
   Quaternius modular men .glb: Beach, Farmer, Worker, Casual, Casual2, Suit
       (github.com/trebeljahr/quaternius-showcase, public/glb/modular_men/)
-  KayKit animations: Rig_Medium_General, _MovementBasic, _CombatMelee, _CombatRanged
+  KayKit animations: Rig_Medium_General, _MovementBasic, _CombatMelee, _CombatRanged, _Simulation (sit),
+      _MovementAdvanced (crouch)
       (github.com/NoLimitNexus/game-models, library/animations/)
 
 Run: .bvenv/bin/python tools/blender/build_men.py -- public/models/men.glb
@@ -44,9 +45,14 @@ CLIPS = {  # KayKit name -> ours
     'Melee_1H_Attack_Slice_Diagonal': 'cut1', 'Melee_1H_Attack_Chop': 'cut2', 'Melee_1H_Attack_Slice_Horizontal': 'cut3',
     'Melee_Block_Hit': 'parry', 'Melee_Blocking': 'guard', 'Hit_A': 'hit', 'Death_A': 'die1', 'Death_B': 'die2',
     'Ranged_2H_Shoot': 'fire', 'Ranged_2H_Reload': 'reload', 'Melee_2H_Attack_Stab': 'bayonet', 'Interact': 'work',
+    # the movement system: a second idle (shifting weight, looking round), seated on a boat's thwart, crouched
+    'Idle_B': 'idle2', 'Sit_Chair_Idle': 'sit', 'Crouching': 'crouch',
 }
 src_arm, actions = None, {}
-for f in ['Rig_Medium_General', 'Rig_Medium_MovementBasic', 'Rig_Medium_CombatMelee', 'Rig_Medium_CombatRanged']:
+for f in ['Rig_Medium_General', 'Rig_Medium_MovementBasic', 'Rig_Medium_CombatMelee', 'Rig_Medium_CombatRanged',
+          'Rig_Medium_Simulation', 'Rig_Medium_MovementAdvanced']:
+    if not os.path.exists(f'{SRC}/{f}.glb'):
+        print('no', f); continue
     before = set(bpy.data.actions)
     for o in imp(f'{SRC}/{f}.glb'):
         if o.type == 'ARMATURE' and src_arm is None:
