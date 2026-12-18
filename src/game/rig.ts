@@ -28,6 +28,9 @@ const ROPE = { standing: { c: new C3(.2, .165, .125), a: .9 }, running: { c: new
  *  ship.ts for the brigantine's and the sloop's rigging. */
 export function ropeLook(m, kind = 'standing') {
   const L = ROPE[kind]; m.color = L.c.clone(); m.alpha = L.a; m.isPickable = false; m.metadata = { ...(m.metadata || {}), rope: kind, noShadow: true };
+  // a line system made without useVertexAlpha draws with blending off, so its alpha (and so every fade below) did nothing
+  // and the rig always drew at full strength: a material alpha under 1 turns blending on (the shader uses the line's alpha)
+  if (m.material) m.material.alpha = .999;
   m.onBeforeRenderObservable.add(() => { const cam = scene.activeCamera; if (!cam) return; const k = ropeLight();
     m.color.set(L.c.r * k.r, L.c.g * k.g, L.c.b * k.b);
     // a line is a pixel wide at any distance, so a far rig would read as a web far heavier than rope: fade it out by ~450 m
