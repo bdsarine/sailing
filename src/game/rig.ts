@@ -1,6 +1,11 @@
 // @ts-nocheck
 // The ship rig (three masts, square sails on fore and main, lateen mizzen, spritsail and sprit topsail): used by
-// classes with rig: 'ship' (the man-of-war, hulls.ts MANOFWAR, numbers in manofwar.json).
+// classes with rig: 'ship' (the man-of-war, hulls.ts MANOFWAR, numbers in manofwar.json; and the c.1760 frigate and 74,
+// frigate.json / seventyfour.json). What the 1760 ships add is all driven by fields the man-of-war's JSON lacks, so her rig
+// is built exactly as before: BOWSPRIT.jibboom (the jib-boom, its stays and guys), HEADSAILS (jib and fore topmast
+// staysail on their stays), lateen.throat (the mizzen cut off at the mast), channels (shrouds and backstays set up on the
+// chain wales above the upper ports), head (the knee of the head: gammoning and bobstays) and no spritTopmast (the sprit
+// topsail, where there is one, under the jib-boom; the jack staff on the bowsprit cap).
 // Placeholder masts and yards go into s.proc (the Blender model replaces them); the sails, the rigging, the pennant,
 // the ensign and the jack are ours and stay. Yards hang on pivots about each mast (s.topPivot = fore, s.mainPivot =
 // main, s.mizPivot = the lateen, s.mizTopPivot = the mizzen topsail and crossjack) so the model's yards follow.
@@ -9,8 +14,10 @@ import { makeSail, spar } from './ship';
 import { mat, burgundyTex } from './materials';
 import { t, windTo } from './world';
 
-// hoist groups: index into s.hoist (resetShip and game.ts set s.hoist as a 5-array)
-const GROUPS = ['courses', 'topsails', 'tgallants', 'mizzen', 'sprit'];
+// hoist groups: index into s.hoist (resetShip and game.ts set s.hoist as a 5-array). A 6th, our own (R.H[5]), carries the
+// spritsail and sprit topsail of a ship with headsails (1760): set with the 'sprit' group at all plain sail only, as they
+// were furled in action while the jib and fore topmast staysail stood
+const GROUPS = ['courses', 'topsails', 'tgallants', 'mizzen', 'sprit'], SPRIT_YARDS = 5;
 const G = name => GROUPS.indexOf(name);
 const YZ = .6; // yards hang this far forward of their mast
 // rope as a painter sees it: standing rigging tarred hemp (dark warm brown-grey, not black), running rigging untarred
@@ -99,7 +106,7 @@ export function buildShipRig(s) {
   const MAST = { fore: [MS.fore, s.topPivot, .82, .58], main: [MS.main, s.mainPivot, .92, .64], mizzen: [MS.mizzen, mizTopPivot, .6, .42] };
 
   /* placeholder spars, merged per parent (one draw call each until the model replaces them) */
-  const merge = (name, list, parent) => { const m = B.Mesh.MergeMeshes(list, true, true); if (!m) return; m.name = name; m.parent = parent; m.isPickable = false; s.proc.push(m); };
+  const merge = (name, list, parent) => { const m = B.Mesh.MergeMeshes(list, true, true); if (!m) return; m.name = name; m.parent = parent; m.isPickable = false; s.proc.push(m); return m; };
   const disk = (name, x, y, z, r, h) => { const d = B.MeshBuilder.CreateCylinder(name, { height: h, diameter: r * 2, tessellation: 16 }, scene); d.position.set(x, y, z); return d; };
   const box = (name, x, y, z, w, h, d) => { const b = B.MeshBuilder.CreateBox(name, { width: w, height: h, depth: d }, scene); b.position.set(x, y, z); return b; };
   const stat = [];
@@ -113,11 +120,16 @@ export function buildShipRig(s) {
       stat.push(spar(id + key + 'G', new V3(0, m.topmast - .7, z), new V3(0, m.truck, z), d1 * .34, d1 * .22)); }
     stat.push(disk(id + key + 'tr', 0, m.truck + .06, z, d1 * .4, .14)); }
   stat.push(spar(id + 'bsp', v(BS.heel), v(BS.end), BS.r0 * 2, BS.r1 * 2));
-  const st = BS.spritTopmast; stat.push(spar(id + 'stm', v(st.heel), v(st.truck), .3, .16), disk(id + 'stop', 0, st.heel[1] + .05, st.heel[2], .7, .2));
-  // the two static sprit yards (they hang a little forward of the sprit topmast / under the bowsprit)
-  const SP = BS.spritsail, ST = BS.spritTopsail, stZ = y => st.heel[2] + (st.truck[2] - st.heel[2]) * (y - st.heel[1]) / (st.truck[1] - st.heel[1]);
-  const spZ = SP.z, stYardZ = stZ(ST.y) + YZ;
-  for (const [nm, y, z, hw, d] of [['spy', SP.y, spZ, SP.hw, .34], ['sty', ST.y, stYardZ, ST.hw, .18]]) {
+  const st = BS.spritTopmast, JB = BS.jibboom, HS = J.HEADSAILS, HD = J.beakhead || J.head;
+  if (st) stat.push(spar(id + 'stm', v(st.heel), v(st.truck), .3, .16), disk(id + 'stop', 0, st.heel[1] + .05, st.heel[2], .7, .2));
+  // c.1760: the jib-boom run out through the bowsprit cap (no sprit topmast)
+  if (JB) stat.push(spar(id + 'jbm', v(JB.heel), v(JB.end), JB.r0 * 2, JB.r1 * 2));
+  const jbY = z => JB.heel[1] + (JB.end[1] - JB.heel[1]) * (z - JB.heel[2]) / (JB.end[2] - JB.heel[2]);
+  // the static sprit yards: the spritsail yard under the bowsprit; the sprit topsail yard a little forward of the sprit
+  // topmast (1660) or slung under the jib-boom (1760)
+  const SP = BS.spritsail, ST = BS.spritTopsail, stZ = st ? y => st.heel[2] + (st.truck[2] - st.heel[2]) * (y - st.heel[1]) / (st.truck[1] - st.heel[1]) : null;
+  const spZ = SP.z, stYardZ = ST ? st ? stZ(ST.y) + YZ : ST.z : 0, stYardY = ST ? st ? ST.y : Math.min(ST.y, jbY(ST.z) - JB.r0 - .3) : 0;
+  for (const [nm, y, z, hw, d] of [['spy', SP.y, spZ, SP.hw, .34], ...(ST ? [['sty', stYardY, stYardZ, ST.hw, .18]] : [])]) {
     stat.push(spar(id + nm + 'a', new V3(0, y, z), new V3(-hw, y, z), d, d * .5), spar(id + nm + 'b', new V3(0, y, z), new V3(hw, y, z), d, d * .5)); }
   merge(id + 'masts', stat, root);
   // yards on their pivots (pivot space: the mast at x = z = 0)
@@ -127,13 +139,15 @@ export function buildShipRig(s) {
   merge(id + 'ymain', yardMeshes('m', MS.main.yards), s.mainPivot);
   const L = MS.mizzen.lateen, MZ = C.MIZ_Z, lz = p => new V3(p[0], p[1], p[2] - MZ);
   const lf = lz(L.fore), lp = lz(L.peak), lmid = V3.Lerp(lf, lp, .42);
-  merge(id + 'ylat', [spar(id + 'lat1', lf, lmid, .22, .38), spar(id + 'lat2', lmid, lp, .38, .16)], mizPivot);
+  const ylat = merge(id + 'ylat', [spar(id + 'lat1', lf, lmid, .22, .38), spar(id + 'lat2', lmid, lp, .38, .16)], mizPivot);
   const cj = MS.mizzen.crossjack, mzT = MS.mizzen.yards[0];
   merge(id + 'yztop', [...yardMeshes('z', [mzT], [.26]), spar(id + 'cja', new V3(0, cj.y, YZ), new V3(-cj.hw, cj.y, YZ), .3, .16), spar(id + 'cjb', new V3(0, cj.y, YZ), new V3(cj.hw, cj.y, YZ), .3, .16)], mizTopPivot);
   // flag staffs (not part of the model's 'masts'): ensign staff at the taffrail, jack staff on the sprit topmast,
   // a short staff above the main truck for the colours
   const E0 = v(J.FLAG.ensign), eTop = E0.add(new V3(0, 6.4, -.25));
-  const staffs = B.Mesh.MergeMeshes([spar(id + 'est', E0, eTop, .17, .09), spar(id + 'jst', v(st.truck), v(st.truck).add(new V3(0, 1.8, .1)), .12, .07),
+  // the jack staff: on the sprit topmast (1660), on the bowsprit cap beside the jib-boom (1760)
+  const jsB = st ? v(st.truck) : v(BS.end).add(new V3(-.32, BS.r1 * .8, -.25)), jsT = st ? v(st.truck).add(new V3(0, 1.8, .1)) : jsB.add(new V3(0, 2.6, .05));
+  const staffs = B.Mesh.MergeMeshes([spar(id + 'est', E0, eTop, .17, .09), spar(id + 'jst', jsB, jsT, .12, .07),
     spar(id + 'fst', new V3(0, MS.main.truck, C.MAST_Z), new V3(0, J.FLAG.at[1] + 2.6, C.MAST_Z), .14, .08)], true, true);
   staffs.name = id + 'staffs'; staffs.parent = root; staffs.isPickable = false; s.staffs = staffs;
 
@@ -152,12 +166,29 @@ export function buildShipRig(s) {
   // spritsail under the bowsprit and sprit topsail on the sprit topmast, both on the sprit node (z = spritsail yard)
   // the spritsail is sheeted aft to the beakhead and the forecastle: its foot comes in well abaft the yard and the wind
   // bags it out ahead (not a curtain hanging plumb from the yard)
-  sq.push({ sail: makeSail(id + 'sprit', sprit, sm, 13), N: 13, pivot: sprit, bi: 4, grp: G(SP.hoist), y: SP.y - .12, hw: SP.hw - .25, foot: SP.foot + .6, fw: SP.fw - .3, z: 0, zf: -2.7, amt: 1.9, ph: 11, c: [new V3(), new V3(), new V3(), new V3()], clew: [new V3(), new V3()], kind: 'sprit' });
-  sq.push({ sail: makeSail(id + 'sptop', sprit, sm, 10), N: 10, pivot: sprit, bi: 4, grp: G(ST.hoist), y: ST.y - .1, hw: ST.hw - .2, foot: Math.max(ST.foot, BS.end[1] + .45), fw: ST.fw,
-    z: stYardZ - spZ, zf: stZ(ST.foot) + YZ - spZ, amt: 1.1, ph: 12.3, c: [new V3(), new V3(), new V3(), new V3()], clew: [new V3(), new V3()], kind: 'sptop' });
+  // 1760: the spritsail and sprit topsail on their own group (furled at fighting sail), and the spritsail's foot kept clear
+  // of the figurehead and the head rails below the bowsprit
+  const spGrp = g => HS ? SPRIT_YARDS : G(g), spFoot = HS && HD.figurehead ? Math.max(SP.foot + .6, HD.figurehead[1] + 1.5) : SP.foot + .6;
+  sq.push({ sail: makeSail(id + 'sprit', sprit, sm, 13), N: 13, pivot: sprit, bi: 4, grp: spGrp(SP.hoist), y: SP.y - .12, hw: SP.hw - .25, foot: spFoot, fw: SP.fw - .3, z: 0, zf: -2.7, amt: 1.9, ph: 11, c: [new V3(), new V3(), new V3(), new V3()], clew: [new V3(), new V3()], kind: 'sprit' });
+  // the sprit topsail: on the sprit topmast (1660); in 1760 slung under the jib-boom, its clews sheeted aft and down
+  // toward the spritsail yardarms
+  if (ST) sq.push({ sail: makeSail(id + 'sptop', sprit, sm, 10), N: 10, pivot: sprit, bi: 4, grp: spGrp(ST.hoist), y: stYardY - .1, hw: ST.hw - .2, foot: st ? Math.max(ST.foot, BS.end[1] + .45) : ST.foot, fw: ST.fw,
+    z: stYardZ - spZ, zf: st ? stZ(ST.foot) + YZ - spZ : (stYardZ - spZ) * .55, amt: 1.1, ph: 12.3, c: [new V3(), new V3(), new V3(), new V3()], clew: [new V3(), new V3()], kind: 'sptop' });
   s.sq = sq;
-  s.lateen = { sail: makeSail(id + 'lat', mizPivot, sm, 18), N: 18, grp: G(L.hoist), F: lf, P: lp, T: lz(L.tack), K: lz(L.clew), c: [new V3(), new V3(), new V3(), new V3()] };
-  s.sails = [...sq.map(q => q.sail), s.lateen.sail];
+  // the lateen: hung whole from the yard (1660), or cut off at the mast (1760: tack and throat at the mast, the sail abaft it)
+  s.lateen = { sail: makeSail(id + 'lat', mizPivot, sm, 18), N: 18, grp: G(L.hoist), F: lf, P: lp, T: lz(L.tack), K: lz(L.clew), TH: L.throat ? lz(L.throat) : null, c: [new V3(), new V3(), new V3(), new V3()] };
+  // headsails (1760): fore topmast staysail and jib, triangles hanked to their stays, sheeted to leeward (ship space). Both
+  // stays come down from the fore topmast head (the jib stay just under the fore topmast stay) to the tack; each head is
+  // hoisted to the JSON head's height ON its stay, and no higher than a metre under the topgallant's foot, so the heads lie
+  // in front of the topsail and topgallant rather than in their bellies. out: how far to leeward the clew is sheeted (jib
+  // outside the staysail, its sheet led further aft)
+  const FM = MS.fore, tgF = FM.yards.find(q => q.name === 'tgallant');
+  s.heads = HS ? ['foreTopmastStaysail', 'jib'].filter(k => HS[k]).map((k, i) => { const hs = HS[k], N = k === 'jib' ? 12 : 10, T = v(hs.tack), jib = k === 'jib';
+    const top = new V3(0, FM.topmast - (jib ? .55 : .3), FM.z + (jib ? .12 : .15)), hy = Math.min(hs.head[1], tgF ? tgF.foot - 1 : 1e9, top.y);
+    const Hd = V3.Lerp(T, top, (hy - T.y) / (top.y - T.y));
+    return { key: k, sail: makeSail(id + 'hs' + i, root, sm, N), N, grp: G(hs.hoist), T, Hd, top, K: v(hs.clew), luff: V3.Distance(T, Hd), bill: 1, ph: 13.1 + i * 1.9,
+      out: jib ? [1.1, 1.45] : [.45, .95], aft: jib ? 1.6 : 0, full: jib ? 1 : .72, c: [new V3(), new V3(), new V3()], n: new V3(), cl: new V3(), sheetTo: new V3() }; }) : [];
+  s.sails = [...sq.map(q => q.sail), s.lateen.sail, ...s.heads.map(h => h.sail)];
 
   /* colours: ensign at the taffrail and jack on the sprit topmast (the ship's flag), the long pennant at the main */
   const fm = s.flag.mesh.material;
@@ -165,25 +196,39 @@ export function buildShipRig(s) {
   s.pennant = makeStreamer(id + 'pen', root, 19, 1.0, .1, 26, s.o.flag === burgundyTex);
   // colours cast no shadow (lighting.ts): a flapping flag's shadow only flickers over the sails
   for (const f of [s.ensign, s.jack, s.flag]) f.mesh.metadata = { ...(f.mesh.metadata || {}), noShadow: true };
-  s.R = { E0, eTop, jackTop: v(st.truck).add(new V3(0, 1.75, .1)), penBase: new V3(0, MS.main.truck - .35, C.MAST_Z + .15),
+  s.R = { E0, eTop, jackTop: st ? v(st.truck).add(new V3(0, 1.75, .1)) : jsT.add(new V3(0, -.05, 0)), penBase: new V3(0, MS.main.truck - .35, C.MAST_Z + .15),
     bill: [1, 1, 1, 1, 1], rot: [0, 0, 0, 0], wl: new V3(), tv: new V3(), tv2: new V3(), q: new B.Quaternion(), m: B.Matrix.Identity(), one: new V3(1, 1, 1),
     e: [new V3(), new V3(), new V3(), new V3(), new V3()], frame: 0, ms: 0, msN: 0,
-    want: [0, 1, 2].map(st_ => GROUPS.map(g => (C.HOIST[st_] || []).includes(g) ? 1 : 0)) };
+    want: [0, 1, 2].map(st_ => [...GROUPS.map(g => (C.HOIST[st_] || []).includes(g) ? 1 : 0), st_ === 2 && (C.HOIST[2] || []).includes('sprit') ? 1 : 0]),
+    H: [1, 1, 1, 1, 1, 1], h4: 1, sx: 0 };
 
   /* standing rigging: one line system, plus the ratlines (lighter) as a second */
   const lines = [], rat = [];
   const sideAt = (z, y) => C.sideX(z, y);
-  const chan = { fore: 2.85, main: 2.85, mizzen: 4.7 };              // channels on the middle wale, below the upper ports
+  let chan = { fore: 2.85, main: 2.85, mizzen: 4.7 };                // channels on the middle wale, below the upper ports
   // deadeyes on the channels (z, as the hull model places them: spaced to clear the upper-tier ports)
-  const shroudZ = { fore: [16.55, 15.95, 15.35, 14.75, 13.62, 13.02, 12.42], main: [-.31, -.9, -1.5, -2.09, -3.11, -3.7, -4.3, -4.89], mizzen: [-12.5, -13.0, -13.5, -14.0] };
+  let shroudZ = { fore: [16.55, 15.95, 15.35, 14.75, 13.62, 13.02, 12.42], main: [-.31, -.9, -1.5, -2.09, -3.11, -3.7, -4.3, -4.89], mizzen: [-12.5, -13.0, -13.5, -14.0] };
   // backstay deadeyes abaft the shrouds; the mizzen has none of its own: its backstays set up at the aftmost shroud deadeye
-  const backstayZ = { fore: [11.92, 10.88, 10.3], main: [-5.92, -6.5, -7.1], mizzen: [] };
+  let backstayZ = { fore: [11.92, 10.88, 10.3], main: [-5.92, -6.5, -7.1], mizzen: [] };
+  // 1760: the chain wales stand ABOVE the upper-deck ports (J.channels: y, w out from the side, a z range per mast). The
+  // deadeyes are the model's (J.channels.deadeyes: per mast the shrouds' and the backstays' z, fore to aft, which
+  // build_rated.py builds from too); each rope ends at its upper deadeye, as build_rated.py places it: x = sideX(z, y) + .62,
+  // y = channel + .55. A channel without backstay deadeyes (the mizzen) sets its one topmast backstay up at the aftmost
+  // shroud deadeye. Without a deadeye list the deadeyes are spread evenly along each channel, the backstays at the after end
+  const CH = J.channels, DE = CH && CH.deadeyes, chOut = .62, chUp = .55;
+  const nBack = { fore: 3, main: 3, mizzen: 3 };
+  if (CH) { chan = { fore: CH.y, main: CH.y, mizzen: CH.y }; shroudZ = {}; backstayZ = {};
+    for (const [key, n, nb] of [['fore', 7, 3], ['main', 8, 3], ['mizzen', 5, 2]]) {
+      if (DE && DE[key]) { shroudZ[key] = [...DE[key].shrouds]; backstayZ[key] = [...(DE[key].backstays || [])]; nBack[key] = backstayZ[key].length || 1; continue; }
+      const [za, zb] = CH[key], all = [];
+      for (let k = 0; k < n + nb; k++) all.push(zb - (zb - za) * (k + .5) / (n + nb));
+      shroudZ[key] = all.slice(0, n); backstayZ[key] = all.slice(n); } }
   const shrouds = {};
   for (const key of ['fore', 'main', 'mizzen']) { const m = MS[key], z0 = m.z, zs = shroudZ[key], n = zs.length, yc = chan[key];
     shrouds[key] = {};
     for (const sd of [-1, 1]) { const list = [], tops = [];
-      for (let k = 0; k < n; k++) { const z = zs[k], dx = sideAt(z, yc) + .62;
-        const lo = new V3(sd * dx, yc + .55, z), hi = new V3(sd * .42, m.top - .4, z0 - .05 * k); lines.push([lo, hi]); list.push([lo, hi]); }
+      for (let k = 0; k < n; k++) { const z = zs[k], dx = sideAt(z, yc) + chOut;
+        const lo = new V3(sd * dx, yc + chUp, z), hi = new V3(sd * .42, m.top - .4, z0 - .05 * k); lines.push([lo, hi]); list.push([lo, hi]); }
       shrouds[key][sd] = list;
       // ratlines: across all the shrouds, every half metre or so, up to where they close in under the top
       for (let y = yc + 1.6; y < m.top - 2.6; y += .52) rat.push(list.map(([lo, hi]) => V3.Lerp(lo, hi, (y - lo.y) / (hi.y - lo.y))));
@@ -196,28 +241,46 @@ export function buildShipRig(s) {
       // topgallant shrouds to the crosstrees
       if (m.truck > m.topmast + .5) for (const dz of [.15, -.35]) lines.push([new V3(sd * m.topR * .6, m.topmast + .05, m.z + dz), new V3(sd * .13, m.truck - 1.6, m.z)]);
       // backstays: topmast (two) and topgallant (one) down to the after end of the channel
-      for (let k = 0; k < 3; k++) { const zz = backstayZ[key][k] ?? zs[n - 1];
+      for (let k = 0; k < nBack[key]; k++) { const zz = backstayZ[key][k] ?? zs[n - 1];
         const top = k < 2 ? m.topmast - .5 : m.truck > m.topmast + .5 ? m.truck - 1.6 : m.topmast - .3;
-        lines.push([new V3(sd * (sideAt(zz, yc) + .62), yc + .55, zz), new V3(sd * .25, top, z0)]); } } }
+        lines.push([new V3(sd * (sideAt(zz, yc) + chOut), yc + chUp, zz), new V3(sd * .25, top, z0)]); } } }
   // stays: each mast stayed forward; doubled where they were (fore and main stays had preventer stays)
   const bsAt = (z, up = .35) => { const h = v(BS.heel), e = v(BS.end), k = (z - h.z) / (e.z - h.z); return V3.Lerp(h, e, k).add(new V3(0, up, 0)); };
-  const F = MS.fore, Mn = MS.main, Z = MS.mizzen, stH = v(st.truck).add(new V3(0, -.4, 0));
-  for (const dx of [-.14, .14]) lines.push([new V3(dx, F.top - .3, F.z + .3), bsAt(F.z + 6.2)]);                       // fore stay
-  lines.push([new V3(0, F.topmast - .3, F.z + .15), bsAt(BS.end[2] - 3.2)]);                                          // fore topmast stay
-  lines.push([new V3(0, F.truck - 1.3, F.z + .1), stH]);                                                               // fore topgallant stay
+  const F = MS.fore, Mn = MS.main, Z = MS.mizzen, stH = st ? v(st.truck).add(new V3(0, -.4, 0)) : null;
+  if (!JB) {
+    for (const dx of [-.14, .14]) lines.push([new V3(dx, F.top - .3, F.z + .3), bsAt(F.z + 6.2)]);                     // fore stay
+    lines.push([new V3(0, F.topmast - .3, F.z + .15), bsAt(BS.end[2] - 3.2)]);                                        // fore topmast stay
+    lines.push([new V3(0, F.truck - 1.3, F.z + .1), stH]);                                                             // fore topgallant stay
+  } else {
+    // 1760: fore stay to the bowsprit a third of the way out; the fore topmast stay and the jib stay are the luffs of their
+    // headsails, carried up to the topmast head; the fore topgallant stay to the jib-boom end
+    const hsOf = k => s.heads.find(h => h.key === k);
+    for (const dx of [-.14, .14]) lines.push([new V3(dx, F.top - .3, F.z + .3), bsAt(HD.z0 + (BS.end[2] - HD.z0) * .3)]);
+    const fts = hsOf('foreTopmastStaysail'), jib = hsOf('jib');
+    lines.push(fts ? [fts.top, fts.T] : [new V3(0, F.topmast - .3, F.z + .15), bsAt(BS.end[2] - .5)]);
+    if (jib) lines.push([jib.top, jib.T]);
+    lines.push([new V3(0, F.truck - 1.3, F.z + .1), v(JB.end)]);
+  }
   for (const dx of [-.65, .65]) lines.push([new V3(dx * .5, Mn.top - .3, Mn.z + .3), new V3(dx, C.deckAt(F.z + 3) + 1.1, F.z + 3)]); // main stay and preventer, past the foremast
   lines.push([new V3(0, Mn.topmast - .3, Mn.z + .15), new V3(0, F.top + .25, F.z - F.topR * .7)]);                // main topmast stay
   lines.push([new V3(0, Mn.truck - 1.3, Mn.z + .1), new V3(0, F.topmast + .1, F.z - .1)]);                        // main topgallant stay
   lines.push([new V3(.25, Z.top - .3, Z.z + .25), new V3(.3, C.deckAt(Mn.z - 1) + 2.2, Mn.z - .4)]);              // mizzen stay to the mainmast
   lines.push([new V3(0, Z.topmast - .3, Z.z + .1), new V3(0, Mn.top + .25, Mn.z - Mn.topR * .8)]);                // mizzen topmast stay
   // sprit topmast backstay to the fore topmast stay
-  { const a = new V3(0, F.topmast - .3, F.z + .15), b = bsAt(BS.end[2] - 3.2), k = (BS.spritsail.z - .5 - a.z) / (b.z - a.z); lines.push([stH, V3.Lerp(a, b, k)]); }
+  if (st) { const a = new V3(0, F.topmast - .3, F.z + .15), b = bsAt(BS.end[2] - 3.2), k = (BS.spritsail.z - .5 - a.z) / (b.z - a.z); lines.push([stH, V3.Lerp(a, b, k)]); }
   // gammoning: turns lashing the bowsprit down to the knee of the head
   for (let k = 0; k < 7; k++) { const z = BS.heel[2] + 2.0 + k * .16, sd = k % 2 ? 1 : -1;
-    lines.push([bsAt(z, BS.r0 * .9).add(new V3(sd * .3, 0, 0)), new V3(-sd * .18, J.beakhead.y + .9, J.beakhead.z0 + .9 + k * .08)]); }
+    lines.push([bsAt(z, BS.r0 * .9).add(new V3(sd * .3, 0, 0)), new V3(-sd * .18, HD.y + .9, HD.z0 + .9 + k * .08)]); }
+  if (JB) { const o0 = HD.z0, bsF = f => o0 + (BS.end[2] - o0) * f;
+    // bobstays from under the bowsprit down to the cutwater; a bowsprit shroud to each bow; the jib-boom guys to the catheads
+    const cw = new V3(0, Math.max(.8, HD.y - 1.6), HD.z1 - 1.2);
+    for (const f of [.45, .66]) lines.push([bsAt(bsF(f), -BS.r0 * .8), cw]);
+    for (const sd of [-1, 1]) { const zb = HD.z0 - 1.6, yb = HD.y + .5, cz = HD.catheadZ ?? HD.z0 - 2, cy = HD.catheadY ?? HD.y + 1.5;
+      lines.push([bsAt(bsF(.55), 0), new V3(sd * (sideAt(zb, yb) + .1), yb, zb)]);
+      lines.push([v(JB.end), new V3(sd * (sideAt(cz, cy) + 1.2), cy, cz)]); } }
   // spritsail braces and the sprit yard lifts (the yards are fixed)
   for (const sd of [-1, 1]) { lines.push([new V3(sd * SP.hw, SP.y, SP.z), new V3(sd * 2.4, C.deckAt(F.z + 1.5) + 1.3, F.z + 1.5)]);
-    lines.push([new V3(sd * SP.hw, SP.y, SP.z), bsAt(BS.end[2] - 1.2, .2)]); lines.push([new V3(sd * ST.hw, ST.y, stYardZ), stH]); }
+    lines.push([new V3(sd * SP.hw, SP.y, SP.z), bsAt(BS.end[2] - 1.2, .2)]); if (ST) lines.push([new V3(sd * ST.hw, stYardY, stYardZ), st ? stH : v(JB.end)]); }
   const rig = ropeLook(B.MeshBuilder.CreateLineSystem(id + 'srig', { lines }, scene), 'standing'); rig.parent = root;
   const ratM = ropeLook(B.MeshBuilder.CreateLineSystem(id + 'rat', { lines: rat }, scene), 'ratline'); ratM.parent = root;
   s.rigLines = [rig, ratM];
@@ -227,6 +290,10 @@ export function buildShipRig(s) {
   const P_ = { fore: 0, main: 1, mizzen: 3 };
   const braceTo = { fore: [new V3(1, Mn.top - 4.5, Mn.z + 2.6), new V3(1, Mn.topmast - 1.2, Mn.z + .9), new V3(.5, Mn.truck - 2, Mn.z + .3)],
     main: [new V3(3.6, 8.6, -17.8), new V3(1, Z.top + .4, Z.z + .2), new V3(.5, Z.topmast - .6, Z.z + .15)], mizzen: [new V3(3.4, 11.5, Mn.z - 3.6)] };
+  // 1760 ships: the main braces and the crossjack braces lead aft to the quarter rail, the mizzen topsail braces forward
+  // to the main shrouds (the man-of-war's leads above are her own numbers)
+  const railAt = z => C.topY(C.sAt(z)), rhwAt = z => C.railHW ? C.railHW(C.sAt(z)) : C.halfW(C.sAt(z)), zq = J.Z0 + 3.5, zq2 = J.Z0 + 1.8;
+  if (CH) { braceTo.main[0] = new V3(rhwAt(zq) - .2, railAt(zq) + .5, zq); braceTo.mizzen[0] = new V3(3, Mn.top - 8, Mn.z - 3.6); }
   for (const key of ['fore', 'main', 'mizzen']) { const m = MS[key], pi = P_[key];
     const heads = [m.cap + .25, Math.min(m.topmast + .45, m.truck - .3), m.truck - .5];
     m.yards.forEach((q, i) => { const yi = key === 'mizzen' ? 1 : i;
@@ -239,10 +306,17 @@ export function buildShipRig(s) {
   }
   for (const sd of [-1, 1]) { const cj = MS.mizzen.crossjack;
     run.push({ pa: 3, a: new V3(sd * (cj.hw - .15), cj.y, YZ), pb: 3, b: new V3(sd * .35, Z.cap + .25, 0) });
-    run.push({ pa: 3, a: new V3(sd * (cj.hw - .15), cj.y, YZ), pb: -1, b: new V3(sd * 3.6, 9.4, -20.2) }); }
-  // the lateen: peak halyard from the masthead, the tack tackle down to the deck
-  run.push({ pa: -1, a: new V3(0, Z.top - .2, Z.z), pb: 2, b: V3.Lerp(lf, lp, .78) });
-  run.push({ pa: 2, a: lf, pb: -1, b: new V3(0, C.deckAt(L.fore[2]) + .2, L.fore[2] + .4) });
+    run.push({ pa: 3, a: new V3(sd * (cj.hw - .15), cj.y, YZ), pb: -1, b: CH ? new V3(sd * (rhwAt(zq2) - .3), railAt(zq2) + .4, zq2) : new V3(sd * 3.6, 9.4, -20.2) }); }
+  // the lateen: peak halyard from the masthead, the tack tackle down to the deck (both on the yard: they follow its offset)
+  const latRun = [V3.Lerp(lf, lp, .78), lf.clone()];
+  run.push({ pa: -1, a: new V3(0, Z.top - .2, Z.z), pb: 2, b: latRun[0] });
+  run.push({ pa: 2, a: latRun[1], pb: -1, b: new V3(0, C.deckAt(L.fore[2]) + .2, L.fore[2] + .4) });
+  // 1760 (the sail cut off at the mast, hung on one side of it): the yard is slung on the side the sail hangs, clear of the
+  // mast and its hoops (stepShipRig moves the model's yard_mizzen, or the placeholder, across by R.sx, up to latX), the sail
+  // hanging under its inboard half (latO from the mast). The 1660 lateen hangs from a yard on the mast's axis (.42 off)
+  if (L.throat) { const latX = .3 + .02 * V3.Distance(lf, lp); Object.assign(s.R, { latRun, ylat, sx: 0, latX, latO: latX - .1 }); }
+  // headsail sheets: clew to the lee bow (both ends moved by stepShipRig)
+  for (const hs of s.heads) run.push({ pa: -1, a: hs.cl, pb: -1, b: hs.sheetTo });
   const runPos = new Float32Array(run.length * 6), runLines = run.map(() => [V3.Zero(), new V3(0, 1, 0)]);
   const runM = B.MeshBuilder.CreateLineSystem(id + 'run', { lines: runLines, updatable: true }, scene);
   ropeLook(runM, 'running'); runM.parent = root; runM.alwaysSelectAsActiveMesh = true;
@@ -255,11 +329,11 @@ export function buildShipRig(s) {
 // the clews first, in loose bights between the buntlines; then the men on the yard gather it and pass the gaskets: a slim
 // roll along the yard. The cross-section of each column of the cloth (yard down the after layer, round the bottom of
 // the bag, back up the fore layer to the foot) is laid out here, with the wind's belly fading as it comes in.
-const SET = .985;   // at or above this hoist the sail is set and makeSail shapes it
+export const SET = .985;   // at or above this hoist the sail is set and makeSail shapes it
 const _mn = new V3(), _mx = new V3();
 /** Shape sail q (makeSail grid, N+1 paths across of N+1 points foot to head) for hoist h < SET. f0/f1 foot and h0/h1 head
  *  corners as when set, nF the side the bunt gathers on, bv/amt the wind's belly. false: cannot (the caller sets it). */
-function furlSail(q, f0, f1, h0, h1, nF, bv, amt, h, ph, lod) {
+export function furlSail(q, f0, f1, h0, h1, nF, bv, amt, h, ph, lod) {
   const mesh = q.sail.mesh, N = q.N, M = N + 1;
   let F = q.fz;
   if (!F) { if (!N || mesh.getTotalVertices() !== M * M) return false;
@@ -312,8 +386,11 @@ export function stepShipRig(s, dt, ctx) {
   const wl = V3.TransformNormalToRef(windTo, s.inv, R.wl); wl.y = 0; wl.normalize();
 
   /* hoisting: each group eases toward the sail state; topgallants are sent down when the rig is badly hurt */
-  const want = R.want[s.sail] || R.want[0], k = Math.min(1, dt * 1.2), H = s.hoist;
-  for (let g = 0; g < 5; g++) H[g] += ((g === 2 && s.rig <= 35 ? 0 : want[g]) - H[g]) * k;
+  const want = R.want[s.sail] || R.want[0], k = Math.min(1, dt * 1.2), Hs = s.hoist, H = R.H;
+  for (let g = 0; g < 5; g++) H[g] = Hs[g] += ((g === 2 && s.rig <= 35 ? 0 : want[g]) - Hs[g]) * k;
+  // the sprit yards' own group (1760): never above the headsails' (a reset that strikes or sets everything at once
+  // takes it along)
+  H[5] = Hs[4] - R.h4 > .5 ? Hs[4] * want[5] : Math.min(Hs[4], H[5] + (want[5] - H[5]) * k); R.h4 = Hs[4];
 
   /* bracing: fore, main and mizzen-topsail yards square-braced as the brigantine's (our own state, so sailShip's
      fore-and-aft swing of mainPivot does not pull at it); the lateen swings to leeward like a fore-and-aft sail */
@@ -348,18 +425,42 @@ export function stepShipRig(s, dt, ctx) {
     q.clew[0].copyFrom(c[0]); q.clew[1].copyFrom(c[1]); q.fz && (q.fz.h = -1);
     sail.set(c[0], c[1], c[2], c[3], bv, amt, flut * .6 + ragged, t + q.ph); }
 
-  /* the lateen: hung from the yard on the leeward side of the mast (clear of it), brailed up to the yard to furl */
-  { const Lt = s.lateen, h = H[Lt.grp], show = !onDeck; Lt.sail.mesh.setEnabled(show);
-    if (show) { const b = R.bill[3], ox = .42 * b, c = Lt.c, bv = R.e[3]; bv.set(b, 0, 0);
+  /* the lateen: hung from the yard on the leeward side of the mast (clear of it), brailed up to the yard to furl. Cut off
+     at the mast (1760, Lt.TH): its head runs from the throat (on the yard at the mast) to the peak, its luff down the mast */
+  { const Lt = s.lateen, h = H[Lt.grp], show = !onDeck, Fh = Lt.TH || Lt.F; Lt.sail.mesh.setEnabled(show);
+    if (show) { const b = R.bill[3], ox = (R.latO || .42) * b, c = Lt.c, bv = R.e[3]; bv.set(b, 0, 0);
+      if (R.latRun) { const sx = R.latX * b, yh = !s.mizTopFollow && s.dressed && s.dressed.yard_mizzen;
+        if (yh && yh !== R.yh) { R.yh = yh; R.yhx = yh.position.x; }
+        if (yh) yh.position.x = R.yhx + sx; if (R.ylat) R.ylat.position.x = sx;
+        R.latRun[0].x = R.latRun[1].x = R.sx = sx; }
       const amt = 1.55 * press * Math.pow(h, .7);
-      c[2].set(ox, Lt.F.y - .2, Lt.F.z - .1); c[3].set(ox, Lt.P.y - .35, Lt.P.z + .3);
+      c[2].set(ox, Fh.y - .2, Fh.z - .1); c[3].set(ox, Lt.P.y - .35, Lt.P.z + .3);
       let done = false;
       if (h < SET) { c[0].set(ox, Lt.T.y, Lt.T.z); c[1].set(ox, Lt.K.y, Lt.K.z); done = furlSail(Lt, c[0], c[1], c[2], c[3], bv, bv, amt, h, 7.7, lod); }
-      if (!done) { const kc = (Lt.K.z - Lt.F.z) / (Lt.P.z - Lt.F.z), yK = Lt.F.y + (Lt.P.y - Lt.F.y) * kc;   // the yard above the clew
-        c[0].set(ox, Lt.F.y - .2 + (Lt.T.y - Lt.F.y + .2) * h, Lt.F.z + (Lt.T.z - Lt.F.z) * h);
+      if (!done) { const kc = (Lt.K.z - Fh.z) / (Lt.P.z - Fh.z), yK = Fh.y + (Lt.P.y - Fh.y) * kc;   // the yard above the clew
+        c[0].set(ox, Fh.y - .2 + (Lt.T.y - Fh.y + .2) * h, Fh.z + (Lt.T.z - Fh.z) * h);
         c[1].set(ox, yK - .25 + (Lt.K.y - yK + .25) * h, Lt.K.z); Lt.fz && (Lt.fz.h = -1);
         Lt.sail.set(c[0], c[1], c[2], c[3], bv, amt, flut + ragged, t + 7.7); } } }
   s.mizPivot.setEnabled(!onDeck); s.mizTopPivot.setEnabled(!onDeck); s.spritNode.setEnabled(!onDeck);
+
+  /* headsails (1760): the head runs up the stay as they are hoisted (down to the tack to stow on the bowsprit / jib-boom),
+     the clew sheeted to leeward (further out as she bears away) and hauled in to the stay as the sail comes down; the
+     cloth bellies away from the wind */
+  if (s.heads.length) { const sheet = Math.min(3, boom * 2.2), sc = Math.max(1, C.BEAM / 5.3), kh = Math.min(1, dt * 1.5);
+    for (const hs of s.heads) { const h = H[hs.grp], show = !onDeck && h > .03, sail = hs.sail; sail.mesh.setEnabled(show);
+      if (!show) { hs.cl.copyFrom(hs.T); hs.sheetTo.copyFrom(hs.T); continue; }
+      const c = hs.c; c[0].copyFrom(hs.T); V3.LerpToRef(hs.T, hs.Hd, h, c[2]);
+      V3.LerpToRef(hs.T, hs.Hd, .1, R.tv); R.tv2.set(lee * (hs.out[0] + sheet * hs.out[1]) * sc, hs.K.y, hs.K.z);
+      V3.LerpToRef(R.tv, R.tv2, Math.pow(h, .6), c[1]);
+      const ax = c[2].x - c[0].x, ay = c[2].y - c[0].y, az = c[2].z - c[0].z, bx = c[1].x - c[0].x, by = c[1].y - c[0].y, bz = c[1].z - c[0].z;
+      hs.n.set(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx).normalize();
+      hs.bill += (sgn(hs.n.x * wl.x + hs.n.z * wl.z) - hs.bill) * kh;
+      hs.n.scaleInPlace(hs.bill);
+      const amt = press * h * Math.max(.8, Math.min(1.5, hs.luff / 16)) * hs.full;   // the staysail, inside the jib, a little flatter
+      sail.set(c[0], c[1], c[2], c[2], hs.n, amt, flut * .8 + ragged, t + hs.ph);
+      // the sheet: from the clew aft to the lee bow
+      const zs = Math.min(hs.K.z - 2.5, J.Z1 - 3.5) - hs.aft; hs.cl.copyFrom(c[1]);
+      hs.sheetTo.set(sgn(c[1].x) * (C.railHW(C.sAt(zs)) - .15), C.topY(C.sAt(zs)) + .3, zs); } }
 
   /* running rigging: transform the endpoints on the pivots into ship space */
   const runEvery = far > 640000 ? 6 : far > 90000 ? 2 : 1;
@@ -382,7 +483,7 @@ export function stepShipRig(s, dt, ctx) {
     const E0 = R.E0, Hh = 2.9, Lf = 4.4, top = R.eTop.y - .15 - strike * (R.eTop.y - E0.y - .6), yb = top - Hh;
     s.ensign.mesh.setEnabled(strike < .95);
     if (strike < .95) { let dx = wl.x, dz = wl.z; const zH = R.eTop.z;
-      if (H[s.lateen.grp] > .3) { const a = R.rot[2], nx = Math.cos(a), nz = -Math.sin(a), MZ = C.MIZ_Z, ox = .42 * R.bill[3];
+      if (H[s.lateen.grp] > .3) { const a = R.rot[2], nx = Math.cos(a), nz = -Math.sin(a), MZ = C.MIZ_Z, ox = (R.latO || .42) * R.bill[3];
         const dH = nz * (zH - MZ) - ox, sw = dH >= 0 ? 1 : -1, dn = nx * dx + nz * dz, need = (sw * .9 - dH) / Lf;
         if (sw * (dH + Lf * dn) < .9 && Math.abs(need) < .98) { let tx = dx - dn * nx, tz = dz - dn * nz, tl = Math.hypot(tx, tz);
           if (tl < .05) { tx = -Math.sin(a); tz = -Math.cos(a); tl = 1; }

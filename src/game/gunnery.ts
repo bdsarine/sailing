@@ -57,9 +57,10 @@ export function fire(s, side) {
   const guns = s.guns.filter(g => g.side === side);
   // A period broadside is ragged, not a drum roll: the word runs from bow to stern but each crew fires when its gun
   // bears (often as the roll brings her muzzles onto the enemy), so the guns go in uneven clusters with gaps between,
-  // a gun now and then hangs fire, and the odd one misfires altogether. 4-6 s from first gun to last; a great ship's
-  // two decks take 8-10 s.
-  const big = guns.length > 16, dur = big ? 8 + Math.random() * 2 : 4 + Math.random() * 2;
+  // a gun now and then hangs fire, and the odd one misfires altogether. 4-6 s from first gun to last (the frigate's
+  // single deck of twelves and her six-pounders above as well); a great ship's two decks take 8-10 s, a 74's 37 guns
+  // on four tiers (lower and upper deck, quarterdeck, forecastle) 9-11 s.
+  const big = guns.length > 16, dur = guns.length > 32 ? 9 + Math.random() * 2 : big ? 8 + Math.random() * 2 : 4 + Math.random() * 2;
   // uneven gaps: random (exponential) intervals, so some guns come close together and others after a pause
   const gaps = guns.map(() => -Math.log(1 - Math.random() * .97)), sum = gaps.reduce((a, b) => a + b, 0);
   let acc = -gaps[0]; const times = gaps.map(g => (acc += g) / Math.max(1e-6, sum - gaps[0]) * dur);  // first gun at 0, last at dur
@@ -73,7 +74,14 @@ export function fire(s, side) {
 }
 /** How hard a gun's shot hits, against the six-pounder the ballistics are worked out for: a 32-pounder ball carries
  *  over five times the iron and smashes through far more oak. Kept well under the true ratio so a lower-deck broadside
- *  wrecks a sloop without simply deleting her. */
+ *  wrecks a sloop without simply deleting her. Every gun's g.lb comes from its class (the JSON's GUNS tiers: the
+ *  frigate's 12s and 6s, the 74's 32s, 18s and 9s; the schooner's C.gunLb 4s; the sloop's and brigantine's none, i.e. 6).
+ *  The same lb sizes the ball in flight (discharge). Duels worked out with these numbers (Node, NullEngine, 150 m, each
+ *  side's best laid broadsides, two to four trials): a 74 leaves a sloop at 70-95% hull after one broadside and needs
+ *  six to eight to finish her (the man-of-war about the same), and five
+ *  for the 1660 man-of-war; 74 against frigate, the 74 beats her in about 3.5 broadsides (85 s)
+ *  and the frigate needs about 6 (115 s), so the frigate's hope is her speed and handiness, raking and not lying
+ *  beam to beam; schooner and sloop are an even match, the brigantine beats the schooner on guns. */
 export const shotK = g => g?.lb ? Math.pow(g.lb / 6, .3) : 1;
 /** A ship's balls are scored against a sloop's four-gun broadside: a battery of 29 guns has each ball count for less,
  *  so a great ship's broadside cripples a sloop rather than erasing her, and two great ships slug it out for a while. */

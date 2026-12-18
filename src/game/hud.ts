@@ -94,6 +94,14 @@ function updateTagText() {
 export const updateFleet = updateTagText;
 export const pct = (id, v) => { const el = $(id); el.style.width = Math.max(0, Math.min(100, v)) + '%'; };
 const ARC = 138.2; // ring circumference, 2 pi 22
+const side_ = i => i ? 1 : -1;
+/** A broadside's guns, for the console: how many, and what they throw (the 74's 14 x 32-pdr, 14 x 18-pdr, 9 x 9-pdr). */
+const batteries = [];
+function battery(i) { if (batteries[i]) return batteries[i];
+  const guns = P.guns.filter(g => g.side === side_(i)), by = new Map();
+  for (const g of guns) if (g.lb) by.set(g.lb, (by.get(g.lb) || 0) + 1);
+  const text = by.size ? [...by].sort((a, b) => b[0] - a[0]).map(([lb, k]) => `${k} × ${lb}-pdr`).join(', ') : `${guns.length} guns`;
+  return (batteries[i] = { n: guns.length, text }); }
 export function updateHud(off, lee) {
   if (!built) build();
   updateBoardHud(); updateTagText(); if (shownShot !== P.ammo) showShot(P.ammo, false);
@@ -108,8 +116,10 @@ export function updateHud(off, lee) {
   for (const [i, side, arc, lab, ic] of [[0, 'sideP', 'lp', 'tp', 'ip'], [1, 'sideS', 'ls', 'ts', 'is']]) { const ready = P.load[i] >= 1;
     $(arc).style.strokeDashoffset = ARC * (1 - Math.min(1, P.load[i])); $(side).classList.toggle('ready', ready);
     $(ic).setAttribute('href', '#i-' + (ready ? P.loaded[i] : P.ammo));
-    const l = $(lab); l.textContent = ready ? '' : Math.round(P.load[i] * 100) + '%'; $(side).classList.toggle('first', !!P.first[i]);
-    $(side).title = (i ? 'Starboard' : 'Port') + ' broadside · ' + (i ? 'L' : 'J') + (ready ? ` · ${AMMO[P.loaded[i]].name.toLowerCase()} shot loaded` : '') + (P.first[i] ? ' · first broadside, loaded with care: it flies truer' : ''); }
+    // while a broadside ripples down her side (a great ship's 30-odd guns take 8-10 s) the ring counts the guns gone off
+    const left = P.pending.reduce((n, pd) => n + (pd.g.side === side_(i) ? 1 : 0), 0), n = battery(i).n;
+    const l = $(lab); l.textContent = ready ? '' : left ? `${n - left}/${n}` : Math.round(P.load[i] * 100) + '%'; $(side).classList.toggle('first', !!P.first[i]);
+    $(side).title = (i ? 'Starboard' : 'Port') + ' broadside · ' + (i ? 'L' : 'J') + ' · ' + battery(i).text + (ready ? ` · ${AMMO[P.loaded[i]].name.toLowerCase()} shot loaded` : '') + (P.first[i] ? ' · first broadside, loaded with care: it flies truer' : ''); }
   { const sd = E.gone ? 1 : (wrap(Math.atan2(E.x - P.x, E.z - P.z) - P.hdg) > 0 ? 1 : -1), si = sd < 0 ? 0 : 1, rate = P.tiltRate[si], dev = P.tilt[si] - P.tiltAvg[si];
     $('rollind').innerHTML = `<b class="${rate >= 0 ? 'up' : 'dn'}">${rate >= 0 ? '▲' : '▼'}</b> ${dev >= 0 ? '+' : ''}${dev.toFixed(1)}°`; $('rollind').title = `${sd < 0 ? 'Port' : 'Starboard'} deck is ${rate >= 0 ? 'rising: shot goes higher' : 'falling: shot goes lower'}`; }
   $('elev').innerHTML = `<i class="ico-elev"></i><b>${P.elev >= 0 ? '+' : ''}${P.elev.toFixed(1)}°</b>`; $('elev').title = 'Gun elevation above the horizon; your gun captains allow for the heel';
