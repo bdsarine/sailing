@@ -1,0 +1,112 @@
+// @ts-nocheck
+// One man's animation: what he is doing (standing on guard, walking at some speed, a stroke, a parry, a fall) turned into
+// two clip positions and a weight for the crowd shader (see men.ts).
+//  - Gaits are played at exactly the speed he moves: each clip's ground speed is measured when the figures are built, so
+//    the foot on the ground stays put instead of skating. Walk, jog and run share one stride phase and blend by speed.
+//  - Every change of clip cross-fades over a fifth of a second or so.
+//  - One-off actions (a cut, a parry, a hit, a death) run over whatever he is doing and hand back to it as they end;
+//    a death holds its last frame.
+//  - A one-off that carries him over the ground (a lunge, a stagger, a fall) is baked in place with its travel kept as a root
+//    track; take() hands that travel to the game, which moves the man along it, so his feet don't skid.
+
+/** Where a clip's root has carried him by time t: [forward, left] metres. */
+function rootAt(k, t) {
+  const r = k.root; if (!r) return null; const f = Math.max(0, Math.min(r.length - 1, t * 30)), i = Math.floor(f), j = Math.min(i + 1, r.length - 1), u = f - i;
+  return [r[i][0] + (r[j][0] - r[i][0]) * u, r[i][1] + (r[j][1] - r[i][1]) * u];
+}
+
+const GAITS = ['walk', 'jog', 'run'];
+
+export function gaitTable(clips) {
+  const g = GAITS.map(n => { const k = clips[n] || {}; const v = Math.abs(k.fwd) || ({ walk: 1.0, jog: 4.5, run: 7.5 })[n], len = k.len || 1;
+    return { clip: n, v, len, D: v * len }; });   // D: ground covered in one cycle of the clip at its own speed
+  const b = clips.back || {}; const bv = Math.abs(b.fwd) || 1.4, bl = b.len || 1;
+  // speeds where one gait gives way to the next: each is played up to a little past its own pace, then blends into the next
+  const bands = [[g[0].v * 1.3, g[1].v * .85], [g[1].v * 1.1, g[2].v * .92]];
+  return { fwd: g, back: { clip: 'back', v: bv, len: bl, D: bv * bl }, bands };
+}
+
+/** The two gaits (and the weight of the second) for a speed. */
+function mixFor(G, v) {
+  const [w0, w1] = G.bands[0], [j0, j1] = G.bands[1];
+  if (v <= w0) return [G.fwd[0], G.fwd[0], 0];
+  if (v < w1) return [G.fwd[0], G.fwd[1], smooth((v - w0) / (w1 - w0))];
+  if (v <= j0) return [G.fwd[1], G.fwd[1], 0];
+  if (v < j1) return [G.fwd[1], G.fwd[2], smooth((v - j0) / (j1 - j0))];
+  return [G.fwd[2], G.fwd[2], 0];
+}
+const smooth = x => x * x * (3 - 2 * x);
+
+export class Anim {
+  constructor(clips, G) {
+    this.clips = clips; this.G = G;
+    this.base = { kind: 'clip', clip: 'idle', loop: true, t: Math.random() * 3, rate: 1 };
+    this.act = null;            // a one-off running over the base
+    this.cur = this.base;       // what is showing
+    this.prev = null; this.fadeT = 0; this.fadeDur = .2;
+    this.phase = Math.random(); this.v = 0; this.backward = false;
+    this.out = { a: 'idle', ta: 0, la: true, b: 'idle', tb: 0, lb: true, w: 0 };
+    this.moveF = 0; this.moveL = 0;   // ground travel from one-offs not yet taken by the game
+  }
+  /** Take the ground travel the clips have made since last asked: [forward, left] metres, in the man's own frame. */
+  take() { const r = [this.moveF, this.moveL]; this.moveF = this.moveL = 0; return r; }
+  _travel(a, t0, t1) { const k = this.clips[a.clip], p0 = rootAt(k, t0), p1 = rootAt(k, Math.min(t1, k.len)); if (!p0) return;
+    this.moveF += p1[0] - p0[0]; this.moveL += p1[1] - p0[1]; }
+  /** Stand in a looping clip (idle, guard, work...). */
+  stand(clip, rate = 1) {
+    if (this.base.kind === 'clip' && this.base.clip === clip) { this.base.rate = rate; return; }
+    this._switchBase({ kind: 'clip', clip, loop: true, t: Math.random() * 2, rate });
+  }
+  /** Move at speed v (m/s); backward when stepping back while facing ahead. */
+  move(v, backward = false) {
+    this.v = v; this.backward = backward;
+    if (this.base.kind !== 'loco' || this.base.back !== backward) this._switchBase({ kind: 'loco', back: backward }, .22);
+  }
+  _switchBase(b, fade = .25) { const showing = this.cur === this.base; this.base = b; if (showing) this._show(b, fade); }
+  /** A one-off: a stroke, a parry, a hit, a death (hold: stay on the last frame). From t0 seconds in; at a rate. */
+  action(clip, { fade = .12, t0 = 0, rate = 1, hold = false } = {}) {
+    const k = this.clips[clip]; if (!k) return;
+    this.act = { kind: 'clip', clip, loop: false, t: t0, rate, hold, len: k.len }; this._show(this.act, fade);
+  }
+  busy() { return !!this.act && !this.act.hold; }
+  dead() { return !!this.act && this.act.hold; }
+  _show(next, fade) {
+    if (this.cur === next) return;
+    // fading from something that was itself mid-fade: keep whichever was more visible
+    if (this.prev && this.fadeT < this.fadeDur && this.fadeT / this.fadeDur < .5) { /* the older one stays as prev */ }
+    else this.prev = this.cur;
+    this.cur = next; this.fadeT = 0; this.fadeDur = Math.max(.001, fade);
+  }
+  update(dt) {
+    if (this.act) this._travel(this.act, this.act.t, this.act.t + dt * this.act.rate);
+    if (this.act && !this.act.hold && this.act.t >= this.act.len - .16 / this.act.rate && this.cur === this.act) {
+      this._travel(this.act, this.act.t + dt * this.act.rate, this.act.len); this.act = null; this._show(this.base, .2); }
+    const step = s => { if (!s) return; if (s.kind === 'clip') s.t += dt * s.rate; };
+    step(this.cur); if (this.prev && this.prev !== this.cur) step(this.prev);
+    if (this.cur !== this.base && this.prev !== this.base) step(this.base);
+    // the stride: phase moves with ground covered, so a foot on the ground keeps pace with the ground
+    if (this.base.kind === 'loco') {
+      let D; if (this.backward) D = this.G.back.D; else { const [g0, g1, w] = mixFor(this.G, this.v); D = g0.D + (g1.D - g0.D) * w; }
+      this.phase = (this.phase + this.v * dt / D) % 1; }
+    this.fadeT += dt; if (this.prev && this.fadeT >= this.fadeDur) this.prev = null;
+    return this.pose();
+  }
+  /** Resolve a layer to one clip and time (a gait layer to its dominant gait), plus a second gait and weight when not fading. */
+  _res(s) {
+    if (s.kind === 'clip') { const k = this.clips[s.clip]; let t = s.t; if (!s.loop && k) t = Math.min(t, k.len); return [s.clip, t, s.loop, null, 0, 0]; }
+    if (this.backward) { const g = this.G.back; return [g.clip, this.phase * g.len, true, null, 0, 0]; }
+    const [g0, g1, w] = mixFor(this.G, this.v);
+    return [g0.clip, this.phase * g0.len, true, g1.clip, this.phase * g1.len, w];
+  }
+  pose() {
+    const o = this.out, [ca, ta, la, c2, t2, w2] = this._res(this.cur);
+    o.a = ca; o.ta = ta; o.la = la;
+    if (this.prev) {   // a cross-fade: the incoming layer (dominant gait if it is a gait) over the outgoing one
+      const k = Math.min(1, this.fadeT / this.fadeDur), [cb, tb, lb, d2, u2, x2] = this._res(this.prev);
+      if (c2 && w2 > .5) { o.a = c2; o.ta = t2; }
+      o.b = (d2 && x2 > .5) ? d2 : cb; o.tb = (d2 && x2 > .5) ? u2 : tb; o.lb = lb; o.w = 1 - smooth(k);
+    } else if (c2 && w2 > 0) { o.b = c2; o.tb = t2; o.lb = true; o.w = w2; }
+    else { o.b = o.a; o.tb = o.ta; o.lb = o.la; o.w = 0; }
+    return o;
+  }
+}

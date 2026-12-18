@@ -10,6 +10,7 @@ import { PAL_UNIFORMS, DAY_PAL, applyPal } from '../render/palette';
 import { hAt, coastD, kindAt, COVER, vn, smooth, BUILDINGS, FORTS, PLAZA, QUAY, COVE, LOOKOUT, BOUNDS, COAST } from './terrain';
 import { W, live, SHIP, SWING } from './sim';
 import { loadMen } from './men';
+import { Anim, gaitTable } from './anim';
 
 export const V: any = {};
 export function initView() { if (!V.scene) Object.assign(V, create()); return V; }
@@ -441,32 +442,64 @@ function create() {
   for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, palm, boat, town, roofs, ball, crown]) sg.addShadowCaster(m, false);
 
   /* ---------- the people: real figures once they have loaded (the block men stand in until then) ---------- */
-  let FIG = null;
-  loadMen(scene, window.MEN_URL || './models/men.glb').then(r => { FIG = r; for (const m of r.meshes) { sg.addShadowCaster(m, false); m.receiveShadows = true; } })
+  let FIG = null, GT = null;
+  loadMen(scene, window.MEN_URL || './models/men.glb').then(r => { FIG = r; GT = gaitTable(r.clips); for (const m of r.meshes) { sg.addShadowCaster(m, false); m.receiveShadows = true; } })
     .catch(e => console.warn('Figures not loaded for the raid:', e));
   const LOOK = u => u.type === 'crew' ? ['pirate_a', 'pirate_b', 'pirate_c', 'pirate_d'] : u.type === 'bucc' ? ['bucc'] : u.type === 'militia' ? ['militia_a', 'militia_b'] : ['soldier'];
   const GUN = u => u.type !== 'crew' && u.type !== 'militia';
-  /** Which clip a man is in and how far through it, from what the simulation says he is doing. */
-  function act(u, m, dt) {
-    if (!m.alive) return [m.i % 2 ? 'die2' : 'die1', (W.t - m.deadT) * (m.i % 2 ? 1.6 : 1.1), false];
-    const sw = W.t - m.swingT, pa = W.t - m.parryT, st = W.t - m.stagT, sh = W.t - (m.shotT || -9);
-    if (m.foe || u.melee.size) {
-      if (sw >= 0 && sw < .8) return [GUN(u) ? 'bayonet' : ['cut1', 'cut2', 'cut3'][(m.i + Math.floor(m.swingT)) % 3], sw * (GUN(u) ? 2 : 1.35), false];
-      if (st >= 0 && st < .6) return ['hit', st * 1.2, false];
-      if (pa >= 0 && pa < .7) return ['parry', pa * 1.6, false];
-      return [GUN(u) ? 'idle' : 'guard', W.t + m.i * .37, true]; }
-    if (GUN(u) && sh >= 0 && sh < 1.1) return ['fire', sh, false];
-    if (m.v > .5) { const run = m.v > 2.7; m.gait = (m.gait || 0) + dt * m.v / (run ? 4.2 : 1.45); return [run ? 'run' : 'walk', m.gait, true]; }
-    if (u.task && u.task.at) return ['work', W.t + m.i * .53, true];
-    if (GUN(u) && m.load < 1 && W.alarm) return ['reload', (1 - m.load) * u.T.reload * .1 + m.i * .2, true];
-    return ['idle', W.t * .9 + m.i * .61, true];
+  const DIES = ['die1', 'die2', 'die1', 'die3'], HITS = ['hit', 'hit2', 'hit3'];
+  const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
+  /** One man's figure: what the simulation says he is doing, turned into moves on his animator (see anim.ts).
+   *  The figure stands where the simulation has him, give or take: it follows him at a walk or a run, but small nudges
+   *  (men easing apart, a fencer settling his distance) wait until they add up to a step, so a planted foot stays planted;
+   *  a lunge or a fall carries the figure off by itself, and he walks back to his place after. */
+  function animate(u, m, dt) {
+    let A = m.A;
+    if (!A) { A = m.A = new Anim(FIG.clips, GT); m.px = m.x; m.pz = m.z; m.pyaw = m.yaw; m.seenSwing = m.swingT; m.seenShot = m.shotT; m.mv = false;
+      if (!m.alive) A.action(DIES[(m.i + u.id) % DIES.length], { hold: true, t0: 9 }); }
+    const gun = GUN(u);
+    if (!m.alive) { if (!A.dead()) { m.pyaw = m.yaw; A.action(DIES[(m.i + u.id) % DIES.length], { hold: true, fade: .08 }); } }
+    else {
+      if (m.swingT !== m.seenSwing) { m.seenSwing = m.swingT; A.action(m.stroke || (gun ? 'bayonet' : 'cut2'), { fade: .1 }); }
+      const inc = m.inc;   // a blow on its way: the parry goes up in time, a cut is taken as it lands (a killing one ends in a fall, above)
+      if (inc && !inc.shown && !inc.kill && W.t >= inc.at - (inc.cut ? .03 : .2)) { inc.shown = true;
+        if (inc.cut) A.action(HITS[(m.i + Math.floor(inc.at * 7)) % HITS.length], { fade: .06 }); else if (!A.busy()) A.action(gun ? 'block' : 'parry', { fade: .08 }); }
+      if (gun && m.shotT != null && m.shotT !== m.seenShot) { m.seenShot = m.shotT; if (!A.busy()) A.action('fire', { fade: .1 }); }
+    }
+    // where the figure stands: after the simulation, lazily
+    const ex = m.x - m.px, ez = m.z - m.pz, e = Math.hypot(ex, ez);
+    let v = 0;
+    if (m.alive && !A.busy()) {
+      if (!m.mv && (e > .35 || m.v > 1.2)) m.mv = true; else if (m.mv && e < .04 && m.v < .3) m.mv = false;
+      if (m.mv && e > 1e-4) { const sp = Math.min(Math.max(m.v, .9) + e * 1.2, u.T.run * 1.25), st = Math.min(e, sp * dt); m.px += ex / e * st; m.pz += ez / e * st; v = st / Math.max(dt, 1e-4); }
+    }
+    // facing: the simulation's, turned at a man's pace; walking off somewhere he faces his way, stepping back he keeps facing his foe
+    let want = m.alive ? m.yaw : m.pyaw;
+    const dir = Math.atan2(ex, ez), back = m.foe && m.foe.alive && v > .05 && Math.abs(wrapA(dir - m.yaw)) > 1.9;
+    if (m.alive && v > .6 && !m.foe && !back) want = dir;
+    if (m.alive) { const dy = wrapA(want - m.pyaw), mx = dt * (v > .5 ? 6 : 4); m.pyaw += Math.max(-mx, Math.min(mx, dy)); }
+    // the move to show
+    if (m.alive && !A.busy()) {
+      if (v > .12) A.move(back ? Math.min(v, GT.back.v * 1.3) : v, back);
+      else if (m.foe || u.melee.size) A.stand(gun ? 'idle' : 'guard');
+      else if (u.task && u.task.at) A.stand('work');
+      else if (gun && m.load < 1 && W.alarm) A.stand('reload');
+      else A.stand('idle');
+    }
+    A.update(dt);
+    const [mf, ml] = A.take(); if (mf || ml) { const sn = Math.sin(m.pyaw), cs = Math.cos(m.pyaw); m.px += sn * mf - cs * ml; m.pz += cs * mf + sn * ml; }
+    return A.out;
   }
   function drawPeople(dt) {
     for (const F of [MEN, BLADES, FOLK]) { F.coat.thinInstanceCount = F.kit.thinInstanceCount = 0; if (F.arm) F.arm.thinInstanceCount = F.blade.thinInstanceCount = 0; }
+    const c = cam.globalPosition, far2 = 70 * 70;
     for (const u of W.units) { const looks = LOOK(u);
       for (const m of u.men) { if (m.aboard || m.left && W.result) continue;
-        const [clip, t, loop] = act(u, m, dt); FIG.put(FIG.crowds[looks[(m.i * 7 + u.id) % looks.length]], m.x, hAt(m.x, m.z), m.z, m.yaw, 0, clip, t, loop); } }
-    for (const p of W.folk) { if (p.gone || p.delay > 0) continue; p.gait = (p.gait || 0) + dt * 3.2 / 4.2; FIG.put(FIG.crowds.folk, p.x, hAt(p.x, p.z), p.z, p.yaw, 0, 'run', p.gait + p.i * .3, true); }
+        const P = animate(u, m, dt), lod = (m.px - c.x) ** 2 + (m.pz - c.z) ** 2 > far2 ? 1 : 0;
+        FIG.putPose(FIG.crowds[looks[(m.i * 7 + u.id) % looks.length]], m.px, hAt(m.px, m.pz), m.pz, m.pyaw, 0, P, lod); } }
+    for (const p of W.folk) { if (p.gone || p.delay > 0) continue;
+      const A = p.A || (p.A = new Anim(FIG.clips, GT)); A.move(p.v || 3.2); A.update(dt);
+      FIG.putPose(FIG.crowds.folk, p.x, hAt(p.x, p.z), p.z, p.yaw, 0, A.out, (p.x - c.x) ** 2 + (p.z - c.z) ** 2 > far2 ? 1 : 0); }
     FIG.flush();
   }
 
