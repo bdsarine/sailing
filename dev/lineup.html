@@ -1,0 +1,44 @@
+<!doctype html><html><body style="margin:0"><canvas id="c" style="width:100vw;height:100vh;display:block"></canvas>
+<script type="module">
+// A lineup of every look, facing the camera: for comparing figures. ?glb= another men.glb, ?clip=idle|guard, ?t=, ?r= distance,
+// ?looks=a,b,c to pick and order them, ?var=1 to show each man's own height and build. ?n=260 fills a crowd of that many
+// (the looks repeated, rank behind rank, each walking) and ?bench=10 then measures frame time into window.bench.
+import { B, V3 } from '/src/game/core';
+import { loadMen, LOOKS } from '/src/land/men';
+const q = new URLSearchParams(location.search);
+const canvas = document.getElementById('c'), engine = new B.Engine(canvas, true, { preserveDrawingBuffer: true }), scene = new B.Scene(engine);
+scene.clearColor = new B.Color4(.62, .72, .8, 1);
+let looks = (q.get('looks') || '').split(',').filter(Boolean);
+const men = await loadMen(scene, q.get('glb') || '/models/men.glb'); if (!looks.length) looks = LOOKS;
+const gap = +(q.get('gap') || .95), W = (looks.length - 1) * gap;
+const cam = new B.ArcRotateCamera('cam', -Math.PI / 2 + (+(q.get('a') || 0)), +(q.get('b') || 1.42), +(q.get('r') || W * .95 + 1.6), new V3(W / 2, +(q.get('y') || .85), 0), scene);
+cam.fov = +(q.get('fov') || .6);
+const hemi = new B.HemisphericLight('h', new V3(.3, 1, -.4), scene); hemi.intensity = .55; hemi.groundColor = new B.Color3(.35, .3, .25);
+const sun = new B.DirectionalLight('s', new V3(-.4, -1, .6), scene); sun.intensity = 1.25; sun.position = new V3(20, 40, -30);
+const g = B.MeshBuilder.CreateGround('g', { width: 80, height: 80 }, scene); const gm = new B.StandardMaterial('gm', scene);
+gm.diffuseColor = new B.Color3(.42, .38, .3); gm.specularColor = new B.Color3(0, 0, 0); g.material = gm; g.receiveShadows = true;
+const sg = new B.ShadowGenerator(2048, sun); sg.usePercentageCloserFiltering = true; sg.bias = .002;
+
+for (const m of men.meshes) { sg.addShadowCaster(m, false); m.receiveShadows = true; }
+const clip = q.get('clip') || 'idle', T = +(q.get('t') || .3), loop = !/die|hit|cut|parry|fire|bayonet/.test(clip);
+const N = +(q.get('n') || 0);
+if (N) { const ranks = Math.ceil(N / looks.length), all = [];
+  for (let k = 0; k < N; k++) all.push(looks[k % looks.length]);
+  let t = 0; scene.onBeforeRenderObservable.add(() => { t += engine.getDeltaTime() / 1000;
+    all.forEach((look, k) => { const i = k % looks.length, r = Math.floor(k / looks.length);
+      men.put(men.crowds[look], i * gap, 0, r * 1.2, Math.PI, 0, 'walk', t + k * .37, true); });
+    men.flush(); });
+  cam.radius *= 1.3; cam.target.z = ranks * .6; }
+else scene.onBeforeRenderObservable.add(() => {
+  looks.forEach((look, i) => { const cr = men.crowds[look]; if (!cr) return;
+    const v = q.get('var') && men.build ? men.build(look, i * 7 + 3) : null;
+    if (v) men.putPose(cr, i * gap, 0, 0, Math.PI, 0, { a: clip, ta: T, la: loop, b: clip, tb: T, lb: loop, w: 0 }, 0, v);
+    else men.put(cr, i * gap, 0, 0, Math.PI, 0, clip, T, loop); });
+  men.flush(); });
+engine.runRenderLoop(() => scene.render());
+const BENCH = +(q.get('bench') || 0);
+if (BENCH) { await new Promise(r => setTimeout(r, 4000)); const d = []; let last = performance.now(); const t0 = last;
+  await new Promise(res => (function f(tt) { d.push(tt - last); last = tt; if (tt - t0 < BENCH * 1000) requestAnimationFrame(f); else res(); })(last));
+  d.shift(); d.sort((a, b) => a - b); window.bench = { frames: d.length, mean: d.reduce((a, b) => a + b, 0) / d.length, p50: d[d.length >> 1] }; }
+window.ready = true;
+</script></body></html>

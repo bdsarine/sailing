@@ -8,7 +8,8 @@
 import { B, V3 } from '../game/core';
 import '@babylonjs/loaders/glTF';
 
-export const LOOKS = ['pirate_a', 'pirate_b', 'pirate_c', 'pirate_d', 'bucc', 'soldier', 'militia_a', 'militia_b', 'folk'];
+/** The looks in men.glb (one mesh each), as men.json lists them once loaded. */
+export let LOOKS = ['pirate_a', 'pirate_b', 'pirate_c', 'pirate_d', 'bucc', 'soldier', 'militia_a', 'militia_b', 'folk'];
 const FPS = 30;
 
 /* ---------- the shader: two clip positions, each read between baked frames, mixed by a weight ----------
@@ -85,6 +86,11 @@ export async function loadMen(scene, url, max = 260) {
   const [c, meta] = await Promise.all([B.LoadAssetContainerAsync(url, scene, { pluginExtension: '.glb' }),
     fetch(metaUrl).then(r => r.ok ? r.json() : { clips: {} }).catch(() => ({ clips: {} }))]);
   c.addAllToScene();
+  // each look's height and breadth, and the company it dresses (crew, bucc, soldier, militia, folk)
+  const lookMeta = meta.looks || {};
+  if (Object.keys(lookMeta).length) LOOKS = Object.keys(lookMeta);
+  const lookGroups = {};
+  for (const [k, v] of Object.entries(lookMeta)) (lookGroups[v.group] = lookGroups[v.group] || []).push(k);
   const meshes = {}, root = c.meshes[0];
   for (const m of c.meshes) if (LOOKS.includes(m.name)) meshes[m.name] = m;
   const anyMesh = meshes[LOOKS[0]], skel = anyMesh.skeleton, nb = skel.bones.length, per = (nb + 1) * 16;
@@ -122,6 +128,9 @@ export async function loadMen(scene, url, max = 260) {
   // nothing else from the file is drawn
   for (const m of c.meshes) if (!crowds[m.name] && m !== root) m.setEnabled(false);
   const _q = new B.Quaternion(), _p = new V3(), _s = new V3(1, 1, 1), _d = new B.Matrix(), _t = new B.Matrix(), _o = new B.Matrix();
+  /** One man's own height and breadth: his look's, give or take a little by seed. Scales his figure (and his stride: see anim.ts). */
+  function build(look, seed = 0) { const m = lookMeta[look] || {}, h = (x) => { x = Math.sin(seed * 12.9898 + x * 78.233) * 43758.5453; return x - Math.floor(x); };
+    return { s: (m.h || 1) * (.975 + .05 * h(1)), w: (m.w || 1) * (.97 + .06 * h(2)) }; }
   /** A clip's row in the texture at time t (fractional: the shader reads between baked frames). */
   function row(clip, t, loop) {
     const k = clips[clip] || clips.idle; let f = t * FPS;
@@ -130,18 +139,19 @@ export async function loadMen(scene, url, max = 260) {
     if (loop) { const p = k.n - 1; f = ((f % p) + p) % p; } else f = Math.max(0, Math.min(k.n - 1, f));
     return k.start + Math.min(f, k.n - 1.001);
   }
-  function place(cr, x, y, z, yaw, pitch) {
+  function place(cr, x, y, z, yaw, pitch, v) {
     if (cr.n >= cr.max) return false;
+    if (v) _s.set(v.s * v.w, v.s, v.s * v.w); else _s.set(1, 1, 1);
     B.Quaternion.RotationYawPitchRollToRef(yaw, pitch, 0, _q); _p.set(x, y, z); B.Matrix.ComposeToRef(_s, _q, _p, _d);
     cr.W.multiplyToRef(_d, _t); _t.multiplyToRef(cr.Wi, _o); _o.copyToArray(cr.M, cr.n * 16); return true;
   }
   /** Put a man in a crowd's next slot: position, facing (yaw), lean (pitch), and a frame of a clip (time t into it). */
-  function put(cr, x, y, z, yaw, pitch, clip, t, loop = true) {
-    if (!place(cr, x, y, z, yaw, pitch)) return; const fr = row(clip, t, loop);
+  function put(cr, x, y, z, yaw, pitch, clip, t, loop = true, v = null) {
+    if (!place(cr, x, y, z, yaw, pitch, v)) return; const fr = row(clip, t, loop);
     cr.S[cr.n * 4] = fr; cr.S[cr.n * 4 + 1] = fr; cr.S[cr.n * 4 + 2] = 0; cr.S[cr.n * 4 + 3] = 0; cr.n++; }
-  /** Put a man posed by an animator's output: two clip positions and the weight of the second. */
-  function putPose(cr, x, y, z, yaw, pitch, P, lod = 0) {
-    if (!place(cr, x, y, z, yaw, pitch)) return; let a = row(P.a, P.ta, P.la), b = row(P.b, P.tb, P.lb), w = P.w;
+  /** Put a man posed by an animator's output: two clip positions and the weight of the second; v his build (see build()). */
+  function putPose(cr, x, y, z, yaw, pitch, P, lod = 0, v = null) {
+    if (!place(cr, x, y, z, yaw, pitch, v)) return; let a = row(P.a, P.ta, P.la), b = row(P.b, P.tb, P.lb), w = P.w;
     if (lod) { a = Math.round(w > .5 ? b : a); b = a; w = 0; }   // far away: one baked frame, no mixing
     cr.S[cr.n * 4] = a; cr.S[cr.n * 4 + 1] = b; cr.S[cr.n * 4 + 2] = w; cr.S[cr.n * 4 + 3] = 0; cr.n++; }
   // a mesh with no thin instances would be drawn once as itself, at the origin: hide a look nobody wears this frame
@@ -161,11 +171,11 @@ export async function loadMen(scene, url, max = 260) {
   const _m = new Float32Array(16), _M = new B.Matrix(), _v = new V3();
   function matAt(f, bi) { const f0 = Math.floor(f), f1 = Math.min(f0 + 1, total - 1), u = f - f0;
     for (let i = 0; i < 16; i++) _m[i] = data[f0 * per + bi * 16 + i] * (1 - u) + data[f1 * per + bi * 16 + i] * u; }
-  function probe(look, x, z, yaw, P) { const cr = crowds[look], a = row(P.a, P.ta, P.la), b = row(P.b, P.tb, P.lb), w = P.w, res = [];
+  function probe(look, x, z, yaw, P) { _s.set(1, 1, 1); const cr = crowds[look], a = row(P.a, P.ta, P.la), b = row(P.b, P.tb, P.lb), w = P.w, res = [];
     B.Quaternion.RotationYawPitchRollToRef(yaw, 0, 0, _q); _p.set(x, 0, z); B.Matrix.ComposeToRef(_s, _q, _p, _d);
     for (const [bi, pt] of feet) { matAt(a, bi); const A = Array.from(_m); matAt(b, bi); for (let i = 0; i < 16; i++) _m[i] = A[i] * (1 - w) + _m[i] * w;
       B.Matrix.FromArrayToRef(_m, 0, _M); _v.set(pt[0], pt[1], pt[2]); B.Vector3.TransformCoordinatesToRef(_v, _M, _v);
       B.Vector3.TransformCoordinatesToRef(_v, cr.W, _v); B.Vector3.TransformCoordinatesToRef(_v, _d, _v); res.push([_v.x, _v.y, _v.z]); }
     return res; }
-  return { crowds, clips, put, putPose, flush, probe, meshes: Object.values(crowds).map(c => c.mesh), FPS };
+  return { crowds, clips, put, putPose, flush, probe, build, groups: lookGroups, looks: lookMeta, meshes: Object.values(crowds).map(c => c.mesh), FPS };
 }

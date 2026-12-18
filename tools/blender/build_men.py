@@ -4,9 +4,14 @@ Bodies, heads, legs and feet come from Quaternius's Ultimate Modular Men pack (C
 libraries and are retargeted here onto the Quaternius skeleton: Quaternius's Universal Animation Library (walking, jogging,
 running, the sword stance and stroke, hits, a death) and KayKit's Character Animations by Kay Lousberg (the other cuts, block
 and parry, the step back, deaths, the musket). Both are retargeted from a shared T-pose, then each leg is solved again so
-the ankle lands where the source's ankle was: planted feet stay planted. The parts are mixed and recoloured into period looks
-(sailors in slops, buccaneers in leather, Spanish soldiers in white coats and tricornes, militia in homespun, townsfolk), joined
-into one mesh per look, coloured by vertex colour. Hats and weapons are modelled here and bound rigidly to the head and hand.
+the ankle lands where the source's ankle was: planted feet stay planted. men_costumes.py then dresses each look as a period
+figure: it reshapes the body (heavier or slighter arms, chest, belly, legs), repaints it by region (coat, waistcoat, open shirt,
+breeches, stockings, boots) and models the costume pieces in this script: coat skirts, cuffs and collars, sashes, belts,
+baldrics and cross-belts, pistols, tall boots, long hair, queues, locs, beards, tricornes, slouch and straw hats, caps and
+head-scarves. Each piece takes its skin weights from the body underneath, so every clip drives every look. The looks are
+original designs in the spirit of Golden Age piracy (pirate crews, buccaneers, white-coated Spanish soldiers and their officer,
+militia, townsfolk); LOOKS lists each one's height, build and company, which men.json passes to the game. Weapons are
+modelled here and bound rigidly to the hand. Finally quantize_glb.py stores normals, colours and weights as bytes.
 
 men.json holds what the game needs about each clip, measured from the retargeted feet and hands: a gait's ground speed (so it
 can be played at exactly the speed a man moves, which is what stops feet sliding), when a stroke lands, how far a clip moves him.
@@ -158,19 +163,6 @@ def matcolor(m):
     return tuple(m.diffuse_color[:3])
 
 
-def paint(o, recolor):
-    """Bake each face's material colour (or its replacement) into a vertex colour."""
-    me = o.data
-    attr = me.color_attributes.get('Col') or me.color_attributes.new('Col', 'BYTE_COLOR', 'CORNER')
-    cols = [recolor.get(base(m.name), matcolor(m)) if m else (1, 1, 1) for m in me.materials]
-    lin = lambda c: tuple((v / 255) ** 2.2 if v > 1 else v for v in c)
-    for p in me.polygons:
-        c = lin(cols[p.material_index] if p.material_index < len(cols) else (1, 1, 1))
-        for li in p.loop_indices:
-            attr.data[li].color = (*c, 1)
-    me.color_attributes.active_color = attr
-
-
 def solid(name, build, color, bone, at, rot=Quaternion()):
     """A rigid prop: built by build(bm) about the origin, coloured, placed at `at` (world) turned by rot, bound to bone."""
     me = bpy.data.meshes.new(name); bm = bmesh.new(); build(bm)
@@ -224,33 +216,7 @@ def musket(bm, bayonet=False):  # held at the wrist of the stock: barrel forward
         cube(bm, .012, .025, .4, 0, -.05, 1.2, 0)
 
 
-def tricorne(bm):  # three upturned sides round a low crown
-    r = bmesh.ops.create_cone(bm, cap_ends=True, segments=3, radius1=.2, radius2=.24, depth=.08)
-    for v in r['verts']: v.co.z += .02
-    r = bmesh.ops.create_cone(bm, cap_ends=True, segments=8, radius1=.12, radius2=.1, depth=.12)
-    for v in r['verts']: v.co.z += .06
-
-
-def cap(bm):  # a knitted Monmouth cap, flopped over
-    r = bmesh.ops.create_cone(bm, cap_ends=True, segments=8, radius1=.125, radius2=.05, depth=.16)
-    for v in r['verts']: v.co.z += .05; v.co.y += max(0, v.co.z - .05) * .5
-
-
-def scarf(bm):  # a knotted headscarf
-    r = bmesh.ops.create_uvsphere(bm, u_segments=8, v_segments=4, radius=.13)
-    for v in r['verts']: v.co.z = max(v.co.z, -.01) * .85
-    cube(bm, .05, .08, .05, 0, .13, -.02)
-
-
-def brim(bm, rad=.24):  # a broad felt or straw hat
-    r = bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=rad, radius2=rad * .96, depth=.025)
-    r = bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=.12, radius2=.105, depth=.13)
-    for v in r['verts']: v.co.z += .07
-
-
-# where a hat sits, and how a weapon lies in the hand (KayKit's hand slot, carried across to our hand)
-head_top = max((PARTS[('Farmer', 'Head')].matrix_world @ v.co).z for v in PARTS[('Farmer', 'Head')].data.vertices)
-head_w = bone_world(tgt_arm, 'Head').translation
+# how a weapon lies in the hand (KayKit's hand slot, carried across to our hand)
 hand_r = bone_world(tgt_arm, 'Hand.R')
 slot_q = (src_arm.matrix_world @ src_arm.data.bones['handslot.r'].matrix_local).to_quaternion() if 'handslot.r' in src_arm.data.bones else Quaternion()
 GRIP_FIX = Quaternion((1, 0, 0), math.radians(-90))           # our props run along +Z; KayKit's slot holds a blade along its +Y
@@ -262,41 +228,105 @@ def prop_color(cols):
     return lambda p: cols[p.material_index] if p.material_index < len(cols) else cols[0]
 
 
+# ---------------------------------------------------------------- the looks: who wears what (see men_costumes.py)
+# Muted, worn colours: leather, linen, wool and felt that have seen sun and salt. Each look names the body parts it starts
+# from, its build (how its arms, chest, belly and legs are filled out) and its height and breadth in the game (h, w).
+import men_costumes as K
+K.setup(scn, tgt_arm)
+P4 = lambda b, l, f, h: dict(Body=b, Legs=l, Feet=f, Head=h)
 LOOKS = {
-    # name: parts, colour replacements, head prop, weapon
-    'pirate_a': (dict(Body='Beach', Legs='Beach', Feet='Beach', Head='Casual'),
-                 {'LightBrown': (.86, .82, .7), 'Red_Dark': (.62, .55, .42), 'White': (.85, .82, .74), 'Green': (.5, .2, .15)}, ('scarf', (.62, .12, .1)), 'cutlass'),
-    'pirate_b': (dict(Body='Farmer', Legs='Worker', Feet='Worker', Head='Worker'),
-                 {'LightBlue': (.25, .3, .45), 'Brown': (.3, .2, .12), 'Beige': (.8, .75, .6), 'Worker_Yellow': (.55, .12, .1), 'Brown2': (.45, .38, .28)}, None, 'cutlass'),
-    'pirate_c': (dict(Body='Casual2', Legs='Beach', Feet='Beach', Head='Beach'),
-                 {'LightBrown': (.5, .14, .12), 'Red_Dark': (.82, .78, .66), 'White': (.3, .3, .4)}, ('cap', (.25, .26, .35)), 'cutlass'),
-    'pirate_d': (dict(Body='Worker', Legs='Farmer', Feet='Worker', Head='Casual2'),
-                 {'Worker_Vest': (.18, .2, .32), 'Worker_Yellow': (.8, .76, .64), 'LightBrown': (.8, .76, .64), 'LightBlue': (.55, .5, .4)}, ('tricorne', (.1, .09, .08)), 'cutlass'),
-    'bucc':     (dict(Body='Farmer', Legs='Worker', Feet='Worker', Head='Farmer'),
-                 {'LightBlue': (.42, .3, .18), 'Beige': (.4, .3, .18), 'Brown': (.3, .2, .12), 'Brown2': (.35, .26, .16)}, None, 'musket'),
-    'soldier':  (dict(Body='Suit', Legs='Suit', Feet='Suit', Head='Suit'),
-                 {'Suit': (.88, .86, .8), 'Suit': (.88, .86, .8), 'White': (.92, .9, .86), 'Tie': (.2, .25, .5), 'Hair': (.85, .83, .8)}, ('tricorne', (.08, .08, .08)), 'bayonet'),
-    'militia_a': (dict(Body='Farmer', Legs='Farmer', Feet='Farmer', Head='Farmer'),
-                  {'LightBlue': (.72, .66, .52), 'Brown': (.35, .25, .15), 'Beige': (.78, .7, .45)}, None, 'machete'),
-    'militia_b': (dict(Body='Casual', Legs='Farmer', Feet='Worker', Head='Casual'),
-                  {'Purple': (.55, .42, .3), 'LightBlue': (.4, .36, .3), 'White': (.75, .72, .65)}, ('brim', (.72, .64, .42)), 'machete'),
-    'folk':     (dict(Body='Casual2', Legs='Farmer', Feet='Beach', Head='Casual'),
-                 {'LightBrown': (.82, .78, .68), 'LightBlue': (.45, .4, .32), 'Red_Dark': (.4, .3, .2)}, None, None),
+    # the pirates: no two alike
+    'pirate_capt': dict(parts=P4('Farmer', 'Worker', 'Worker', 'Suit'), weapon='cutlass', h=1.0, w=1.04, group='crew',
+                        build=dict(arms=1.08, chest=(1.08, 1.05), legs=1.04), skin='ruddy', hair='#3a2618',
+                        coat='#2b2724', sleeves='coat', frogging='#191715', shirt='#2f2b27', neck=.06, hem=.36, flare=.4,
+                        belt='#3a2a1c', belt_w=.085, pistols=1, boots='#2e2219', pants='#3b3830',
+                        beard='short', beard_col='#7a4526', hat=('tricorne', '#1e1c1a')),
+    'pirate_long': dict(parts=P4('Farmer', 'Worker', 'Worker', 'Beach'), weapon='cutlass', h=1.05, w=.98, group='crew',
+                        build=dict(arms=1.0, chest=(1.0, 1.0)), skin='tan', hair='#1c140e', hair_long=True, hair_len=.2,
+                        coat='#5b3b22', sleeves='coat', shirt='#4c4436', neck=.07, hem=.2, flare=.45, grime=.28,
+                        neckerchief='#1e1b18', belt='#2c1f15', boots='#4a3020', pants='#4b3524', beard='full', beard_len=.04),
+    'pirate_jerkin': dict(parts=P4('Beach', 'Worker', 'Worker', 'Casual2'), weapon='cutlass', h=1.02, w=1.08, group='crew',
+                          build=dict(arms=1.2, chest=(1.12, 1.08), legs=1.08, neck=1.1), skin='tan', hair='#3a2a1c',
+                          vest='#1f1d1b', shirt='#3a3630', striped='#28251f', sleeves='rolled', bracers='#2a1f16',
+                          baldric='#3a2618', belt='#2e2016', pistols=2, pants='#2f2d2a', boots='#2a201a', boot_top=.28,
+                          beard='short', beard_col='#4a3220', stubble=.3),
+    'pirate_frog': dict(parts=P4('Farmer', 'Worker', 'Farmer', 'Beach'), weapon='cutlass', h=1.03, w=.95, group='crew',
+                        build=dict(arms=.96, chest=(.97, .97), legs=.96), skin='olive', hair='#1a1410', queue=True,
+                        coat='#4b5852', frogging='#33403a', sleeves='coat', shirt='#2b2825', neck=.08, hem=.45, flare=.3,
+                        belt='#2a1d14', pants='#3f3226', shoes='#241b14', beard='goatee', beard_len=.03),
+    'pirate_gunner': dict(parts=P4('Beach', 'Farmer', 'Beach', 'Casual'), weapon='cutlass', h=.93, w=1.12, group='crew',
+                          build=dict(arms=1.2, chest=(1.16, 1.14), belly=.075, legs=1.12, hips=1.1, neck=1.15), skin='ruddy',
+                          hair='#151210', vest='#4a3a28', shirt='#4a3a28', sleeves='bare', sash='#6b5a2e', pants='#5a5040',
+                          barefoot=True, eyepatch='R', beard='full', beard_len=.06, hat=('scarf', '#7a2e24')),
+    'pirate_lanky': dict(parts=P4('Casual2', 'Farmer', 'Farmer', 'Beach'), weapon='cutlass', h=1.08, w=.92, group='crew',
+                         build=dict(arms=.88, chest=(.9, .9), legs=.9, neck=.92), skin='fair', hair='#6a4a2a',
+                         shirt='#c4bba3', striped='#3e4652', sleeves='shirt', belt='#3a2a1c', pants='#6a6250', stockings='#b8ae96',
+                         shoes='#2a2018', stubble=.35, hat=('cap', '#5a2420')),
+    'pirate_old': dict(parts=P4('Farmer', 'Worker', 'Worker', 'Beach'), weapon='cutlass', h=.97, w=1.02, group='crew',
+                       build=dict(belly=.04, chest=(1.04, 1.04)), skin='ruddy', hair='#8e8a82', hair_long=True, hair_len=.16,
+                       coat='#3c4652', sleeves='coat', shirt='#b0a68e', neck=.05, hem=.5, flare=.3, grime=.3, sash='#5a2a26',
+                       boots='#3a2a1e', pants='#4a4436', beard='full', beard_len=.09, beard_col='#a29d94',
+                       hat=('slouch', '#3a332a', '#2a241e', 1, '#d0c8b6')),
+    'pirate_locs': dict(parts=P4('Beach', 'Worker', 'Worker', 'Casual2'), weapon='cutlass', h=1.03, w=1.02, group='crew',
+                        build=dict(arms=1.1, chest=(1.04, 1.02)), skin='dark', hair='#141010', locs=9, hair_len=.26,
+                        shirt='#c9bea4', neck=.08, sleeves='rolled', sash='#2e4a48', bracers='#3a2a1c', belt='#2a1d14',
+                        pants='#3e3a30', boots='#2e2219', boot_top=.26, beard='short', beard_col='#141010', hat=('wrap', '#6a5a3a')),
+    # buccaneers: the long guns
+    'bucc_a': dict(parts=P4('Farmer', 'Worker', 'Worker', 'Casual'), weapon='musket', h=1.01, w=1.03, group='bucc',
+                   build=dict(arms=1.06, chest=(1.05, 1.04)), skin='tan', hair='#3a2618', hair_long=True, hair_len=.14,
+                   vest='#7a5a36', shirt='#cfc4a8', sleeves='shirt', bandolier='#4a3222', belt='#3a2a1c', pants='#5a4a36',
+                   boots='#5a4028', beard='full', beard_len=.03, hat=('slouch', '#4a3826', '#2e2218', 0)),
+    'bucc_b': dict(parts=P4('Farmer', 'Farmer', 'Farmer', 'Beach'), weapon='musket', h=.98, w=.98, group='bucc',
+                   skin='olive', hair='#1e1612', queue=True, shirt='#8a7a5e', sleeves='rolled', sash='#6e2a22', bandolier='#3a2a1c',
+                   pants='#4e4434', shoes='#2a2018', stubble=.45, hat=('tricorne', '#3a2e24')),
+    # the town's soldiers: white coats, coloured cuffs and waistcoats, buff belts
+    'soldier_a': dict(parts=P4('Suit', 'Suit', 'Suit', 'Suit'), weapon='bayonet', h=1.0, w=1.0, group='soldier',
+                      skin='olive', hair='#2a1d14', queue=True, coat='#d6d0c0', facing='#2c3a5e', vest='#2c3a5e', sleeves='coat',
+                      opening=.07, hem=.42, flare=.2, grime=.12, button='#c8c2b0', crossbelts='#c8b48a', pants='#d6d0c0',
+                      stockings='#262320', shoes='#1c1814', beard='moustache', hat=('tricorne', '#1a1918', '#e4e0d4')),
+    'soldier_b': dict(parts=P4('Suit', 'Suit', 'Suit', 'Farmer'), weapon='bayonet', h=.95, w=1.07, group='soldier',
+                      build=dict(chest=(1.08, 1.08), belly=.03, arms=1.06), skin='tan', hair='#1a1410', coat='#d2ccbc',
+                      facing='#7a2a22', vest='#7a2a22', sleeves='coat', opening=.07, hem=.42, flare=.2, grime=.14, button='#c8c2b0',
+                      crossbelts='#c8b48a', pants='#d2ccbc', stockings='#262320', shoes='#1c1814', stubble=.5,
+                      hat=('tricorne', '#1a1918', '#e4e0d4')),
+    'soldier_c': dict(parts=P4('Suit', 'Suit', 'Suit', 'Casual2'), weapon='bayonet', h=1.05, w=.95, group='soldier',
+                      build=dict(arms=.95, chest=(.96, .96), legs=.96), skin='fair', hair='#6a5a48', queue=True, coat='#d8d2c4',
+                      facing='#2c3a5e', vest='#2c3a5e', sleeves='coat', opening=.07, hem=.42, flare=.2, grime=.1, button='#c8c2b0',
+                      crossbelts='#c8b48a', pants='#d8d2c4', stockings='#262320', shoes='#1c1814',
+                      hat=('tricorne', '#1a1918', '#e4e0d4')),
+    'officer': dict(parts=P4('Suit', 'Suit', 'Suit', 'Suit'), weapon='musket', h=1.03, w=1.0, group='soldier',
+                    skin='fair', hair='#2a2018', queue=True, coat='#6e6e68', frogging='#9a8448', facing='#5c5c56', vest='#7c6a4a',
+                    sleeves='coat', opening=.075, hem=.4, flare=.2, grime=.06, button='#c0a050', cravat='#e6e0d0', sash='#7a2622',
+                    pants='#6e6e68', boots='#1a1816', hat=('tricorne', '#141312', '#b8963e', '#8a2a24')),
+    # the militia: planters and townsmen called out
+    'militia_a': dict(parts=P4('Farmer', 'Farmer', 'Beach', 'Casual'), weapon='machete', h=.97, w=1.0, group='militia',
+                      skin='olive', hair='#1e1612', shirt='#d4ccb4', sash='#7a3a2a', pants='#8a7a5a', barefoot=True,
+                      stubble=.3, hat=('straw', '#c2a870', '#5a3a22')),
+    'militia_b': dict(parts=P4('Casual', 'Farmer', 'Worker', 'Beach'), weapon='machete', h=1.02, w=.97, group='militia',
+                      skin='brown', hair='#141010', shirt='#a89a7a', vest='#5a4a32', pants='#4a4232', shoes='#2a2018',
+                      beard='moustache', hat=('scarf', '#3e4a5a')),
+    'militia_c': dict(parts=P4('Beach', 'Farmer', 'Farmer', 'Casual2'), weapon='machete', h=.99, w=1.06, group='militia',
+                      build=dict(belly=.045, chest=(1.06, 1.06), arms=1.08), skin='tan', hair='#2a1d14', shirt='#e0d8c4',
+                      sleeves='rolled', sash='#2e3e5a', pants='#6a5e48', shoes='#3a2a1c', beard='short', hat=('straw', '#b89c62')),
+    # townsfolk
+    'folk_a': dict(parts=P4('Farmer', 'Farmer', 'Farmer', 'Beach'), weapon=None, h=.98, w=1.0, group='folk',
+                   skin='olive', hair='#2a1d14', shirt='#cfc6ae', vest='#5a4630', pants='#4a3e2e', stockings='#a89e88', shoes='#2a2018',
+                   hat=('slouch', '#3e3428', None, 0)),
+    'folk_b': dict(parts=P4('Suit', 'Suit', 'Suit', 'Casual'), weapon=None, h=1.0, w=1.02, group='folk',
+                   build=dict(belly=.03), skin='fair', hair='#3a2a1c', coat='#6a5a44', sleeves='coat', shirt='#d8d0bc', vest='#8a7a5a',
+                   hem=.45, flare=.3, pants='#5a4a38', stockings='#c8c0aa', shoes='#1e1814', hat=('tricorne', '#3a2e24')),
 }
-HATS = {'tricorne': tricorne, 'cap': cap, 'scarf': scarf, 'brim': brim}
 WEAPONS = {'cutlass': (cutlass, [STEEL, BRASS, DARKW]), 'machete': (machete, [STEEL, BRASS, WOOD, IRON]),
            'musket': (lambda bm: musket(bm), [STEEL, BRASS, WOOD, STEEL, IRON]), 'bayonet': (lambda bm: musket(bm, True), [STEEL, BRASS, WOOD, STEEL, IRON])}
+ONLY = os.environ.get('MEN_LOOKS')   # a quicker build of a few looks, for trying them out
+if ONLY:
+    LOOKS = {k: v for k, v in LOOKS.items() if k in ONLY.split(',')}
+LOOK_META = {k: dict(h=v['h'], w=v['w'], group=v['group']) for k, v in LOOKS.items()}
 
 made = []
-for look, (parts, recolor, hat, weapon) in LOOKS.items():
-    objs = []
-    for part, ch in parts.items():
-        src = PARTS[(ch, part)]
-        o = src.copy(); o.data = src.data.copy(); scn.collection.objects.link(o); o.data.validate(clean_customdata=False)
-        paint(o, recolor); objs.append(o)
-    if hat:
-        kind, col = hat
-        objs.append(solid(look + '_hat', HATS[kind], col, 'Head', Vector((head_w.x, head_w.y, head_top - (.06 if kind != 'scarf' else .1)))))
+for look, spec in LOOKS.items():
+    objs = K.dress(look, spec, {part: PARTS[(ch, part)] for part, ch in spec['parts'].items()})
+    weapon = spec.get('weapon')
     if weapon:
         fn, cols = WEAPONS[weapon]
         objs.append(solid(look + '_wpn', fn, prop_color(cols), 'Hand.R', grip_at, slot_q @ (LONG_FIX if weapon in ('musket', 'bayonet') else GRIP_FIX)))
@@ -306,8 +336,6 @@ for look, (parts, recolor, hat, weapon) in LOOKS.items():
     bpy.context.view_layer.objects.active = objs[0]
     bpy.ops.object.join()
     o = bpy.context.view_layer.objects.active; o.name = look; o.data.validate(clean_customdata=False)
-    for m in list(o.data.materials):
-        pass
     o.data.materials.clear()
     for uv in list(o.data.uv_layers):   # coloured by vertex: no texture, no UVs
         o.data.uv_layers.remove(uv)
@@ -616,7 +644,7 @@ for ours, (a, loop) in made_acts.items():
     print('meta', ours, {k: v for k, v in d.items() if k != 'root'})
 import json
 with open(OUT.replace('.glb', '.json'), 'w') as fh:
-    json.dump({'fps': FPS, 'clips': meta}, fh, indent=1)
+    json.dump({'fps': FPS, 'looks': LOOK_META, 'clips': meta}, fh, indent=1)
 # NLA tracks for the export
 for ours, (a, loop) in made_acts.items():
     tr = tad.nla_tracks.new(); tr.name = ours; tr.strips.new(ours, 0, a)
@@ -634,4 +662,7 @@ for o in [tgt_arm] + made:
 bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', use_selection=True, export_animation_mode='NLA_TRACKS',
                           export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_skins=True, export_morph=False,
                           export_force_sampling=False, export_optimize_animation_size=True, export_materials='PLACEHOLDER')
+# vertex data in bytes (normals, colours, skin weights): about half the size, no visible change
+import quantize_glb
+quantize_glb.quantize(OUT)
 print('wrote', OUT, os.path.getsize(OUT) // 1024, 'KB')
