@@ -27,8 +27,10 @@ export const DAWN = 420; // the town wakes by itself after seven minutes
 export const W = { t: 0, units: [], events: [], pending: [], spawns: [], piles: [], folk: [], alarm: false, alarmT: 0, why: '', banked: 0, result: null, soldiersAt: 0, str: 1 };
 let uid = 0;
 
+/** Fewer men, each drawn and animated properly: every company is cut to this share of its old strength (pairs stay pairs). */
+export const MEN_SCALE = .45;
 export function makeUnit(team, type, name, n, x, z, face) {
-  const T = TYPES[type];
+  const T = TYPES[type]; if (n > 2) n = Math.max(2, Math.round(n * MEN_SCALE));
   const u = { id: uid++, team, type, T, name, n0: n, n, x, z, cx: x, cz: z, face, goal: null, way: [], target: null, task: null, charge: false,
     stance: 'loose', hold: false, morale: T.morale, shock: 0, state: 'ok', fatigue: 0, melee: new Map(), dmg: new Map(), chargeT: new Map(),
     lastLoss: -99, routT: 0, rallied: false, think: Math.random(), speed: 0, loot: 0, fireT: 0, fireTgt: null, spotT: 0, spotted: false, provoked: false, eff: T.morale, repath: 0, crumbs: [], base: { x, z }, men: [] };
@@ -141,7 +143,7 @@ function tasks(u, dt) {
     if (!at) { if (!u.goal) goTo(u, b.doorX, b.doorZ); return; }
     if (u.melee.size) return;
     let near = 0; for (const m of u.men) if (m.alive && !m.aboard && Math.hypot(m.x - b.doorX, m.z - b.doorZ) < 12) near++;
-    b.prog = (b.prog || 0) + dt * (near / 12) / (b.search * (1 - .5 * (b.breach || 0)));   // a wall stove in by the ship's guns is quicker work
+    b.prog = (b.prog || 0) + dt * (near / (12 * MEN_SCALE)) / (b.search * (1 - .5 * (b.breach || 0)));   // a wall stove in by the ship's guns is quicker work
     // breaking in is noisy: somebody may scream, and the church bell will ring for certain
     if (!W.alarm && (b.kind === 'church' ? b.prog > .15 : Math.random() < dt * (b.loot > 1000 ? .012 : .006))) raiseAlarm(b.kind === 'church' ? 'church' : 'scream');
     if (b.prog >= 1) { b.taken = true; u.loot += b.loot; u.task = null; W.events.push({ kind: 'looted', u, b, value: b.loot }); if (b.pile) W.piles = W.piles.filter(p => p !== b); }
@@ -213,6 +215,11 @@ function contacts() {
  is cut. A man falls after T.hp cuts. Skill, a charge's first shock, fatigue, a wavering heart and being set on by two
  at once decide each exchange; a man who is running away is cut down. */
 export const SWING = .45;   // seconds from raising the blade to the end of the stroke
+/** The strokes a man may make, and when each one's blade arrives (s after he starts it): the figures' clips are timed to
+ these (src/land/men.json, 'hit'). A lunge (cut1) carries him forward; it is the rarer stroke. */
+export const STROKES = { cut2: .42, cut3: .65, cut4: .25, stab: .38, cut1: .38 };
+const BLADE_STROKES = ['cut2', 'cut4', 'stab', 'cut3', 'cut2', 'cut4', 'stab', 'cut1'];
+const GUN_STROKE = { bayonet: .38 };
 function duels(u, dt) {
   if (!u.melee.size) { for (const m of u.men) m.foe = null; return; }
   const foes = [...u.melee.keys()];
@@ -226,12 +233,17 @@ function duels(u, dt) {
     if ((m.next -= dt) > 0) continue;
     const d = Math.hypot(f.x - m.x, f.z - m.z); if (d > 2.1) { m.next = .2; continue; }
     // the stroke: lands when the blade comes down
-    m.swingT = W.t; m.next = (1.4 + Math.random() * 1.3) / (1 - .35 * u.fatigue) * (u.state === 'waver' ? 1.3 : 1);
+    const gun = u.type !== 'crew' && u.type !== 'militia';   // muskets: the bayonet
+    m.stroke = gun ? 'bayonet' : BLADE_STROKES[Math.floor(Math.random() * BLADE_STROKES.length)];
+    const hitIn = gun ? GUN_STROKE.bayonet : STROKES[m.stroke];
+    m.swingT = W.t; m.next = Math.max(hitIn + .9, (1.4 + Math.random() * 1.3)) / (1 - .35 * u.fatigue) * (u.state === 'waver' ? 1.3 : 1);
     const v = f.unit, ch = u.chargeT.get(v), shock = ch && ch.bonus && W.t - ch.t < 4 ? 1.25 : 1;
     let ganged = 0; for (const o of u.men) if (o !== m && o.alive && o.foe === f) ganged++;
     const p = clamp(.16 * u.T.melee / v.T.def * shock * (1 - .4 * u.fatigue) * (u.state === 'waver' ? .7 : 1) * (v.state === 'waver' ? 1.25 : 1)
       * (1 + .2 * Math.min(2, ganged)) * (v.state === 'rout' ? 2.5 : 1) * (W.t - f.swingT < SWING ? 1.3 : 1), .05, .85);
-    W.pending.push({ m: f, at: W.t + SWING * .65, cut: Math.random() < p, by: m });
+    const cut = Math.random() < p; W.pending.push({ m: f, at: W.t + hitIn, cut, by: m });
+    // what is coming, so the figure can raise his guard in time or take the blow as it lands
+    f.inc = { at: W.t + hitIn, cut, kill: cut && f.hp <= 1, by: m };
   }
 }
 export function kill(m, by = null) {
@@ -286,9 +298,12 @@ function moveMen(u, dt) {
   const top = u.T.run * 1.1 * (1 - Math.min(.3, u.loot / 10000));
   for (const m of u.men) { if (!m.alive || m.aboard) continue;
     let tx, tz, chase = false;
-    if (m.foe && m.foe.alive && u.state !== 'rout') { const f = m.foe, a = Math.atan2(m.x - f.x, m.z - f.z) + Math.sin(W.t * .9 + m.i * 1.7) * .9 * dt,
-        cut = W.t - m.swingT < SWING, back = W.t - m.stagT < .5, r = cut ? 1.1 : back ? 2 : 1.6 + Math.sin(W.t * 1.3 + m.i) * .18;
-      tx = f.x + Math.sin(a) * r; tz = f.z + Math.cos(a) * r; chase = true; }
+    let duel = false;
+    if (m.foe && m.foe.alive && u.state !== 'rout') {   // hold the fencing distance, stepping in or back along the line to him; no circling
+      const f = m.foe, dx0 = m.x - f.x, dz0 = m.z - f.z, d0 = Math.hypot(dx0, dz0) || .01, back = W.t - m.stagT < .5, r = back ? 2.1 : 1.75;
+      if (Math.abs(d0 - r) > (m.stepping ? .08 : .3)) { m.stepping = true; tx = f.x + dx0 / d0 * r; tz = f.z + dz0 / d0 * r; }
+      else { m.stepping = false; tx = m.x; tz = m.z; }
+      chase = duel = true; }
     else if (foes) { let best = null, bd = 1e9; for (const f of foes) for (const e of f.men) if (e.alive && !e.aboard) { const d = (e.x - m.x) ** 2 + (e.z - m.z) ** 2; if (d < bd) { bd = d; best = e; } }
       if (best && bd < 14 * 14) { const d = Math.sqrt(bd), k2 = Math.max(0, d - 1.4) / (d || 1); tx = m.x + (best.x - m.x) * k2; tz = m.z + (best.z - m.z) * k2; chase = true; } }
     if (!chase) { const s = slot(u, m.si, ax, az); pushOut(s); tx = s.x; tz = s.z;
@@ -300,7 +315,7 @@ function moveMen(u, dt) {
       if (m.way && m.way.length) { const w = m.way[0]; if (Math.hypot(w.x - m.x, w.z - m.z) < 1.2) m.way.shift(); else { tx = w.x; tz = w.z; } } }
     const dx = tx - m.x, dz = tz - m.z, d = Math.hypot(dx, dz);
     // keep pace with the crew from the first step, close up quickly, ease into place
-    const sp = Math.min(top, Math.max(u.speed, chase ? u.T.run * .9 : 0) + d * 1.6) * Math.max(.6, paceAt(m.x, m.z) / Math.max(.45, paceAt(u.x, u.z))), s = Math.min(d, sp * dt);
+    const sp = duel ? Math.min(1.1, .3 + d * 1.5) : Math.min(top, Math.max(u.speed, chase ? u.T.run * .9 : 0) + d * 1.6) * Math.max(.6, paceAt(m.x, m.z) / Math.max(.45, paceAt(u.x, u.z))), s = Math.min(d, sp * dt);
     if (d > .02) { m.x += dx / d * s; m.z += dz / d * s; }
     pushOut(m); if (u.state !== 'gone') pushAshore(m);
     m.v = s / dt;
@@ -320,7 +335,7 @@ function spread(dt) {
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const o = HASH.get((cx + i) * 4096 + cz + j); if (!o) continue;
       for (const n of o) { if (n === m) continue; const dx = m.x - n.x, dz = m.z - n.z, d2 = dx * dx + dz * dz; if (d2 >= R2) continue;
         const d = Math.sqrt(d2) || .01, k = (R - d) / R; px += dx / d * k; pz += dz / d * k; } }
-    if (px || pz) { const s = Math.min(1, dt * 6) * .5; m.x += px * s; m.z += pz * s; } }
+    if (px || pz) { const s = Math.min(1, dt * 6) * (m.foe ? .15 : .5); m.x += px * s; m.z += pz * s; } }
 }
 function moveFolk(dt) {
   for (const f of W.folk) { if (f.gone) continue; if ((f.delay -= dt) > 0) continue;
