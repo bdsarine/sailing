@@ -4,6 +4,9 @@
 // (tools/blender/build_sloop.py, CLASS=brigantine) build the models from the same numbers.
 import { B } from './core';
 import MOW from './manofwar.json';
+import FRG from './frigate.json';
+import SSF from './seventyfour.json';
+import SCH from './schooner.json';
 const V3 = B.Vector3;
 
 function hullClass(o) {
@@ -90,4 +93,68 @@ export const MANOFWAR = (() => {
   C.GUN_LIST = Object.entries(J.GUNS).filter(([k]) => k[0] !== '_').flatMap(([tier, g]) => g.z.map(z => ({ z, y: g.y, tier, lb: g.lb })));
   return C;
 })();
-export const CLASSES = { sloop: SLOOP, brigantine: BRIGANTINE, manofwar: MANOFWAR };
+
+/** A ship of c.1760 whose lines and rig are tables in a JSON shared with the Blender build (tools/blender/build_rated.py):
+ *  the frigate and the 74. Same table-driven hull as the man-of-war (lerpTable, sideX); rig: 'ship' (rig.ts) with the
+ *  period's jib-boom, headsails and a lateen mizzen cut off at the mast. o: the handling and toughness numbers. */
+function ratedClass(J, o) {
+  const v = a => new V3(...a), zOf = s => J.Z0 + (s + 1) / 2 * (J.Z1 - J.Z0);
+  const C = hullClass({
+    kind: J.kind, model: J.kind, rig: 'ship', era: 1760, Z0: J.Z0, Z1: J.Z1, BEAM: J.BEAM, H: 1, D: 1, DECK_DROP: 1.6,
+    GUN_Z: [], GUNS: J.GUNS, MASTS: J.MASTS, BOWSPRIT: J.BOWSPRIT, HEADSAILS: J.HEADSAILS, HOIST: J.HOIST, J,
+    MAST_Z: J.MASTS.main.z, FORE_Z: J.MASTS.fore.z, MIZ_Z: J.MASTS.mizzen.z,
+    HULL_BOX: J.HULL_BOX.map(v), CREW_BOX: J.CREW_BOX.map(v), RIG_BOX: J.RIG_BOX.map(v),
+    flagY: J.FLAG.at[1], tagZ: J.MASTS.main.z, cabin: J.cabin, ...o,
+  });
+  C.halfW = s => lerpTable(J.plan, zOf(s));
+  C.railHW = s => lerpTable(J.railHW, zOf(s));
+  C.topY = s => lerpTable(J.rail, zOf(s));
+  C.keel = s => lerpTable(J.keel, zOf(s));
+  C.deckAt = z => lerpTable(J.deck, z);
+  C.sideX = (z, y) => { const pw = lerpTable(J.plan, z), rw = lerpTable(J.railHW, z), ry = lerpTable(J.rail, z);
+    const yb = J.maxBreadthY; return y <= yb ? pw : pw - (pw - rw) * Math.pow(Math.min(1, (y - yb) / Math.max(.5, ry - yb)), 1.4); };
+  C.GUN_LIST = Object.entries(J.GUNS).filter(([k]) => k[0] !== '_').flatMap(([tier, g]) => g.z.map(z => ({ z, y: g.y, tier, lb: g.lb })));
+  return C;
+}
+
+/** HMS Southampton (1757): a 32-gun frigate, twenty-six 12-pounders on one gun deck and six 6-pounders above, ship-rigged
+ *  with jib and staysails and a steering wheel. The fastest ship in the game off the wind; quicker in stays than any
+ *  square-rigger before her, still not as close-winded as the fore-and-aft craft. */
+export const FRIGATE = ratedClass(FRG, {
+  speed: 1.22, irons: 64, turn: .62, accel: .66, heelK: .7,
+  polarK: off => off < 80 ? .86 + .14 * Math.max(0, (off - 64) / 16) : off < 110 ? 1 : 1 + .13 * Math.min(1, (off - 110) / 40),
+  reload: 18, tough: 2.4, rigTough: 1.5,
+});
+
+/** HMS Bellona (1760): a 74-gun third rate of the French pattern, 32-pounders below, 18s above, 9s on the quarterdeck and
+ *  forecastle. Stiffer, faster and handier than the old great ships, still slow in stays and slow to gather way. */
+export const SEVENTYFOUR = ratedClass(SSF, {
+  speed: 1.1, irons: 67, turn: .46, accel: .52, heelK: .52,
+  polarK: off => off < 84 ? .85 + .15 * Math.max(0, (off - 67) / 17) : off < 115 ? 1 : 1 + .12 * Math.min(1, (off - 115) / 40),
+  reload: 24, tough: 6.5, rigTough: 2.6,
+});
+
+/** A Marblehead-type topsail schooner of the late 1750s (privateer fit): the Bermuda sloop's lines with new proportions, two
+ *  raked masts with gaff fore- and mainsails, a square fore topsail, staysail and jib; ten 4-pounders. Points higher and
+ *  tacks quicker than anything square-rigged; the big main boom makes her slow and rolly dead before the wind. */
+export const SCHOONER = (() => {
+  const J = SCH, v = a => new V3(...a);
+  const C = hullClass({
+    kind: 'schooner', model: 'schooner', rig: 'schooner', era: 1760, J,
+    Z0: J.Z0, Z1: J.Z1, BEAM: J.BEAM, H: J.H, D: J.D, DECK_DROP: J.DECK_DROP,
+    GUN_Z: J.GUN_Z, gunLb: J.gunLb, MAST_Z: J.MAST_Z, FORE_Z: J.FORE_Z,
+    HULL_BOX: J.HULL_BOX.map(v), CREW_BOX: J.CREW_BOX.map(v), RIG_BOX: J.RIG_BOX.map(v),
+    speed: 1.08, irons: 55, turn: .95, accel: .95, heelK: .95,
+    polarK: off => off > 150 ? 1 - .15 * Math.min(1, (off - 150) / 25) : off > 70 && off < 130 ? 1.04 : 1,
+    flagY: J.flagY, tagZ: J.MAST_Z, cabin: J.cabin,
+    SQUARES: J.SQUARES, FORE_TOP: J.FORE_TOP, MAIN_TOP: J.MAIN_TOP,
+    BOOM: J.MAIN_BOOM, GAFF: J.MAIN_GAFF, FORE_BOOM: J.FORE_BOOM, FORE_GAFF: J.FORE_GAFF,
+    BOWSPRIT: J.BOWSPRIT, JIBBOOM: J.JIBBOOM, STAY: J.STAY, JIB: J.JIB,
+  });
+  // the raised quarterdeck abaft the mainmast
+  const q = J.qd, top0 = C.topY;   // C.deckAt follows C.topY, so the deck steps up with it
+  const rise = z => z > q.z1 ? 0 : z > q.z1 - .4 ? q.rise * (q.z1 - z) / .4 : q.rise;
+  C.topY = s => top0(s) + rise(C.Z0 + (s + 1) / 2 * C.L);
+  return C;
+})();
+export const CLASSES = { sloop: SLOOP, brigantine: BRIGANTINE, manofwar: MANOFWAR, schooner: SCHOONER, frigate: FRIGATE, seventyfour: SEVENTYFOUR };

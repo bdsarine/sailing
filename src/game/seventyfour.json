@@ -1,0 +1,736 @@
+{
+ "_doc": [
+  "HMS Bellona (Slade, launched Chatham 1760): a 74-gun two-decked third rate, the French-style 74 (after Invincible, taken 1747). ",
+  "SINGLE SOURCE OF TRUTH for the game (hulls.ts, rig.ts, ship.ts) and the Blender build (tools/blender/build_rated.py). Same conventions as manofwar.json:",
+  "game coordinates in metres, x starboard, y up (waterline y=0), z toward the bow; tables are piecewise-linear [z, value] lists, sorted by z, clamped; a step is two points close together.",
+  "plan: half-breadth at the maximum breadth line; railHW: half-width at the rail (tumblehome); rail: top of the side (stepped sheer); deck: the weather deck on the centre line; keel: draught.",
+  "Topside surface (MUST match hulls.ts C.sideX): for y >= maxBreadthY, x(z,y) = plan(z) - (plan(z) - railHW(z)) * min(1, (y - maxBreadthY) / max(.5, rail(z) - maxBreadthY)) ^ 1.4.",
+  "c.1760 differences from the 1660 man-of-war: ROUND BOW (no beakhead bulkhead): 'head' gives the knee of the head, head rails and figurehead; JIB-BOOM and HEADSAILS; steering WHEEL; channels ABOVE the upper-deck ports;",
+  "open waist with GANGWAYS along the sides joining quarterdeck and forecastle; hammock NETTINGS on the rails; mizzen still a LATEEN yard but the sail cut off at the mast (sail corners tack, throat, peak, clew); restrained carving, painted friezes."
+ ],
+ "_source": "Winfield 1714-1792 (via Wikipedia, Bellona class); RMG sheer draught ZAZ1357 (1758) and model SLR0338 (1759): gun deck 168' (51.2 m), keel 138' (42.1 m), beam 46'11\" (14.3 m), hold 19'9\" (6.02 m), draught 21'6\" (6.55 m) aft, 1615 bm, 650 men; 28x32-pdr, 28x18-pdr, 18x9-pdr. Deck heights and masting estimated from period proportions (Lees). Copper only from 1780 for her: not fitted.",
+ "kind": "seventyfour",
+ "year": 1760,
+ "Z0": -25.3,
+ "Z1": 25.9,
+ "BEAM": 7.15,
+ "maxBreadthY": 2.2,
+ "plan": [
+  [
+   -25.3,
+   5.2
+  ],
+  [
+   -23.0,
+   6.15
+  ],
+  [
+   -18.0,
+   6.85
+  ],
+  [
+   -10.0,
+   7.15
+  ],
+  [
+   5.0,
+   7.15
+  ],
+  [
+   11.0,
+   7.0
+  ],
+  [
+   16.0,
+   6.5
+  ],
+  [
+   20.0,
+   5.5
+  ],
+  [
+   23.0,
+   4.0
+  ],
+  [
+   24.9,
+   2.1
+  ],
+  [
+   25.9,
+   0.5
+  ]
+ ],
+ "railHW": [
+  [
+   -25.3,
+   4.0
+  ],
+  [
+   -23.0,
+   4.85
+  ],
+  [
+   -18.0,
+   5.5
+  ],
+  [
+   -10.0,
+   5.8
+  ],
+  [
+   5.0,
+   5.8
+  ],
+  [
+   11.0,
+   5.7
+  ],
+  [
+   16.0,
+   5.3
+  ],
+  [
+   20.0,
+   4.5
+  ],
+  [
+   23.0,
+   3.4
+  ],
+  [
+   24.9,
+   1.9
+  ],
+  [
+   26.2,
+   0.5
+  ]
+ ],
+ "rail": [
+  [
+   -25.3,
+   8.7
+  ],
+  [
+   -23.0,
+   8.1
+  ],
+  [
+   -17.8,
+   7.85
+  ],
+  [
+   -17.4,
+   6.85
+  ],
+  [
+   -2.4,
+   6.6
+  ],
+  [
+   -2.0,
+   5.9
+  ],
+  [
+   5.0,
+   5.75
+  ],
+  [
+   12.6,
+   5.95
+  ],
+  [
+   13.0,
+   6.75
+  ],
+  [
+   24.0,
+   6.95
+  ],
+  [
+   26.2,
+   7.2
+  ]
+ ],
+ "deck": [
+  [
+   -25.3,
+   7.25
+  ],
+  [
+   -17.8,
+   7.0
+  ],
+  [
+   -17.4,
+   5.4
+  ],
+  [
+   -2.4,
+   5.15
+  ],
+  [
+   -2.0,
+   3.35
+  ],
+  [
+   5.0,
+   3.1
+  ],
+  [
+   12.6,
+   3.3
+  ],
+  [
+   13.0,
+   5.2
+  ],
+  [
+   24.0,
+   5.45
+  ],
+  [
+   24.4,
+   4.1
+  ],
+  [
+   30.5,
+   4.2
+  ]
+ ],
+ "keel": [
+  [
+   -25.3,
+   6.55
+  ],
+  [
+   0,
+   6.3
+  ],
+  [
+   19.0,
+   6.15
+  ],
+  [
+   23.4,
+   4.6
+  ],
+  [
+   25.9,
+   2.0
+  ]
+ ],
+ "lowerDeck": 1.0,
+ "upperDeck": 3.1,
+ "stemRake": 2.2,
+ "gangways": {
+  "_doc": "as frigate.json",
+  "y": 5.15,
+  "z": [
+   -2.2,
+   12.8
+  ],
+  "w": 1.6
+ },
+ "nettings": {
+  "_doc": "as frigate.json",
+  "h": 0.7,
+  "z": [
+   [
+    -17.4,
+    -2.2
+   ],
+   [
+    12.8,
+    23.6
+   ],
+   [
+    -24.8,
+    -17.6
+   ]
+  ]
+ },
+ "head": {
+  "_doc": "as frigate.json: round bow up to the forecastle; knee of the head with curved head rails, gratings, trailboards; figurehead: a crowned lion (defensible for 1757-60; individual figures were coming in).",
+  "z0": 25.4,
+  "z1": 30.0,
+  "y": 4.1,
+  "figurehead": [
+   0,
+   5.0,
+   30.3
+  ],
+  "lion": true,
+  "catheadY": 6.0,
+  "catheadZ": 22.8
+ },
+ "stern": {
+  "_doc": "round tuck below tuckY; above it a flat transom leaning aft. Two main tiers of stern lights (wardroom on the upper deck, captain's cabin on the quarterdeck) and small poop lights; ONE open balcony (stern walk) with a solid balustrade at the upper-deck level (galleries: its floor height); two-stage quarter galleries (arcs of a circle, a domed finial); modestly carved taffrail; three lanterns.",
+  "tuckY": 3.0,
+  "transom": [
+   [
+    3.0,
+    -25.1
+   ],
+   [
+    8.7,
+    -26.5
+   ]
+  ],
+  "halfW": [
+   [
+    3.0,
+    5.6
+   ],
+   [
+    7.0,
+    5.15
+   ],
+   [
+    8.7,
+    4.5
+   ]
+  ],
+  "galleries": [
+   3.1
+  ],
+  "windowsY": [
+   [
+    3.7,
+    4.8
+   ],
+   [
+    5.75,
+    6.85
+   ],
+   [
+    7.45,
+    8.05
+   ]
+  ],
+  "windows": 7,
+  "lanterns": [
+   [
+    -2.4,
+    9.5,
+    -26.6
+   ],
+   [
+    0,
+    9.9,
+    -26.8
+   ],
+   [
+    2.4,
+    9.5,
+    -26.6
+   ]
+  ],
+  "quarterGallery": {
+   "z": [
+    -24.8,
+    -20.6
+   ],
+   "y": [
+    3.3,
+    8.4
+   ],
+   "out": 0.85,
+   "stages": 2
+  }
+ },
+ "wheel": {
+  "_doc": "as frigate.json; forward of the mizzen",
+  "at": [
+   0,
+   5.15,
+   -12.2
+  ],
+  "r": 0.85,
+  "double": true
+ },
+ "channels": {
+  "_doc": "as frigate.json (ABOVE the upper-deck ports)",
+  "y": 5.0,
+  "w": 0.75,
+  "fore": [
+   15.5,
+   20.5
+  ],
+  "main": [
+   -5.0,
+   1.8
+  ],
+  "mizzen": [
+   -17.6,
+   -13.4
+  ]
+ },
+ "GUNS": {
+  "_doc": "as frigate.json. Lower and upper decks have top-hinged lids, RED inside; quarterdeck/forecastle 9-pdrs fire through ports in the barricade without lids. Upper-deck ports are staggered against the lower ones.",
+  "lower": {
+   "y": 2.08,
+   "w": 1.05,
+   "h": 0.95,
+   "lb": 32,
+   "lids": true,
+   "z": [
+    21.4,
+    18.1,
+    14.8,
+    11.5,
+    8.2,
+    4.9,
+    1.6,
+    -1.7,
+    -5.0,
+    -8.3,
+    -11.6,
+    -14.9,
+    -18.2,
+    -21.5
+   ]
+  },
+  "upper": {
+   "y": 4.1,
+   "w": 0.9,
+   "h": 0.8,
+   "lb": 18,
+   "lids": true,
+   "z": [
+    19.75,
+    16.45,
+    13.15,
+    9.85,
+    6.55,
+    3.25,
+    -0.05,
+    -3.35,
+    -6.65,
+    -9.95,
+    -13.25,
+    -16.55,
+    -19.85,
+    -23.15
+   ]
+  },
+  "quarterdeck": {
+   "y": 6.1,
+   "w": 0.75,
+   "h": 0.65,
+   "lb": 9,
+   "lids": false,
+   "z": [
+    -3.6,
+    -6.9,
+    -10.2,
+    -13.5,
+    -16.8,
+    -20.1,
+    -23.4
+   ]
+  },
+  "forecastle": {
+   "y": 6.15,
+   "w": 0.75,
+   "h": 0.65,
+   "lb": 9,
+   "lids": false,
+   "z": [
+    18.0,
+    14.7
+   ]
+  }
+ },
+ "swivels": {
+  "_doc": "as frigate.json",
+  "z": [
+   -4.5,
+   -10.0,
+   -15.5,
+   16.5,
+   20.5
+  ]
+ },
+ "MASTS": {
+  "_doc": "as frigate.json",
+  "fore": {
+   "z": 18.0,
+   "rake": 0,
+   "top": 22.4,
+   "topR": 2.3,
+   "cap": 24.5,
+   "topmast": 37.0,
+   "truck": 43.0,
+   "yards": [
+    {
+     "name": "course",
+     "y": 21.4,
+     "hw": 12.8,
+     "foot": 7.0,
+     "fw": 13.4,
+     "hoist": "courses"
+    },
+    {
+     "name": "topsail",
+     "y": 34.6,
+     "hw": 9.15,
+     "foot": 22.0,
+     "fw": 12.3,
+     "hoist": "topsails"
+    },
+    {
+     "name": "tgallant",
+     "y": 41.4,
+     "hw": 6.25,
+     "foot": 35.2,
+     "fw": 8.7,
+     "hoist": "tgallants"
+    }
+   ]
+  },
+  "main": {
+   "z": -1.0,
+   "rake": 0,
+   "top": 24.8,
+   "topR": 2.55,
+   "cap": 27.0,
+   "topmast": 41.0,
+   "truck": 48.0,
+   "yards": [
+    {
+     "name": "course",
+     "y": 23.8,
+     "hw": 14.5,
+     "foot": 6.9,
+     "fw": 15.0,
+     "hoist": "courses"
+    },
+    {
+     "name": "topsail",
+     "y": 38.4,
+     "hw": 10.2,
+     "foot": 24.4,
+     "fw": 13.8,
+     "hoist": "topsails"
+    },
+    {
+     "name": "tgallant",
+     "y": 46.0,
+     "hw": 6.85,
+     "foot": 39.0,
+     "fw": 9.6,
+     "hoist": "tgallants"
+    }
+   ]
+  },
+  "mizzen": {
+   "z": -15.0,
+   "rake": 1.5,
+   "top": 18.2,
+   "topR": 1.75,
+   "cap": 20.0,
+   "topmast": 31.0,
+   "truck": 31.0,
+   "lateen": {
+    "_doc": "as frigate.json",
+    "fore": [
+     0,
+     11.6,
+     -8.5
+    ],
+    "peak": [
+     0,
+     28.6,
+     -28.8
+    ],
+    "tack": [
+     0,
+     6.1,
+     -14.7
+    ],
+    "throat": [
+     0,
+     17.0,
+     -15.0
+    ],
+    "clew": [
+     0,
+     8.0,
+     -28.2
+    ],
+    "hoist": "mizzen"
+   },
+   "yards": [
+    {
+     "name": "topsail",
+     "y": 29.4,
+     "hw": 6.5,
+     "foot": 20.3,
+     "fw": 8.6,
+     "hoist": "topsails"
+    }
+   ],
+   "crossjack": {
+    "y": 16.2,
+    "hw": 9.15
+   }
+  }
+ },
+ "BOWSPRIT": {
+  "heel": [
+   0,
+   5.6,
+   22.5
+  ],
+  "end": [
+   0,
+   14.35,
+   37.65
+  ],
+  "r0": 0.5,
+  "r1": 0.24,
+  "jibboom": {
+   "heel": [
+    0,
+    12.9,
+    34.9
+   ],
+   "end": [
+    0,
+    18.1,
+    45.7
+   ],
+   "r0": 0.2,
+   "r1": 0.1
+  },
+  "spritsail": {
+   "y": 11.2,
+   "z": 31.8,
+   "hw": 9.15,
+   "foot": 3.8,
+   "fw": 9.6,
+   "hoist": "sprit"
+  },
+  "spritTopsail": {
+   "_doc": "set under the jib-boom (the sprit topmast was gone by c.1720)",
+   "y": 17.4,
+   "z": 43.0,
+   "hw": 4.6,
+   "foot": 12.2,
+   "fw": 5.4,
+   "hoist": "sprit"
+  }
+ },
+ "HEADSAILS": {
+  "_doc": "as frigate.json",
+  "jib": {
+   "tack": [
+    0,
+    17.8,
+    44.8
+   ],
+   "head": [
+    0,
+    36.8,
+    18.6
+   ],
+   "clew": [
+    0,
+    9.0,
+    27.6
+   ],
+   "hoist": "sprit"
+  },
+  "foreTopmastStaysail": {
+   "tack": [
+    0,
+    14.1,
+    37.2
+   ],
+   "head": [
+    0,
+    36.0,
+    18.6
+   ],
+   "clew": [
+    0,
+    7.8,
+    26.0
+   ],
+   "hoist": "sprit"
+  }
+ },
+ "_hoist_doc": "as frigate.json",
+ "HOIST": {
+  "1": [
+   "topsails",
+   "mizzen",
+   "sprit"
+  ],
+  "2": [
+   "courses",
+   "topsails",
+   "tgallants",
+   "mizzen",
+   "sprit"
+  ]
+ },
+ "FLAG": {
+  "at": [
+   0,
+   48.6,
+   -1.0
+  ],
+  "ensign": [
+   0,
+   10.2,
+   -26.9
+  ]
+ },
+ "HULL_BOX": [
+  [
+   -7.4,
+   -6.6,
+   -27.0
+  ],
+  [
+   7.4,
+   8.8,
+   30.5
+  ]
+ ],
+ "CREW_BOX": [
+  [
+   -6.6,
+   3.0,
+   -26.0
+  ],
+  [
+   6.6,
+   9.0,
+   24.5
+  ]
+ ],
+ "RIG_BOX": [
+  [
+   -15.5,
+   7.0,
+   -30.0
+  ],
+  [
+   15.5,
+   48.5,
+   46.0
+  ]
+ ],
+ "cabin": [
+  0,
+  6.0,
+  -21.5,
+  9.0,
+  1.7,
+  7.5
+ ]
+}

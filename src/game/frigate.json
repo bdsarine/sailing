@@ -1,0 +1,672 @@
+{
+ "_doc": [
+  "HMS Southampton (Slade, launched 1757): a 32-gun fifth-rate frigate, 12-pounders, a single gun deck (the UPPER deck) over an unarmed berth deck with sweep ports. ",
+  "SINGLE SOURCE OF TRUTH for the game (hulls.ts, rig.ts, ship.ts) and the Blender build (tools/blender/build_rated.py). Same conventions as manofwar.json:",
+  "game coordinates in metres, x starboard, y up (waterline y=0), z toward the bow; tables are piecewise-linear [z, value] lists, sorted by z, clamped; a step is two points close together.",
+  "plan: half-breadth at the maximum breadth line; railHW: half-width at the rail (tumblehome); rail: top of the side (stepped sheer); deck: the weather deck on the centre line; keel: draught.",
+  "Topside surface (MUST match hulls.ts C.sideX): for y >= maxBreadthY, x(z,y) = plan(z) - (plan(z) - railHW(z)) * min(1, (y - maxBreadthY) / max(.5, rail(z) - maxBreadthY)) ^ 1.4.",
+  "c.1760 differences from the 1660 man-of-war: ROUND BOW (no beakhead bulkhead): 'head' gives the knee of the head, head rails and figurehead; JIB-BOOM and HEADSAILS; steering WHEEL; channels ABOVE the upper-deck ports;",
+  "open waist with GANGWAYS along the sides joining quarterdeck and forecastle; hammock NETTINGS on the rails; mizzen still a LATEEN yard but the sail cut off at the mast (sail corners tack, throat, peak, clew); restrained carving, painted friezes."
+ ],
+ "_source": "Winfield, British Warships in the Age of Sail 1714-1792 (via Wikipedia, Southampton class): gun deck 124'4\" (37.9 m), keel 103'1\" (31.4 m), beam 35' (10.67 m), hold 12'1\" (3.68 m), 671 bm, 210 men; 26x12-pdr, 4+2x6-pdr; RMG model SLR0337 (32-gun frigate c.1757). Deck heights, draught and masting estimated from 1745-Establishment proportions (Lees). Copper only from 1761 (Alarm): not fitted.",
+ "kind": "frigate",
+ "year": 1757,
+ "Z0": -19.0,
+ "Z1": 19.4,
+ "BEAM": 5.33,
+ "maxBreadthY": 1.4,
+ "plan": [
+  [
+   -19.0,
+   3.7
+  ],
+  [
+   -17.0,
+   4.5
+  ],
+  [
+   -13.0,
+   5.05
+  ],
+  [
+   -7.0,
+   5.33
+  ],
+  [
+   3.0,
+   5.33
+  ],
+  [
+   8.0,
+   5.2
+  ],
+  [
+   12.0,
+   4.8
+  ],
+  [
+   15.0,
+   4.0
+  ],
+  [
+   17.4,
+   2.8
+  ],
+  [
+   18.8,
+   1.5
+  ],
+  [
+   19.4,
+   0.4
+  ]
+ ],
+ "railHW": [
+  [
+   -19.0,
+   3.2
+  ],
+  [
+   -17.0,
+   3.95
+  ],
+  [
+   -13.0,
+   4.5
+  ],
+  [
+   -7.0,
+   4.85
+  ],
+  [
+   3.0,
+   4.85
+  ],
+  [
+   8.0,
+   4.75
+  ],
+  [
+   12.0,
+   4.4
+  ],
+  [
+   15.0,
+   3.65
+  ],
+  [
+   17.4,
+   2.6
+  ],
+  [
+   18.8,
+   1.45
+  ],
+  [
+   19.6,
+   0.4
+  ]
+ ],
+ "rail": [
+  [
+   -19.0,
+   5.0
+  ],
+  [
+   -14.0,
+   4.75
+  ],
+  [
+   -5.5,
+   4.65
+  ],
+  [
+   -5.1,
+   3.75
+  ],
+  [
+   2.0,
+   3.55
+  ],
+  [
+   10.1,
+   3.8
+  ],
+  [
+   10.5,
+   4.6
+  ],
+  [
+   18.6,
+   4.75
+  ],
+  [
+   19.6,
+   4.95
+  ]
+ ],
+ "deck": [
+  [
+   -19.0,
+   3.85
+  ],
+  [
+   -5.5,
+   3.65
+  ],
+  [
+   -5.1,
+   2.2
+  ],
+  [
+   2.0,
+   2.0
+  ],
+  [
+   10.1,
+   2.2
+  ],
+  [
+   10.5,
+   3.7
+  ],
+  [
+   18.6,
+   3.85
+  ],
+  [
+   19.0,
+   2.9
+  ],
+  [
+   23.0,
+   3.0
+  ]
+ ],
+ "keel": [
+  [
+   -19.0,
+   4.7
+  ],
+  [
+   0,
+   4.5
+  ],
+  [
+   14.0,
+   4.35
+  ],
+  [
+   17.6,
+   3.3
+  ],
+  [
+   19.4,
+   1.4
+  ]
+ ],
+ "lowerDeck": 0.2,
+ "stemRake": 1.6,
+ "gangways": {
+  "_doc": "planked walkways along each side of the open waist at quarterdeck/forecastle height, from the quarterdeck break to the forecastle break; width w inboard of the side",
+  "y": 3.7,
+  "z": [
+   -5.3,
+   10.3
+  ],
+  "w": 1.3
+ },
+ "nettings": {
+  "_doc": "hammock nettings (rolled hammocks in netting, canvas-covered) on top of the rail over these z ranges, h high",
+  "h": 0.55,
+  "z": [
+   [
+    -17.5,
+    -5.3
+   ],
+   [
+    10.3,
+    17.8
+   ]
+  ]
+ },
+ "head": {
+  "_doc": "round bow: the bow planking runs up to the forecastle rail; forward of the stem only the knee of the head (cutwater) with head rails, a grating platform at y and a figurehead (a crowned lion, still standard on small ships). catheads stand out from the bow at catheadY.",
+  "z0": 18.9,
+  "z1": 22.0,
+  "y": 2.9,
+  "figurehead": [
+   0,
+   3.6,
+   22.2
+  ],
+  "lion": true,
+  "catheadY": 4.3,
+  "catheadZ": 17.0
+ },
+ "stern": {
+  "_doc": "round tuck below tuckY; above it a flat transom leaning aft (CLOSED: no open gallery). One tier of 5 windows (the captain's cabin on the upper deck under the quarterdeck); small one-tier closed quarter galleries ('badges') with 2-3 lights; carved taffrail with the royal arms; one lantern.",
+  "tuckY": 2.3,
+  "transom": [
+   [
+    2.3,
+    -18.9
+   ],
+   [
+    5.0,
+    -19.8
+   ]
+  ],
+  "halfW": [
+   [
+    2.3,
+    3.75
+   ],
+   [
+    4.0,
+    3.5
+   ],
+   [
+    5.0,
+    3.1
+   ]
+  ],
+  "galleries": [],
+  "windowsY": [
+   [
+    2.75,
+    3.5
+   ]
+  ],
+  "windows": 5,
+  "lanterns": [
+   [
+    0,
+    5.9,
+    -20.0
+   ]
+  ],
+  "quarterGallery": {
+   "z": [
+    -18.4,
+    -16.2
+   ],
+   "y": [
+    2.4,
+    3.95
+   ],
+   "out": 0.5
+  }
+ },
+ "wheel": {
+  "_doc": "double steering wheel on the quarterdeck abaft the mizzen (tiller ropes); r wheel radius",
+  "at": [
+   0,
+   3.65,
+   -14.4
+  ],
+  "r": 0.75,
+  "double": true
+ },
+ "channels": {
+  "_doc": "chain wales: planks standing out w from the side at y (ABOVE the upper-deck ports in this period), deadeyes along them; chains run down to the side below",
+  "y": 3.6,
+  "w": 0.55,
+  "fore": [
+   11.0,
+   14.8
+  ],
+  "main": [
+   -4.0,
+   0.8
+  ],
+  "mizzen": [
+   -14.4,
+   -11.4
+  ]
+ },
+ "GUNS": {
+  "_doc": "per side (mirrored). y: centre of the port above the waterline; port w x h (m); lids: top-hinged, raised open, RED inside; lb: shot weight. The muzzle sits 0.6-0.8 m outside the hull surface when run out. Upper-deck ports only; quarterdeck and forecastle 6-pdrs fire through ports in the barricade (no lids).",
+  "upper": {
+   "y": 2.88,
+   "w": 0.85,
+   "h": 0.75,
+   "lb": 12,
+   "lids": true,
+   "z": [
+    13.2,
+    10.75,
+    8.3,
+    5.85,
+    3.4,
+    0.95,
+    -1.5,
+    -3.95,
+    -6.4,
+    -8.85,
+    -11.3,
+    -13.75,
+    -16.2
+   ]
+  },
+  "quarterdeck": {
+   "y": 4.22,
+   "w": 0.6,
+   "h": 0.5,
+   "lb": 6,
+   "lids": false,
+   "z": [
+    -7.6,
+    -10.1
+   ]
+  },
+  "forecastle": {
+   "y": 4.26,
+   "w": 0.6,
+   "h": 0.5,
+   "lb": 6,
+   "lids": false,
+   "z": [
+    12.0
+   ]
+  }
+ },
+ "sweeps": {
+  "_doc": "small oar ports on the unarmed berth deck between the guns (decoration only), w x h, with small lids",
+  "y": 1.2,
+  "w": 0.28,
+  "h": 0.32,
+  "z": [
+   11.95,
+   9.5,
+   7.05,
+   4.6,
+   2.15,
+   -0.3,
+   -2.75,
+   -5.2,
+   -7.65
+  ]
+ },
+ "swivels": {
+  "_doc": "half-pounder swivels on stocks on the quarterdeck and forecastle rails, per side",
+  "z": [
+   -6.5,
+   -12.0,
+   -17.0,
+   13.5,
+   16.5
+  ]
+ },
+ "MASTS": {
+  "_doc": "as manofwar.json. z: where the mast stands; rake (deg, aft); top: platform of the top (rounded front, flat back in this period); topR its half-width; cap: lower-mast cap; topmast: its cap/crosstrees; truck: very top. Yards hang 0.6 m forward of the mast. yards: y hoisted height, hw half length, foot and fw the sail's foot height and half-width.",
+  "fore": {
+   "z": 12.8,
+   "rake": 0,
+   "top": 15.6,
+   "topR": 1.75,
+   "cap": 17.4,
+   "topmast": 28.3,
+   "truck": 33.4,
+   "yards": [
+    {
+     "name": "course",
+     "y": 14.8,
+     "hw": 9.3,
+     "foot": 5.4,
+     "fw": 9.8,
+     "hoist": "courses"
+    },
+    {
+     "name": "topsail",
+     "y": 25.9,
+     "hw": 6.5,
+     "foot": 15.3,
+     "fw": 8.9,
+     "hoist": "topsails"
+    },
+    {
+     "name": "tgallant",
+     "y": 31.3,
+     "hw": 4.5,
+     "foot": 26.4,
+     "fw": 6.1,
+     "hoist": "tgallants"
+    }
+   ]
+  },
+  "main": {
+   "z": -1.5,
+   "rake": 0,
+   "top": 17.6,
+   "topR": 1.95,
+   "cap": 19.8,
+   "topmast": 32.0,
+   "truck": 38.0,
+   "yards": [
+    {
+     "name": "course",
+     "y": 16.8,
+     "hw": 10.65,
+     "foot": 4.8,
+     "fw": 11.2,
+     "hoist": "courses"
+    },
+    {
+     "name": "topsail",
+     "y": 29.3,
+     "hw": 7.45,
+     "foot": 17.3,
+     "fw": 10.3,
+     "hoist": "topsails"
+    },
+    {
+     "name": "tgallant",
+     "y": 35.2,
+     "hw": 5.15,
+     "foot": 29.8,
+     "fw": 7.0,
+     "hoist": "tgallants"
+    }
+   ]
+  },
+  "mizzen": {
+   "z": -12.5,
+   "rake": 1.5,
+   "top": 13.6,
+   "topR": 1.4,
+   "cap": 15.2,
+   "topmast": 24.1,
+   "truck": 24.1,
+   "lateen": {
+    "_doc": "yard from fore to peak; the sail is cut off at the mast: tack (at the mast, low), throat (on the yard at the mast), peak, clew (sheeted to an outrigger over the stern)",
+    "fore": [
+     0,
+     9.6,
+     -8.4
+    ],
+    "peak": [
+     0,
+     21.2,
+     -22.0
+    ],
+    "tack": [
+     0,
+     4.5,
+     -12.2
+    ],
+    "throat": [
+     0,
+     13.1,
+     -12.5
+    ],
+    "clew": [
+     0,
+     5.4,
+     -21.6
+    ],
+    "hoist": "mizzen"
+   },
+   "yards": [
+    {
+     "name": "topsail",
+     "y": 22.6,
+     "hw": 5.2,
+     "foot": 15.6,
+     "fw": 6.4,
+     "hoist": "topsails"
+    }
+   ],
+   "crossjack": {
+    "y": 12.6,
+    "hw": 7.45
+   }
+  }
+ },
+ "BOWSPRIT": {
+  "heel": [
+   0,
+   3.9,
+   16.5
+  ],
+  "end": [
+   0,
+   12.9,
+   30.9
+  ],
+  "r0": 0.34,
+  "r1": 0.17,
+  "jibboom": {
+   "heel": [
+    0,
+    11.6,
+    28.6
+   ],
+   "end": [
+    0,
+    16.2,
+    37.4
+   ],
+   "r0": 0.15,
+   "r1": 0.08
+  },
+  "spritsail": {
+   "y": 9.2,
+   "z": 26.0,
+   "hw": 6.5,
+   "foot": 3.2,
+   "fw": 7.0,
+   "hoist": "sprit"
+  }
+ },
+ "HEADSAILS": {
+  "_doc": "triangular sails on the stays: tack (forward low corner), head (top), clew (aft low corner). Set with the 'sprit' hoist group (headsails stay set in fighting sail).",
+  "jib": {
+   "tack": [
+    0,
+    16.0,
+    36.6
+   ],
+   "head": [
+    0,
+    27.8,
+    13.4
+   ],
+   "clew": [
+    0,
+    6.6,
+    20.6
+   ],
+   "hoist": "sprit"
+  },
+  "foreTopmastStaysail": {
+   "tack": [
+    0,
+    12.6,
+    30.4
+   ],
+   "head": [
+    0,
+    27.0,
+    13.3
+   ],
+   "clew": [
+    0,
+    5.6,
+    18.8
+   ],
+   "hoist": "sprit"
+  }
+ },
+ "_hoist_doc": "sail states: 0 = none; 1 = fighting sail (topsails, jib and fore topmast staysail, spritsail, mizzen; courses clewed up); 2 = all plain sail.",
+ "HOIST": {
+  "1": [
+   "topsails",
+   "mizzen",
+   "sprit"
+  ],
+  "2": [
+   "courses",
+   "topsails",
+   "tgallants",
+   "mizzen",
+   "sprit"
+  ]
+ },
+ "FLAG": {
+  "at": [
+   0,
+   38.6,
+   -1.5
+  ],
+  "ensign": [
+   0,
+   6.4,
+   -20.4
+  ]
+ },
+ "HULL_BOX": [
+  [
+   -5.5,
+   -4.8,
+   -20.0
+  ],
+  [
+   5.5,
+   5.1,
+   23.0
+  ]
+ ],
+ "CREW_BOX": [
+  [
+   -4.9,
+   2.0,
+   -19.0
+  ],
+  [
+   4.9,
+   6.0,
+   19.0
+  ]
+ ],
+ "RIG_BOX": [
+  [
+   -11.5,
+   5.0,
+   -24.0
+  ],
+  [
+   11.5,
+   38.5,
+   37.6
+  ]
+ ],
+ "cabin": [
+  0,
+  2.75,
+  -15.6,
+  6.4,
+  1.6,
+  5.8
+ ]
+}
