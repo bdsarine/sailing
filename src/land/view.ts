@@ -12,6 +12,9 @@ import { W, live, SHIP, SWING } from './sim';
 import { loadMen } from './men';
 import { Anim, gaitTable } from './anim';
 import { onQuay } from './nav';
+/** Where a land-only model comes from. The packaged game fetches the crew and plants only when the raid opens (window.
+ *  <NAME>_LOAD, so a sea battle never loads them); older pages set <NAME>_URL directly; dev serves the file. */
+const assetUrl = (name, file) => Promise.resolve(window[name + '_LOAD'] ? window[name + '_LOAD']() : window[name + '_URL'] || file);
 
 export const V: any = {};
 export function initView() { if (!V.scene) Object.assign(V, create()); return V; }
@@ -272,7 +275,7 @@ function create() {
   /* ---------- the modelled plants (Quaternius nature pack): palms, broadleaf trees at the jungle's edge, ferns, mangrove,
      mossy rocks. The block crowns above fill the jungle's depths, where nobody looks closely. ---------- */
   const edge = (x, z, k, d = 9) => [[d, 0], [-d, 0], [0, d], [0, -d]].some(([a, b]) => kindAt(x + a, z + b) !== k);
-  B.LoadAssetContainerAsync(window.PLANTS_URL || './models/plants.glb', scene, { pluginExtension: '.glb' }).then(c => {
+  assetUrl('PLANTS', './models/plants.glb').then(u => B.LoadAssetContainerAsync(u, scene, { pluginExtension: '.glb' })).then(c => {
     c.addAllToScene(); const pm = new B.StandardMaterial('plantM', scene); pm.specularColor = new C3(.03, .03, .03); pm.backFaceCulling = false;
     const M = {}; for (const m of c.meshes) { if (!m.getTotalVertices()) continue; m.setParent(null); m.bakeCurrentTransformIntoVertices();
       const col = m.getVerticesData(B.VertexBuffer.ColorKind); if (col) { for (let i = 0; i < col.length; i++) if (i % 4 !== 3) col[i] = Math.pow(col[i], 1 / 2.2); m.setVerticesData(B.VertexBuffer.ColorKind, col); }
@@ -504,7 +507,7 @@ function create() {
 
   /* ---------- the people: real figures once they have loaded (the block men stand in until then) ---------- */
   let FIG = null, GT = null;
-  loadMen(scene, window.MEN_URL || './models/men.glb').then(r => { FIG = r; GT = gaitTable(r.clips); for (const m of r.meshes) { sg.addShadowCaster(m, false); m.receiveShadows = true; } })
+  assetUrl('MEN', './models/men.glb').then(u => loadMen(scene, u)).then(r => { FIG = r; GT = gaitTable(r.clips); for (const m of r.meshes) { sg.addShadowCaster(m, false); m.receiveShadows = true; } })
     .catch(e => console.warn('Figures not loaded for the raid:', e));
   /* which look each man wears: the looks of his company (men.json says which look dresses which), the first man of a
      company of soldiers in the officer's coat and the first of a pirate crew in the captain's; and his own height and build */
