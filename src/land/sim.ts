@@ -2,6 +2,8 @@
 // The raid: crews of twelve come ashore at dawn, slip into a sleeping Spanish town, break into its church, houses and
 // warehouses, and carry what they find back to the boats before the militia turn out and the soldiers come from the fort.
 // No rendering here: the view reads W and drains W.events for smoke, sound and news.
+import { stepSquads } from './squad';
+import { setupSkiffs, stepBoats } from './boats';
 import { coverAt, BOUNDS, BUILDINGS, COVE, PLAZA, ROAD, LOOKOUT, FORTS, path, pushOut, pushAshore, paceAt, clearFine, hAt, inside } from './terrain';
 /** Where the crews stand to load the boats: the sand at the head of the cove. */
 export const LANDING = { x: COVE.x, z: COVE.z + 14 };
@@ -94,6 +96,7 @@ export function step(dt) {
     else { m.parryT = t; W.events.push({ kind: 'parry', m, by: p.by }); } }
   for (const u of W.units) { morale(u, dt); moveMen(u, dt); }
   spread(dt);
+  stepSquads(dt); stepBoats(dt);   // squad movement (squad.ts) and the boats (boats.ts)
   moveFolk(dt); shipStep(dt); forts(dt);
   // nobody left ashore: the raid is over
   if (!W.units.some(u => u.team === 0 && fighting(u))) sailAway();
@@ -378,7 +381,7 @@ export const atBoats = u => u.home || (live(u) && Math.hypot(u.cx - LANDING.x, u
 export function setupRaid() {
   W.ship = { x: -585, z: -350, hdg: Math.PI / 2, spd: 0, goal: null, target: null, ammo: 'round', load: [1, 1], balls: [], why: '', fired: 0, hull: 100, sunk: false };
   Object.assign(W, { t: 0, events: [], pending: [], spawns: [], piles: [], folk: [], alarm: false, alarmT: 0, why: '', banked: 0, result: null, soldiersAt: 0, str: 1 });
-  W.units = []; uid = 0; W.buildings = BUILDINGS;
+  W.units = []; uid = 0; W.buildings = BUILDINGS; setupSkiffs();
   for (const b of BUILDINGS) { b.taken = !b.loot; b.prog = 0; }
   for (const f of FORTS) { f.load = 1; f.breach = 0; f.silenced = false; }
   [['Black Ned\u2019s boat', 'crew'], ['Calico\u2019s boat', 'crew'], ['Long Tom\u2019s boat', 'bucc'], ['The Frenchman\u2019s boat', 'crew'], ['Old Sam\u2019s boat', 'crew']]
