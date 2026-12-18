@@ -3,10 +3,11 @@
 export function registerShaders(B: any): void {
 const SKY_FN = `
 uniform vec3 sunDir; uniform vec3 zen; uniform vec3 hor; uniform vec3 sunC; uniform vec3 disc; uniform vec3 cloud; uniform vec3 cloudLit; uniform vec3 low; uniform vec3 foamC; uniform vec4 look;
-uniform vec4 storm; uniform vec4 stormB; uniform vec4 eye;
+uniform vec4 storm; uniform vec4 stormB; uniform vec4 eye; uniform vec4 nite; uniform vec4 gunP;
 // palette.ts: look.x haze, look.y water depth, look.z glow about the sun, look.w the band of light along the horizon under it
 // storm.x cloud cover, y darkness, z the lightning's flash, w its bearing (> 9: all round); stormB.xy cloud drift, zw wind
 const vec3 FLASH=vec3(.68,.78,1.);
+const vec3 GUNC=vec3(1.,.5,.2);
 // how much of a flash this direction gets: the whole sky some, toward the bolt most
 float flashW(vec3 d){ if(storm.w>9.) return 1.;
   return .15+1.25*pow(max(dot(normalize(d.xz+1e-5),vec2(sin(storm.w),cos(storm.w)))*.5+.5,0.),4.); }
@@ -19,8 +20,19 @@ vec3 skyCol(vec3 d){ float y=max(d.y,0.);
   if(storm.x>0.){ // the overcast's low masses darken the sky above the horizon band (what the sea reflects), and the flash
     c=mix(c,cloud*1.15,storm.x*.45*smoothstep(.03,.3,y))*(1.-.15*storm.y);
     c+=FLASH*storm.z*flashW(d)*(.08+.16*smoothstep(0.,.2,y)); }
+  if(nite.y>0.){ // night: gunfire lights the haze low over the sea toward it (palette.ts nite, night.ts)
+    float g=pow(max(dot(normalize(d.xz+1e-5),vec2(sin(nite.z),cos(nite.z)))*.5+.5,0.),nite.w);
+    c+=GUNC*nite.y*g*(exp(-abs(d.y)*16.)*.9+exp(-abs(d.y)*4.)*.15); }
   if(d.y<0.) c=mix(c,low,clamp(-d.y*6.,0.,1.));
   return c; }
+// night: stars, fading toward the horizon's haze (palette.ts nite.x)
+float hash3(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+vec3 stars(vec3 d, float t){ if(nite.x<=0.||d.y<.02) return vec3(0.);
+  vec3 p=d*260., i=floor(p), f=fract(p)-.5; float h=hash3(i);
+  if(h<.992) return vec3(0.);
+  float m=(h-.992)/.008, r=length(f-(vec3(hash3(i+3.1),hash3(i+7.7),hash3(i+1.3))-.5)*.5);
+  float b=smoothstep(.32,0.,r)*(.25+1.6*m*m)*(.75+.25*sin(t*(2.+5.*h)+h*40.));
+  return mix(vec3(.75,.82,1.),vec3(1.,.9,.75),fract(h*91.))*b*nite.x*smoothstep(.02,.25,d.y); }
 float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
@@ -77,6 +89,7 @@ void main(){ vDir=position; gl_Position=worldViewProjection*vec4(position,1.); }
 B.Effect.ShadersStore.skyFragmentShader = `precision highp float; varying vec3 vDir; uniform float time;` + SKY_FN + STORM_CLOUDS + `
 void main(){ vec3 d=normalize(vDir); vec3 c=skyCol(d);
   float s=max(dot(d,sunDir),0.); c+=disc*smoothstep(.9993,.9997,s);
+  if(nite.x>0.) c+=stars(d,time)*(1.-storm.x)*(1.-smoothstep(.97,.999,s));
   if(d.y>.01&&storm.x<.999){ vec2 uv=d.xz/(d.y+.12)*1.4+vec2(time*.006,time*.002);
     float cl=smoothstep(.48,.78,fbm(uv)); float lit=pow(s,3.);
     vec3 cc=mix(cloud,cloudLit,lit)*mix(.82,1.08,fbm(uv*2.+3.));
@@ -181,6 +194,8 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
   col=mix(col,foamC*(.75+.35*max(dot(n,sunDir),0.)),clamp(hf,0.,1.)*.85);
   col=mix(col,vec3(dot(col,vec3(.3,.45,.25)))*1.08+.015,rainK.x*.35); col=mix(col,foamC*.8,rr.z*.45);vec3 fd=normalize(vPos-camPos); fd.y=max(fd.y,0.);
   col+=FLASH*storm.z*flashW(fd)*(.04+.4*clamp(fm+hf,0.,1.));   // the flash on the water and its foam
+  if(gunP.w>0.){ vec3 gv=gunP.xyz-vPos; float gd=dot(gv,gv);   // night: a gun's flash lights the sea around her
+    col+=GUNC*gunP.w*(.25+.75*max(dot(n,normalize(gv)),0.))*(.35+1.2*clamp(fm+hf,0.,1.)+fres*1.5)/(1.+gd*.004); }
   // the patch's last stretch fades into the flat open sea the sky draws beyond it (no edge from a high camera)
   float ef=smoothstep(.82,.98,max(abs(vLoc.x),abs(vLoc.y))/1300.);
   if(ef>0.&&eye.z>0.){ vec3 dd=normalize(vPos-camPos); dd.y=min(dd.y,-1e-4); col=mix(col,farSea(dd),ef); }

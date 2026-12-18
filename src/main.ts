@@ -9,6 +9,7 @@ import { stepWindFx } from './game/windfx';
 import { stepRain } from './game/rain';
 import { stepLightning } from './game/lightning';
 import { stormLight } from './game/light';
+import { stepNight } from './game/night';
 import { drops, seaHear } from './game/fx';
 import './errors';
 import { AMMO, RELOAD } from './sim/ballistics';
@@ -65,7 +66,7 @@ function tick(dt) {
   TP('shots', () => { stepShots(dt); stepAmmo(dt); }); TP('debris', () => stepDebris(dt, drops)); TP('board', () => stepBoard(dt));
   TP('shadowLOD', () => shadowLOD(dt, scene.activeCamera)); TP('misc', () => { aiMorale(); checkEnd(); updateAim(); });
   TP('camera', () => { updateCamera(dt); stepWindFx(dt, SHIPS); seaHear(dt); }); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
-  TP('storm', () => { stepRain(dt); stepLightning(dt); stormLight(dt); });
+  TP('storm', () => { stepRain(dt); stepLightning(dt); stormLight(dt); stepNight(dt); });
   TP('worldvis', () => updateWorldVisuals(seaAt.x, seaAt.z));
 }
 function fit() { applyQuality(); engine.resize(); const tall = engine.getRenderWidth() < engine.getRenderHeight();

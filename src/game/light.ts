@@ -2,19 +2,26 @@
 // The time of day for a battle: the sun's height and colour, the sky and sea palette, the fill light, the haze over the
 // ships, the camera's exposure and bloom, and the tint of the smoke and foam. Day is the clear trade-wind afternoon;
 // dusk is the sun a hand's breadth above the western sea, the sky copper under violet, the haze thick and warm,
-// ships backlit against the glare and a road of fire on the water.
+// ships backlit against the glare and a road of fire on the water. Night is moonlight alone: the moon stands where the
+// sun would (sunDir, the sun light and the shadows are the moon's then), cold and dim, a road of silver under it, the
+// ships dark shapes against the pale haze of the horizon, and the guns' flashes the only warm light (night.ts).
 import { B, V3, C3, D2R, scene } from './core';
 import { sunDir, sea, ocean } from './world';
 import { SAIL_MATS } from './materials';
 import { hemi, sun, pipe } from './camera';
 import { probe, shadows } from './lighting';
-import { DAY, DUSK, STORM, STORM_DUSK, PAL, setPal, mixPal, GLOW, SMOKE, SMOKE_DAY, SMOKE_DUSK, SMOKE_STORM, setSmoke } from '../render/palette';
+import { DAY, DUSK, NIGHT, STORM, STORM_DUSK, STORM_NIGHT, PAL, setPal, mixPal, GLOW, SMOKE, SMOKE_DAY, SMOKE_DUSK, SMOKE_NIGHT, SMOKE_STORM, SMOKE_STORM_NIGHT, setSmoke } from '../render/palette';
+import { setNight } from './night';
 
 const LIGHTS = {
   day: { name: 'Day', el: 17, az: 228, pal: DAY, sun: [1, .86, .66], sunI: 2.1, hemiD: [.75, .85, 1], hemiG: [.12, .2, .24], hemiI: .18, env: .9,
     fog: [.86, .8, .7], fogD: .0007, exp: 1.08, con: 1.12, vig: [.05, .08, .12], vigW: 1.6, bloomT: .9, bloomW: .22, glow: [1, 1, 1], shadow: .25, smoke: SMOKE_DAY },
   dusk: { name: 'Dusk', el: 4.5, az: 266, pal: DUSK, sun: [1, .56, .27], sunI: 2.0, hemiD: [.55, .46, .66], hemiG: [.07, .05, .07], hemiI: .26, env: 1.1,
     fog: [.5, .34, .3], fogD: .0012, exp: 1.04, con: 1.2, vig: [.12, .05, .04], vigW: 2.2, bloomT: .62, bloomW: .4, glow: [.74, .54, .46], shadow: .3, smoke: SMOKE_DUSK },
+  // the moon some 25 degrees up: dim, cold light, but enough to read sails and hulls; the exposure is opened up the way the
+  // eye adapts, so the picture is dark blue rather than black; bloom low, so the moon, the lanterns and the flashes glow
+  night: { name: 'Night', el: 25, az: 140, pal: NIGHT, sun: [.66, .76, 1], sunI: .62, hemiD: [.3, .4, .66], hemiG: [.015, .02, .035], hemiI: .16, env: 1.1,
+    fog: [.04, .055, .085], fogD: .00085, exp: 1.6, con: 1.14, vig: [0, .01, .03], vigW: 2.4, bloomT: .5, bloomW: .45, glow: [.3, .36, .48], shadow: .45, smoke: SMOKE_NIGHT },
 };
 /** The storm's light, blended over the time of day by W.storm (light.ts stormLight): the sun dimmed and diffused behind
  *  the overcast, cooler; a grey sky's light all round; a close grey-green haze; lower contrast but deep darks; no glare. */
@@ -23,6 +30,8 @@ const STORM_LIGHTS = {
     fogD: .0017, exp: 1.02, con: 1.04, vig: [.02, .03, .03], vigW: 2.4, bloomT: 1.6, bloomW: .05, glow: [.7, .74, .73], shadow: .88, smoke: SMOKE_STORM },
   dusk: { pal: STORM_DUSK, sun: [.8, .62, .5], sunI: .28, hemiD: [.42, .4, .44], hemiG: [.06, .05, .05], hemiI: .38, env: 1.3,
     fogD: .0019, exp: 1.02, con: 1.08, vig: [.04, .03, .03], vigW: 2.6, bloomT: 1.4, bloomW: .08, glow: [.5, .45, .43], shadow: .88, smoke: SMOKE_STORM },
+  night: { pal: STORM_NIGHT, sun: [.5, .55, .66], sunI: .12, hemiD: [.3, .34, .42], hemiG: [.02, .02, .025], hemiI: .22, env: 1.2,
+    fogD: .0016, exp: 1.6, con: 1.06, vig: [0, .01, .02], vigW: 2.6, bloomT: .9, bloomW: .2, glow: [.22, .24, .28], shadow: .9, smoke: SMOKE_STORM_NIGHT },
 };
 export let light = 'day';
 /** Multiply a particle system's colours (and its colour gradients) by the light's tint, from the colours it was made with. */
@@ -35,10 +44,12 @@ function tintParticles(ps, g) {
 }
 export const lightName = () => LIGHTS[light].name;
 
-/** Light the battle for a time of day ('day' or 'dusk'). */
+/** Light the battle for a time of day ('day', 'dusk' or 'night'). */
 export function setLight(which) {
+  if (!LIGHTS[which]) which = 'day';
   light = which; const L = LIGHTS[which]; const b = document.getElementById('lightb'); if (b) b.textContent = 'Light: ' + L.name;
-  const el = L.el * D2R, az = L.az * D2R;
+  setNight(which === 'night');
+  const el = L.el * D2R, az = (which === 'night' ? moonAz : L.az) * D2R;
   sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
   sun.direction = sunDir.scale(-1); sun.position = sun.direction.scale(-400); sun.diffuse = new C3(...L.sun); sun.intensity = L.sunI;
   st.sunLit = false; sailLight(1);
@@ -59,11 +70,19 @@ export function setLight(which) {
   st.applied = -1; st.probeS = 0; // the storm, if there is one, is laid over this afresh
 }
 export const reapplyLight = () => setLight(light);
-/** A time of day for a new battle: ?dusk or ?day in the address to choose, otherwise dusk about one fight in three. */
-export function pickLight() { const q = location.search; setLight(/dusk/.test(q) ? 'dusk' : /[?&]day/.test(q) ? 'day' : Math.random() < .35 ? 'dusk' : 'day'); }
-export const toggleLight = () => setLight(light === 'day' ? 'dusk' : 'day');
+/** The time of day chosen with the Light button, kept for the next battles until the page is reloaded (null: by chance). */
+let chosen = null;
+/** Where the moon stands (degrees from north): a new bearing for each night battle. */
+let moonAz = LIGHTS.night.az;
+/** A time of day for a new battle: ?day, ?dusk or ?night in the address to choose, or the one picked with the Light
+ *  button; otherwise by chance: day about half the time, dusk three fights in ten, night one in five. */
+export function pickLight() { const q = location.search, r = Math.random(); moonAz = Math.random() * 360;
+  setLight(/[?&]night\b/.test(q) ? 'night' : /dusk/.test(q) ? 'dusk' : /[?&]day/.test(q) ? 'day' : chosen || (r < .2 ? 'night' : r < .5 ? 'dusk' : 'day')); }
+/** The Light button: day, dusk, night, round again. */
+export const toggleLight = () => setLight(chosen = light === 'day' ? 'dusk' : light === 'dusk' ? 'night' : 'day');
 /** A few words for the battle's opening line. */
-export const lightSay = () => light === 'dusk' ? ' The sun is low over the sea and the light is going.' : '';
+export const lightSay = () => light === 'dusk' ? ' The sun is low over the sea and the light is going.'
+  : light === 'night' ? ' It is night, the moon is up, and every gun will show as a flash in the dark.' : '';
 
 /* ================= the storm over the time of day, and the lightning's light ================= */
 import { W } from './weather';
