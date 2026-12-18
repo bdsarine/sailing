@@ -24,7 +24,9 @@ import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './input';
 // so boarders who land in the waist are shot at from both ends until they storm one.
 // The zones belong to the ship being boarded and are set when the grapnels go across (zonesFor): the sloop's numbers,
 // stretched to the brigantine's length; the man-of-war's from her deck table (manofwar.json: the forecastle, waist and
-// quarterdeck between the steps of her sheer).
+// quarterdeck between the steps of her sheer), and the frigate's and the 74's from theirs the same way (frigate.json,
+// seventyfour.json: the waist is the open upper deck between the gangways); the schooner's from the sloop's, stretched,
+// with her raised quarterdeck (schooner.json qd).
 export const ZONES = [{ name: 'forecastle', z0: 4.6, z1: 8.2, barrZ: 4.6 }, { name: 'waist', z0: -2.4, z1: 4.6 }, { name: 'quarterdeck', z0: -7.4, z1: -2.4, barrZ: -2.4 }];
 const SLOOP_ZONES = ZONES.map(z => ({ ...z }));
 export function zonesFor(C) {
@@ -38,6 +40,10 @@ export function zonesFor(C) {
     const W = inHull[wi], F = inHull[wi + 1], Q = inHull[wi - 1];
     if (W && F && Q) return [{ name: 'forecastle', z0: F[0], z1: F[1], barrZ: F[0] }, { name: 'waist', z0: W[0], z1: W[1] }, { name: 'quarterdeck', z0: Q[0], z1: Q[1], barrZ: Q[1] }]; }
   const k = C.L / 17.4, m = zz => C.Z0 + (zz + 8) * k;   // the sloop: Z0 -8, length 17.4
+  // the schooner: the sloop's deck stretched, but her quarterdeck is the short raised deck abaft the mainmast
+  // (schooner.json qd), its break the barricade; her fore deck about the foremast, as the sloop's
+  if (C.J?.qd) { const q = C.J.qd, f0 = m(SLOOP_ZONES[0].z0), f1 = m(SLOOP_ZONES[0].z1);
+    return [{ name: 'forecastle', z0: f0, z1: f1, barrZ: f0 }, { name: 'waist', z0: q.z1, z1: f0 }, { name: 'quarterdeck', z0: Math.max(C.Z0 + .6, q.z0 + .6), z1: q.z1, barrZ: q.z1 }]; }
   return SLOOP_ZONES.map(z => ({ ...z, z0: m(z.z0), z1: m(z.z1), ...(z.barrZ !== undefined ? { barrZ: m(z.barrZ) } : {}) }));
 }
 export const deckAt = z => E.C.deckAt(z);   // her deck: the ship being boarded

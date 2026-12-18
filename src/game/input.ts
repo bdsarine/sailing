@@ -78,21 +78,17 @@ $('boardb').addEventListener('click', () => { if (board) sendWave(); else startB
 // only her three decks can be chosen ('Our deck' shares the look but is not a target)
 document.querySelectorAll('.zone[data-z]').forEach(z => z.addEventListener('click', () => { const zi = +z.dataset.z; if (board && zi >= 0 && zi <= 2) board.sel = zi; }));
 $('wind').addEventListener('click', cycleWind);
-$('fleetb').addEventListener('click', () => { setFleet(!fleet); $('fleetb').textContent = 'Battle: ' + (fleet ? '4 v 6' : '2 v 2');
-// the ship you sail: ships are built when the page loads, so choosing another reloads with ?ship=... (and remembers it)
-{ const KINDS = ['sloop', 'brigantine', 'manofwar'], LABEL = { sloop: 'Sloop', brigantine: 'Brigantine', manofwar: 'Man-of-war' };
-  $('shipb').textContent = 'Ship: ' + LABEL[P.C.kind];
-  $('shipb').addEventListener('click', () => { const next = KINDS[(KINDS.indexOf(P.C.kind) + 1) % KINDS.length];
-    try { localStorage.setItem(SHIP_KEY, next); } catch (e) {}
-    const q = new URLSearchParams(location.search); for (const k of ['sloop', 'brig', 'brigantine', 'mow']) q.delete(k); q.set('ship', next);
-    location.search = q.toString().replace(/=(?=&|$)/g, ''); }); } restart(); });
+$('fleetb').addEventListener('click', () => { setFleet(!fleet); $('fleetb').textContent = 'Battle: ' + (fleet ? '4 v 6' : '2 v 2'); restart(); });
 $('fleetb').textContent = 'Battle: ' + (fleet ? '4 v 6' : '2 v 2');
-// the ship you sail: ships are built when the page loads, so choosing another reloads with ?ship=... (and remembers it)
-{ const KINDS = ['sloop', 'brigantine', 'manofwar'], LABEL = { sloop: 'Sloop', brigantine: 'Brigantine', manofwar: 'Man-of-war' };
+// the ship you sail: ships are built when the page loads, so choosing another reloads with ?ship=... (and remembers it).
+// The button goes round all six: the c.1715 sloop and brigantine, the 1660 man-of-war, the c.1760 schooner, frigate and 74.
+{ const KINDS = ['sloop', 'brigantine', 'manofwar', 'schooner', 'frigate', 'seventyfour'],
+    LABEL = { sloop: 'Sloop', brigantine: 'Brigantine', manofwar: 'Man-of-war', schooner: 'Schooner', frigate: 'Frigate', seventyfour: 'Seventy-four' };
   $('shipb').textContent = 'Ship: ' + LABEL[P.C.kind];
   $('shipb').addEventListener('click', () => { const next = KINDS[(KINDS.indexOf(P.C.kind) + 1) % KINDS.length];
     try { localStorage.setItem(SHIP_KEY, next); } catch (e) {}
-    const q = new URLSearchParams(location.search); for (const k of ['sloop', 'brig', 'brigantine', 'mow']) q.delete(k); q.set('ship', next);
+    // every older way of choosing (?sloop, ?brig, ?mow, ?schooner, ?frigate, ?74) gives way to ?ship=
+    const q = new URLSearchParams(location.search); for (const k of ['sloop', 'brig', 'brigantine', 'mow', 'manofwar', 'schooner', 'frigate', '74', 'seventyfour']) q.delete(k); q.set('ship', next);
     location.search = q.toString().replace(/=(?=&|$)/g, ''); }); }
 $('lightb').addEventListener('click', () => { toggleLight(); $('lightb').textContent = 'Light: ' + lightName(); });
 // the weather: a storm front comes over (or blows through) in half a minute or so, mid-battle

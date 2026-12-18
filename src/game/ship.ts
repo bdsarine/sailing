@@ -125,7 +125,7 @@ export function makeShip(o) {
       guns.push({ side, z: gd.z, y: gd.y, tier: gd.tier, lb: gd.lb, bx, base: bx, mesh: m, muzzle: new V3(side * (bx + (gd.tier === 'lower' || gd.tier === 'upper' ? .70 : .40)), gd.y, gd.z) }); });  // run out: muzzle .8 m (.5 m for sakers) outside the planking, as modelled
     else C.GUN_Z.forEach((z, gi) => { const s = C.sAt(z), m = B.MeshBuilder.CreateCylinder(o.id + 'g', { height: 1.6, diameterTop: .22, diameterBottom: .32, tessellation: 10 }, scene);
       m.rotation.z = Math.PI / 2; const bx = C.halfW(s) + .35; m.position.set(side * bx, C.topY(s) - .2, z); m.material = blackMat; m.parent = root; proc.push(m);
-      guns.push({ side, z, bx, mesh: m, muzzle: new V3(side * (bx + .85), C.topY(s) - .2, z) }); }); }
+      guns.push({ side, z, bx, lb: C.gunLb, mesh: m, muzzle: new V3(side * (bx + .85), C.topY(s) - .2, z) }); }); }   // lb: the schooner's 4-pounders (undefined, i.e. the 6-pounder of the ballistics, for the sloop and brigantine)
   const brig = C.kind === 'brigantine', shipRig = C.rig === 'ship', schRig = C.rig === 'schooner', ownRig = shipRig || schRig;
   if (ownRig) { /* masts, spars and sails: rig.ts buildShipRig / schooner.ts buildSchoonerRig, below */ }
   else if (brig) { proc.push(spar(o.id + 'fmast', new V3(0, .9, C.FORE_Z), new V3(0, C.FORE_TOP, C.FORE_Z), .6, .24, root));
@@ -198,10 +198,10 @@ const P_CLS = (() => { const q = typeof location !== 'undefined' ? location.sear
   if (/[?&](sloop|ship=sloop)\b/.test(q)) return SLOOP;
   if (/[?&](brig|brigantine|ship=brigantine)\b/.test(q)) return BRIGANTINE;
   if (/[?&](mow|ship=manofwar)\b/.test(q)) return MANOFWAR;
-  // the ships of c.1760: ?ship=schooner|frigate|seventyfour (or ?schooner, ?frigate, ?74)
+  // the ships of c.1760: ?ship=schooner|frigate|seventyfour (or ?schooner, ?frigate, ?74, ?ship=74)
   if (/[?&](schooner|ship=schooner)\b/.test(q)) return SCHOONER;
   if (/[?&](frigate|ship=frigate)\b/.test(q)) return FRIGATE;
-  if (/[?&](74|ship=seventyfour)(?=&|$)/.test(q)) return SEVENTYFOUR;
+  if (/[?&](74|ship=74|ship=seventyfour)(?=&|$)/.test(q)) return SEVENTYFOUR;
   let saved = null; try { saved = localStorage.getItem(SHIP_KEY); } catch (e) {}
   return { sloop: SLOOP, brigantine: BRIGANTINE, schooner: SCHOONER, frigate: FRIGATE, seventyfour: SEVENTYFOUR }[saved] || MANOFWAR; })();
 export const P = makeShip({ id: 'p', x: 0, z: 0, hdg: 200, crew: { manofwar: 300, brigantine: 130, schooner: 75, frigate: 210, seventyfour: 600 }[P_CLS.kind] || 80, cls: P_CLS, side: [.33, .24, .16], wale: [.6, .47, .28], canvas: '#ebe5d6',
@@ -222,10 +222,16 @@ export const P3 = makeShip({ id: 'p3', x: -300, z: -120, hdg: 200, crew: 60, sid
   paint: { bands: [[.3, 1.0, '#4a4036'], [1.0, 1.45, '#a89060'], [1.45, 3, '#6a5a48']], lines: [[1.0, '#2a2018'], [1.45, '#2a2018']] }, flag: jollyTex });
 export const P4 = makeShip({ id: 'p4', x: -450, z: -180, hdg: 200, crew: 58, side: [.25, .22, .18], wale: [.6, .3, .2], canvas: '#e3dbc8',
   paint: { bands: [[.3, .95, '#2e2a26'], [.95, 1.5, '#7a2e22'], [1.5, 3, '#5a4c40']], lines: [[.95, '#b89c5c']] }, flag: jollyTex });
+/** A Spanish ship's friezes are red where an English ship's are blue: the texture model.ts swaps in (o.tex) for a class
+ *  with a painted frieze (public/textures/mow_frieze_red.png, frigate_frieze_red.png, seventyfour_frieze_red.png).
+ *  window.<KIND>_FRIEZE_RED_URL (MOW_FRIEZE_RED_URL for the man-of-war) lets a host page supply it. If the file is
+ *  missing she keeps the model's own frieze. */
+export function friezeRed(C) { const k = C.kind === 'manofwar' ? 'mow' : C.kind;
+  return (typeof window !== 'undefined' && window[k.toUpperCase() + '_FRIEZE_RED_URL']) || `./textures/${k}_frieze_red.png`; }
 // the Spanish flagship: a great ship of war (her friezes red where an English ship's are blue: o.tex swaps the texture).
 // 'side' and 'paint' are unused by her model (her topsides carry their own texture); o.hullTint, if given, multiplies it.
 export const E3 = makeShip({ id: 'e3', x: 920, z: 720, hdg: 228, crew: 300, cls: MANOFWAR, fast: 1.0, side: [.38, .2, .13], wale: [.12, .1, .09], canvas: '#f0ebde',
-  tex: { frieze: (typeof window !== 'undefined' && window.MOW_FRIEZE_RED_URL) || './textures/mow_frieze_red.png' },
+  tex: { frieze: friezeRed(MANOFWAR) },
   paint: { bands: [[.3, 1.1, '#2a2420'], [1.1, 1.65, '#8e3426'], [1.65, 3, '#2e3c5a']], lines: [[1.1, '#c9a24c'], [1.65, '#c9a24c'], [2.2, '#c9a24c']] }, flag: burgundyTex });
 export const E4 = makeShip({ id: 'e4', x: 1080, z: 800, hdg: 228, crew: 60, fast: 1.04, side: [.36, .24, .15], wale: [.66, .54, .3], canvas: '#e9e2cf',
   paint: { bands: [[.3, 1.0, '#3e2e22'], [1.0, 1.5, '#a8905a'], [1.5, 3, '#4e3828']], lines: [[1.0, '#2a2018'], [1.5, '#2a2018']] }, flag: burgundyTex });
@@ -242,8 +248,11 @@ export const allies = () => SHIPS.filter(s => s.team === 0 && !s.benched);
 export function bench(s, on) { s.benched = on; if (on) { s.gone = true; s.root.setEnabled(false); s.wake.stop(); s.spray.stop(); } }
 export const KIND_NAME = { sloop: 'sloop', brigantine: 'brigantine', manofwar: 'man-of-war', schooner: 'schooner', frigate: 'frigate', seventyfour: 'seventy-four' };
 Object.assign(P, { name: 'your ' + KIND_NAME[P.C.kind], Name: 'Your ' + KIND_NAME[P.C.kind], team: 0 });
-// the man-of-war's own name on her tag: a lion at her beakhead, as on most English great ships of the day
-if (P.C.kind === 'manofwar') P.tagName = 'Golden Lion'; Object.assign(P2, { name: 'the Swallow', Name: 'The Swallow', team: 0, order: 'target' });
+// your ship's own name on her tag. The man-of-war: a lion at her beakhead, as on most English great ships of the day.
+// The c.1760 ships are pirate names of the old trade, the kind a crew gave a prize when they took her and made her
+// their own: the Revenge (Blackbeard's and Bonnet's sloop), the Fancy (Henry Every's) and the Royal Fortune
+// (Bartholomew Roberts's flagship, herself a French man-of-war taken and turned against her owners).
+P.tagName = { manofwar: 'Golden Lion', schooner: 'Revenge', frigate: 'Fancy', seventyfour: 'Royal Fortune' }[P.C.kind]; Object.assign(P2, { name: 'the Swallow', Name: 'The Swallow', team: 0, order: 'target' });
 Object.assign(E1, { name: 'the San Antonio', Name: 'The San Antonio', team: 1 }); Object.assign(E2, { name: 'the Santa Rosa', Name: 'The Santa Rosa', team: 1 });
 Object.assign(P3, { name: 'the Kestrel', Name: 'The Kestrel', team: 0, order: 'target' }); Object.assign(P4, { name: 'the Fortune', Name: 'The Fortune', team: 0, order: 'target' });
 Object.assign(E3, { name: 'the Santiago', Name: 'The Santiago', team: 1 }); Object.assign(E4, { name: 'the Concepción', Name: 'The Concepción', team: 1 });
@@ -339,8 +348,8 @@ export function sailShip(s, dt) {
       burst(smoke, at, 1, () => new V3(rnd(.4), .8 + Math.random() * 1.2, rnd(.4)), .1 + Math.random() * .12 + (s.sinking ? .08 : 0), .03 + Math.random() * .03); } }
   // colours: struck = hauled down
   s.flagY += ((s.struck ? -20 : 0) - s.flagY) * Math.min(1, dt * .5);
-  const fl = V3.TransformNormal(windTo, s.inv).normalize().scale(3.2), fy = C.flagY + s.flagY, f0 = new V3(0, fy, C.MAST_Z), fly = f0.add(new V3(fl.x, 0, fl.z));
-  s.flag.set(f0, fly, new V3(0, fy + 2.2, C.MAST_Z), fly.add(new V3(0, 2.2, 0)), new V3(fl.z, 0, -fl.x).normalize(), 0, .55 * w.f, t * 1.7 + s.o.x);
+  const fl = V3.TransformNormal(windTo, s.inv).normalize().scale(3.2), fy = C.flagY + s.flagY, fz = s.flagZ ?? C.MAST_Z, f0 = new V3(0, fy, fz), fly = f0.add(new V3(fl.x, 0, fl.z));
+  s.flag.set(f0, fly, new V3(0, fy + 2.2, fz), fly.add(new V3(0, 2.2, 0)), new V3(fl.z, 0, -fl.x).normalize(), 0, .55 * w.f, t * 1.7 + s.o.x);
   // guns run out when loaded, run in when firing
   for (const g of s.guns) { const L = s.load[g.side < 0 ? 0 : 1]; g.mesh.position.x = g.side * ((g.base ?? g.bx) - (L >= 1 ? 0 : .9 * (1 - Math.min(1, L * 3)))); }
   // wake and spray

@@ -254,12 +254,12 @@
  "head": {
   "_doc": "as frigate.json: round bow up to the forecastle; knee of the head with curved head rails, gratings, trailboards; figurehead: a crowned lion (defensible for 1757-60; individual figures were coming in).",
   "z0": 25.4,
-  "z1": 30.0,
+  "z1": 31.2,
   "y": 4.1,
   "figurehead": [
    0,
    5.0,
-   30.3
+   31.5
   ],
   "lion": true,
   "catheadY": 6.0,
@@ -330,7 +330,7 @@
   "quarterGallery": {
    "z": [
     -24.8,
-    -20.6
+    -23.9
    ],
    "y": [
     3.3,
@@ -438,7 +438,7 @@
    "lb": 9,
    "lids": false,
    "z": [
-    18.0,
+    21.4,
     14.7
    ]
   }
@@ -594,19 +594,19 @@
   "jibboom": {
    "heel": [
     0,
-    12.9,
+    13.35,
     34.9
    ],
    "end": [
     0,
-    18.1,
+    18.55,
     45.7
    ],
    "r0": 0.2,
    "r1": 0.1
   },
   "spritsail": {
-   "y": 11.2,
+   "y": 10.3,
    "z": 31.8,
    "hw": 9.15,
    "foot": 3.8,
@@ -615,7 +615,7 @@
   },
   "spritTopsail": {
    "_doc": "set under the jib-boom (the sprit topmast was gone by c.1720)",
-   "y": 17.4,
+   "y": 16.6,
    "z": 43.0,
    "hw": 4.6,
    "foot": 12.2,
@@ -698,7 +698,7 @@
   [
    7.4,
    8.8,
-   30.5
+   32.0
   ]
  ],
  "CREW_BOX": [

@@ -233,12 +233,12 @@
  "head": {
   "_doc": "round bow: the bow planking runs up to the forecastle rail; forward of the stem only the knee of the head (cutwater) with head rails, a grating platform at y and a figurehead (a crowned lion, still standard on small ships). catheads stand out from the bow at catheadY.",
   "z0": 18.9,
-  "z1": 22.0,
+  "z1": 23.4,
   "y": 2.9,
   "figurehead": [
    0,
    3.6,
-   22.2
+   23.6
   ],
   "lion": true,
   "catheadY": 4.3,
@@ -289,7 +289,7 @@
   "quarterGallery": {
    "z": [
     -18.4,
-    -16.2
+    -16.75
    ],
    "y": [
     2.4,
@@ -367,7 +367,7 @@
    "lb": 6,
    "lids": false,
    "z": [
-    12.0
+    10.85
    ]
   }
  },
@@ -539,12 +539,12 @@
   "jibboom": {
    "heel": [
     0,
-    11.6,
+    11.85,
     28.6
    ],
    "end": [
     0,
-    16.2,
+    16.95,
     37.4
    ],
    "r0": 0.15,
@@ -634,7 +634,7 @@
   [
    5.5,
    5.1,
-   23.0
+   24.2
   ]
  ],
  "CREW_BOX": [
