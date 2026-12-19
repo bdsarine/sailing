@@ -32,21 +32,28 @@ const GOLD = new C3(1.45, 1.02, .5), RED = new C3(2.1, .2, .12);
 // colour comes from the material, the texture only says where it is (opacity): no dark fringes where the pattern fades out
 function glowMat(name, tex) { const m = new B.StandardMaterial(name, scene); m.disableLighting = true; m.opacityTexture = tex;
   m.diffuseColor = new C3(0, 0, 0); m.emissiveColor = GOLD.clone(); m.backFaceCulling = false; m.fogEnabled = false; m.alphaMode = B.Engine.ALPHA_COMBINE; return m; }
-// the line: a faint continuous glow, and a thin bright core broken into dashes (they run outward along the flight)
+// the line: a faint glow and a row of round dots (two to a tile; the tile is laid along the line in proportion to the
+// line's width, so the dots stay round on screen however near or far), running out toward the fall of shot
 const pathTex = new B.DynamicTexture('aimPathT', { width: 256, height: 64 }, scene, true); pathTex.hasAlpha = true; pathTex.wrapU = B.Texture.WRAP_ADDRESSMODE;
 { const g = pathTex.getContext(); g.clearRect(0, 0, 256, 64);
-  let gr = g.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.5, 'rgba(255,255,255,.22)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  const gr = g.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.5, 'rgba(255,255,255,.12)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = gr; g.fillRect(0, 0, 256, 64);
-  for (let x = 0; x < 256; x++) { const ph = x / 256, a = ph < .62 ? 1 : ph < .7 ? 1 - (ph - .62) / .08 : ph > .96 ? (ph - .96) / .04 : 0;
-    if (a <= 0) continue; g.fillStyle = `rgba(255,255,255,${.95 * a})`; g.fillRect(x, 29, 1, 6); }
+  for (const cx of [64, 192]) { const rg = g.createRadialGradient(cx, 32, 0, cx, 32, 15); rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(.55, 'rgba(255,255,255,.95)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = rg; g.beginPath(); g.arc(cx, 32, 15, 0, 7); g.fill(); }
   pathTex.update(); }
-const pathMat = glowMat('aimPathM', pathTex);
-const K = 60, ribbon = new B.Mesh('aimPath', scene), rPos = new Float32Array(K * 2 * 3), rUV = new Float32Array(K * 2 * 2), rCol = new Float32Array(K * 2 * 4), rIdx = [];
-for (let i = 0; i < K - 1; i++) { const a = i * 2; rIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-{ const vd = new B.VertexData(); vd.positions = rPos; vd.indices = rIdx; vd.uvs = rUV; vd.colors = rCol; vd.applyToMesh(ribbon, true); }
-ribbon.material = pathMat; ribbon.hasVertexAlpha = true; ribbon.isPickable = false; ribbon.alwaysSelectAsActiveMesh = true;
+const retTex = reticleTexFwd('aimRetT', false), lockTex = reticleTexFwd('aimLockT', true);
+/** One guide (line and ring) for one broadside: each side has its own, so both show when enemies lie on both beams. */
+function makeGuide(side) {
+  const pathMat = glowMat('aimPathM' + side, pathTex), retMat = glowMat('aimRetM' + side, retTex);
+  const K = 60, ribbon = new B.Mesh('aimPath' + side, scene), rPos = new Float32Array(K * 2 * 3), rUV = new Float32Array(K * 2 * 2), rCol = new Float32Array(K * 2 * 4), rIdx = [];
+  for (let i = 0; i < K - 1; i++) { const a = i * 2; rIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  const vd = new B.VertexData(); vd.positions = rPos; vd.indices = rIdx; vd.uvs = rUV; vd.colors = rCol; vd.applyToMesh(ribbon, true);
+  ribbon.material = pathMat; ribbon.hasVertexAlpha = true; ribbon.isPickable = false; ribbon.alwaysSelectAsActiveMesh = true; ribbon.setEnabled(false);
+  const ring = B.MeshBuilder.CreateGround('aimRing' + side, { width: 2, height: 2 }, scene); ring.material = retMat; ring.isPickable = false; ring.setEnabled(false);
+  return { side, si: side < 0 ? 0 : 1, pathMat, retMat, K, ribbon, rPos, rUV, rCol, ring, fade: 0, lockT: 0, vis: 0, txt: '' };
+}
 // the ring on the water: a thin circle with four ticks pointing in; locked on, a firmer ring, longer ticks, a soft fill
-function reticleTex(name, locked) { const N = 512, t = new B.DynamicTexture(name, { width: N, height: N }, scene, true), g = t.getContext(), c = N / 2; t.hasAlpha = true;
+function reticleTexFwd(name, locked) { const N = 512, t = new B.DynamicTexture(name, { width: N, height: N }, scene, true), g = t.getContext(), c = N / 2; t.hasAlpha = true;
   g.clearRect(0, 0, N, N);
   let gr = g.createRadialGradient(c, c, 0, c, c, c * .84); gr.addColorStop(0, `rgba(255,255,255,${locked ? .16 : .04})`); gr.addColorStop(.8, `rgba(255,255,255,${locked ? .1 : .03})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = gr; g.fillRect(0, 0, N, N);
@@ -57,8 +64,9 @@ function reticleTex(name, locked) { const N = 512, t = new B.DynamicTexture(name
   const t0 = locked ? .52 : .64, t1 = .76; g.lineWidth = locked ? 10 : 7;
   for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; g.beginPath(); g.moveTo(c + Math.cos(a) * c * t0, c + Math.sin(a) * c * t0); g.lineTo(c + Math.cos(a) * c * t1, c + Math.sin(a) * c * t1); g.stroke(); }
   t.update(); return t; }
-const retTex = reticleTex('aimRetT', false), lockTex = reticleTex('aimLockT', true), retMat = glowMat('aimRetM', retTex);
-export const ring = B.MeshBuilder.CreateGround('aimRing', { width: 2, height: 2 }, scene); ring.material = retMat; ring.isPickable = false;
+const guides = [makeGuide(-1), makeGuide(1)];
+/** The guide's ring for each side (kept for callers that want the starboard one). */
+export const ring = guides[1].ring;
 
 /** The gun the guide (and the captains' gun-laying) works from: the second gun of the side; on a ship with gun decks,
  *  the upper-deck gun nearest amidships, which is where the broadside's fall of shot centres. */
@@ -83,60 +91,74 @@ export function predict(s, side, kind, elev, tgt = E, az = 0) {
   return { pts, end: p, hit, ship: hitS, range: Math.hypot(p.x - pts[0].x, p.z - pts[0].z) };
 }
 export let aimTick = 0;
-let fade = 0, lockT = 0, flow = 0, lastNow = 0, vis = 0, lastSide = 1;
+let flow = 0, lastNow = 0;
 const lerp = (a, b, k) => a + (b - a) * k;
-const ARC_FULL = 28 * D2R, ARC_GONE = 55 * D2R, AIM_RANGE = 1000, foes = [];
+// an enemy is "on the broadside" within ARC_FULL of the beam (the guns can be trained onto her: TRAIN); the guide fades
+// out quickly as she draws off, gone by ARC_GONE, or beyond the guns' reach
+const TRAIN = 12, ARC_FULL = 12 * D2R, ARC_GONE = 26 * D2R, AIM_RANGE = 1000, foes = [];
+const pickSide = (side) => { let best = null, bestErr = 9, bestRb = 0;
+  for (const f of foes) { const rb = wrap(Math.atan2(f.x - P.x, f.z - P.z) - P.hdg); if ((rb > 0 ? 1 : -1) !== side) continue;
+    const err = Math.abs(Math.abs(rb) - Math.PI / 2) - (f === E ? 3 * D2R : 0); if (err < bestErr) { bestErr = err; best = f; bestRb = rb; } }
+  return { best, err: bestErr, rb: bestRb }; };
 export function updateAim() {
-  const show = aimOn && !P.sinking && !ended && !board;
-  if (!show) { ribbon.setEnabled(false); ring.setEnabled(false); $('aimtxt').textContent = ''; fade = 0; vis = 0; return; }
   const now = performance.now() / 1000, dt = lastNow ? Math.min(.1, now - lastNow) : 0; lastNow = now;
-  flow = (flow + dt * .6) % 1; pathTex.uOffset = -flow;
-  // the enemy nearest your beam (your chosen target wins a near tie): the guide shows for her side, fading in as she comes
-  // onto the beam and out as she draws off it, or beyond the guns' reach
-  foes.length = 0; let best = null, bestErr = 9, bestRb = 0;
-  for (const f of foesOf(P)) { if (f.gone || f.sinking || f.struck || f.benched) continue; const d = Math.hypot(f.x - P.x, f.z - P.z); if (d > AIM_RANGE) continue;
-    foes.push(f); const rb = wrap(Math.atan2(f.x - P.x, f.z - P.z) - P.hdg), err = Math.abs(Math.abs(rb) - Math.PI / 2) - (f === E ? 4 * D2R : 0);
-    if (err < bestErr) { bestErr = err; best = f; bestRb = rb; } }
-  const visT = best ? Math.max(0, Math.min(1, (ARC_GONE - bestErr) / (ARC_GONE - ARC_FULL))) : 0;
-  vis = lerp(vis, visT, Math.min(1, dt * (visT > vis ? 2.2 : 1.4)));
-  if (vis < .01) { ribbon.setEnabled(false); ring.setEnabled(false); $('aimtxt').textContent = ''; return; }
-  if (best && visT > .05) lastSide = bestRb > 0 ? 1 : -1;
-  const side = lastSide, si = side < 0 ? 0 : 1, T = best || E;
-  const kind = P.load[si] >= 1 ? P.loaded[si] : P.ammo, r = predict(P, side, kind, P.elev, foes), n = r.pts.length;
+  foes.length = 0;
+  for (const f of foesOf(P)) { if (f.gone || f.sinking || f.struck || f.benched) continue; if (Math.hypot(f.x - P.x, f.z - P.z) <= AIM_RANGE) foes.push(f); }
+  // the gun captains train their guns with handspikes onto the nearest enemy on each side (up to 12 degrees fore or aft,
+  // as the enemy's do); square out when there is none. The guide below follows the guns.
+  P.trainS ||= [0, 0];
+  const picks = [pickSide(-1), pickSide(1)];
+  for (let i = 0; i < 2; i++) { const side = i ? 1 : -1, pk = picks[i]; let want = 0;
+    if (pk.best) { const errD = pk.rb / D2R - side * 90; want = Math.max(-TRAIN, Math.min(TRAIN, -side * errD)) * D2R; }
+    P.trainS[i] = lerp(P.trainS[i], want, Math.min(1, dt * 2)); }
+  const show = aimOn && !P.sinking && !ended && !board;
+  if (!show) { for (const g of guides) { g.ribbon.setEnabled(false); g.ring.setEnabled(false); g.vis = 0; g.fade = 0; } $('aimtxt').textContent = ''; return; }
+  flow = (flow + dt * .5) % 1; pathTex.uOffset = -flow;
+  const cp = scene.activeCamera.globalPosition, parts = [];
+  for (const G_ of guides) { const pk = picks[G_.si], T = pk.best;
+    const visT = T ? Math.max(0, Math.min(1, (ARC_GONE - pk.err) / (ARC_GONE - ARC_FULL))) : 0;
+    G_.vis = lerp(G_.vis, visT, Math.min(1, dt * (visT > G_.vis ? 3.5 : 3)));
+    if (G_.vis < .01) { G_.ribbon.setEnabled(false); G_.ring.setEnabled(false); continue; }
+    drawGuide(G_, T, cp, dt, now); parts.push(G_.txt); }
+  $('aimtxt').innerHTML = parts.join(' &nbsp;·&nbsp; ');
+}
+function drawGuide(G_, T, cp, dt, now) {
+  const { side, si, K, rPos, rUV, rCol } = G_;
+  const kind = P.load[si] >= 1 ? P.loaded[si] : P.ammo, r = predict(P, side, kind, P.elev, foes, P.trainS[si]), n = r.pts.length;
   const on = r.hit === 'hull';
   // how near the fall of shot is to her: full strength laid on, fading toward a faint trace well off
   let target = 1;
   if (!on && T && !T.gone) { const miss = Math.max(0, Math.hypot(r.end.x - T.x, r.end.z - T.z) - T.C.L * .5);
     target = .35 + .65 * Math.max(0, 1 - miss / (25 + Math.hypot(T.x - P.x, T.z - P.z) * .35)); }
-  fade = lerp(fade, target, Math.min(1, dt * 6)) ; lockT = lerp(lockT, on ? 1 : 0, Math.min(1, dt * (on ? 14 : 8)));
-  const A = fade * vis;
-  const col = C3.Lerp(GOLD, RED, lockT); pathMat.emissiveColor.copyFrom(col); retMat.emissiveColor.copyFrom(col);
+  G_.fade = lerp(G_.fade, target, Math.min(1, dt * 6)); G_.lockT = lerp(G_.lockT, on ? 1 : 0, Math.min(1, dt * (on ? 14 : 8)));
+  const A = G_.fade * G_.vis, lockT = G_.lockT;
+  const col = C3.Lerp(GOLD, RED, lockT); G_.pathMat.emissiveColor.copyFrom(col); G_.retMat.emissiveColor.copyFrom(col);
   // the path, resampled evenly along its length, a ribbon turned to face the eye, kept a steady width on screen
   const L = [0]; for (let i = 1; i < n; i++) L.push(L[i - 1] + V3.Distance(r.pts[i - 1], r.pts[i]));
-  const total = L[n - 1] || 1, cp = scene.activeCamera.globalPosition; let j = 0;
+  const total = L[n - 1] || 1; let j = 0, uu = 0, lastS = 0;
   for (let k = 0; k < K; k++) { const s = k / (K - 1) * total; while (j < n - 2 && L[j + 1] < s) j++;
     const f = (s - L[j]) / ((L[j + 1] - L[j]) || 1), q = V3.Lerp(r.pts[j], r.pts[j + 1], f), tan = r.pts[j + 1].subtract(r.pts[j]).normalize();
     const toEye = cp.subtract(q), dist = toEye.length(), side_ = V3.Cross(tan, toEye.normalize()).normalize();
-    const u = k / (K - 1), w = Math.max(.25, dist * .0048) * (.3 + .7 * Math.min(1, u * 6)) * (1 + lockT * .2);
+    const u = k / (K - 1), w = Math.max(.22, dist * .0042) * (.45 + .55 * Math.min(1, u * 6)) * (1 + lockT * .2);
     rPos.set([q.x + side_.x * w, q.y + side_.y * w, q.z + side_.z * w, q.x - side_.x * w, q.y - side_.y * w, q.z - side_.z * w], k * 6);
-    const uu = s / 9; rUV.set([uu, 0, uu, 1], k * 4);
+    uu += (s - lastS) / (8 * w); lastS = s; rUV.set([uu, 0, uu, 1], k * 4);
     const a = A * Math.min(1, u * 8) * (1 - Math.pow(Math.max(0, u - .96) / .04, 2) * .6); rCol.set([1, 1, 1, a, 1, 1, 1, a], k * 8); }
-  ribbon.updateVerticesData(B.VertexBuffer.PositionKind, rPos); ribbon.updateVerticesData(B.VertexBuffer.UVKind, rUV); ribbon.updateVerticesData(B.VertexBuffer.ColorKind, rCol);
-  ribbon.setEnabled(true);
-  // the reticle: lies on the water where the shot falls (or on her side, when it strikes), as wide as the fall of shot
-  ring.setEnabled(true); ring.position.copyFrom(r.end);
-  const spread = Math.max(2.5, r.range * Math.tan((AMMO[kind].spread + .18) * D2R)), pulse = 1 + .05 * Math.sin(now * 4) + (1 - lockT) * 0;
+  G_.ribbon.updateVerticesData(B.VertexBuffer.PositionKind, rPos); G_.ribbon.updateVerticesData(B.VertexBuffer.UVKind, rUV); G_.ribbon.updateVerticesData(B.VertexBuffer.ColorKind, rCol);
+  G_.ribbon.setEnabled(true);
+  // the ring: lies on the water where the shot falls (or on her side, when it strikes), as wide as the fall of shot
+  const ring = G_.ring; ring.setEnabled(true); ring.position.copyFrom(r.end);
+  const spread = Math.max(2.5, r.range * Math.tan((AMMO[kind].spread + .18) * D2R)), pulse = 1 + .05 * Math.sin(now * 4);
   const rad = Math.max(7, spread * (1.05 + .35 * (1 - lockT))) * pulse;
   ring.scaling.set(rad, 1, rad);
   if (!on) ring.position.y = waveHeight(r.end.x, r.end.z, t) + .2; else ring.position.y = Math.max(ring.position.y, waveHeight(r.end.x, r.end.z, t) + .2);
-  retMat.opacityTexture = lockT > .5 ? lockTex : retTex; retMat.alpha = A;
+  G_.retMat.opacityTexture = lockT > .5 ? lockTex : retTex; G_.retMat.alpha = A;
   const name = side < 0 ? 'Port' : 'Starboard';
   let txt;
   if (on) txt = `<b class="on">on target</b>${r.ship && r.ship !== E ? ' · ' + r.ship.Name : ''}`;
   else if (!T || T.gone) txt = `lands ≈ ${Math.round(r.range)} m out`;
   else { const dE = Math.hypot(T.x - P.x, T.z - P.z), dL = Math.hypot(r.end.x - P.x, r.end.z - P.z);
     txt = r.hit === 'rig' ? `<b>high</b>` : dL < dE ? `<b>short</b> ${Math.round(dE - dL)} m` : `<b>over</b> ${Math.round(dL - dE)} m`; }
-  $('aimtxt').innerHTML = `${name}: ${txt}`;
+  G_.txt = `${name}: ${txt}`;
 }
 
 export let aimOn = true;
