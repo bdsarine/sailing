@@ -11,6 +11,7 @@ export { Axis } from '@babylonjs/core/Maths/math.axis';
 export { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 export { Matrix, Quaternion, Vector3, Vector4 } from '@babylonjs/core/Maths/math.vector';
 export { Scalar } from '@babylonjs/core/Maths/math.scalar';
+export { FromHalfFloat } from '@babylonjs/core/Misc/halfFloat';   // the WebGPU ocean reads its height map back
 export { BakedVertexAnimationManager } from '@babylonjs/core/BakedVertexAnimation/bakedVertexAnimationManager';
 export { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture';
 export { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';

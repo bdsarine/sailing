@@ -11,3 +11,7 @@ model loads only when first needed, so a battle fetches only the ships in it. Ne
 
 Babylon: code imports `* as BABYLON from 'src/babylon'`, which re-exports only the parts the game uses (about half the
 download of the whole library). Using a Babylon class that isn't listed there gives `undefined`: add it to src/babylon.ts.
+
+Testing the WebGPU path headless (most players run WebGPU; `?webgl` hides WebGPU-only code): launch Chrome with
+`--enable-unsafe-webgpu --enable-features=Vulkan,WebGPU --use-angle=swiftshader --use-webgpu-adapter=swiftshader`. It
+draws little under the software adapter, but script errors in WebGPU-only code (src/render/oceanGPU.ts, fft/) show up.
