@@ -26,7 +26,7 @@ export const camTarget = new B.TransformNode('camT', scene);
 export const cam = new B.ArcRotateCamera('cam', 0, 1.4, 260, camTarget.position, scene);
 cam.lowerRadiusLimit = 18; cam.upperRadiusLimit = 2600;   // far enough back to keep a scattered battle in frame
 cam.lowerBetaLimit = .3; cam.upperBetaLimit = 1.52;        // never tilt below the horizon
-cam.wheelDeltaPercentage = .01; cam.minZ = .5; cam.maxZ = 7000; cam.fov = .9;
+cam.wheelDeltaPercentage = .01; cam.minZ = .5; cam.maxZ = 7000; cam.fov = .733;   // about 42 degrees: a slightly long lens draws the other ships in, as in the paintings
 cam.attachControl(canvas, true); cam.lockedTarget = camTarget;
 // gunner's eye: a camera standing on our own deck
 export const gunCam = new B.UniversalCamera('gunCam', new V3(0, 5, 0), scene);
