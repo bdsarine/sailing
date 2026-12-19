@@ -65,7 +65,7 @@ kbd{font:600 10px Spectral,serif;color:var(--ink);border:1px solid rgba(243,234,
 .shot:hover{background:rgba(210,166,74,.12)}
 .shot.flip svg{animation:flip .25s ease-out}@keyframes flip{from{transform:rotateY(90deg) scale(.8)}to{transform:none}}
 .gunline{display:flex;gap:14px;align-items:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;text-shadow:0 1px 3px rgba(0,0,0,.8)}
-.gunline b{color:var(--ink)}#aimtxt b{color:#ffd27a}#aimtxt b.on{color:#ff8a6e}#aimtxt:empty{display:none}
+.gunline b{color:var(--ink)}#aimtxt b{color:#ffd27a}#aimtxt b.on{color:#ff5a46}#aimtxt:empty{display:none}
 .ico-elev{display:inline-block;width:12px;height:10px;margin-right:3px;border-left:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);position:relative;vertical-align:-1px}
 .ico-elev::after{content:'';position:absolute;left:0;bottom:0;width:13px;border-top:1.5px solid var(--brass);transform:rotate(-30deg);transform-origin:0 0}
 #rollind b{color:var(--ink)}#rollind .up{color:#9fd3f0}#rollind .dn{color:#f2b58a}
