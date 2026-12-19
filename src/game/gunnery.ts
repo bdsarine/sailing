@@ -11,7 +11,7 @@ import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, 
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
 import { gunFlash } from './night';
-import { dot, stream, fx, rnd, burst, smoke, dust, flash, splash, waterSplash, splinter, actx, noise, soundOn, audio, sound, toggleSound, blast } from './fx';
+import { dot, stream, fx, rnd, burst, smoke, dust, hitDust, chips, flash, splash, waterSplash, splinter, actx, noise, soundOn, audio, sound, toggleSound, blast } from './fx';
 import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
 import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
@@ -168,8 +168,13 @@ export function hitShip(sh, tgt, hp, lp) {
   // chips, and a little plume of wood dust
   const wmT = tgt.root.getWorldMatrix(), nrm = Math.abs(lp.x) > .6 ? V3.TransformNormal(new V3(Math.sign(lp.x), 0, 0), wmT).normalize() : sh.v.normalizeToNew().scale(-1);
   shatter(hp, sh.v, nrm, pen > 14, tgt, Math.min(1.2, .25 + a.m / 3.5));
-  burst(splinter, hp, 26, () => nrm.scale(2 + Math.random() * 8).add(sh.v.normalizeToNew().scale(-2)).add(new V3(rnd(3), 1 + Math.random() * 4, rnd(3))));
-  burst(dust, hp.add(nrm.scale(.4)), 6, () => nrm.scale(1.2 + Math.random() * 2).add(new V3(rnd(.6), .4 + Math.random() * .6, rnd(.6))));
+  // the burst out of her side: dark chips flung out in a fan and falling into the sea, a few light splinters, and a dense
+  // brown cloud of wood dust blown outward, wider than tall (heavier shot, a bigger burst)
+  const big = Math.min(1.4, .55 + a.m / 6), back = sh.v.normalizeToNew().scale(-1), sideW = V3.Cross(nrm, V3.Up()).normalize();
+  burst(chips, hp.add(nrm.scale(.3)), Math.round(34 * big), () => nrm.scale(4 + Math.random() * 10).add(back.scale(1.5)).add(sideW.scale(rnd(5))).add(new V3(0, .5 + Math.random() * 5.5, 0)));
+  burst(splinter, hp, Math.round(12 * big), () => nrm.scale(2 + Math.random() * 7).add(new V3(rnd(3), 1 + Math.random() * 4, rnd(3))));
+  burst(hitDust, hp.add(nrm.scale(.6)), Math.round(9 * big), () => nrm.scale(2.5 + Math.random() * 6).add(back.scale(1.2)).add(sideW.scale(rnd(3))).add(new V3(0, .2 + Math.random() * 1.6, 0)),
+    () => .7 + Math.random() * .3);
   impactSound('hull', hp);
   if (pen > 14) { // through the planking: splinters fly across the deck
     tgt.hull -= (2 + E_ / 25000) / tough; vol.hull++;
