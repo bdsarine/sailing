@@ -1,6 +1,6 @@
 // @ts-nocheck
 // From Popov72/OceanDemo (MIT), a Babylon.js port of gasgiant/FFT-Ocean (MIT, Ivan Pensionerov). See LICENSE.md.
-import * as BABYLON from "@babylonjs/core";
+import * as BABYLON from '../../babylon';
 import initialSpectrumCS from "./initialSpectrum.wgsl?raw";
 import initialSpectrum2CS from "./initialSpectrum2.wgsl?raw";
 import { ComputeHelper } from "./computeHelper";

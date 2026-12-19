@@ -3,7 +3,7 @@
 // manofwar.glb from build_manofwar.py; the c.1760 schooner.glb, frigate.glb and seventyfour.glb from their own builds)
 // and swaps each ship's class model in for its placeholder hull, spars and guns.
 // If a file is missing or fails to load, that class keeps its procedural placeholder ship (no crash, no hung loading).
-import '@babylonjs/loaders/glTF/2.0';
+import '../render/meshopt';
 import { B, V3, C3, scene } from './core';
 
 /* ================= the part-name map (adjust here if a model names a part differently) =================
@@ -262,8 +262,9 @@ function dress(s, parts) {
 export async function useSloopModel(ships) {
   let ok = true;
   for (const kind of [...new Set(ships.map(s => s.C.model))]) {
-    const cls = ships.find(s => s.C.model === kind).C, url = window[kind.toUpperCase() + '_URL'] || `./models/${kind}.glb`;
-    try { PARTS[kind] ||= await loadParts(url, cls).then(p => mergeParts(p, kind, cls)); ships.filter(s => s.C.model === kind).forEach(s => dress(s, PARTS[kind])); }
+    const cls = ships.find(s => s.C.model === kind).C, K = kind.toUpperCase();
+    try { const url = await (window[K + '_LOAD'] ? window[K + '_LOAD']() : window[K + '_URL'] || `./models/${kind}.glb`);   // _LOAD: the packaged game picks a copy
+      PARTS[kind] ||= await loadParts(url, cls).then(p => mergeParts(p, kind, cls)); ships.filter(s => s.C.model === kind).forEach(s => dress(s, PARTS[kind])); }
     catch (e) { console.warn(`${kind} model not loaded, keeping placeholder ships:`, e); ok = false; }
   }
   return ok;

@@ -2,7 +2,7 @@
 // Particle effects (smoke, flashes, splashes, splinters, trails) and synthesised sound.
 import { GLOW } from '../render/palette';
 import { paintSmoke } from './smokePaint';
-import * as BABYLON from '@babylonjs/core';
+import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
 import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';

@@ -6,7 +6,7 @@
 // frames, and mixes them: clips cross-fade instead of popping, gaits blend by speed, and slow playback stays smooth.
 // Hundreds of animated men still cost one draw call per look.
 import { B, V3 } from '../game/core';
-import '@babylonjs/loaders/glTF';
+import '../render/meshopt';
 
 /** The looks in men.glb (one mesh each), as men.json lists them once loaded. */
 export let LOOKS = ['pirate_a', 'pirate_b', 'pirate_c', 'pirate_d', 'bucc', 'soldier', 'militia_a', 'militia_b', 'folk'];

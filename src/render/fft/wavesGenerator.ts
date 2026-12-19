@@ -1,6 +1,6 @@
 // @ts-nocheck
 // From Popov72/OceanDemo (MIT), a Babylon.js port of gasgiant/FFT-Ocean (MIT, Ivan Pensionerov). See LICENSE.md.
-import * as BABYLON from "@babylonjs/core";
+import * as BABYLON from '../../babylon';
 import { FFT } from "./fft";
 import { WavesCascade } from "./wavesCascade";
 import { WavesSettings } from "./wavesSettings";

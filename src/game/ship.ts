@@ -1,6 +1,6 @@
 // @ts-nocheck
 // Hull geometry, sails and rigging, ship construction, and the sailing, buoyancy and flooding step for a ship.
-import * as BABYLON from '@babylonjs/core';
+import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
 import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';

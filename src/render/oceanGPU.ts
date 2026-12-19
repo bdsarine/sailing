@@ -3,7 +3,7 @@
 // 250 m, 17 m and 5 m), drawn on a radial mesh centred on the camera, with foam where waves fold (the Jacobian),
 // light through the crests, sky reflection, sun glitter, and the hull mask / waterline foam / bow wave of each ship.
 // The largest cascade is read back to the CPU so ships float, and shots splash, on the swell that is drawn.
-import * as BABYLON from '@babylonjs/core';
+import * as BABYLON from '../babylon';
 import { WavesGenerator } from './fft/wavesGenerator';
 import { WavesSettings } from './fft/wavesSettings';
 import { ComputeHelper } from './fft/computeHelper';

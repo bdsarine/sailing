@@ -7,9 +7,18 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else '/home/claude/art'
 SHIPS = ['sloop', 'brigantine', 'manofwar', 'schooner', 'frigate', 'seventyfour']   # needed for every battle
 LAZY = ['men', 'plants']                                                             # land raid only
 os.makedirs(OUT + '/models', exist_ok=True); os.makedirs(OUT + '/assets', exist_ok=True)
+# each model twice: <name>.js compressed (meshopt geometry and animation, WebP textures; decoded by src/render/meshopt.ts)
+# and <name>.raw.js as it is, for a browser where WebAssembly is not allowed (the decoder needs it)
+import subprocess
+GT = os.path.join(REPO, 'node_modules', '.bin', 'gltf-transform')
+TMP = '/tmp/artmodels'; os.makedirs(TMP, exist_ok=True)
+def js(path, out): open(out, 'w').write('export default "data:model/gltf-binary;base64,' + base64.b64encode(open(path, 'rb').read()).decode() + '";')
 for n in SHIPS + LAZY:
-    d = open(f'{REPO}/public/models/{n}.glb', 'rb').read()
-    open(f'{OUT}/models/{n}.js', 'w').write('export default "data:model/gltf-binary;base64,' + base64.b64encode(d).decode() + '";')
+    src = f'{REPO}/public/models/{n}.glb'; m, w = f'{TMP}/{n}.w.glb', f'{TMP}/{n}.glb'
+    subprocess.run([GT, 'webp', src, m], check=True, capture_output=True)      # textures first: meshopt must be the last step
+    subprocess.run([GT, 'meshopt', m, w], check=True, capture_output=True)
+    js(w, f'{OUT}/models/{n}.js'); js(src, f'{OUT}/models/{n}.raw.js')
+    print(f'{n:12s} {os.path.getsize(src)/1e6:6.2f} MB -> {os.path.getsize(w)/1e6:6.2f} MB')
 shutil.copy(f'{REPO}/public/models/men.json', f'{OUT}/models/men.json')
 for sub in ['sounds', 'textures']:
     os.makedirs(f'{OUT}/{sub}', exist_ok=True)
@@ -17,10 +26,11 @@ for sub in ['sounds', 'textures']:
         if not f.endswith('.md'): shutil.copy(f, f'{OUT}/{sub}/')
 for f in glob.glob(OUT + '/assets/*'): os.remove(f)
 for f in glob.glob('/tmp/artdist/assets/*'): shutil.copy(f, OUT + '/assets/')
-imp = ' '.join(f'import m_{n} from "./models/{n}.js";' for n in SHIPS)
-setw = ' '.join(f'window.{n.upper()}_URL = m_{n};' for n in SHIPS)
-lazy = ' '.join(f'window.{n.upper()}_LOAD = () => import("./models/{n}.js").then(m => m.default);' for n in LAZY)
-loader = f'<script type="module">{imp} {setw} {lazy} window.MEN_META_URL = "./models/men.json";</script>'
+# every model loads when it is first needed; the compressed copy if WebAssembly may run here (?rawmodels forces the other)
+wasm = ('let W = false; try { W = !/rawmodels/.test(location.search) && !!new WebAssembly.Instance(new WebAssembly.Module('
+        'new Uint8Array([0,97,115,109,1,0,0,0]))); } catch (e) {} const X = W ? "" : ".raw";')
+lazy = ' '.join(f'window.{n.upper()}_LOAD = () => import("./models/{n}" + X + ".js").then(m => m.default);' for n in SHIPS + LAZY)
+loader = f'<script>{wasm} {lazy} window.MEN_META_URL = "./models/men.json";</script>'
 html = open('/tmp/artdist/index.html').read().replace('<script type="module" crossorigin', loader + '\n<script type="module" crossorigin', 1)
 open(OUT + '/index.html', 'w').write(html)
 print('assets:', os.listdir(OUT + '/assets'))

@@ -1,6 +1,6 @@
 // @ts-nocheck
 // From Popov72/OceanDemo (MIT), a Babylon.js port of gasgiant/FFT-Ocean (MIT, Ivan Pensionerov). See LICENSE.md.
-import * as BABYLON from "@babylonjs/core";
+import * as BABYLON from '../../babylon';
 import fftInverseFFTCS from "./fftInverseFFT.wgsl?raw";
 import fftInverseFFT2CS from "./fftInverseFFT2.wgsl?raw";
 import fftInverseFFT3CS from "./fftInverseFFT3.wgsl?raw";

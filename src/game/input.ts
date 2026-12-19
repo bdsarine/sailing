@@ -4,7 +4,7 @@ import { enemies, SHIP_KEY } from './ship';
 import { fleet, setFleet } from './game';
 import { toggleLight, lightName } from './light';
 import { W, setStorm, weatherName, stormWanted } from './weather';
-import * as BABYLON from '@babylonjs/core';
+import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
 import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';
