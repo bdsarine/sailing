@@ -73,7 +73,7 @@ export function announce() { const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom
 export const greatFight = () => P.C.rig === 'ship' && !fleet && !campaignFight;
 export function benchReserves() { RESERVE.forEach(s => bench(s, (!fleet || campaignFight) && !(s === E3 && greatFight()))); }
 function resetAll() { clearDebris(); setMode('battle'); P2.root.setEnabled(true); resetWakes(); for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
-  endBoard(); randomizeWorld(); SHIPS.forEach(resetShip); benchReserves(); setTarget(E1); seen.clear(); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = ''; }
+  endBoard(); randomizeWorld(); SHIPS.forEach(resetShip); benchReserves(); setTarget(E1); seen.clear(); resetCommands(); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = ''; }
 // testing: skip the approach and start lashed alongside, ready to board
 export function boardTest() {
   campaignFight = false; resetAll();
@@ -85,6 +85,7 @@ export function boardTest() {
   startBoard(); if (board) { board.phase = 'fight'; board.oz = 0; }
   say('Boarding test: lashed alongside. Pick a zone (1 2 3) and send the first wave (Space).');
 }
+import { resetCommands } from './command';
 export function restart() { campaignFight = false; resetAll(); announce(); }
 /* ---------- the campaign: fights on the voyage, and what they leave behind ---------- */
 // a fight on the voyage: your sloop and the Swallow as the chart left them

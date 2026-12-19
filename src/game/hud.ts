@@ -17,6 +17,7 @@ import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, 
 import { ZONES, deckAt, K_FIGHT, WAVE, CROSS, WAVE_CD, SWIVEL_CD, HANDS_AT_SAILS, makeMan, MAN, barMat, board, zoneDefs, boardReady, homeIn, DECK, homeOnP, zoneMid, reserveCount, spawnMan, startBoard, endBoard, killIn, count, pois, sendWave, swivel, cutLoose, stepBoard, boardCam, updateBoardHud } from './boarding';
 import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld } from './game';
 import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './input';
+import { clickAlly, hasSelection, orderAttack, cmdText } from './command';
 
 /* ================= messages, end of action ================= */
 export function say(text, bad) { const el = document.createElement('div'); el.textContent = text; if (bad) el.className = 'foe-hit';
@@ -41,7 +42,8 @@ function build() { built = true; const g = $('dots'), ns = 'http://www.w3.org/20
   for (const s of SHIPS) { const el = document.createElement('div');
     el.className = 'tag ' + (s === P ? 'me' : s.team ? 'foe' : 'friend');
     el.innerHTML = `<b class="nm">${short(s)}</b><span class="hp"><i title="Hull"><s></s></i><i title="Rigging"><s></s></i><i title="Crew"><s></s></i></span><span class="sub"></span>`;
-    if (s.team) { el.title = 'Make her your target'; el.addEventListener('click', () => { if (!board) setTarget(s); }); }
+    if (s.team) { el.title = 'Make her your target (or, with allies selected, send them to attack her)'; el.addEventListener('click', () => { if (board) return; if (hasSelection()) orderAttack(s); else setTarget(s); }); }
+    else if (s !== P) { el.title = 'Select her to give orders (shift-click to add)'; el.addEventListener('click', e => { if (!board) clickAlly(s, e.shiftKey); }); }
     $('tags').append(el); s.tag = el; s.tagBars = el.querySelectorAll('.hp s'); s.tagSub = el.querySelector('.sub'); s.tagHull = s.hull; } }
 
 // where the tags go: over the masthead, in screen pixels; run after each frame is drawn
@@ -83,7 +85,7 @@ function updateTagText() {
     s.tagHull = s.hull;
     const dist = Math.round(Math.hypot(s.x - P.x, s.z - P.z));
     s.tagSub.textContent = s.sinking ? 'sinking' : s.struck ? 'struck' : s === P ? (s.holes ? `leaking ${Math.round(s.flood)}%` : '')
-      : s === E ? dist + ' m' : '';
+      : s === E ? dist + ' m' : s.team === P.team ? cmdText(s) : '';
     s.tagSub.classList.toggle('bad', s === P && s.holes > 0); }
   for (const s of others()) { const dx = s.x - P.x, dz = s.z - P.z;
     s.dot.setAttribute('transform', `rotate(${Math.atan2(dx, dz) / D2R})`); s.dot.style.opacity = s === E || s.gone ? 0 : fighting(s) ? .9 : .35; }
