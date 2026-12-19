@@ -69,6 +69,7 @@ const runsOut = S => S.team === 1 && !window.__classicAI;
 function call(S, T, dist, key, text) { if (T !== P || dist > 700 || S.lastCall === key || t < (S.callAt || 0)) return; S.lastCall = key; S.callAt = t + 12; say(text, true); }
 function pickTarget(S) {
   const foes = foesOf(S).filter(fighting); if (!foes.length) return null;
+  if (S.cmd?.kind === 'attack' && fighting(S.cmd.ship)) return S.cmd.ship;   // your order (command.ts)
   if (S === P2 && S.order === 'target' && fighting(E)) return E;
   // stick with the current target unless another is much closer: no dithering
   let best = S.tgt && fighting(S.tgt) && S.tgt.team !== S.team ? S.tgt : null, bd = best ? dist2(S, best) * .7 : 1e9;
@@ -84,7 +85,8 @@ function thinkShip(S, dt) {
   if ((S.think -= dt) > 0 || S.gone) return; S.think = .4 + Math.random() * .05;
   if (S.struck || S.sinking || (board && S === E)) { S.steer = 0; return; }
   const T = pickTarget(S); S.tgt = T;
-  const follow = S === P2 && S.order === 'follow';
+  // a ship you sent somewhere (command.ts) sails there and lies there, firing at whatever comes under her guns
+  const mv = S.cmd?.kind === 'move' ? S.cmd : null, follow = mv || (S === P2 && S.order === 'follow' && !S.cmd);
   // the Spaniards came for prizes: once your sloop is weakened, or they have the men, they run aboard her
   const C = S.C, great = C.turn < .6, TC = T?.C;   // great: a ship too slow on the helm to handle like a sloop
   // (a great ship fights with her guns: her captain runs aboard only a ship already crippled)
@@ -100,7 +102,8 @@ function thinkShip(S, dt) {
   // where to go: fighting range of the target, or station on your weather quarter
   let gx, gz, R, dist = 1e9, brg = 0, readySide = 0;
   if (follow || !T) { const back = 110, wx = Math.sin(WIND_FROM), wz = Math.cos(WIND_FROM);
-    gx = P.x - Math.sin(P.hdg) * back + wx * 60; gz = P.z - Math.cos(P.hdg) * back + wz * 60; R = 0; }
+    gx = P.x - Math.sin(P.hdg) * back + wx * 60; gz = P.z - Math.cos(P.hdg) * back + wz * 60; R = 0;
+    if (mv) { gx = mv.x; gz = mv.z; } }
   // close action: everyone means to fight within a cable or so, where the guns cannot miss
   else { const lead = boarding ? 8 : 20; gx = T.x + T.vel.x * lead; gz = T.z + T.vel.z * lead; R = T.sinking ? 900 : boarding ? 0 : ranging(S, T) ? RANGE_R : great ? 75 : S.team === 1 ? 85 : 110;
     const dx = T.x - S.x, dz = T.z - S.z; dist = Math.hypot(dx, dz); brg = Math.atan2(dx, dz);
@@ -130,7 +133,7 @@ function thinkShip(S, dt) {
     else if (commit) call(S, T, dist, 'commit', `${S.Name} bears down to engage!`);
     else if (reloading && dist < 400) call(S, T, dist, 'stand', `${S.Name} sheers off to reload.`);
     else if (readySide && dist < 260 && Math.sign(wrap(brg - S.hdg)) !== readySide) call(S, T, dist, 'about', `${S.Name} comes about to bring her other broadside to bear.`); }
-  else S.intent = follow ? 'keep station' : !T ? '' : boarding ? 'run down to board' : 'close and fight';
+  else S.intent = mv ? 'sail where you sent her' : follow ? 'keep station' : !T ? '' : boarding ? 'run down to board' : 'close and fight';
   S.goal = T || follow ? { x: gx, z: gz, R } : null;
   // every enemy gun he must keep clear of, not only his target's (your consort's broadsides count as much as yours)
   const threats = smart ? foesOf(S).filter(f => fighting(f) && dist2(S, f) < THREAT_R + 250) : [];
@@ -147,7 +150,7 @@ function thinkShip(S, dt) {
     // going about costs way (and a great ship may hang in stays): stay on this tack unless the other is clearly better
     const tackCost = Math.sign(aw) === Math.sign(dl) && Math.abs(aw) < Math.abs(dl) && great ? 2 : 0;
     let sc = -tackCost - Math.abs(nd - R) / (near > 400 ? 50 : near > holdD + 60 ? 40 : 90) + sp * .06 - Math.abs(wrap(h - S.hdg)) / Math.PI * (great ? 1.2 : .5);
-    if (follow) sc -= Math.abs(wrap(h - P.hdg)) / Math.PI * (near < 80 ? 2 : .3); // on station: sail as she sails
+    if (follow) { if (!mv) sc -= Math.abs(wrap(h - P.hdg)) / Math.PI * (near < 80 ? 2 : .3); } // on station: sail as she sails
     else if (dist < holdD + (great ? 180 : 60)) { const rb = wrap(brg - h) / D2R, err = readySide ? Math.abs(rb - readySide * 90) : Math.min(Math.abs(rb - 90), Math.abs(rb + 90));
       // a great ship lays herself broadside-on early and holds it: she has the guns, and cannot swing quickly
       // (the schooner's four-pounders tell only close in: holding the gauge, she uses it to bear down, and lies beam-on
@@ -208,7 +211,8 @@ function thinkShip(S, dt) {
     // a ship that wears keeps her head at or above her close-hauled margin, never pinching up into the wind
     else if (!great && offNow < closeOff && Math.sign(dlt) === Math.sign(a)) S.steer = -Math.sign(a) * Math.min(1, (closeOff - offNow) / 6);
     else S.steer = Math.max(-1, Math.min(1, dlt / (12 * D2R))); }   // and puts her helm hard over sooner
-  if (follow) S.sail = near < 60 ? 1 : 2;
+  if (mv) S.sail = near < 45 ? 0 : near < 140 ? 1 : 2;   // arrived: she heaves to and lies there
+  else if (follow) S.sail = near < 60 ? 1 : 2;
   else { const away = (T.vel.x * (T.x - S.x) + T.vel.z * (T.z - S.z)) / Math.max(1, dist) > 0; // is she running from us?
     S.sail = dist < (boarding ? 110 : 230) && !away ? 1 : 2; } // chase under full sail; fighting sail only once alongside
   if (windIdx === 3) S.sail = Math.min(S.sail, 1);   // in a gale no prudent master carries his courses and topgallants
