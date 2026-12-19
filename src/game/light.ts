@@ -17,7 +17,7 @@ const LIGHTS = {
   day: { name: 'Day', el: 17, az: 228, pal: DAY, sun: [1, .86, .66], sunI: 2.1, hemiD: [.75, .85, 1], hemiG: [.12, .2, .24], hemiI: .18, env: .9,
     fog: [.86, .8, .7], fogD: .0007, exp: 1.08, con: 1.12, vig: [.05, .08, .12], vigW: 1.6, bloomT: .9, bloomW: .22, glow: [1, 1, 1], shadow: .25, smoke: SMOKE_DAY },
   dusk: { name: 'Dusk', el: 4.5, az: 266, pal: DUSK, sun: [1, .56, .27], sunI: 1.7, hemiD: [.55, .46, .66], hemiG: [.07, .05, .07], hemiI: .26, env: 1.1,
-    fog: [.5, .34, .3], fogD: .0012, exp: 1.04, con: 1.2, vig: [.12, .05, .04], vigW: 2.2, bloomT: .62, bloomW: .4, glow: [.74, .54, .46], shadow: .3, smoke: SMOKE_DUSK },
+    fog: [.34, .26, .28], fogD: .001, exp: 1.04, con: 1.2, vig: [.12, .05, .04], vigW: 2.2, bloomT: .62, bloomW: .4, glow: [.74, .54, .46], shadow: .3, smoke: SMOKE_DUSK },
   // the moon some 25 degrees up: dim, cold light, but enough to read sails and hulls; the exposure is opened up the way the
   // eye adapts, so the picture is dark blue rather than black; bloom low, so the moon, the lanterns and the flashes glow
   night: { name: 'Night', el: 25, az: 140, pal: NIGHT, sun: [.66, .76, 1], sunI: .62, hemiD: [.3, .4, .66], hemiG: [.015, .02, .035], hemiI: .16, env: 1.1,
