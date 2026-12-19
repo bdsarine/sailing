@@ -22,7 +22,7 @@ const PRESETS = {
   headland: [-300, 10, -420, -2.6, 1.25, 230],
   cliffs_w: [-660, 8, -300, -2.0, 1.25, 160],
   cove: [-552, 2, -278, -1.9, 1.15, 90],
-  bridge: [17.6, 4, 131, -.6, 1.15, 55],
+  bridge: [17.6, 4, 131, -.3, .9, 60],
   trailbridge: [-116, 3, -2, -1.2, 1.15, 45],
   beach: [-160, 1, -150, -2.7, 1.3, 55],
   crag: [-400, 20, 60, -.4, 1.15, 90],
@@ -51,12 +51,15 @@ app.whenReady().then(async () => {
     const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(OUT, name + '.png'), img.toPNG()); console.log('shot', name);
   }
   if (opt.perf) {
-    const st = await win.webContents.executeJavaScript(`(async()=>{ const V = window.__land.V, s = V.scene, e = s.getEngine();
-      const B = s.constructor; let calls = 0, n = 0; const obs = s.onAfterRenderObservable.add(() => { calls += e._drawCalls ? e._drawCalls.current : 0; n++; });
+    const st = await win.webContents.executeJavaScript(`(async()=>{ const V = window.__land.V, s = V.scene, e = s.getEngine(), gl = e._gl;
+      // count real draw calls by wrapping the WebGL draw functions
+      let calls = 0; const wrap = k => { const f = gl[k]; if (!f) return () => {}; gl[k] = function () { calls++; return f.apply(this, arguments); }; return () => { gl[k] = f; }; };
+      const un = ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced'].map(wrap);
       const times = []; let last = performance.now(); const o2 = s.onAfterRenderObservable.add(() => { const t = performance.now(); times.push(t - last); last = t; });
-      await new Promise(r => setTimeout(r, 15000)); s.onAfterRenderObservable.remove(obs); s.onAfterRenderObservable.remove(o2);
-      const act = s.getActiveMeshes().length; let tris = 0, verts = 0; for (const m of s.meshes) { if (!m.isEnabled() || !m.isVisible) continue; const k = m.thinInstanceCount || (m.hasThinInstances ? 0 : 1); tris += (m.getTotalIndices() / 3) * Math.max(1, k); verts += m.getTotalVertices() * Math.max(1, k); }
-      times.sort((a, b) => a - b); return { frames: times.length, medianMs: times[times.length >> 1], meshes: s.meshes.length, active: act, drawCallsPerFrame: n ? calls / n : null, tris, verts, materials: s.materials.length }; })()`);
+      await new Promise(r => setTimeout(r, ${+(opt.perfs || 30)} * 1000)); s.onAfterRenderObservable.remove(o2); un.forEach(f => f());
+      let tris = 0, verts = 0; for (const m of s.getActiveMeshes().data.slice(0, s.getActiveMeshes().length)) { const k = m.hasThinInstances ? m.thinInstanceCount : 1; tris += (m.getTotalIndices() / 3) * k; verts += m.getTotalVertices() * k; }
+      const top = s.getActiveMeshes().data.slice(0, s.getActiveMeshes().length).map(m => [m.name, Math.round((m.getTotalIndices() / 3) * (m.hasThinInstances ? m.thinInstanceCount : 1))]).sort((a, b) => b[1] - a[1]).slice(0, 14);
+      times.sort((a, b) => a - b); return { top, frames: times.length, medianMs: Math.round(times[times.length >> 1]), drawCallsPerFrame: times.length ? Math.round(calls / times.length) : null, activeMeshes: s.getActiveMeshes().length, meshes: s.meshes.length, materials: s.materials.length, activeTris: Math.round(tris), activeVerts: Math.round(verts) }; })()`);
     fs.writeFileSync(path.join(OUT, 'stats.json'), JSON.stringify(st, null, 1)); console.log('stats', JSON.stringify(st));
   }
   console.log('errors', JSON.stringify(errs.slice(0, 20)));

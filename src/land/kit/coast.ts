@@ -126,7 +126,11 @@ export function buildCoast(scene, M, mats) {
     let acc = 0; P.forEach((p, i) => { // normals from the tangent over ±10 m, so strips fan out gently round the bends instead of folding
       const q = P[Math.min(P.length - 1, i + 4)], o = P[Math.max(0, i - 4)], tx = q.x - o.x, tz = q.z - o.z, tl = Math.hypot(tx, tz) || 1;
       p.nx = -tz / tl; p.nz = tx / tl; if (coastD(p.x + p.nx * 3, p.z + p.nz * 3) > 0) { p.nx = -p.nx; p.nz = -p.nz; }
-      if (i) acc += Math.hypot(p.x - P[i - 1].x, p.z - P[i - 1].z); p.s = acc; p.cliff = cliffHere(p.x, p.z) > 1.5; });
+      if (i) acc += Math.hypot(p.x - P[i - 1].x, p.z - P[i - 1].z); p.s = acc; p.cliff = cliffHere(p.x, p.z) > 1.5;
+      // exposure: how much open water lies off this shore (the fetch, best of three bearings): surf breaks hard on an open
+      // beach and hardly at all in a sheltered harbour
+      if (i % 4 === 0) { let best = 0; for (const a of [-.5, 0, .5]) { const c = Math.cos(a), sn = Math.sin(a), dx = p.nx * c - p.nz * sn, dz = p.nx * sn + p.nz * c; let f = 10;
+        while (f < 700 && coastD(p.x + dx * f, p.z + dz * f) < 0) f += 20; best = Math.max(best, f); } p.ex = smooth(80, 600, best); } else p.ex = P[i - (i % 4)].ex; });
     let r = [], cl = null; P.forEach((p, i) => { if (cl !== null && p.cliff !== cl) { (cl ? cliffRuns : runs).push(r); r = [P[i - 1]]; } cl = p.cliff; r.push(p); }); if (r.length) (cl ? cliffRuns : runs).push(r); }
   /** A strip along the run R: rows at offsets (metres out to sea, negative inland) with alphas; y from yf. */
   function strip(T, R, offs, alphas, yf, colf, uS = 20, vS = null, nf = null) { if (R.length < 2) return; const base = T.p.length / 3, W = offs.length;
@@ -178,13 +182,13 @@ export function buildCoast(scene, M, mats) {
     const front = smooth(.24, .3, ph) * Math.pow(1 - smooth(.3, .7, ph), 1.6), swell = Math.exp(-(((ph - .3) / .035) ** 2)) * .35;
     const brk = smooth(.38, .68, wn(u * 3 + id * 1.37, id * 2.1, 3, 8, 3)), foam = wfbm(u * 32, v * 12, 32, 12, 3, 5);
     return [1, Math.min(1, Math.max(swell, front * brk * (.35 + 1.1 * foam)) * 1.15)]; }, true);
-  const WV = batch(); for (const R of runs) strip(WV, R, [.6, 2.5, 6, 11, 16, 22], [.0, .9, 1, .8, .45, 0], () => .075, () => [1, 1, 1, 1], 24, 24);
+  const WV = batch(); for (const R of runs) strip(WV, R, [.6, 2.5, 6, 11, 16, 22], [.0, .9, 1, .8, .45, 0], () => .075, p => [1, 1, 1, .08 + .92 * p.ex], 24, 24);
   const waves = toMesh(WV, 'kWaves', scene); if (waves) { const m = new B.StandardMaterial('kWaveM', scene); m.diffuseTexture = waveT; m.useAlphaFromDiffuseTexture = true; m.emissiveColor = new C3(.65, .67, .67); m.specularColor = new C3(0, 0, 0);
     m.backFaceCulling = false; m.disableDepthWrite = true; waves.material = m; waves.hasVertexAlpha = true; waves.alphaIndex = 3; meshes.push(waves); }
   // lace: foam left on the sand by the swash
   const lace = dtex(scene, 'kLaceT', N, (u, v) => { const a = wfbm(u * 12, v * 12, 12, 12, 2, 4), line = Math.max(0, 1 - Math.abs(a - .5) / .045), blob = smooth(.6, .72, a), fine = wfbm(u * 48, v * 48, 48, 48, 2, 7);
     return [1, Math.min(1, line * .95 + blob * .7 * (.5 + fine))]; }, true);
-  const SW = batch(); for (const R of runs) strip(SW, R, [1.4, .3, -1, -2.4, -3.8], [.0, .95, .8, .45, 0], (x, z) => Math.max(hAt(x, z), 0) + .07, () => [1, 1, 1, 1], 14, 6);
+  const SW = batch(); for (const R of runs) strip(SW, R, [1.4, .3, -1, -2.4, -3.8], [.0, .95, .8, .45, 0], (x, z) => Math.max(hAt(x, z), 0) + .07, p => [1, 1, 1, .3 + .7 * p.ex], 14, 6);
   const swash = toMesh(SW, 'kSwash', scene); if (swash) { const m = new B.StandardMaterial('kSwashM', scene); m.diffuseTexture = lace; m.useAlphaFromDiffuseTexture = true; m.emissiveColor = new C3(.6, .62, .62); m.specularColor = new C3(0, 0, 0);
     m.backFaceCulling = false; m.disableDepthWrite = true; m.zOffset = -4; swash.material = m; swash.hasVertexAlpha = true; swash.alphaIndex = 4; meshes.push(swash); }
   // white water at the cliffs' feet: a dense surge of foam hard against the rock, thinning out to sea in streaks

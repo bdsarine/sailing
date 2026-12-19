@@ -48,13 +48,13 @@ The dev server runs on port 5199 (`npx vite --port 5199 --host 127.0.0.1` from t
 first, don't start a second). Screenshots, software rendered, about 4 minutes for all 14 views:
 
 ```
-/home/claude/tools/shoot.sh OUT_DIR VIEW[;VIEW...] --wait=25 --window-size=1280,720 [--perf]
+tools/map/shoot.sh OUT_DIR VIEW[;VIEW...] --wait=25 --window-size=1280,720 [--perf]
 ```
 
 Views: overview, town, waterfront, street, church, fort, castle, headland, cliffs_w, cove, bridge, trailbridge, beach,
 crag; or a custom `x,y,z:alpha,beta,radius` (ArcRotateCamera target and angles). `--perf` writes stats.json (median frame
 ms in software rendering, triangles, meshes, materials). Before shots of main are in `/tmp/shots/old`.
-`python3 /home/claude/tools/pair.py OLD NEW OUT` makes side-by-side pictures. Only one or two renders should run at once
+`python3 tools/map/pair.py OLD NEW OUT` makes side-by-side pictures. Only one or two renders should run at once
 (4 cores): shoot only the views your part needs.
 
 ## Rules

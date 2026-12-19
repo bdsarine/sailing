@@ -165,7 +165,7 @@ function create() {
       spots.push({ x, y: hAt(x, z) - .15 * sc, z, s: sc, sy: sc * .55, tilt: .3 }); }
     for (let i = 0; i < 20000 && spots.length < 1400; i++) { const x = BOUNDS.x0 - 100 + q() * (BOUNDS.x1 - BOUNDS.x0 + 200), z = BOUNDS.z0 - 100 + q() * (BOUNDS.z1 - BOUNDS.z0 + 200), h = hAt(x, z);
       if (h < 6 || kindAt(x, z) === 5 || kindAt(x, z) === 6) continue; const sl = Math.hypot(hAt(x + 2, z) - hAt(x - 2, z), hAt(x, z + 2) - hAt(x, z - 2)) / 4; if (sl < .35 && q() > .04) continue;
-      if (BUILDINGS.some(b => Math.abs(x - b.x) < b.w / 2 + 10 && Math.abs(z - b.z) < b.d / 2 + 10)) continue; const sc = .8 + q() * 2.4 * Math.min(1, sl * 1.5); spots.push({ x, y: h - .3 * sc, z, s: sc, sy: sc * (.5 + q() * .4), tilt: .6 }); }
+      if (BUILDINGS.some(b => Math.abs(x - b.x) < b.w / 2 + 10 && Math.abs(z - b.z) < b.d / 2 + 10)) continue; const sc = .8 + q() * 2.4 * Math.min(1, sl * 1.5); const sy = sc * (.45 + q() * .35); spots.push({ x, y: h - .4 * sy, z, s: sc, sy, tilt: .6, tint: .62 + q() * .2 }); }
     for (const cv of coast.caves) for (let k = 0; k < 5; k++) { const t = (q() - .5) * cv.w * 1.6, o = 3 + q() * 6, sc = .7 + q() * 2.2;   // tumbled blocks at the sea caves' mouths
       spots.push({ x: cv.x - cv.nz * t + cv.nx * o, y: -1 + q() * .7, z: cv.z + cv.nx * t + cv.nz * o, s: sc, sy: sc * (.5 + q() * .5), tilt: .6 }); }
     const RK = scatterRocks(scene, 'kRocks', spots, { kinds: 6, col: [.72, .68, .58], tex: KM.textures.rock }); RK.meshes.forEach(m => { m.receiveShadows = true; }); var ROCKS = RK.meshes; }
@@ -182,16 +182,17 @@ function create() {
       const t = (P[i + 1] - y0) / (y1 - y0 || 1), ao = .5 + .55 * t * t * (3 - 2 * t) + .12 * (rl - .6), sun = .03 * j;
       C[k] = ao + sun * 1.4; C[k + 1] = ao + sun; C[k + 2] = ao * .9; C[k + 3] = 1; }
     m.setVerticesData(B.VertexBuffer.PositionKind, P); m.setVerticesData(B.VertexBuffer.NormalKind, N); m.setVerticesData(B.VertexBuffer.ColorKind, C); m.isPickable = false; return m; };
-  const bush = clump('lbush', [[0, .12, 0, .72], [.5, -.08, .24, .58], [-.42, -.1, -.3, .58]]);   // 60 triangles
+  const bush = clump('lbush', [[.12, .1, .06, .74], [-.38, -.06, -.2, .62]]);   // 40 triangles (thousands of these: keep them light)
   const bm = new B.StandardMaterial('lbushM', scene); bm.specularColor = new C3(0, 0, 0); bush.material = bm;
-  const crown = clump('lcrown', [[0, .22, 0, .64], [.54, 0, .2, .52], [-.46, .04, .32, .52], [.14, -.06, -.56, .54], [-.44, -.02, -.38, .48], [.1, .52, .05, .46]], -.2);   // 120 triangles
+  const crown = clump('lcrown', [[0, .22, 0, .66], [.5, 0, .22, .54], [-.48, .02, .16, .54], [.04, -.04, -.52, .56]], -.2);   // 80 triangles, as many as the old single blob
   const cm = new B.StandardMaterial('lcrownM', scene); cm.specularColor = new C3(0, 0, 0); crown.material = cm; addSway(cm, { bend: .12, flutter: .014, freq: 4.5, base: 6 }); addSway(bm, { bend: .03, flutter: .02, freq: 6, base: 1.5 });
   const stem = B.MeshBuilder.CreateCylinder('lstem', { height: 1, diameterTop: .45, diameterBottom: .9, tessellation: 5 }, scene); stem.position.y = .5; stem.bakeCurrentTransformIntoVertices();
   const sm2 = new B.StandardMaterial('lstemM', scene); sm2.diffuseColor = new C3(.075, .07, .068); sm2.specularColor = new C3(0, 0, 0); stem.material = sm2;
   const rock = B.MeshBuilder.CreateIcoSphere('lrock', { radius: 1, subdivisions: 1, flat: true }, scene);
   const rm = new B.StandardMaterial('lrockM', scene); rm.diffuseColor = new C3(.55, .52, .46); rm.specularColor = new C3(.05, .05, .05); rock.material = rm;
   const clearOf = (x, z, pad) => !BUILDINGS.some(b => Math.abs(x - b.x) < b.w / 2 + pad + (b.kind === 'fort' ? 8 : 0) && Math.abs(z - b.z) < b.d / 2 + pad + (b.kind === 'fort' ? 8 : 0))
-    && !COVER.some(c => Math.hypot(x - c.x, z - c.z) < c.r + 2) && Math.hypot(x - LOOKOUT.x, z - LOOKOUT.z) > 14 && Math.hypot(x - COVE.x, z - COVE.z - 18) > 28 && Math.hypot(x - PLAZA.x, z - PLAZA.z) > PLAZA.r + 2;
+    && !COVER.some(c => Math.hypot(x - c.x, z - c.z) < c.r + 2) && Math.hypot(x - LOOKOUT.x, z - LOOKOUT.z) > 14 && Math.hypot(x - COVE.x, z - COVE.z - 18) > 28 && Math.hypot(x - PLAZA.x, z - PLAZA.z) > PLAZA.r + 2
+    && !BRIDGES.some(b => Math.hypot(x - b.x, z - b.z) < b.len / 2 + 12) && (rq => rq.d > rq.hw + 1.5)(riverAt(x, z));   // nothing growing on the bridges or in the river
   const Q = (s, sy, x, y, z, ry = r() * 6) => B.Matrix.Compose(new V3(s, sy, s), B.Quaternion.FromEulerAngles(0, ry, 0), new V3(x, y, z));
   const rx0 = BOUNDS.x0 - 120, rxw = BOUNDS.x1 - BOUNDS.x0 + 240, rz0 = BOUNDS.z0 - 120, rzw = BOUNDS.z1 - BOUNDS.z0 + 240;
   { const bl = [], bc = [], rl = [], cl = [], cc = [], tl = [];

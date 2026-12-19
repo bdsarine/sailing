@@ -15,13 +15,13 @@ export const fbm3 = (x, y, z, o = 4) => { let v = 0, a = .5, f = 1; for (let i =
 
 /** One boulder's mesh. seed picks its shape; col its stone (r, g, b). */
 export function rockMesh(scene, name, seed, col = [.6, .56, .5], moss = [.36, .4, .24]) {
-  const m = B.MeshBuilder.CreateIcoSphere(name, { radius: 1, subdivisions: 3, flat: false }, scene);
+  const m = B.MeshBuilder.CreateIcoSphere(name, { radius: 1, subdivisions: 1, flat: false }, scene);
   const P = m.getVerticesData(B.VertexBuffer.PositionKind), C = new Float32Array(P.length / 3 * 4);
   let s = seed * 9301 + 49297; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  const cuts = []; for (let k = 0; k < 7; k++) { const a = r() * 6.283, b = Math.acos(r() * 1.6 - .8); cuts.push([Math.sin(b) * Math.cos(a), Math.cos(b), Math.sin(b) * Math.sin(a), .55 + r() * .35]); }
+  const cuts = []; for (let k = 0; k < 10; k++) { const a = r() * 6.283, b = Math.acos(r() * 1.6 - .8); cuts.push([Math.sin(b) * Math.cos(a), Math.cos(b), Math.sin(b) * Math.sin(a), .42 + r() * .33]); }
   cuts.push([0, -1, 0, .35]);   // a flat bed, so it sits down on the ground
   for (let i = 0; i < P.length; i += 3) { let x = P[i], y = P[i + 1], z = P[i + 2];
-    const d = 1 + .32 * (fbm3(x * 1.4 + seed, y * 1.4, z * 1.4) - .5) + .08 * (n3(x * 5 + seed, y * 5, z * 5) - .5); x *= d; y *= d; z *= d;
+    const d = 1 + .42 * (fbm3(x * 1.4 + seed, y * 1.4, z * 1.4) - .5) + .08 * (n3(x * 5 + seed, y * 5, z * 5) - .5); x *= d; y *= d; z *= d;
     for (const [nx, ny, nz, o] of cuts) { const k = x * nx + y * ny + z * nz - o; if (k > 0) { x -= nx * k; y -= ny * k; z -= nz * k; } }
     P[i] = x; P[i + 1] = y; P[i + 2] = z; }
   m.updateVerticesData(B.VertexBuffer.PositionKind, P); const Nn = []; B.VertexData.ComputeNormals(P, m.getIndices(), Nn); m.updateVerticesData(B.VertexBuffer.NormalKind, Nn);
@@ -30,7 +30,8 @@ export function rockMesh(scene, name, seed, col = [.6, .56, .5], moss = [.36, .4
     if (up > .55 && n > .45) { const k = Math.min(1, (up - .55) * 2.5) * Math.min(1, (n - .45) * 4) * .8; c = c.map((v, q) => v + (moss[q] - v) * k); }
     const low = Math.max(0, Math.min(1, (-.1 - y) * 2.5)); c = c.map(v => v * (1 - low * .45));
     C[j] = c[0]; C[j + 1] = c[1]; C[j + 2] = c[2]; C[j + 3] = 1; }
-  m.setVerticesData(B.VertexBuffer.ColorKind, C); m.isPickable = false; return m; }
+  m.setVerticesData(B.VertexBuffer.ColorKind, C); m.convertToFlatShadedMesh();   // broken, chiselled faces, not a smooth pebble
+  m.isPickable = false; return m; }
 
 /** A family of boulder shapes sharing one material, scattered: spots are { x, y, z, s, sy?, ry?, tilt?, tint? }. */
 export function scatterRocks(scene, name, spots, opts = {}) {
