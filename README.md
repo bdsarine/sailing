@@ -39,6 +39,19 @@ at the firing ships. The **Light** button in the settings drawer cycles day, dus
 and the battles after it keep that light until the page reloads; `?night`, `?dusk` or `?day` on the address picks one
 from the start.
 
+## Building maps (the map kit)
+
+The raid map's land and town are built by a reusable kit in `src/land/kit/` from the map data in `src/land/terrain.ts`:
+limestone cliffs with sea caves, crags on the hills, turquoise shallows, surf that rolls in and breaks, a river with a
+stone and a timber bridge, boulders, trees and palms that move in the wind, packed town blocks of plastered houses with
+balconies, a church with a belfry and dome, star forts with cannons and soldiers at their posts, a stone quay, wooden
+piers and a cobbled main street. The whole town is about a dozen meshes, one per material.
+
+To make another map, describe its coast, hills, cliffs, river, streets and buildings in the same way. The Claude Code
+skills in `.claude/skills/` (`map-build-orchestrator`, `map-terrain`, `map-buildings`, `map-review`) walk through it,
+and `tools/map/shoot.sh` takes headless screenshots of the map from 14 views with frame statistics
+(see `tools/agents/briefs/MAP_BRIEF.md`).
+
 ## Run it locally
 
 You need [Node.js](https://nodejs.org/) 20 or newer.

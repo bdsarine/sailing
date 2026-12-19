@@ -9,7 +9,8 @@ import { mount, unmount, frame, ui } from './ui';
 
 let looping = false;
 export function start() {
-  const { scene, build, sync } = initView();
+  const V = initView(), { scene, build, sync } = V;
+  (window as any).__land = { V, W };   // for headless looks and tests (tools/map/shoot.cjs)
   setupRaid(); navWarm(); build();
   document.body.classList.add('on-land'); setMode('land');
   mount({ exit, again: start });
