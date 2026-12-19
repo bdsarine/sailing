@@ -1,7 +1,7 @@
 // @ts-nocheck
 // The colours of the sky and sea for a time of day, read by the sky and sea shaders (GLSL and WGSL) as uniforms.
 // PAL is the live palette the battle draws with; light.ts copies DAY or DUSK into it.
-import { Vector3 as V3, Vector4 as V4 } from '@babylonjs/core';
+import { Vector3 as V3, Vector4 as V4 } from '../babylon';
 
 /** zen, hor: sky at the zenith and at the horizon. sunC: the glow about the sun. disc: the sun's disc (and its glitter
  *  on the water, a third as bright). cloud, cloudLit: clouds away from and toward the sun. low: below the horizon.

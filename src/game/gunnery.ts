@@ -1,7 +1,7 @@
 // @ts-nocheck
 // Broadsides: firing, shot flight with drag and ricochet, hit detection, damage, raking and volley reports.
 import { shatter } from './debris';
-import * as BABYLON from '@babylonjs/core';
+import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
 import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';

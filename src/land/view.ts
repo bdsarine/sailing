@@ -413,7 +413,7 @@ function create() {
   const canvas = new B.StandardMaterial('lsail', scene); canvas.diffuseColor = new C3(.93, .89, .8); canvas.backFaceCulling = false; canvas.specularColor = new C3(0, 0, 0); canvas.emissiveColor = new C3(.08, .07, .05);
   const quad = (name, pts) => { const pos = pts.flat(), idx = pts.length === 3 ? [0, 1, 2] : [0, 1, 2, 0, 2, 3]; const vd = new B.VertexData(); vd.positions = pos; vd.indices = idx; const n = []; B.VertexData.ComputeNormals(pos, idx, n); vd.normals = n;
     const m = new B.Mesh(name, scene); vd.applyToMesh(m); m.material = canvas; m.parent = shipNode; m.isPickable = false; return m; };
-  B.LoadAssetContainerAsync(window.SLOOP_URL || './models/sloop.glb', scene, { pluginExtension: '.glb' }).then(c => {
+  assetUrl('SLOOP', './models/sloop.glb').then(u => B.LoadAssetContainerAsync(u, scene, { pluginExtension: '.glb' })).then(c => {
     c.addAllToScene(); const root = c.meshes[0]; root.parent = shipNode;
     // measure her parts in her own frame: stand her at the origin for a moment
     const keepP = shipNode.position.clone(), keepR = shipNode.rotation.clone(); shipNode.position.setAll(0); shipNode.rotation.setAll(0); shipNode.computeWorldMatrix(true);

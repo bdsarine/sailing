@@ -1,6 +1,6 @@
 // @ts-nocheck
 // Boarding: grapple, three deck zones with barricades, waves, swivels and counter-boarding.
-import * as BABYLON from '@babylonjs/core';
+import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
 import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';
