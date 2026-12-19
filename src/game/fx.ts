@@ -49,6 +49,12 @@ export const dust = smokeFx('dust', 1500, { minSize: .5, maxSize: 1, minLifeTime
   { alpha: .7, thin: .4, paint: .3, edge: .16, haze: .6, disperse: [0, .4], edgeLate: .3, alphaLate: .35, tint: [.95, .84, .7] });
 dust.addSizeGradient(0, .9); dust.addSizeGradient(.05, 2.8); dust.addSizeGradient(.3, 5); dust.addSizeGradient(1, 8);
 dust.vis = a => Math.min(1, a / .01) * (1 - .95 * Math.pow(a, .9));
+// a shot striking the hull: a dense, dark brown burst of wood dust blown out of the struck side, wider than it is tall,
+// that slows, sags and thins over a few seconds (the struck-ship shot in the films: no fire, no white smoke)
+export const hitDust = smokeFx('hitDust', 2500, { minSize: .7, maxSize: 1.2, minLifeTime: 3.2, maxLifeTime: 5.5, jit: .45 },
+  { alpha: .6, thin: .5, paint: .5, edge: .32, haze: .3, disperse: [.2, .7], edgeLate: .42, alphaLate: .35, tint: [.4, .29, .2] });
+hitDust.addSizeGradient(0, 1.1); hitDust.addSizeGradient(.05, 2.5); hitDust.addSizeGradient(.3, 3.8); hitDust.addSizeGradient(1, 5.5);
+hitDust.vis = a => Math.min(1, a / .035) * (1 - .97 * Math.pow(a, .7));
 // each frame, after the particles move: turn every puff so its lit side faces the sun on screen, and pick the
 // lighting row from how far the sun is behind the viewer (front-lit) or behind the puff (back-lit, bright rim)
 { const toCam = new V3(), R = new V3(), U = new V3(), drift = new V3(), want = new V3();
@@ -59,10 +65,10 @@ dust.vis = a => Math.min(1, a / .01) * (1 - .95 * Math.pow(a, .9));
     const dt = Math.min(.05, engine.getDeltaTime() / 1000), k = 1 - Math.exp(-dt * .9);
     windTo.scaleToRef(WINDS[windIdx].ms * .8, drift); drift.y = .25;
     // each puff also gets its own small eddy velocity, so the bank tears apart and spreads instead of moving as a block
-    for (const ps of [smoke, dust]) for (const p of ps.particles) { if (!p._dv) p._dv = new V3(rnd(1.6), rnd(.35), rnd(1.6));
+    for (const ps of [smoke, dust, hitDust]) for (const p of ps.particles) { if (!p._dv) p._dv = new V3(rnd(1.6), rnd(.35), rnd(1.6));
       drift.addToRef(p._dv, want); p.direction.x += (want.x - p.direction.x) * k; p.direction.y += (want.y - p.direction.y) * k; p.direction.z += (want.z - p.direction.z) * k; }
     const lit = smokeHook.active(), glow = smokeHook.glow;
-    for (const ps of [smoke, dust]) for (const p of ps.particles) {
+    for (const ps of [smoke, dust, hitDust]) for (const p of ps.particles) {
       if (p._age0) { p.age = Math.max(p.age, p._age0 * p.lifeTime); p._age0 = 0; }   // born already past the crisp young billow
       if (p._shape === undefined) { p._shape = Math.floor(Math.random() * 16); p._tw = rnd(Math.PI); p._seed = Math.random(); }
       cp.subtractToRef(p.position, toCam); const near = toCam.length() / p.size; const lz = V3.Dot(sunDir, toCam.normalize());
@@ -86,10 +92,19 @@ const chipTex = new B.DynamicTexture('chip', 64, scene, true);
 { const g = chipTex.getContext(); g.clearRect(0, 0, 64, 64); g.fillStyle = '#fff'; g.beginPath();
   [[10, 30], [24, 12], [40, 18], [56, 26], [50, 40], [30, 52], [14, 44]].forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill();
   chipTex.hasAlpha = true; chipTex.update(); }
-export const splinter = fx('splinter', 1500, { minSize: .05, maxSize: .17, minLifeTime: .8, maxLifeTime: 1.8, gravity: new V3(0, -9.8, 0), updateSpeed: 1 / 60,
+export const splinter = fx('splinter', 1500, { minSize: .05, maxSize: .17, minLifeTime: .8, maxLifeTime: 1.8, gravity: new V3(0, -9.8, 0), updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD,   // (additive, dark wood added almost nothing: the chips were all but invisible)
   minAngularSpeed: -12, maxAngularSpeed: 12, minInitialRotation: 0, maxInitialRotation: 6.3,
   color1: new B.Color4(.68, .52, .33, 1), color2: new B.Color4(.3, .21, .13, 1), colorDead: new B.Color4(.4, .3, .2, 1) });
 splinter.particleTexture = chipTex;
+// the chips of a hull hit: thin dark slivers of plank and paint flung out in a fan, tumbling down into the sea
+const sliverTex = new B.DynamicTexture('sliver', 64, scene, true);
+{ const g = sliverTex.getContext(); g.clearRect(0, 0, 64, 64); g.fillStyle = '#fff'; g.beginPath();
+  [[6, 34], [20, 27], [42, 25], [60, 29], [44, 35], [24, 39]].forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill();
+  sliverTex.hasAlpha = true; sliverTex.update(); }
+export const chips = fx('chips', 2500, { minSize: .1, maxSize: .3, minLifeTime: 1.2, maxLifeTime: 2.4, gravity: new V3(0, -9.8, 0), updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD,
+  minAngularSpeed: -14, maxAngularSpeed: 14, minInitialRotation: 0, maxInitialRotation: 6.3,
+  color1: new B.Color4(.34, .23, .14, 1), color2: new B.Color4(.15, .1, .06, 1), colorDead: new B.Color4(.22, .15, .09, 1) });
+chips.particleTexture = sliverTex;
 /* ================= shot hitting the water =================
    A 6-pounder ball going in steeply throws a narrow column of water 5-9 m up, a crown of sheets around it, a fall of
    droplets and a drift of mist, and leaves a ring of foam on the swell. Skipping off at a shallow angle throws a low
