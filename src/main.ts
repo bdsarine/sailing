@@ -71,7 +71,7 @@ function tick(dt) {
 }
 function fit() { applyQuality(); engine.resize(); const tall = engine.getRenderWidth() < engine.getRenderHeight();
   for (const c of [cam, gunCam]) c.fovMode = tall ? B.Camera.FOVMODE_HORIZONTAL_FIXED : B.Camera.FOVMODE_VERTICAL_FIXED;
-  cam.fov = tall ? 1.25 : .9; gunCam.fov = tall ? 1.45 : 1.05; }
+  cam.fov = tall ? 1.02 : .733; gunCam.fov = tall ? 1.45 : 1.05; }
 addEventListener('resize', fit); fit();
 windTo.set(-Math.sin(wf), 0, -Math.cos(wf));
 randomizeWorld(); SHIPS.forEach(resetShip); benchReserves();
