@@ -21,6 +21,8 @@ import { say, pct, updateHud, helpOn, setHelp } from './hud';
 import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld } from './game';
 import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './input';
 import { W } from './weather';
+/** How much faster ships move over the water than the speed they show (1 = true to the knots). */
+export const PACE = 1.12;
 
 /* ================= shared hull geometry (bow points +z, waterline y=0) ================= */
 export const ST = 28, Z0 = -8, Z1 = 9.4, BEAM = 3.05;
@@ -277,7 +279,8 @@ export function sailShip(s, dt) {
   const target = polar(Math.max(0, off - (C.irons - 52))) * C.polarK(off) * C.speed * 11 * sf * w.f * rigF * floodF * (s.o.fast || 1) * .5144;
   s.spd += (target - s.spd) * dt * C.accel * (target > s.spd ? .16 : .09);
   const fwd = new V3(Math.sin(s.hdg), 0, Math.cos(s.hdg)), side = new V3(fwd.z, 0, -fwd.x);
-  s.x += fwd.x * s.spd * dt; s.z += fwd.z * s.spd * dt; s.vel.copyFrom(fwd.scale(s.spd));
+  // ships cover ground a little faster than their speed reads (the log still shows true knots): at true pace a battle drags
+  const way = s.spd * PACE; s.x += fwd.x * way * dt; s.z += fwd.z * way * dt; s.vel.copyFrom(fwd.scale(way));
   if (board && s === P) { // lashed alongside: haul in during the grapple, then ride with her
     const tw = V3.TransformCoordinates(new V3(board.bs * boardGap(), 0, board.oz), E.root.getWorldMatrix()), k = board.phase === 'grapple' ? Math.min(1, dt * 1.1) : 1;
     s.x += (tw.x - s.x) * k; s.z += (tw.z - s.z) * k; s.hdg = wrap(s.hdg + wrap(E.hdg - s.hdg) * k); s.spd = E.spd; s.vel.copyFrom(E.vel); }
