@@ -1,4 +1,4 @@
-// The retargeted jog, sprint and retreat sometimes put a knee on the wrong
+// Retargeted locomotion and combat clips sometimes put a knee on the wrong
 // side of the hip-to-ankle axis. Correct the baked palette once, before upload.
 // Work in metres facing +Z, since the glTF skeleton has its own basis and scale.
 import { Matrix, Quaternion, Vector3 as V } from '../babylon';
@@ -12,7 +12,12 @@ export function settleKnees(mesh: Mesh, data: Float32Array, per: number,
       mesh.skeleton.bones.find(b => b.name === name + '.' + side));
     if (leg.some(b => !b)) continue;
     const rest = leg.map(b => b.getAbsoluteInverseBindMatrix().clone().invert().getTranslation());
-    for (const name of ['walk','jog','run','back']) {
+    const gaits = ['walk','jog','run','back'];
+    // Only upright moves have a consistent forward knee direction. A fallen
+    // character can roll onto his back, so leave the death clips alone.
+    const combat = ['guard','cut1','cut2','cut3','cut4','stab','parry','block',
+      'bayonet','fire','reload','hit','hit2','hit3','crouch'];
+    for (const name of [...gaits, ...combat]) {
       const clip = clips[name];
       if (!clip) continue;
       for (let i = 0; i < clip.n; i++) {
@@ -26,6 +31,12 @@ export function settleKnees(mesh: Mesh, data: Float32Array, per: number,
         // The knee describes a circle about that axis. Keep a little of the
         // original outward swing while directing flexion along the stride.
         const pole = new V(0, axis.z, -axis.y).normalize();
+        // A fighting stance has a wider base. Angle each knee slightly
+        // outward in the bend plane, independent of the source knee flip.
+        if (!gaits.includes(name)) {
+          const outward = V.Cross(axis, pole).normalize().scale(side === 'L' ? .24 : -.24);
+          pole.addInPlace(outward).normalize();
+        }
         const bend = knee.subtract(center).normalize();
         const target = center.add(pole.add(bend.scale(.12)).normalize().scale(radius));
         // Pivot thigh about hip and shin about ankle. Leave the foot matrix
