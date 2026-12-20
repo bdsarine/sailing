@@ -6,6 +6,7 @@
 // swash running up the sand and back, white water and spray at the cliffs' feet; and the river's water. All of it is built
 // from the map data (CLIFFS, CRAGS, COAST, RIVER) and the ground's height, so a new map gets its coast by describing it.
 // buildCoast(scene, map, mats) -> { meshes, update(t), cliffs, caves, tris }. About ten draw calls in all.
+import { rockSurface } from './ground';
 import { B, V3, C3 } from '../../game/core';
 import { batch, toMesh } from './mesh';
 import { n3 } from './rocks';
@@ -91,7 +92,9 @@ export function buildCoast(scene, M, mats) {
   /* the rock material: limestone beds with a normal map, so ledges and partings catch the low sun */
   const stoneT = dtex(scene, 'kCliffT', 256, (u, v) => [.68 + .32 * stoneH(u, v)]);
   const stoneN = ntex(scene, 'kCliffN', 256, stoneH, 6);
+  // the faces wear the ground's photo-scanned limestone three ways (kit/ground.ts rockSurface); the drawn beds stand in until it loads
   const rockM = new B.StandardMaterial('kCliffM', scene); rockM.diffuseTexture = stoneT; rockM.bumpTexture = stoneN; rockM.bumpTexture.level = .8;
+  rockSurface(rockM, { scale: 4.2, normal: .8 }).ready = () => { rockM.diffuseTexture = null; rockM.bumpTexture = null; };
   rockM.specularColor = new C3(.05, .05, .045); rockM.specularPower = 20; rockM.backFaceCulling = false;
   const LIME = { pal: [[.86, .81, .7], [.72, .7, .64], [.84, .72, .55]], grass: [.33, .42, .17] };
   /* cliffs */
