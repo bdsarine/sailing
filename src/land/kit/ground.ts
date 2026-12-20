@@ -9,7 +9,7 @@
 //   const g = buildGround(scene, { x, z, w, h, subdivisions });   // g.mesh, g.mat; textures arrive asynchronously
 // Also exported: rockSurface(material), the same triplanar rock (colour and normal) for boulders (kit/rocks.ts).
 import { B, C3 } from '../../game/core';
-import { hAt, coastD, kindAt, riverAt, vn, smooth, COVER, FORTS, PLAZA, CRAGS, TRAIL, ROAD, LANE } from '../terrain';
+import { hAt, coastD, kindAt, riverAt, vn, smooth, COVER, FORTS, PLAZA, CRAGS, TRAIL, ROAD, LANE, streetD } from '../terrain';
 
 /** The layers, in texture-array order, with the size of one tile in metres and how strongly their relief shows. */
 const LAYERS = [
@@ -166,9 +166,12 @@ export function splatAt(x, z) {
     dry += beach * .4 + (1 - smooth(18, 50, d)) * .25;                   // scrub behind the beach burnt pale
     // the town: trodden earth with grass at the edges; tracks: red earth, worn wider than the track
     const tr = Math.min(lineD(x, z, TRAIL), lineD(x, z, ROAD), lineD(x, z, LANE));
-    earth = Math.max(K[5] * (.55 + .3 * n2), (1 - smooth(1.2, 2.6 + n2 * 1.6, tr)) * (.8 + .2 * n3), K[6] * .6);
+    // in town: trodden earth along the streets and lanes, and grass, gardens and swept yards in the blocks behind the houses
+    const sd = K[5] > 0 ? streetD(x, z) : 99, worn = 1 - smooth(-.5, 3.5 + n2 * 2, sd);
+    earth = Math.max(K[5] * (worn * (.75 + .2 * n2) + (1 - worn) * .32 * smooth(.45, .75, n3)), (1 - smooth(1.2, 2.6 + n2 * 1.6, tr)) * (.8 + .2 * n3), K[6] * .6);
+    litter = K[5] * (1 - worn) * .3 * smooth(.35, .6, vn(x * .13 + 5, z * .13));
     // mangrove: mud; jungle: leaf litter
-    mud = K[4] * (.8 + .2 * n2); litter = K[3] * (.3 + .45 * smooth(.3, .7, n3));
+    mud = K[4] * (.8 + .2 * n2); litter = Math.max(litter, K[3] * (.3 + .45 * smooth(.3, .7, n3)));
     // bare red soil showing through the scrub in patches, as on dry Caribbean hillsides
     const n4 = vn(x * .07 + 21, z * .07 - 8); earth = Math.max(earth, (K[2] + K[3] * .5) * smooth(.62, .85, n4) * .7);
     // the river: wet mud and shingle at its banks, mud on its bed
