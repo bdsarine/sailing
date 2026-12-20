@@ -24,12 +24,13 @@ import { say, pct, updateHud, helpOn, setHelp } from './hud';
 import { camp, save, makePrize } from '../campaign/state';
 import { showChart, hideChart } from '../campaign/map';
 import { resetWakes } from './wakes';
+import { placePort, hidePort, PORT, harbourDist, portTag } from './port';
 import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './input';
 
 export let ended = false, endAt = 0;
 /** 'chart' while the campaign chart is up (the battle is paused and not drawn), 'battle' otherwise. */
 export let mode = 'battle', campaignFight = false;
-export function setMode(m) { mode = m; if (m === 'chart') showChart(); else hideChart(); }
+export function setMode(m) { mode = m; if (m === 'chart') showChart(); else hideChart(); if (m !== 'battle') portTag(false); }
 const seen = new Map(); // what we last announced about each ship
 const prizes = () => enemies().filter(s => s.struck && !s.sinking).length;
 /** A fleet action: four of yours against six Spaniards, ten sail in all (?fleet in the address, or the menu). */
@@ -83,10 +84,14 @@ export function boardTest() {
   P2.x = P.x - sx * 260; P2.z = P.z - sz * 260; E2.x = P.x + sx * 900; E2.z = P.z + sz * 900;
   for (const s of [P, E]) { s.sail = 0; s.spd = 0; s.hoist = [0, 0, 0, 0, 0]; sailShip(s, 0); }
   startBoard(); if (board) { board.phase = 'fight'; board.oz = 0; }
+  hidePort();
   say('Boarding test: lashed alongside. Pick a zone (1 2 3) and send the first wave (Space).');
 }
 import { resetCommands } from './command';
-export function restart() { campaignFight = false; resetAll(); announce(); }
+export function restart() { campaignFight = false; resetAll(); announce(); portNews(); }
+/** A word about the port on the horizon, after the sighting. */
+function portNews() { if (!PORT.on) return; const d = harbourDist(), b = Math.atan2(PORT.hx - P.x, PORT.hz - P.z);
+  setTimeout(() => { if (!ended && mode === 'battle') say(`The Spanish port of ${PORT.name} lies ${(d / 1000).toFixed(1)} km to the ${pointName(b)}. Stand in close to her harbour to raid the town.`); }, 4200); }
 /* ---------- the campaign: fights on the voyage, and what they leave behind ---------- */
 // a fight on the voyage: your sloop and the Swallow as the chart left them
 export function campaignBattle() {
@@ -123,6 +128,7 @@ export function randomizeWorld() {
   // her consort in line astern of her
   const a = E1.o.hdg * D2R + Math.PI + (Math.random() * 2 - 1) * .5; E2.o.x = E1.o.x + Math.sin(a) * 180; E2.o.z = E1.o.z + Math.cos(a) * 180; E2.o.hdg = E1.o.hdg;
   E1.sightedFrom = brg;
+  placePort(brg, ph);   // the port on the horizon, away from the Spaniards (port.ts)
   // a fleet action: the rest of the Spanish squadron in line astern of her, and your two more consorts in line on your quarter
   [E3, E4, E5, E6].forEach((s, i) => { const k = 2 + i, b = a + (Math.random() * 2 - 1) * .15; s.o.x = E1.o.x + Math.sin(b) * 180 * k; s.o.z = E1.o.z + Math.cos(b) * 180 * k; s.o.hdg = E1.o.hdg; });
   [P3, P4].forEach((s, i) => { const k = 2 + i; s.o.x = Math.sin(q) * 170 * k; s.o.z = Math.cos(q) * 170 * k; s.o.hdg = P.o.hdg; });

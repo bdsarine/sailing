@@ -15,7 +15,7 @@ const actxNow = () => actx;
 import { hAt, BOUNDS, BUILDINGS, coastD, pushAshore } from './terrain';
 import { W, live, fighting, orderAttack, orderRaid, orderBoats, setStance, sailAway, atBoats, DAWN, SHIP, orderSail, orderBombard, ceaseFire, setShot, targetPoint, LANDING } from './sim';
 import { orderGroupMove, orderStop, orderHold, previewMove } from './squad';
-import { orderEmbark, orderSkiffMove, orderBoardShip, skiffAt, skiffOf, cancelEmbark } from './boats';
+import { orderEmbark, orderSkiffMove, orderBoardShip, skiffAt, skiffOf, cancelEmbark, orderLandFromShip } from './boats';
 import { water } from './nav';
 import { V } from './view';
 
@@ -44,10 +44,10 @@ let root, sel = [], skSel = [], shipSel = false, hover = null, hoverB = null, ho
 let groups = [], lastGroup = { n: 0, t: 0 };
 export const ui = { paused: () => paused, speed: () => (slow ? .5 : 1) };
 /** The orders the controls give, through one object so a test can watch them (and a stub can stand in). */
-export const ord = { groupMove: orderGroupMove, stop: orderStop, hold: orderHold, preview: previewMove, embark: orderEmbark, skiffMove: orderSkiffMove, boardShip: orderBoardShip, attack: orderAttack, raid: orderRaid, boats: orderBoats, sail: orderSail, bombard: orderBombard };
+export const ord = { groupMove: orderGroupMove, stop: orderStop, hold: orderHold, preview: previewMove, embark: orderEmbark, land: orderLandFromShip, skiffMove: orderSkiffMove, boardShip: orderBoardShip, attack: orderAttack, raid: orderRaid, boats: orderBoats, sail: orderSail, bombard: orderBombard };
 /** For tests and the dev console: what is selected, and the groups. */
 export const state = () => ({ sel: [...sel], skSel: [...skSel], shipSel, groups: groups.map(g => g && { us: [...g.us], sk: [...g.sk], ship: g.ship }) });
-let onExit = () => {}, onAgain = () => {};
+let onExit = () => {}, onAgain = () => {}, fromSea = null;
 const cam = new Proxy({}, { get: (_, k) => V.cam[k], set: (_, k, v) => { V.cam[k] = v; return true; } });
 
 /** The boat's crew a squad came ashore with (sim.ts sets u.crew). */
@@ -59,11 +59,12 @@ const holdOf = u => !!(u.holdPos ?? u.hold);
 
 /* ---------- building the screen ---------- */
 export function mount(hooks) {
-  onExit = hooks.exit; onAgain = hooks.again;
+  onExit = hooks.exit; onAgain = hooks.again; fromSea = hooks.sea || null;
   if (!root) { root = document.createElement('div'); root.id = 'landui'; document.body.append(root); bindInput(); }
   root.innerHTML = `
     <div class="lstate"><div id="ltown"></div><div class="lplunder">${svg('coin')}<b id="lbank">0</b><span>aboard</span><em id="lcarry"></em><span class="lmen">${svg('cutlass')}<b id="lmen"></b></span></div></div>
     <div class="lctl">
+      <button id="lland" type="button" title="Every squad still on the sloop's deck goes down into the boats and rows for the beach of the cove · L" hidden>${svg('boat')} Boats away</button>
       <button id="lsail" type="button" title="Push off with every crew at the boats; anyone else is left behind">${svg('boat')} Sail away</button>
       <button id="lpause" type="button" title="Pause · Space">${svg('hold')}</button>
       <button id="lslow" type="button" title="Slow motion · T" aria-pressed="false">½×</button>
@@ -92,6 +93,10 @@ export function mount(hooks) {
   $('lhelpb').onclick = () => { const h = $('lhelp'); h.hidden = !h.hidden; $('lhelpb').setAttribute('aria-pressed', !h.hidden); };
   $('lexit').onclick = () => onExit(); $('lagain').onclick = () => onAgain(); $('lchart').onclick = () => onExit(); $('lsail').onclick = trySail;
   setTimeout(() => { if ($('lhelp') && !$('lhelp').hidden) { $('lhelp').hidden = true; $('lhelpb').setAttribute('aria-pressed', false); } }, 30000);
+  if (fromSea) {   // a raid from a sea battle: the men start on the sloop's deck, and leaving it goes back to sea
+    $('lland').hidden = false; $('lland').onclick = () => boatsAway(); $('lexit').style.display = 'none'; $('lagain').style.display = 'none'; $('lchart').textContent = 'Back to sea';
+    $('lhelp').firstChild.textContent = 'Off ' + (fromSea.port || 'the coast') + '.';
+    $('lhelp').firstChild.nextSibling.textContent = ' Your sloop is standing in to her anchorage off a hidden cove down the coast, the landing party on deck and the boats towing astern. Press Boats away (L) and every squad goes down her side into the boats and rows for the cove; or select squads on deck and right-click a beach, the water or a boat. Then break into the houses and carry the plunder back to the boats before the soldiers come up the royal road. When you sail away you are back at sea.'; }
   for (const b of BUILDINGS) if (b.loot) addBuildingBanner(b);
   sel = []; skSel = []; shipSel = false; hover = null; hoverB = null; hoverSk = null; ghost = null; ended = false; sailWarn = 0; marks = []; preview = null; dragFace = null; lastMarks = null;
   // each boat's crew starts as a control group, 1 to 5
@@ -149,7 +154,12 @@ function selectUnits(us, add) { if (add) sel = [...new Set([...sel, ...us])]; el
 const selectable = () => sel.filter(u => fighting(u));
 /** The skiffs the selection commands: the ones selected, and the ones the selected squads are sitting in. */
 function ridesSel() { const r = skSel.filter(s => W.skiffs && W.skiffs.includes(s)); for (const u of selectable()) { const s = seatedIn(u); if (s && !r.includes(s)) r.push(s); } return r; }
-const onFoot = () => selectable().filter(u => !seatedIn(u));
+const onDeck = u => u.men.some(m => m.alive && m.onShip && m.bPhase === 'deck');
+const onFoot = () => selectable().filter(u => !seatedIn(u) && !onDeck(u));
+/** Every squad on the sloop's deck (the selected ones, if any are selected) into the boats and away for the cove. */
+function boatsAway() { const sq = selectable().filter(onDeck), us = sq.length ? sq : W.units.filter(u => !u.team && fighting(u) && onDeck(u));
+  if (!us.length) { say('Nobody is left on the sloop’s deck.'); return; }
+  ord.land(us, LANDING.x, LANDING.z); mark(LANDING.x, LANDING.z, 'row', us); ack(us); drawMarks(); }
 function setGroup(n) { const us = selectable(), sk = [...skSel];
   for (let i = 1; i <= 9; i++) if (groups[i]) groups[i].us = groups[i].us.filter(u => !us.includes(u));   // a squad belongs to one group
   groups[n] = us.length || sk.length || shipSel ? { us, sk, ship: shipSel } : null;
@@ -202,7 +212,9 @@ function intent(px, py) {
     if (hAt(g.x, g.z) < -1.5) return { kind: 'sail', g };
     return { kind: inReach(g.x, g.z) ? 'bombard' : 'far', t: { x: g.x, z: g.z } }; }
   const sk = skiffAtScreen(px, py, g), rides = ridesSel(), foot = onFoot();
-  if (!foot.length && !rides.length) return u && !u.team ? { kind: 'select', u } : onShip ? { kind: 'ship' } : sk ? { kind: 'select', sk } : NONE;
+  if (!foot.length && !rides.length) { const deck = selectable().filter(onDeck);   // squads on the sloop's deck: into a boat, or into the boats and away for a shore
+    if (deck.length && !(u && !u.team)) { if (sk) return { kind: 'embark', sk, deck }; if (g && !onShip && (water(g.x, g.z).kind !== 'dry' || coastD(g.x, g.z) < 25)) return { kind: 'land', g, deck }; }
+    return u && !u.team ? { kind: 'select', u } : onShip ? { kind: 'ship' } : sk ? { kind: 'select', sk } : NONE; }
   if (onShip && rides.length) return { kind: 'board', rides };
   if (u && u.team && live(u) && foot.length) return { kind: 'attack', u };
   if (sk && foot.length && !rides.includes(sk)) return { kind: 'embark', sk };
@@ -227,7 +239,8 @@ function command(px, py, shift, face) {
   let acked = us;
   if (it.kind === 'attack') { attackWith(it.u); mark(it.u.cx, it.u.cz, 'attack', us); }
   else if (it.kind === 'raid') { raidWith(it.b); mark(it.b.doorX, it.b.doorZ, 'raid', us); }
-  else if (it.kind === 'embark') { ord.embark(us, it.sk); mark(it.sk.x, it.sk.z, 'embark', us); }
+  else if (it.kind === 'embark') { if (it.deck) acked = it.deck; ord.embark(it.deck || us, it.sk); mark(it.sk.x, it.sk.z, 'embark', acked); }
+  else if (it.kind === 'land') { acked = it.deck; ord.land(it.deck, it.g.x, it.g.z); mark(it.g.x, it.g.z, 'row', acked, face); }
   else if (it.kind === 'board') { let ok = false; for (const s of it.rides) if (ord.boardShip(s) !== false) ok = true; if (!ok) { say('Not enough men in the boat to row her out to the sloop.', true); drawMarks(); return; } mark(W.ship.x, W.ship.z, 'board', []); acked = riders(it.rides); }
   else if (it.kind === 'row') { if (!rowSkiffs(it.rides, it.g.x, it.g.z, opts) && !it.foot.length) { say('The boat cannot go there, or has too few men in her to row.', true); drawMarks(); return; } mark(it.g.x, it.g.z, 'row', [], face);
     acked = riders(it.rides); if (it.foot.length && water(it.g.x, it.g.z).kind !== 'deep') { moveSquads(it.foot, it.g.x, it.g.z, opts); acked = acked.concat(it.foot); } }
@@ -257,7 +270,7 @@ function bindInput() {
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events have no live pointer */ }
     const b = e.altKey && (e.button === 0 || e.button === 1) ? 'turn' : e.button === 0 ? 'left' : e.button === 1 ? 'pan' : e.button === 2 ? 'right' : null; if (!b) return;
     down = { b, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, shift: e.shiftKey, moved: false };
-    if (b === 'right') { down.orders = onFoot().length > 0 || ridesSel().length > 0 || shipSel; if (down.orders) down.g0 = V.groundAt(e.clientX, e.clientY); } });
+    if (b === 'right') { down.orders = onFoot().length > 0 || ridesSel().length > 0 || shipSel || selectable().some(onDeck); if (down.orders) down.g0 = V.groundAt(e.clientX, e.clientY); } });
   canvas.addEventListener('pointermove', e => { if (!active()) return; mouse = { x: e.clientX, y: e.clientY, in: true };
     if (e.pointerType === 'touch') { const t = touches.get(e.pointerId); if (!t) return; const dx = e.clientX - t.x, dy = e.clientY - t.y; t.x = e.clientX; t.y = e.clientY;
       if (touches.size === 1) panBy(dx, dy); else if (pinch) { const p = pinchState(); cam.radius = clamp(cam.radius * pinch.d / p.d, cam.lowerRadiusLimit, cam.upperRadiusLimit); cam.alpha += p.a - pinch.a; pinch = p; } return; }
@@ -297,6 +310,7 @@ function bindInput() {
     else if (k === 'KeyS' || k === 'KeyX' || k === 'Backspace') { if (us.length) { for (const u of us) cancelEmbark(u); ord.stop(us); } preview = null; ack(us); drawMarks(); }
     else if (k === 'KeyH') { const on = !us.every(holdOf); if (us.length) { ord.hold(us, on); for (const u of us) u.card && u.card.classList.toggle('hold', holdOf(u)); } ack(us); }
     else if (k === 'KeyR') { const on = !us.every(u => u.stance === 'rush'); for (const u of us) setStance(u, on ? 'rush' : 'loose'); ack(us); }
+    else if (k === 'KeyL') boatsAway();
     else if (k === 'KeyB') { const f = onFoot(); for (const u of f) { cancelEmbark(u); ord.boats(u); } if (f.length) { mark(LANDING.x, LANDING.z, 'boats', f); drawMarks(); } ack(f); }
     else if (k === 'KeyF') { follow = !follow; if (follow) focus(us); }
     else if (k === 'KeyV') { fightCam = !fightCam; say(fightCam ? 'Fight camera: down among the blades (V to leave)' : 'Fight camera off'); if (!fightCam) { cam.beta = Math.min(cam.beta, 1.05); } }
@@ -317,7 +331,7 @@ const CURSOR = {
   bombard: CUR(`<circle cx='16' cy='16' r='11' stroke='#000' stroke-width='4' opacity='.5'/><circle cx='16' cy='16' r='11' stroke='#ff8a3c' stroke-width='2'/><circle cx='16' cy='16' r='5' fill='#2a1408' stroke='#ff8a3c' stroke-width='2'/><path d='M16 1v6M16 25v6M1 16h6M25 16h6' stroke='#ff8a3c' stroke-width='2.4'/>`),
   far: CUR(`<circle cx='16' cy='16' r='11' stroke='#000' stroke-width='4' opacity='.4'/><circle cx='16' cy='16' r='11' stroke='#c9b9a0' stroke-width='2' stroke-dasharray='3 3'/><circle cx='16' cy='16' r='4' stroke='#c9b9a0' stroke-width='2'/>`),
   none: 'default' };
-Object.assign(CURSOR, { queue: CURSOR.move, embark: CURSOR.boats, row: CURSOR.sail,
+Object.assign(CURSOR, { queue: CURSOR.move, embark: CURSOR.boats, row: CURSOR.sail, land: CURSOR.sail,
   board: CUR(`<path d='M10 29V5M22 29V5M10 9h12M10 15h12M10 21h12M10 27h12' stroke='#000' stroke-width='4' opacity='.5'/><path d='M10 29V5M22 29V5M10 9h12M10 15h12M10 21h12M10 27h12' stroke='#8fd0f0' stroke-width='2.2'/>`) });
 const MARK_COL = { move: '#9fe08a', queue: '#c8e88a', attack: '#ff6a50', raid: '#f2d06a', boats: '#8fd0f0', sail: '#8fd0f0', row: '#8fd0f0', embark: '#8fd0f0', board: '#8fd0f0' };
 let marks = [], preview = null, dragFace = null;
