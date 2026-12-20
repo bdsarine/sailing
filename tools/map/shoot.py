@@ -37,7 +37,7 @@ async def main():
         for name, (x, y, z, a, bb, r) in views():
             await pg.evaluate(f"(()=>{{const c=window.__land.V.cam; c.target.set({x},{y},{z}); c.alpha={a}; c.beta={bb}; c.radius={r};}})()")
             await pg.evaluate(f"new Promise(r=>{{const s=window.__land.V.scene; let n=0; const o=s.onAfterRenderObservable.add(()=>{{ if(++n>={int(opt.get('frames',3))}){{s.onAfterRenderObservable.remove(o); r();}} }});}})")
-            await pg.screenshot(path=os.path.join(OUT, name + '.png')); print('shot', name, flush=True)
+            await pg.screenshot(path=os.path.join(OUT, name + '.png'), timeout=240000); print('shot', name, flush=True)
         if 'perf' in opt:
             st = await pg.evaluate("""(async(secs)=>{const s=window.__land.V.scene, gl=s.getEngine()._gl; let calls=0; const un=['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced'].map(k=>{const f=gl[k]; if(!f) return ()=>{}; gl[k]=function(){calls++; return f.apply(this,arguments)}; return ()=>{gl[k]=f}});
               const t=[]; let last=performance.now(); const o=s.onAfterRenderObservable.add(()=>{const n=performance.now(); t.push(n-last); last=n;}); await new Promise(r=>setTimeout(r,secs*1000)); s.onAfterRenderObservable.remove(o); un.forEach(f=>f());

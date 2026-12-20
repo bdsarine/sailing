@@ -104,6 +104,27 @@ export function cliffHere(x, z) { const q = cliffQ(x, z); return q && q.d < 8 ? 
 export function cliffNear(x, z) { const q = cliffQ(x, z); return q ? { d: q.d, H: cliffH(q.c, q.s) } : { d: 1e9, H: 0 }; }
 let RB = null; // the river bed's height, sampled every 4 m along it (never rising downstream)
 
+/* ---------- relief: the land's undulation, for the eye (gameplay places are left level) ----------
+ Dunes in ridges behind the beaches, hummocks on the open ground, broad folds and narrow gullies down the hills. None
+ where the town, forts, cove, quay, lookout, bridges and cliff brinks are, and it fades out toward the tracks so their
+ beds stay smooth. Added to the ground before the town, tracks, cliffs and river are cut into it. */
+const CALM = [{ ...W2(162, 128), r: 34 }, { ...W2(236, 274), r: 32 }, { x: 38, z: -50, r: 26 }, { ...COVE, r: 46 }, { ...LOOKOUT, r: 18 }, { x: QUAY.x, z: (QUAY.z0 + QUAY.z1) / 2, r: 34 },
+  ...BRIDGES.map(b => ({ x: b.x, z: b.z, r: b.len / 2 + 10 }))];
+function relief(x, z, d, h, tr, cq) {
+  let k = (1 - townW(x, z)) ** 2 * smooth(3, 12, tr);
+  for (const c of CALM) k *= smooth(c.r, c.r + 22, Math.hypot(x - c.x, z - c.z));
+  if (cq && cq.d < 60) k *= smooth(25, 60, cq.d);
+  if (k <= 0) return 0;
+  // dunes: ridges running along the shore 7-60 m in, hummocky, highest just behind the beach
+  const dz = smooth(7, 16, d) * (1 - smooth(34, 60, d)), ph = d * .42 + (vn(x * .025, z * .025) - .5) * 5;
+  const dune = dz * Math.pow(.5 + .5 * Math.sin(ph), 1.6) * (.5 + vn(x * .07 + 3, z * .07)) * 1.4;
+  const hum = smooth(12, 40, d) * ((vn(x * .06 + 9, z * .06 - 4) - .5) * 1.2 + (vn(x * .13 - 2, z * .13 + 6) - .5) * .4);
+  // hills: broad folds (ridged noise, warped so they wander) and narrow gullies cut down into them
+  const hill = smooth(3, 16, h) * (1 + h * .02), wx = x + (vn(x * .011, z * .011) - .5) * 70, wz = z + (vn(x * .011 + 5, z * .011 + 5) - .5) * 70;
+  const r1 = 1 - Math.abs(vn(wx * .017, wz * .017) * 2 - 1), r2 = 1 - Math.abs(vn(wx * .03 + 7, wz * .03 - 3) * 2 - 1);
+  const fold = hill * ((r1 * r1 - .4) * 4.2 - Math.pow(r2, 3) * 2.6 + (vn(x * .08, z * .08) - .5) * 1.2);
+  return k * (dune + hum + fold); }
+
 /* ---------- the ground, sampled every 2 m ---------- */
 const G = 2, GM = 170, GX0 = BOUNDS.x0 - GM, GZ0 = BOUNDS.z0 - GM, GNX = Math.ceil((BOUNDS.x1 - BOUNDS.x0 + 2 * GM) / G) + 1, GNZ = Math.ceil((BOUNDS.z1 - BOUNDS.z0 + 2 * GM) / G) + 1; // covers the whole ground mesh
 let HG = null, DG = null, KG = null;
@@ -127,20 +148,23 @@ function build() {
   HG = new Float32Array(GNX * GNZ); DG = new Float32Array(GNX * GNZ); KG = new Uint8Array(GNX * GNZ);
   for (let j = 0; j < GNZ; j++) for (let i = 0; i < GNX; i++) {
     const x = GX0 + i * G, z = GZ0 + j * G, k = j * GNX + i, d = coastExact(x, z); DG[k] = d;
-    let h;
+    const cq = cliffQ(x, z); let h;
     if (d < 0) h = Math.max(-9, d * .09);
     else {
       h = Math.min(d * .06, 1.6) + smooth(15, 70, d) * (1.2 + vn(x * .02, z * .02) * 3 + vn(x * .07 + 5, z * .07) * 1.2);
       for (const H of HILLS) { const e = ell(x, z, H); h += H.h * 1.35 * Math.exp(-1.9 * e) * smooth(5, 40, d) * (1 + .25 * Math.abs(vn(x * .045 + H.x, z * .045) * 2 - 1) * Math.exp(-e)); }
       h += Math.max(0, z - 120) * .04 * smooth(20, 80, d);
+      const tr = Math.min(lineD(x, z, TRAIL), lineD(x, z, ROAD));
+      h = Math.max(h + relief(x, z, d, h, tr, cq), Math.min(h, 1.2));
       const tw = townW(x, z) * smooth(3, 14, d); h += (2 + Math.max(0, z + 50) * .012 - h) * tw;
-      const tr = Math.min(lineD(x, z, TRAIL), lineD(x, z, ROAD)); if (tr < 8) h -= (1 - tr / 8) * .4;
+      // the tracks: a worn, sunken lane with low banks either side (left alone in the town)
+      if (tr < 9) h += (-.55 * (1 - smooth(1.5, 4.5, tr)) + .3 * smooth(3.5, 5.5, tr) * (1 - smooth(6, 9, tr))) * (1 - townW(x, z));
       // crags: a rock face stands up out of the hillside, with a shelf of ground on top
       for (const g of CRAGS) { const dx = x - g.x, dz = z - g.z, along = dx * Math.cos(g.ang) - dz * Math.sin(g.ang), back = -(dx * Math.sin(g.ang) + dz * Math.cos(g.ang));
         if (Math.abs(along) < g.w / 2 + 10 && back > -2 && back < 30) h += g.h * .7 * smooth(-1, 3, back) * (1 - smooth(8, 30, back)) * (1 - smooth(g.w / 2 - 4, g.w / 2 + 10, Math.abs(along))); }
     }
     // a cliff: sea floor in front of the face, the clifftop behind it, rolling back into the hills
-    const cq = cliffQ(x, z); let cliff = 0, ctop = false;
+    let cliff = 0, ctop = false;
     if (cq && cq.d < 120) { const H = cliffH(cq.c, cq.s); if (H > .5) { const set = d - CLIFF_SET;
       if (d > -30 && set < 1.5 && cq.d < 30) { cliff = 1; h = Math.min(h, -2.5 - Math.max(0, -d) * .25); }
       else if (set >= 1.5) { ctop = H > 3 && cq.d < 45; const top = H + .5 + vn(x * .08, z * .08) * 1.5 - smooth(10, 110, set) * H * .55; if (top > h) { h = h + (top - h) * smooth(1.5, 4, set) * (1 - smooth(40, 120, cq.d)); cliff = set < 9 ? 2 : 0; } } } }

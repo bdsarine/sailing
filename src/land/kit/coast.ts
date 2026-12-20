@@ -32,6 +32,60 @@ function ntex(scene, name, N, hf, k) { const H = new Float32Array(N * N); for (l
     const nx = -hx * k, ny = -hy * k, L = Math.hypot(nx, ny, 1), q = (j * N + i) * 4; im.data[q] = (nx / L * .5 + .5) * 255; im.data[q + 1] = (ny / L * .5 + .5) * 255; im.data[q + 2] = (1 / L * .5 + .5) * 255; im.data[q + 3] = 255; }
   g.putImageData(im, 0, 0); t.update(); t.wrapU = t.wrapV = B.Texture.WRAP_ADDRESSMODE; return t; }
 
+/* ---------- the swash: each wave runs up the sand and back, at its own moment along the beach ----------
+   The swash and wet-sand strips carry in their vertex colour where they are: r, g the sine and cosine of a phase that
+   wanders along the shore (so the run-up sweeps along the beach like waves coming in at a slant), b the distance inland
+   from the strip's seaward edge (/8 m). The shader works out where the water's edge is now: a bright line of foam at the
+   front with lace thinning behind it, and the sand dark and shining where it is under water or has just been, drying as
+   the water draws back. Period as the surf crests' (kWaves: 8 m apart at 1.32 m/s). GLSL and WGSL. */
+let SHORE_T = 0;
+const SWASH_PERIOD = 6.06;
+const shoreCommon = (L, wgsl) => { const v = wgsl ? 'fragmentInputs.vColor' : 'vColor', f = wgsl ? 'let' : 'float', U = wgsl ? 'uniforms.' : '';
+  return `${f} shPh = ${wgsl ? 'atan2' : 'atan'}(${v}.r * 2. - 1., ${v}.g * 2. - 1.) / 6.2832; ${f} shC = ${U}shoreT / ${SWASH_PERIOD.toFixed(2)} + shPh; ${f} shN = floor(shC); ${f} shF = shC - shN;
+  ${f} shAmp = .62 + .38 * fract(sin(shN * 12.9898 + floor(shPh * 5.) * 4.1) * 43758.5453); ${f} shAmpP = .62 + .38 * fract(sin((shN - 1.) * 12.9898 + floor(shPh * 5.) * 4.1) * 43758.5453);
+  ${wgsl ? 'let shUp = select(1. - smoothstep(.3, 1., shF), sin(shF / .3 * 1.5708), shF < .3);' : 'float shUp = shF < .3 ? sin(shF / .3 * 1.5708) : 1. - smoothstep(.3, 1., shF);'}
+  ${f} shR = .4 + ${L} * shAmp * shUp; ${f} shD = ${v}.b * 8.; ${f} shE = (shD - shR) / .32;`; };
+const SWASH_GLSL = `
+#ifdef SHORESWASH
+{ ${shoreCommon(3.6, false)}
+  float front = exp(-shE * shE) * mix(1., .35, smoothstep(.3, .75, shF));
+  float trail = step(shD, shR) * (.25 + .75 * smoothstep(shR - 2.6, shR, shD)) * mix(1., .45, smoothstep(.3, .9, shF));
+  float fo = clamp(baseColor.a * trail * 1.2 + front * (.55 + .6 * baseColor.a), 0., 1.);
+  color = vec4(clamp(diffuseBase * .55 + .5, 0., 1.) * vec3(.95, .97, .97), fo * vColor.a); }
+#endif
+#ifdef SHOREWET
+{ ${shoreCommon(3.6, false)}
+  float under = 1. - smoothstep(shR - .25, shR + .15, shD); float was = (1. - smoothstep(.4 + 3.6 * shAmpP - .3, .4 + 3.6 * shAmpP + .3, shD)) * (1. - .75 * shF);
+  float wt = max(under, was); color = vec4(clamp(diffuseBase * vec3(.4, .36, .29) + vec3(.05, .05, .045), 0., 1.) + finalSpecular * (.3 + .7 * under), wt * .62 * vColor.a); }
+#endif
+`;
+const SWASH_WGSL = `
+#ifdef SHORESWASH
+{ ${shoreCommon(3.6, true)}
+  let front = exp(-shE * shE) * mix(1., .35, smoothstep(.3, .75, shF));
+  let trail = step(shD, shR) * (.25 + .75 * smoothstep(shR - 2.6, shR, shD)) * mix(1., .45, smoothstep(.3, .9, shF));
+  let fo = clamp(baseColor.a * trail * 1.2 + front * (.55 + .6 * baseColor.a), 0., 1.);
+  color = vec4f(clamp(diffuseBase * .55 + vec3f(.5), vec3f(0.), vec3f(1.)) * vec3f(.95, .97, .97), fo * fragmentInputs.vColor.a); }
+#endif
+#ifdef SHOREWET
+{ ${shoreCommon(3.6, true)}
+  let under = 1. - smoothstep(shR - .25, shR + .15, shD); let was = (1. - smoothstep(.4 + 3.6 * shAmpP - .3, .4 + 3.6 * shAmpP + .3, shD)) * (1. - .75 * shF);
+  let wt = max(under, was); color = vec4f(clamp(diffuseBase * vec3f(.4, .36, .29) + vec3f(.05, .05, .045), vec3f(0.), vec3f(1.)) + finalSpecular * (.3 + .7 * under), wt * .62 * fragmentInputs.vColor.a); }
+#endif
+`;
+class ShorePlugin extends B.MaterialPluginBase {
+  constructor(material, kind) { super(material, 'Shore' + kind, 210, { SHORESWASH: false, SHOREWET: false }); this.kind = kind; this._enable(true); }
+  prepareDefines(d) { d.SHORESWASH = this.kind === 'swash'; d.SHOREWET = this.kind === 'wet'; }
+  getClassName() { return 'ShorePlugin'; }
+  isCompatible() { return true; }
+  getUniforms(lang) { return { ubo: [{ name: 'shoreT', size: 1, type: 'float' }], fragment: lang === B.ShaderLanguage?.WGSL ? '' : '#if defined(SHORESWASH) || defined(SHOREWET)\nuniform float shoreT;\n#endif\n' }; }
+  bindForSubMesh(ubo) { ubo.updateFloat('shoreT', SHORE_T); }
+  getCustomCode(type, lang) { if (type !== 'fragment') return null; return { CUSTOM_FRAGMENT_BEFORE_FOG: lang === B.ShaderLanguage?.WGSL ? SWASH_WGSL : SWASH_GLSL }; }
+}
+const shorePlugin = (m, kind) => { try { return new ShorePlugin(m, kind); } catch (e) { console.warn('No moving swash:', e); return null; } };
+/** The swash's place code for a vertex: phase along the shore (from s, metres along it) and distance inland d (m). */
+const shoreCode = (s, d, a) => { const ph = s / 41 + .9 * Math.sin(s / 67) + .5 * Math.sin(s / 23 + 1.3); return [.5 + .5 * Math.sin(ph), .5 + .5 * Math.cos(ph), Math.max(0, Math.min(1, d / 8)), a]; };
+
 /* ---------- rock faces: cliffs and crags ---------- */
 // limestone in beds (texture tile 8 m by 8 m): each bed a slightly different tone, thin dark partings between beds every
 // 1.3 m (on top of the geometry's 2.6 m ledges), fine pitting, a few joints
@@ -147,13 +201,23 @@ export function buildCoast(scene, M, mats) {
     const vtx = (i, j) => { const k = j * (nx + 1) + i; if (idx[k] >= 0) return idx[k]; const x = x0 + i * S, z = z0 + j * S, d = dd[k], cn = cliffNear(x, z);
       // depth for colour: the sea floor, but deep right up to a cliff's foot and for a good way out from it
       const h = Math.min(hAt(x, z), -9 * smooth(8, 14, cn.H) * (1 - smooth(15, 60, cn.d))), sh = smooth(-7.5, -.3, h), pat = vn(x * .035, z * .035), weed = smooth(.62, .78, vn(x * .07 + 4, z * .07));
-      let c = mix([.05, .27, .4], [.08, .45, .53], smooth(-8, -3.5, h)); c = mix(c, [.3, .74, .68], smooth(-2.6, -.2, h));
-      c = mix(c.map(v => v * (.9 + .18 * pat)), [.12, .36, .3], weed * smooth(-5, -1.5, h) * .45);   // darker patches of weed and rock over the sand
-      const a = Math.min(.8, .2 + .6 * sh) * smooth(-80, -40, d) * smooth(0, 15, Math.min(i, j, nx - i, nz - j));   // (and fading out before the sheet's edge)
+      // deep blue-green offshore, clear green-turquoise over the sand, and in the last metre hardly any colour at all: the
+      // sand shows through (the ground beneath is sea-floor sand); weed beds and rock darken it in broad soft patches
+      let c = mix([.04, .22, .33], [.07, .4, .47], smooth(-9, -3.5, h)); c = mix(c, [.2, .62, .6], smooth(-3.2, -1, h)); c = mix(c, [.55, .78, .66], smooth(-1.1, -.1, h));
+      const rocky = smooth(.3, 0, cn.d / 30) * smooth(4, 10, cn.H);
+      c = mix(c.map(v => v * (.88 + .22 * pat)), [.07, .22, .2], Math.max(weed * smooth(-6, -1.2, h) * .6, rocky * .55));
+      const a = (.1 + .35 * (1 - smooth(-1.6, -.1, h)) + .4 * (1 - smooth(-6, -1.5, h))) * smooth(-80, -40, d) * smooth(0, 15, Math.min(i, j, nx - i, nz - j));   // (and fading out before the sheet's edge)
       SH.p.push(x, .058, z); SH.n.push(0, 1, 0); SH.c.push(c[0], c[1], c[2], a); SH.u.push(x / 30, z / 30); return (idx[k] = SH.p.length / 3 - 1); };
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const k = j * (nx + 1) + i, ds = [dd[k], dd[k + 1], dd[k + nx + 1], dd[k + nx + 2]];
       if (Math.max(...ds) < -80 || Math.min(...ds) > 3) continue; const a = vtx(i, j), b = vtx(i + 1, j), c = vtx(i, j + 1), d = vtx(i + 1, j + 1); SH.i.push(a, c, b, b, c, d); } }
-  const shallows = toMesh(SH, 'kShallows', scene); if (shallows) { const m = new B.StandardMaterial('kShallowM', scene); m.specularColor = new C3(.7, .66, .58); m.specularPower = 120; m.emissiveColor = new C3(.1, .14, .14);
+  // the surface: broad soft mottling (texture tile 30 m) as a painter would lay it in, and a slow cross-hatch of small ripples
+  // (normal map) that breaks the low sun's glint into flecks instead of one plastic sheen
+  const shT = dtex(scene, 'kShallowT', 256, (u, v) => { const a = wfbm(u * 3, v * 3, 3, 3, 4, 41), b = wfbm(u * 9 + a, v * 2, 9, 2, 2, 43);
+    return [.86 + .1 * a + .07 * smooth(.55, .8, b)]; });
+  const shN = ntex(scene, 'kShallowN', 256, (u, v) => .55 * wfbm(u * 6, v * 6, 6, 6, 3, 45) + .3 * wfbm(u * 16, v * 6, 16, 6, 2, 47) + .15 * wfbm(u * 32, v * 32, 32, 32, 2, 49), 3);
+  shN.uScale = shN.vScale = 2;
+  const shallows = toMesh(SH, 'kShallows', scene); if (shallows) { const m = new B.StandardMaterial('kShallowM', scene); m.diffuseTexture = shT; m.bumpTexture = shN; m.bumpTexture.level = .55;
+    m.specularColor = new C3(.55, .5, .42); m.specularPower = 48; m.emissiveColor = new C3(.04, .07, .07);
     m.backFaceCulling = false; m.disableDepthWrite = true; shallows.material = m; shallows.hasVertexAlpha = true; shallows.alphaIndex = 1; meshes.push(shallows); }
 
   /* sand: a fine overlay along the beaches (the ground's 4 m vertices are too coarse for a wet band): dry and pale above,
@@ -170,10 +234,11 @@ export function buildCoast(scene, M, mats) {
     return [...c, sandOK(x, z)]; }, 8, 8, gN);
   const sand = toMesh(SD, 'kSand', scene); if (sand) { const m = new B.StandardMaterial('kSandM', scene); m.diffuseTexture = sandT; m.specularColor = new C3(.04, .04, .035);
     m.backFaceCulling = false; m.zOffset = -2; sand.material = m; sand.hasVertexAlpha = true; sand.alphaIndex = -2; sand.receiveShadows = true; meshes.push(sand); }
-  const WS = batch(); for (const R of runs) strip(WS, R, [1.6, .6, -.4, -1.4, -2.4, -3.6], [0, .55, .5, .35, .15, 0], (x, z) => Math.max(hAt(x, z), -.4) + .065,
-    (p, o, x, z) => [.42, .38, .3, sandOK(x, z)], 8, 8, gN);
+  // wet sand where the swash reaches: dark and shining under the water, drying as it draws back (the shore plugin)
+  const WS = batch(); for (const R of runs) strip(WS, R, [1.6, .6, -.4, -1.4, -2.4, -3.6, -4.8, -6], [0, 1, 1, 1, 1, .8, .4, 0], (x, z) => Math.max(hAt(x, z), -.4) + .065,
+    (p, o, x, z) => shoreCode(p.s, 1.6 - o, sandOK(x, z) * (.5 + .5 * p.ex)), 8, 8, gN);
   const wet = toMesh(WS, 'kWetSand', scene); if (wet) { const m = new B.StandardMaterial('kWetM', scene); m.specularColor = new C3(.9, .85, .72); m.specularPower = 70;
-    m.backFaceCulling = false; m.zOffset = -3; m.disableDepthWrite = true; wet.material = m; wet.hasVertexAlpha = true; wet.alphaIndex = -1; meshes.push(wet); }
+    m.backFaceCulling = false; m.zOffset = -3; m.disableDepthWrite = true; shorePlugin(m, 'wet'); wet.material = m; wet.hasVertexAlpha = true; wet.alphaIndex = -1; meshes.push(wet); }
 
   /* rolling surf: crests that march in to the beach, breaking white in some stretches and only a swell line in others,
      with a sharp white front and foam trailing out behind (texture: 24 m along the shore, 3 crests in 24 m out to sea) */
@@ -188,9 +253,9 @@ export function buildCoast(scene, M, mats) {
   // lace: foam left on the sand by the swash
   const lace = dtex(scene, 'kLaceT', N, (u, v) => { const a = wfbm(u * 12, v * 12, 12, 12, 2, 4), line = Math.max(0, 1 - Math.abs(a - .5) / .045), blob = smooth(.6, .72, a), fine = wfbm(u * 48, v * 48, 48, 48, 2, 7);
     return [1, Math.min(1, line * .95 + blob * .7 * (.5 + fine))]; }, true);
-  const SW = batch(); for (const R of runs) strip(SW, R, [1.4, .3, -1, -2.4, -3.8], [.0, .95, .8, .45, 0], (x, z) => Math.max(hAt(x, z), 0) + .07, p => [1, 1, 1, .3 + .7 * p.ex], 14, 6);
+  const SW = batch(); for (const R of runs) strip(SW, R, [1.4, .6, -.2, -1, -1.8, -2.6, -3.4, -4.2, -5.2], [0, .9, 1, 1, 1, 1, 1, .8, 0], (x, z) => Math.max(hAt(x, z), 0) + .07, (p, o) => shoreCode(p.s, 1.4 - o, .3 + .7 * p.ex), 14, 6);
   const swash = toMesh(SW, 'kSwash', scene); if (swash) { const m = new B.StandardMaterial('kSwashM', scene); m.diffuseTexture = lace; m.useAlphaFromDiffuseTexture = true; m.emissiveColor = new C3(.6, .62, .62); m.specularColor = new C3(0, 0, 0);
-    m.backFaceCulling = false; m.disableDepthWrite = true; m.zOffset = -4; swash.material = m; swash.hasVertexAlpha = true; swash.alphaIndex = 4; meshes.push(swash); }
+    m.backFaceCulling = false; m.disableDepthWrite = true; m.zOffset = -4; shorePlugin(m, 'swash'); swash.material = m; swash.hasVertexAlpha = true; swash.alphaIndex = 4; meshes.push(swash); }
   // white water at the cliffs' feet: a dense surge of foam hard against the rock, thinning out to sea in streaks
   const surge = dtex(scene, 'kSurgeT', N, (u, v) => { const a = wfbm(u * 8, v * 6, 8, 6, 4, 11), s = wfbm(u * 40, v * 10, 40, 10, 2, 13);
     return [1, Math.min(1, smooth(.4, .62, a) * (.6 + .6 * s) + Math.max(0, 1 - Math.abs(a - .48) / .035) * .8)]; }, true);
@@ -223,7 +288,7 @@ export function buildCoast(scene, M, mats) {
   function update(t) {
     waveT.vOffset = (t * .055) % 1; waveT.uOffset = Math.sin(t * .05) * .1;
     const ph = (t / 7.5) % 1, wash = Math.sin(ph * Math.PI * 2);
-    lace.vOffset = -wash * .1 + t * .002; if (swash) swash.material.alpha = .6 + .4 * Math.max(0, Math.sin(ph * Math.PI * 2 + .6));
+    SHORE_T = t; lace.uOffset = t * .01; lace.vOffset = t * .004; shT.uOffset = t * .003; shT.vOffset = t * .002; shN.uOffset = t * .012; shN.vOffset = -t * .008;
     surge.uOffset = t * .006; surge.vOffset = Math.sin(t * .9) * .05 - t * .01; if (foam) foam.material.alpha = .8 + .2 * Math.sin(t * 1.3);
     rip.uOffset = -t * .05;
     if (up.spray && up.spray.feet.length && t > next) { next = t + .3 + Math.random() * .9; up.spray.set(up.spray.feet[Math.floor(Math.random() * up.spray.feet.length)]); spray.manualEmitCount = 25 + Math.floor(Math.random() * 30); }

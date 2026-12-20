@@ -10,8 +10,10 @@ import { batch, quad, tri, box, batter, cyl, rod, rope, hipRoof, gableRoof, pyra
 
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 let seed = 11; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647; const pick = a => a[Math.floor(r() * a.length)];
-const WALLS = [[.95, .92, .84], [.93, .84, .66], [.9, .74, .52], [.94, .78, .66], [.78, .86, .88], [.84, .88, .74], [.88, .62, .46], [.96, .9, .74]];
-const STONE = [.82, .77, .66], STONE2 = [.7, .65, .56], DARK = [.07, .06, .06], WOOD = [.5, .36, .23], WOODD = [.32, .22, .14], IRON = [.12, .12, .13], TILE = [.78, .42, .28], THATCH = [.72, .6, .38];
+// wall washes (they tint near-white lime plaster): lime white, cream, ochre, deep ochre, salmon, faded red, blue-grey, pale green-grey;
+// the textures carry the real colour of stone, tile, wood and thatch, so those vertex colours stay near white
+const WALLS = [[.97, .95, .9], [.96, .9, .78], [.95, .82, .6], [.9, .72, .5], [.95, .78, .66], [.86, .6, .5], [.8, .85, .87], [.86, .88, .8], [.97, .93, .84], [.93, .86, .72]];
+const STONE = [1, .97, .93], STONE2 = [.86, .83, .78], DARK = [.07, .06, .06], WOOD = [.66, .52, .38], WOODD = [.44, .33, .23], IRON = [.12, .12, .13], TILE = [1, .95, .9], THATCH = [1, .96, .88];
 const SHUT = [[.25, .42, .32], [.22, .34, .5], [.45, .3, .18], [.58, .24, .18], [.3, .45, .48]];
 const CLOTH = [[.86, .3, .22], [.9, .82, .62], [.3, .45, .62], [.86, .6, .24], [.42, .55, .35], [.92, .9, .84]];
 
@@ -45,8 +47,8 @@ export function buildTown(scene, M, mats) {
   function balcony(x, z, nx, nz, L, y, roofed, col = WOOD) { const ry = Math.atan2(nx, nz), tx = -nz, tz = nx, D = 1.1;
     box(WD, x + nx * D / 2, y, z + nz * D / 2, L, .14, D, col, ry, 2, '');
     for (let o = -L / 2 + .4; o <= L / 2 - .3; o += 1.6) { const bx = x + tx * o, bz = z + tz * o; rod(WD, [bx + nx * .05, y - .7, bz + nz * .05], [bx + nx * D * .9, y - .05, bz + nz * D * .9], .06, 4, WOODD); }
-    const n = Math.max(2, Math.round(L / .22)); for (let k = 0; k <= n; k++) { const o = -L / 2 + L * k / n, bx = x + tx * o + nx * (D - .06), bz = z + tz * o + nz * (D - .06); rod(WD, [bx, y + .07, bz], [bx, y + .95, bz], .028, 4, col); }
-    for (const e of [-1, 1]) { const o = e * L / 2; for (let d = .2; d < D; d += .25) rod(WD, [x + tx * o + nx * d, y + .07, z + tz * o + nz * d], [x + tx * o + nx * d, y + .95, z + tz * o + nz * d], .028, 4, col); }
+    const n = Math.max(2, Math.round(L / .22)); for (let k = 0; k <= n; k++) { const o = -L / 2 + L * k / n, bx = x + tx * o + nx * (D - .06), bz = z + tz * o + nz * (D - .06); rod(WD, [bx, y + .07, bz], [bx, y + .95, bz], .028, 3, col); }
+    for (const e of [-1, 1]) { const o = e * L / 2; for (let d = .2; d < D; d += .25) rod(WD, [x + tx * o + nx * d, y + .07, z + tz * o + nz * d], [x + tx * o + nx * d, y + .95, z + tz * o + nz * d], .028, 3, col); }
     box(WD, x + nx * (D - .06), y + 1, z + nz * (D - .06), L + .1, .08, .12, WOODD, ry, 1, '');
     if (roofed) { for (const o of [-L / 2 + .1, L / 2 - .1]) rod(WD, [x + tx * o + nx * (D - .05), y, z + tz * o + nz * (D - .05)], [x + tx * o + nx * (D - .05), y + 2.3, z + tz * o + nz * (D - .05)], .07, 5, col);
       const f = rot(x, z, ry), a = L / 2 + .2; quad(TL, f(-a, y + 2.35, D + .35), f(a, y + 2.35, D + .35), f(a, y + 2.9, -.05), f(-a, y + 2.9, -.05), TILE, 1); } }
@@ -54,6 +56,8 @@ export function buildTown(scene, M, mats) {
     box(GL, x + nx * .55, y - .38, z + nz * .55, .2, .34, .2, [1, .85, .55]); box(IR, x + nx * .55, y - .58, z + nz * .55, .24, .05, .24, IRON); }
   function barrel(x, y, z, s = 1, onSide = false) { if (onSide) { rod(WD, [x - .45 * s, y + .3 * s, z], [x + .45 * s, y + .3 * s, z], .3 * s, 8, [.48, .34, .2]); return; }
     cyl(WD, x, y, z, .27 * s, .32 * s, .45 * s, 8, [.48, .34, .2], false); cyl(WD, x, y + .45 * s, z, .32 * s, .27 * s, .45 * s, 8, [.48, .34, .2]); cyl(IR, x, y + .2 * s, z, .3 * s, .31 * s, .05, 8, IRON, false); cyl(IR, x, y + .7 * s, z, .31 * s, .3 * s, .05, 8, IRON, false); }
+  // a deck plank: its top only (the deck's edge is one box under the lot)
+  function plank(x, y, z, w, d, col, ry) { const f = rot(x, z, ry); quad(WD, f(-w / 2, y, -d / 2), f(w / 2, y, -d / 2), f(w / 2, y, d / 2), f(-w / 2, y, d / 2), col, 2); const k = WD.n.length - 12; if (WD.n[k + 1] < 0) for (let i = k; i < WD.n.length; i++) WD.n[i] = -WD.n[i]; }
   function crate(x, y, z, s = 1, ry = 0) { box(WD, x, y + .35 * s, z, .7 * s, .7 * s, .7 * s, tint([.62, .48, .3], .85, .25), ry, .7, ''); }
   function sacks(x, y, z) { for (let k = 0; k < 3; k++) box(CL, x + (k - 1) * .5, y + .18, z + (r() - .5) * .2, .45, .36, .7, [.78, .7, .52], r() * .4); box(CL, x, y + .5, z, .45, .3, .7, [.74, .66, .5], .2); }
   function cart(x, z, ry) { const y = hAt(x, z), f = rot(x, z, ry), P = (a, b, c) => f(a, b, c);
@@ -92,7 +96,7 @@ export function buildTown(scene, M, mats) {
       rod(WD, [b[0], yf + .05, b[2]], [b[0], yt, b[2]], .075, 5, col); }                                         // the upper post
     box(WD, ...P(0, d - .15, yf - .14), L, .24, .22, WOODD, ry, 1, '');                                              // the beam
     box(WD, ...P(0, d / 2, yf), L, .12, d, col, ry, 2, '');                                                         // the floor
-    const nb = Math.round(L / .24); for (let k = 0; k <= nb; k++) { const b = P(-L / 2 + L * k / nb, d - .1, 0); rod(WD, [b[0], yf + .06, b[2]], [b[0], yf + .92, b[2]], .026, 4, col); }
+    const nb = Math.round(L / .24); for (let k = 0; k <= nb; k++) { const b = P(-L / 2 + L * k / nb, d - .1, 0); rod(WD, [b[0], yf + .06, b[2]], [b[0], yf + .92, b[2]], .026, 3, col); }
     box(WD, ...P(0, d - .1, yf + .96), L + .05, .08, .14, WOODD, ry, 1, ''); box(WD, ...P(0, d - .1, yf + .1), L, .06, .1, WOODD, ry, 1, '');
     quad(TL, P(-L / 2 - .2, d + .35, yt - .1), P(L / 2 + .2, d + .35, yt - .1), P(L / 2 + .2, -.05, yt + .55), P(-L / 2 - .2, -.05, yt + .55), tint(TILE, .92, .14), 1.2);
     quad(TL, P(-L / 2 - .2, d + .35, yt - .1), P(-L / 2 - .2, d + .35, yt - .22), P(L / 2 + .2, d + .35, yt - .22), P(L / 2 + .2, d + .35, yt - .1), TILE.map(v => v * .7), 1.2); }
@@ -112,10 +116,15 @@ export function buildTown(scene, M, mats) {
         quad(CL, [A[0] - sa * w0, A[1] - .06, A[2] + ca * w0], [Bq[0] - sa * w1, Bq[1] - .06, Bq[2] + ca * w1], [Bq[0] + sa * w1, Bq[1] - .06, Bq[2] - ca * w1], [A[0] + sa * w0, A[1] - .06, A[2] - ca * w0], col);
         quad(CL, [A[0], A[1] + .05, A[2]], [Bq[0], Bq[1] + .05, Bq[2]], [Bq[0] + sa * w1, Bq[1] - .06, Bq[2] - ca * w1], [A[0] + sa * w0, A[1] - .06, A[2] - ca * w0], col.map(v => v * 1.12)); } }
     cyl(CL, top[0], top[1] - .5 * s, top[2], .3 * s, .2 * s, .5 * s, 6, [.42, .36, .2]); }
-  function patioTree(x, z, s = 1) { const y = hAt(x, z), H = (2.4 + r()) * s; rod(WD, [x, y - .2, z], [x, y + H, z], .16 * s, 5, [.42, .34, .24]);
-    const G = [[.3, .44, .2], [.36, .5, .22], [.28, .42, .18]];
-    for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2 + r(), rr = k ? 1 * s : 0, cx = x + Math.cos(a) * rr, cz = z + Math.sin(a) * rr, cy = y + H + (k ? .2 : .9) * s, R = (k ? 1.3 : 1.6) * s;
-      cyl(CL, cx, cy - R * .6, cz, R * .55, R, R * .6, 7, G[k % 3], false); cyl(CL, cx, cy, cz, R, R * .3, R * .7, 7, G[k % 3].map(v => v * 1.1)); } }
+  // a shade tree in a courtyard (a mango or a tamarind): a forked trunk, a crown of lumpy clumps, darker underneath
+  function patioTree(x, z, s = 1) { const y = hAt(x, z), H = (2.4 + r()) * s, top = [x + (r() - .5) * .4, y + H, z + (r() - .5) * .4];
+    rod(WD, [x, y - .2, z], top, .17 * s, 5, [.4, .33, .25]);
+    const G = [[.2, .3, .12], [.25, .34, .14], [.18, .27, .11], [.27, .33, .16]];
+    for (let k = 0; k < 7; k++) { const a = k / 6 * Math.PI * 2 + r() * .8, rr = k ? (1 + r() * .5) * s : 0, cx = top[0] + Math.cos(a) * rr, cz = top[2] + Math.sin(a) * rr, cy = top[1] + (k ? .3 + r() * .6 : 1.3) * s, R = (k ? 1 + r() * .5 : 1.5) * s;
+      if (k && k < 4) rod(WD, top, [cx * .7 + top[0] * .3, cy - R * .5, cz * .7 + top[2] * .3], .07 * s, 4, [.38, .31, .23]);
+      const k0 = CL.p.length / 3; ball(CL, cx, cy, cz, R, G[k % 4], 6, 4);
+      for (let i = k0; i < CL.p.length / 3; i++) { const nx = CL.n[i * 3], ny = CL.n[i * 3 + 1], nz = CL.n[i * 3 + 2], f = 1 + .22 * Math.sin(nx * 5.3 + nz * 2.1 + k) * Math.cos(ny * 4.7 - nz * 3.3), sq = ny < 0 ? .7 : 1;
+        CL.p[i * 3] = cx + nx * R * f; CL.p[i * 3 + 1] = cy + ny * R * f * sq * .8; CL.p[i * 3 + 2] = cz + nz * R * f; const sh = .72 + .38 * (ny * .5 + .5); CL.c[i * 4] *= sh; CL.c[i * 4 + 1] *= sh; CL.c[i * 4 + 2] *= sh; } } }
   // a ship's boat moored or drawn up: a lofted hull of planks, thwarts, now and then a stubby mast
   function boat(x, y, z, ang, len = 6, mast = false, paint = [.25, .38, .5]) { const W = len * .26, Dp = len * .11, ux = Math.sin(ang), uz = Math.cos(ang), vx = uz, vz = -ux, N = 8, st = [];
     for (let i = 0; i <= N; i++) { const t = i / N, hw = W / 2 * Math.pow(Math.sin(Math.PI * Math.min(.98, .06 + t * .94)), .55) * (t > .5 ? 1 : .92 + t * .16), s = (t - .5) * len, sh = .25 * (2 * t - 1) ** 2;
@@ -133,108 +142,293 @@ export function buildTown(scene, M, mats) {
   const MAINS = STREETS.filter(s => s.main), onMain = (x, z) => MAINS.some(s => { const [a, c] = s.pts; return x > Math.min(a.x, c.x) - s.w / 2 - 1 && x < Math.max(a.x, c.x) + s.w / 2 + 1 && z > Math.min(a.z, c.z) - s.w / 2 - 1 && z < Math.max(a.z, c.z) + s.w / 2 + 1; });
   const SIGNS = [[.55, .2, .14], [.2, .3, .45], [.58, .46, .16], [.25, .38, .25], [.35, .2, .3]];
 
-  /* ---------- houses, warehouses, huts, the customs house, the governor's house ---------- */
-  function house(b) {
-    const hut = b.kind === 'hut', ware = b.kind === 'warehouse', gov = b.kind === 'governor', cust = b.kind === 'customs', tav = b.name === 'La Taberna';
-    const y0 = groundMin(b.x, b.z, b.w, b.d) - .35, h = b.h + .35, wall = hut ? [.62, .5, .34] : ware ? [.78, .68, .54] : gov ? [.96, .9, .78] : WALLS[(b.id * 5) % WALLS.length];
-    const two = !hut && !ware && h >= 6;
-    if (hut) { // wattle and daub on posts, a steep thatch
-      box(PL, b.x, y0 + h / 2, b.z, b.w, h, b.d, wall, 0, 2); hipRoof(TH, b.x, y0 + h, b.z, b.w, b.d, 3.2, .7, THATCH, 0, 1.5);
-      door(b.x + b.dx * (b.w / 2), b.z + b.dz * (b.d / 2), b.dx, b.dz, y0 + .35, 1, 1.8, WOODD, false); return; }
-    box(ware ? RB : PL, b.x, y0 + h / 2, b.z, b.w, h, b.d, wall, 0, ware ? 2.5 : 4);
-    box(RB, b.x, y0 + .45, b.z, b.w + .14, .9, b.d + .14, [.62, .58, .5], 0, 2.5);                            // plinth
-    box(ST, b.x, y0 + h - .12, b.z, b.w + .3, .24, b.d + .3, STONE, 0, 3);                                   // cornice
-    for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(ST, b.x + a * (b.w / 2 - .12), y0 + h / 2, b.z + c * (b.d / 2 - .12), .34, h, .34, STONE2, 0, 3); // quoins
-    if (two) box(ST, b.x, y0 + h * .5, b.z, b.w + .12, .16, b.d + .12, STONE, 0, 3);                           // string course between storeys
-    const rh = ware ? 2.2 : Math.min(b.w, b.d) * .34;
-    if (ware) { gableRoof(TL, b.x, y0 + h, b.z, b.w, b.d, rh, .45, [.72, .44, .3], null, b.w >= b.d ? 0 : Math.PI / 2, 1.2); gableEnds(RB, b.x, y0 + h, b.z, b.w, b.d, rh, .45, wall, b.w >= b.d ? 0 : Math.PI / 2);
-      rod(WD, [b.x + b.dx * (b.w / 2), y0 + h - .4, b.z + b.dz * (b.d / 2)], [b.x + b.dx * (b.w / 2 + 1.4), y0 + h - .4, b.z + b.dz * (b.d / 2 + 1.4)], .1, 5, WOODD);   // hoist beam
-    } else hipRoof(TL, b.x, y0 + h, b.z, b.w, b.d, rh, .55, tint(TILE, .9, .2), 0, 1.2);
-    // each wall: door on the street side, windows elsewhere, a balcony on the upper storey of a two-storey house
-    for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const L = sx ? b.d : b.w, cx = b.x + sx * b.w / 2, cz = b.z + sz * b.d / 2, front = sx === b.dx && sz === b.dz, n = Math.max(1, Math.floor(L / 3.6));
-      const shut = SHUT[(b.id + sx * 3 + sz) & 3];
-      if (front) { const dw = ware ? 3.2 : gov || cust ? 2 : 1.4, dh = ware ? 3.2 : gov || cust ? 3 : 2.4; door(cx, cz, sx, sz, y0 + .35, dw, dh);
-        windowRow(cx, cz, sx, sz, L, y0 + 1.25, n, ware ? 'plain' : 'barred', shut, dw / 2 + 1);
-        if (two) { if (gov || cust || tav || r() < .75) { balcony(cx, cz, sx, sz, Math.min(L - 1.2, gov ? L * .7 : L - 1.2), y0 + h * .5 + .1, tav || r() < .4); windowRow(cx, cz, sx, sz, L, y0 + h * .5 + .2, n, 'tall', shut); }
-          else windowRow(cx, cz, sx, sz, L, y0 + h * .5 + .9, n, 'plain', shut); }
-        if (!ware) for (const e of [-1, 1]) { const tx = -sz, tz = sx; if (r() < .5) lantern(cx + tx * e * (dw / 2 + .7) + sx * .02, y0 + 3.1, cz + tz * e * (dw / 2 + .7) + sz * .02, sx, sz); }
-        if (tav) { rod(IR, [cx + sx * .02 - sz * 1.6, y0 + 3.4, cz + sz * .02 + sx * 1.6], [cx + sx * 1.1 - sz * 1.6, y0 + 3.4, cz + sz * 1.1 + sx * 1.6], .03, 4, IRON);
-          box(WD, cx + sx * .9 - sz * 1.6, y0 + 2.95, cz + sz * .9 + sx * 1.6, sx ? .05 : .8, .55, sz ? .05 : .8, [.55, .2, .14]);
-          for (let k = 0; k < 4; k++) barrel(cx + sx * 1.2 + -sz * (2.4 + k * .75), y0 + .35, cz + sz * 1.2 + sx * (2.4 + k * .75), .9, k === 3); }
-        if (!ware && !gov && !cust && !hut && onMain(cx + sx * 4, cz + sz * 4)) { const tx = -sz, tz = sx, g = hAt(cx + sx * .8, cz + sz * .8);   // on the main street: a porch, a sign, barrels
-          porch(cx, cz, sx, sz, L - .3, y0 + .35, y0 + Math.min(h - .4, 3.3)); sign(cx + tx * (dw / 2 + .9) + sx * .02, y0 + 2.95, cz + tz * (dw / 2 + .9) + sz * .02, sx, sz, pick(SIGNS));
-          for (let k = 0; k < 3; k++) barrel(cx - tx * (dw / 2 + 1 + k * .62) + sx * .5, g, cz - tz * (dw / 2 + 1 + k * .62) + sz * .5, .85); }
-      } else if (!ware || sx) { windowRow(cx, cz, sx, sz, L, y0 + 1.25, n, ware ? 'plain' : 'barred', shut); if (two) windowRow(cx, cz, sx, sz, L, y0 + h * .5 + .9, n, 'plain', shut); }
+  /* ---------- hand-built houses: walls, roofs and openings that are not boxes ----------
+     A house is built in its own frame W(s, t, y): s along its street front, t back from the front line, y up. Fronts are set
+     back and skewed a little, every house picks its own height, roof kind (gable, hip, lean-to), pitch, overhang and sag,
+     eaves (rafter tails or a moulded cornice), base (painted band, stone plinth or none), and its openings sit in deep
+     reveals behind moulded surrounds, with shutters open, closed or ajar, iron bars or wooden rejas. */
+  const frame = (ox, oz, ux, uz, nx, nz) => (s, t, y) => [ox + ux * s - nx * t, y, oz + uz * s - nz * t];
+  const nrm = (a, b, d, want) => { const e1 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]], e2 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]; const l = Math.hypot(n[0], n[1], n[2]) || 1; n = n.map(q => q / l);
+    return want && n[0] * want[0] + n[1] * want[1] + n[2] * want[2] < 0 ? n.map(q => -q) : n; };
+  // a quad with explicit uvs and one colour or one per corner, its normal turned toward `want`
+  function qx(T, a, b, c, d, uv, cols, want) { const k = T.p.length / 3, n = nrm(a, b, d, want), many = Array.isArray(cols[0]);
+    [a, b, c, d].forEach((q, i) => { const cc = many ? cols[i] : cols; T.p.push(q[0], q[1], q[2]); T.n.push(n[0], n[1], n[2]); T.c.push(cc[0], cc[1], cc[2], 1); T.u.push(uv[i][0], uv[i][1]); });
+    T.i.push(k, k + 2, k + 1, k, k + 3, k + 2); }
+  function tx3(T, a, b, c, uv, col, want) { const k = T.p.length / 3, n = nrm(a, b, c, want);
+    [a, b, c].forEach((q, i) => { T.p.push(q[0], q[1], q[2]); T.n.push(n[0], n[1], n[2]); T.c.push(col[0], col[1], col[2], 1); T.u.push(uv[i][0], uv[i][1]); }); T.i.push(k, k + 2, k + 1); }
+  // mesh.ts's quad (uvs in metres / ts), normal turned toward `want`
+  const qn = (T, a, b, c, d, col, want, ts = 1) => { const k = T.n.length; quad(T, a, b, c, d, col, ts); if (T.n[k] * want[0] + T.n[k + 1] * want[1] + T.n[k + 2] * want[2] < 0) for (let i = k; i < T.n.length; i++) T.n[i] = -T.n[i]; };
+  // plaster that isn't a whole wall (gables, piers, the church's front): move its uvs into the clean middle of the wall texture
+  const midUV = (T, k0) => { for (let k = k0 * 2 + 1; k < T.u.length; k += 2) T.u[k] = .3 + (T.u[k] % .45 + .45) % .45; };
+  const along = (ex, ez) => Math.atan2(-ez, ex);   // the ry that lays a box's width along (ex, ez)
+  const jit = (c, a) => c.map(v => Math.min(1, v * (1 + (r() - .5) * a)));
+
+  // walls round a four-cornered plan ([x, z] corners in order), foot y0, ground yg, eaves y1. The plaster's uvs run u = metres
+  // / 6 round the walls and v from 0 at the ground to 1 at the eaves (the texture's damp foot and its streaks under the eaves);
+  // vertex colour fades the wall a little toward the top (sun) and darkens it at the foot
+  function shell(T, Q, y0, yg, y1, col, skip = '', uk = 6) { const cx = (Q[0][0] + Q[1][0] + Q[2][0] + Q[3][0]) / 4, cz = (Q[0][1] + Q[1][1] + Q[2][1] + Q[3][1]) / 4;
+    const Hv = y1 - yg, v0 = (y0 - yg) / Hv, lo = col.map(v => v * .94), hi = col.map(v => Math.min(1, v * 1.04)); let u = r() * 6;
+    for (let i = 0; i < 4; i++) { const A = Q[i], Bq = Q[(i + 1) % 4], L = Math.hypot(Bq[0] - A[0], Bq[1] - A[1]);
+      if (!skip.includes(i)) qx(T, [A[0], y0, A[1]], [Bq[0], y0, Bq[1]], [Bq[0], y1, Bq[1]], [A[0], y1, A[1]], [[u / uk, v0], [(u + L) / uk, v0], [(u + L) / uk, 1], [u / uk, 1]], [lo, lo, hi, hi], [(A[0] + Bq[0]) / 2 - cx, 0, (A[1] + Bq[1]) / 2 - cz]);
+      u += L; } }
+
+  // a roof over the plan front (s0, f0)-(s1, f1), back at t = tb, eaves at ye. o: { roof: gable | hip | shed (low at the
+  // front) | shedB (low at the back), pitch, over (eaves), sag (ridge), vl/vr (verges past the gable walls), tile, wall,
+  // eaves: rafters | cornice, gT (batch for the gable walls) }
+  function roof(W, s0, s1, f0, f1, tb, ye, o) {
+    const L = s1 - s0, p = o.pitch, ov = o.over, sag = o.sag || 0, kind = o.roof, ts = 1.2, tc = o.tile, GT = o.gT || PL;
+    const fAt = s => f0 + (f1 - f0) * (s - s0) / L, dn = [0, -1, 0], up = [0, 1, 0];
+    const tcol = k => jit(tc.map(v => v * k), .06), eav = tc.map(v => v * .55), soff = [.36, .28, .2];
+    const slope = (A, Bq, C, D, uA, uB, len) => qx(TL, A, Bq, C, D, [[uA / ts, 0], [uB / ts, 0], [uB / ts, len / ts], [uA / ts, len / ts]], [tcol(.9), tcol(.9), tcol(1.04), tcol(1.04)], up);
+    const lip = (A, Bq) => qn(TL, A, Bq, [Bq[0], Bq[1] - .13, Bq[2]], [A[0], A[1] - .13, A[2]], eav, [(A[0] + Bq[0]) / 2 - c0[0], 0, (A[2] + Bq[2]) / 2 - c0[2]], ts);   // the tiles' ends along the eaves
+    const sof = (A, Bq, C, D) => qn(WD, A, Bq, C, D, soff, dn, 2);
+    const ridge = (A, Bq, rr = .12) => rod(TL, A, Bq, rr, 4, tc.map(v => v * .9), ts);
+    const c0 = W((s0 + s1) / 2, (fAt((s0 + s1) / 2) + tb) / 2, ye), gcol = o.wall, gk = GT.p.length / 3;
+    const N = L > 4.5 ? 3 : 2, sgA = a => Math.sin(Math.PI * a) * sag, outS = e => { const a = W(0, 0, 0), b = W(e, 0, 0); return [b[0] - a[0], 0, b[2] - a[2]]; };
+    if (kind === 'gable') {
+      const vl = o.vl ?? .35, vr = o.vr ?? .35, F = [], R = [], Bk = [], Fw = [], Bw = [], ss = [];
+      for (let i = 0; i <= N; i++) { const a = i / N, s = s0 - vl + a * (L + vl + vr), f = fAt(s), g = sgA(a), rise = (tb - f) / 2 * p; ss.push(s - s0 + vl);
+        F.push(W(s, f - ov, ye - ov * p - g * .3)); R.push(W(s, (f + tb) / 2, ye + rise - g)); Bk.push(W(s, tb + ov, ye - ov * p - g * .3));
+        Fw.push(W(Math.max(s0, Math.min(s1, s)), f, ye)); Bw.push(W(Math.max(s0, Math.min(s1, s)), tb, ye)); }
+      for (let i = 0; i < N; i++) { const lf = Math.hypot((tb - fAt(s0)) / 2 + ov, (tb - fAt(s0)) / 2 * p + ov * p), lb = Math.hypot((tb - fAt(s0)) / 2 + ov, (tb - fAt(s0)) / 2 * p + ov * p);
+        slope(F[i], F[i + 1], R[i + 1], R[i], ss[i], ss[i + 1], lf); slope(Bk[i + 1], Bk[i], R[i], R[i + 1], ss[i + 1] + 7, ss[i] + 7, lb);
+        sof(F[i], F[i + 1], Fw[i + 1], Fw[i]); sof(Bk[i + 1], Bk[i], Bw[i], Bw[i + 1]); lip(F[i], F[i + 1]); lip(Bk[i + 1], Bk[i]); ridge(R[i], R[i + 1]); }
+      for (const [s, a] of [[s0, vl / (L + vl + vr)], [s1, (L + vl) / (L + vl + vr)]]) { const f = fAt(s);
+        tx3(GT, W(s, f, ye), W(s, tb, ye), W(s, (f + tb) / 2, ye + (tb - f) / 2 * p - sgA(a) * .9), [[0, .3], [(tb - f) / 6, .3], [(tb - f) / 12, .3 + (tb - f) * p / 12]], gcol, outS(s === s0 ? -1 : 1)); }
+    } else if (kind === 'hip') {
+      const fm = fAt((s0 + s1) / 2), half = (tb - fm) / 2, rl = Math.min(L / 2 - .05, half * (o.hipK || 1)), yr = ye + half * p, sr = sag * (L - 2 * rl > 2 ? 1 : 0);
+      const E = (s, t) => W(s, t, ye - ov * p), FE = [], BE = [], R = [], FW = [], BW = [];
+      for (let i = 0; i <= N; i++) { const a = i / N, se = s0 - ov + a * (L + 2 * ov), sw = s0 + a * L, rs = s0 + rl + a * (L - 2 * rl), g = sgA(a);
+        FE.push(W(se, fAt(se) - ov, ye - ov * p - g * .3 * (i % N ? 1 : 0))); BE.push(W(se, tb + ov, ye - ov * p - g * .3 * (i % N ? 1 : 0)));
+        R.push(W(rs, (fAt(rs) + tb) / 2, yr - sr * Math.sin(Math.PI * a))); FW.push(W(sw, fAt(sw), ye)); BW.push(W(sw, tb, ye)); }
+      const len = Math.hypot(half + ov, half * p + ov * p);
+      for (let i = 0; i < N; i++) { const ua = i / N * (L + 2 * ov), ub = (i + 1) / N * (L + 2 * ov);
+        slope(FE[i], FE[i + 1], R[i + 1], R[i], ua, ub, len); slope(BE[i + 1], BE[i], R[i], R[i + 1], ub + 5, ua + 5, len);
+        sof(FE[i], FE[i + 1], FW[i + 1], FW[i]); sof(BE[i + 1], BE[i], BW[i], BW[i + 1]); lip(FE[i], FE[i + 1]); lip(BE[i + 1], BE[i]); if (rl < L / 2 - .1) ridge(R[i], R[i + 1]); }
+      for (const [e0, e1, rr, w0, w1, k] of [[BE[0], FE[0], R[0], BW[0], FW[0], 0], [FE[N], BE[N], R[N], FW[N], BW[N], 1]]) { const wd = tb - fm + 2 * ov, lh = Math.hypot(rl + ov, half * p + ov * p);
+        tx3(TL, e0, e1, rr, [[0, 0], [wd / ts, 0], [wd / 2 / ts, lh / ts]], tcol(.97), up); sof(e0, e1, w1, w0); lip(e0, e1); ridge(rr, e0, .1); ridge(rr, e1, .1); }
+    } else {   // a lean-to: one slope, low side at the front (shed) or the back (shedB); the high wall and the side triangles in plaster
+      const lowF = kind === 'shed', vl = o.vl ?? .25, vr = o.vr ?? .25, F = [], Bk = [], ss = [];
+      for (let i = 0; i <= N; i++) { const a = i / N, s = s0 - vl + a * (L + vl + vr), f = fAt(s), g = sgA(a) * .5, rise = (tb - f) * p; ss.push(s - s0 + vl);
+        if (lowF) { F.push(W(s, f - ov, ye - ov * p - g)); Bk.push(W(s, tb + .12, ye + rise + .12 * p - g)); } else { F.push(W(s, f - .12, ye + rise + .12 * p - g)); Bk.push(W(s, tb + ov, ye - ov * p - g)); } }
+      const len = Math.hypot(tb - fAt(s0) + ov, (tb - fAt(s0)) * p + ov * p);
+      for (let i = 0; i < N; i++) { if (lowF) { slope(F[i], F[i + 1], Bk[i + 1], Bk[i], ss[i], ss[i + 1], len); lip(F[i], F[i + 1]); sof(F[i], F[i + 1], W(Math.min(s1, s0 + ss[i + 1] - vl), fAt(s0 + ss[i + 1] - vl), ye), W(Math.max(s0, s0 + ss[i] - vl), fAt(s0 + ss[i] - vl), ye)); }
+        else { slope(Bk[i + 1], Bk[i], F[i], F[i + 1], ss[i + 1], ss[i], len); lip(Bk[i + 1], Bk[i]); sof(Bk[i + 1], Bk[i], W(Math.max(s0, s0 + ss[i] - vl), tb, ye), W(Math.min(s1, s0 + ss[i + 1] - vl), tb, ye)); } }
+      const rise = (tb - fAt(s0)) * p, hiT = lowF ? tb : f0, k0 = GT.p.length / 3;
+      qx(GT, W(s0, hiT, ye), W(s1, lowF ? tb : f1, ye), W(s1, lowF ? tb : f1, ye + (tb - f1) * p), W(s0, hiT, ye + rise), [[0, .6], [L / 6, .6], [L / 6, .9], [0, .9]], gcol, lowF ? [W(0, 1, 0)[0] - W(0, 0, 0)[0], 0, W(0, 1, 0)[2] - W(0, 0, 0)[2]] : [W(0, 0, 0)[0] - W(0, 1, 0)[0], 0, W(0, 0, 0)[2] - W(0, 1, 0)[2]]);
+      for (const s of [s0, s1]) { const f = fAt(s), rs = (tb - f) * p, uv = [[0, .3], [(tb - f) / 6, .3], [lowF ? (tb - f) / 6 : 0, .3 + rs / 6]]; tx3(GT, W(s, f, ye), W(s, tb, ye), lowF ? W(s, tb, ye + rs) : W(s, f, ye + rs), uv, gcol, outS(s === s0 ? -1 : 1)); }
     }
-    if (gov || cust) { // an arcade of round arches along the front
-      const sx = b.dx, sz = b.dz, L = (sx ? b.d : b.w) - 1, cx = b.x + sx * (b.w / 2 + 2.2), cz = b.z + sz * (b.d / 2 + 2.2), tx = -sz, tz = sx, n = Math.max(3, Math.round(L / 3.2)), ry = Math.atan2(sx, sz);
-      for (let k = 0; k <= n; k++) { const o = -L / 2 + L * k / n; box(ST, cx + tx * o, y0 + 1.75, cz + tz * o, .55, 3.5, .55, STONE, ry, 3); }
-      for (let k = 0; k < n; k++) { const o = -L / 2 + L * (k + .5) / n, rr = L / n / 2 - .28; arch(ST, cx + tx * o + sx * .3, y0 + 3.5 - rr * .2, cz + tz * o + sz * .3, rr, .6, STONE, ry, 6); }
-      box(ST, cx, y0 + 3.9, cz, sx ? .7 : L + .6, .8, sz ? .7 : L + .6, STONE, 0, 3); box(PL, (cx + b.x + sx * b.w / 2) / 2, y0 + 4.32, (cz + b.z + sz * b.d / 2) / 2, sx ? 2.2 : L + .6, .12, sz ? 2.2 : L + .6, STONE, 0, 3);
-    }
+    midUV(GT, gk);
   }
 
-  /* ---------- the rows: attached two-storey houses along the streets (terrain.ts, kind 'row'), each its own colour and height,
-     a door and barred windows below, shutters or a balcony above; on the main streets taverns and shops with timber galleries,
-     signs, lanterns, awnings and barrels at the wall ---------- */
+  // a window or a door in a wall facing (nx, nz), its sill (or threshold) at y: the dark opening set back in deep reveals, a
+  // moulded surround proud of the wall, a stone sill; o: { kind: win | door | plain, wall, stone (a cut-stone surround),
+  // shut (colour), mode: open | closed | half, bars, reja (a wooden window cage on brackets), leaf (door colour), hood }
+  function opening(x, z, nx, nz, y, Wd, Hd, o) {
+    const tx = -nz, tz = nx, ry = Math.atan2(nx, nz), P = (a, b, c) => [x + tx * a + nx * c, y + b, z + tz * a + nz * c], N = [nx, 0, nz];
+    const door = o.kind === 'door', d = o.depth ?? (door ? .24 : .2), fw = o.fw ?? (o.stone ? .22 : .13), hw = Wd / 2, TF = o.stone ? ST : PL;
+    const fc = o.stone ? STONE : o.wall.map(v => Math.min(1, v * 1.06)), rc = o.wall.map(v => v * .78);
+    qn(DK, P(-hw, 0, .01), P(hw, 0, .01), P(hw, Hd, .01), P(-hw, Hd, .01), DARK, N);
+    const k0 = TF.p.length / 3;
+    qn(TF, P(-hw, 0, .01), P(-hw, 0, d), P(-hw, Hd, d), P(-hw, Hd, .01), rc, [-tx, 0, -tz].map(v => -v));
+    qn(TF, P(hw, 0, .01), P(hw, 0, d), P(hw, Hd, d), P(hw, Hd, .01), rc, [-tx, 0, -tz]);
+    qn(TF, P(-hw, Hd, .01), P(hw, Hd, .01), P(hw, Hd, d), P(-hw, Hd, d), rc.map(v => v * .75), [0, -1, 0]);
+    if (o.kind === 'plain') { if (TF === PL) midUV(PL, k0); box(ST, ...P(0, -.06, d * .5), Wd + .2, .12, d + .06, STONE2, ry, 3, ''); return; }
+    if (!door) qn(TF, P(-hw, 0, .01), P(hw, 0, .01), P(hw, 0, d), P(-hw, 0, d), rc.map(v => v * 1.1), up3);
+    const ow = hw + fw, oh = Hd + fw * (door && o.stone ? 1.3 : 1), b0 = door ? 0 : -.02;
+    for (const [a0, a1, y0, y1] of [[-ow, -hw, b0, oh], [hw, ow, b0, oh], [-hw, hw, Hd, oh]]) qn(TF, P(a0, y0, d), P(a1, y0, d), P(a1, y1, d), P(a0, y1, d), fc, N, 3);
+    qn(TF, P(-ow, b0, 0), P(-ow, b0, d), P(-ow, oh, d), P(-ow, oh, 0), fc.map(v => v * .86), [-tx, 0, -tz], 3);
+    qn(TF, P(ow, b0, 0), P(ow, b0, d), P(ow, oh, d), P(ow, oh, 0), fc.map(v => v * .86), [tx, 0, tz], 3);
+    qn(TF, P(-ow, oh, 0), P(ow, oh, 0), P(ow, oh, d), P(-ow, oh, d), fc, up3, 3);
+    if (TF === PL) midUV(PL, k0);
+    if (o.hood) box(o.stone ? ST : PL, ...P(0, oh + .07, d * .5 + .04), ow * 2 + .24, .14, d + .14, fc, ry, 3, '');   // a little cornice over it
+    if (!door) { box(ST, ...P(0, -.08, d * .55 + .03), Wd + fw * 2 + .14, .12, d * 1.1 + .1, jit(STONE, .1), ry, 3, '');  // the sill
+      if (r() < .65 && y - (o.yg ?? y - 9) > .9) { const ln = .6 + r() * .7, k = PL.p.length / 3;   // the stain the rain washes down from it
+        qx(PL, P(-hw - .04, -.14, .012), P(hw + .04, -.14, .012), P(hw * .5, -.14 - ln, .012), P(-hw * .5, -.14 - ln, .012), [[.1, .62], [.3, .62], [.25, .5], [.15, .5]], [o.wall.map(v => v * .8), o.wall.map(v => v * .8), o.wall, o.wall], N); } }
+    if (o.shut) { const sh = o.shut, m = o.mode || 'open';
+      if (m !== 'closed') for (const e of m === 'half' ? [1] : [-1, 1]) box(WD, ...P(e * (ow + hw / 2 + .03), Hd / 2, .04), hw, Hd, .05, sh, ry, 1, 'b');
+      if (m !== 'open') for (const e of m === 'half' ? [-1] : [-1, 1]) box(WD, ...P(e * hw / 2, Hd / 2, .07), hw - .03, Hd - .04, .05, sh.map(v => v * .92), ry, 1, 'b'); }
+    if (o.bars) for (let k = 1; k < 4; k++) rod(IR, P(-hw + Wd * k / 4, 0, d * .55), P(-hw + Wd * k / 4, Hd, d * .55), .02, 3, IRON);
+    if (o.reja) { const out = d + .42, col = o.reja;   // the reja volada: a wooden cage on a sill board and brackets, a tiled hood
+      box(WD, ...P(0, -.12, d + .2), Wd + .4, .12, .5, WOODD, ry, 1, ''); box(WD, ...P(0, Hd + .1, d + .2), Wd + .4, .1, .5, WOODD, ry, 1, '');
+      for (const e of [-1, 1]) rod(WD, P(e * (hw - .05), -.5, d), P(e * (hw - .05), -.14, out - .05), .045, 3, WOODD);
+      const nb = Math.max(4, Math.round(Wd / .16)); for (let k = 0; k <= nb; k++) { const a = -hw - .15 + (Wd + .3) * k / nb; rod(WD, P(a, -.06, out), P(a, Hd + .05, out), .022, 3, col); }
+      for (const e of [-1, 1]) rod(WD, P(e * (hw + .15), -.06, d + .2), P(e * (hw + .15), Hd + .05, d + .2), .022, 3, col);
+      qn(TL, P(-hw - .32, Hd + .2, out + .2), P(hw + .32, Hd + .2, out + .2), P(hw + .32, Hd + .62, d), P(-hw - .32, Hd + .62, d), tint(TILE, .9, .12), up3, 1.2); }
+    if (door) { const lc = o.leaf || WOODD, open = r() < .25;
+      for (const e of Wd > 1.3 ? [-1, 1] : [0]) { if (open && e > 0) continue; box(WD, ...P(e * Wd / 4, Hd / 2, .06), Wd > 1.3 ? Wd / 2 - .03 : Wd - .04, Hd - .03, .07, lc, ry, 1, 'b'); }
+      // the threshold, and steps down to the street where the ground falls away
+      const g = hAt(x + nx * (d + .5), z + nz * (d + .5)), drop = y - g; box(ST, ...P(0, -.07, d + .14), Wd + .4, .16, .42, STONE2, ry, 3, 'b');
+      for (let k = 1; k <= Math.min(4, Math.floor(drop / .16)); k++) { const top = y - k * .17; box(ST, ...P(0, (top + g - .15) / 2 - y, d + .1 + k * .3), Wd + .4 + k * .12, top - g + .15, .32, STONE2, ry, 3, 'b'); } }
+  }
+  const up3 = [0, 1, 0];
+
+  // one house: plan s0..s1 along the street, D deep (back at t = D at most), on ground yg, walls h above it.
+  // o: { id, main, plaza, row, endL, endR (exposed ends), doorAt (s), grand, hp (neighbour's eave, to differ from), wall, roof }
+  function townHouse(W, s0, s1, D, yg, h, o) {
+    const L = s1 - s0, id = o.id, two = h >= 5.6, y0 = yg - .45, wall = o.wall || jit(WALLS[((id % WALLS.length) + WALLS.length) % WALLS.length], .06), shut = SHUT[((id * 3) % SHUT.length + SHUT.length) % SHUT.length];
+    const arc = o.plaza && two, f0 = arc ? 0 : r() * .45, f1 = arc ? 0 : Math.max(0, Math.min(.5, f0 + (r() - .5) * .3)), tb = o.row && !o.grand && r() < .5 ? D - r() * 1.1 : D;
+    if (arc) h = Math.max(h, 7.2);
+    const ye = yg + h, fAt = s => f0 + (f1 - f0) * (s - s0) / L;
+    const tk = r() < .25 ? .82 : r() < .2 ? 1.06 : 1, tile = jit([1 * tk, .95 * tk, .88 * tk], .08);
+    const kind = o.roof || (r() < .62 ? 'gable' : r() < .7 ? 'hip' : 'shedB');
+    const ro = { roof: kind, pitch: kind.startsWith('shed') ? .2 + r() * .08 : .38 + r() * .2, over: .45 + r() * .35, sag: .04 + r() * .1, tile, wall, vl: o.endL ? .35 : .02, vr: o.endR ? .35 : .02, hipK: .8 + r() * .4 };
+    // walls (on the plaza the ground floor stands back behind an arcade)
+    const ya = yg + (arc ? 4.1 : 0), Pl = (sa, sb, ta, tb2) => [W(sa, ta, 0), W(sb, tb2 ?? ta, 0), W(sb, tb, 0), W(sa, tb, 0)].map(q => [q[0], q[2]]);
+    if (arc) { shell(PL, Pl(s0, s1, 2.6), y0, yg, ya, wall); shell(PL, [W(s0, f0, 0), W(s1, f1, 0), W(s1, tb, 0), W(s0, tb, 0)].map(q => [q[0], q[2]]), ya, yg, ye, wall); }
+    else shell(PL, [W(s0, f0, 0), W(s1, f1, 0), W(s1, tb, 0), W(s0, tb, 0)].map(q => [q[0], q[2]]), y0, yg, ye, wall);
+    roof(W, s0, s1, f0, f1, tb, ye, ro);
+    // the front's line and its outward normal (the skewed front turns a degree or two)
+    const A = W(s0, f0, 0), Bq = W(s1, f1, 0), el = Math.hypot(Bq[0] - A[0], Bq[2] - A[2]), ex = (Bq[0] - A[0]) / el, ez = (Bq[2] - A[2]) / el, n0 = W(0, -1, 0), o0 = W(0, 0, 0);
+    let nx = ez, nz = -ex; if (nx * (n0[0] - o0[0]) + nz * (n0[2] - o0[2]) < 0) { nx = -nx; nz = -nz; }
+    const FP = (s, upper) => { const q = W(s, arc && !upper ? 2.6 : fAt(s), 0); return [q[0], q[2]]; }, ry = along(ex, ez);
+    // eaves: rafter tails under the front's overhang, or a moulded cornice
+    if (ro.over > .62 && kind !== 'shedB') { for (let s = s0 + .3; s < s1 - .2; s += .6) rod(WD, W(s, fAt(s), ye - .12), W(s, fAt(s) - ro.over + .06, ye - ro.over * ro.pitch - .1), .055, 4, WOODD); }
+    else { const c = W((s0 + s1) / 2, (f0 + f1) / 2 - .08, ye - .16); box(PL, c[0], c[1], c[2], el + .16, .2, .2, wall.map(v => Math.min(1, v * 1.05)), ry, 6, 'b'); midUV(PL, PL.p.length / 3 - 20); }
+    // a base: a painted band, a stone plinth, or bare plaster with the damp showing
+    const base = r(); if (base < .28) { const bc = pick([[.62, .52, .42], [.5, .55, .58], [.7, .44, .34], [.45, .5, .42]]), k = PL.p.length / 3;
+        qn(PL, [A[0] + nx * .02, y0, A[2] + nz * .02], [Bq[0] + nx * .02, y0, Bq[2] + nz * .02], [Bq[0] + nx * .02, yg + .75, Bq[2] + nz * .02], [A[0] + nx * .02, yg + .75, A[2] + nz * .02], bc, [nx, 0, nz], 6); midUV(PL, k); }
+      else if (base < .5) { const c = W((s0 + s1) / 2, (f0 + f1) / 2 - .06, 0); box(RB, c[0], (y0 + yg + .55) / 2, c[2], el, yg + .55 - y0, .16, [.92, .9, .86], ry, 2.5, 'b'); }
+    // the front: a door and windows below; above, windows or balcony doors, a balcony or (on the main streets) a gallery
+    const nw = Math.max(1, Math.round(L / 2.5)), slot = k => s0 + L * (k + .5) / nw + (r() - .5) * .3, di = o.doorAt != null ? -1 : Math.min(nw - 1, Math.floor(r() * nw));
+    const shop = o.main && r() < .7, grand = o.grand, yf = yg + (arc ? 4.1 : grand ? 4.5 : Math.max(3, h * .5)), pts = [];
+    for (let k = 0; k < nw; k++) pts.push(k === di ? null : slot(k));
+    const dS = o.doorAt != null ? o.doorAt : slot(di), dW = grand ? 2 : shop ? 1.7 : 1.25 + r() * .25, dH = grand ? 3 : 2.3 + r() * .3;
+    { const [x, z] = FP(dS); opening(x, z, nx, nz, yg + .02, dW, dH, { kind: 'door', wall, stone: grand || r() < .45, leaf: [WOODD, WOOD, [.36, .26, .2], shut.map(v => v * .8)][id & 3] }); }
+    const rejas = !shop && r() < .45, rc = r() < .5 ? WOOD : [.3, .26, .22];
+    for (const s of pts) if (s != null && Math.abs(s - dS) > dW / 2 + .9) { const [x, z] = FP(s), m = r();
+      opening(x, z, nx, nz, yg + (rejas ? .9 : 1), .9 + r() * .15, rejas ? 1.7 : 1.45, { kind: 'win', wall, shut: rejas ? null : shut, mode: m < .5 ? 'open' : m < .75 ? 'closed' : 'half', bars: !rejas && !shop, reja: rejas ? rc : null }); }
+    if (two) { const gal = o.main && !arc && L > 3.9 && r() < .6, bal = !gal && !grand && r() < .45, Hw = Math.min(2.1, ye - yf - .7);
+      if (gal) { const [x, z] = FP((s0 + s1) / 2, 1); gallery(x, z, nx, nz, el - .12, yg + .02, yf, ye - .45); }
+      else if (bal) { const bl = grand ? el * .7 : Math.min(el - 1, 1.6 + r() * (el - 2.6)), [x, z] = FP((s0 + s1) / 2 + (grand ? 0 : (r() - .5) * Math.max(0, el - bl - 1)), 1); balcony(x, z, nx, nz, bl, yf - .05, r() < .3, r() < .5 ? WOOD : [.34, .45, .4]); }
+      for (let k = 0; k < nw; k++) { const s = s0 + L * (k + .5) / nw + (r() - .5) * .25, [x, z] = FP(s, 1), m = r();
+        opening(x, z, nx, nz, yf + .12, .95, Math.max(1.2, gal || bal ? Hw : Hw - .45), { kind: 'win', wall, stone: grand, hood: grand || r() < .3, shut, mode: m < .55 ? 'open' : m < .8 ? 'closed' : 'half' }); }
+      if (!gal) { const c = W((s0 + s1) / 2, (f0 + f1) / 2 - .05, 0); if (r() < .5) box(PL, c[0], yf - .12, c[2], el, .14, .12, wall.map(v => v * .94), ry, 6, 'b'); } }   // a string course
+    // on the plaza: the arcade, round arches on stone piers, the floor above carried on them
+    if (arc) { const nb = Math.max(2, Math.round(L / 3)), bw = L / nb, sp = yg + 2.3, rr = bw / 2 - .32, k0 = PL.p.length / 3;
+      for (let k = 0; k <= nb; k++) { const q = W(s0 + k * bw, .3, 0); box(ST, q[0], (y0 + sp) / 2, q[2], .6, sp - y0, .6, STONE, ry, 3); box(ST, q[0], sp - .08, q[2], .74, .16, .72, STONE2, ry, 3); }
+      for (let k = 0; k < nb; k++) { const c = W(s0 + (k + .5) * bw, .3, 0); arch(ST, c[0], sp, c[2], rr, .6, STONE, Math.atan2(nx, nz), 7);
+        // the spandrels: plaster from the arch's back up to the floor above
+        for (const e of [-1, 1]) { const Cq = W(s0 + (k + .5 + e * .5) * bw, 0, ya), arcP = []; for (let j = 0; j <= 5; j++) { const t = j / 5 * Math.PI / 2, s = s0 + (k + .5) * bw + e * Math.cos(t) * (rr * 1.22); arcP.push(W(s, 0, sp + Math.sin(t) * rr * 1.22)); }
+          for (let j = 0; j < 5; j++) tx3(PL, Cq, arcP[j], arcP[j + 1], [[0, .5], [.1, .4], [.1, .45]], wall, [nx, 0, nz]);
+          tx3(PL, W(s0 + (k + .5) * bw, 0, sp + rr * 1.22), W(s0 + (k + .5) * bw, 0, ya), Cq, [[0, .5], [0, .6], [.1, .6]], wall, [nx, 0, nz]); } }
+      const fa = W(s0, 0, 0), fb = W(s1, 0, 0), fc2 = W(s1, 2.6, 0), fd = W(s0, 2.6, 0);
+      qn(WD, [fa[0], ya - .05, fa[2]], [fb[0], ya - .05, fb[2]], [fc2[0], ya - .05, fc2[2]], [fd[0], ya - .05, fd[2]], [.4, .3, .2], [0, -1, 0], 2);   // the beamed ceiling
+      qn(ST, [fa[0], yg + .06, fa[2]], [fb[0], yg + .06, fb[2]], [fc2[0], yg + .06, fc2[2]], [fd[0], yg + .06, fd[2]], [.86, .82, .74], up3, 3);       // flagstones
+      box(ST, (fa[0] + fb[0]) / 2, ya + .06, (fa[2] + fb[2]) / 2, el + .1, .16, .3, STONE, ry, 3); }
+    // the street life at the wall: lanterns by the door, signs, awnings, barrels and crates on the main streets
+    const [DX, DZ] = FP(dS), tx = ex, tz = ez;
+    if (r() < .5 || o.main) lantern(DX + tx * (dW / 2 + .7) + nx * .2, yg + 3, DZ + tz * (dW / 2 + .7) + nz * .2, nx, nz);
+    if (o.main) { const g = hAt(DX + nx * .8, DZ + nz * .8);
+      if (!two) porch((A[0] + Bq[0]) / 2, (A[2] + Bq[2]) / 2, nx, nz, el - .12, yg + .02, yg + 3.1);
+      if (r() < .75) sign(DX - tx * 1.3 + nx * .2, yg + 2.95, DZ - tz * 1.3 + nz * .2, nx, nz, pick(SIGNS));
+      if (shop && two) awning(DX + tx * .1 + nx * .2, yg + 2.75, DZ + tz * .1 + nz * .2, nx, nz, Math.min(3.2, el - 1.6), 1.2, [pick(CLOTH), [.93, .88, .76]]);
+      const k = r(); if (k < .45) { for (let j = 0; j < 3; j++) barrel(DX + tx * (1.4 + j * .62) + nx * .6, g, DZ + tz * (1.4 + j * .62) + nz * .6, .85, j === 2 && r() < .5); }
+      else if (k < .75) { crate(DX - tx * 1.7 + nx * .65, g, DZ - tz * 1.7 + nz * .65, .9, r()); crate(DX - tx * 1.7 + nx * .65, g + .63, DZ - tz * 1.7 + nz * .65, .8, r()); sacks(DX + tx * 1.6 + nx * .7, g, DZ + tz * 1.6 + nz * .7); } }
+    // the back on the courtyard: a door and a window or two (plain); the exposed ends of a row: a window down the side
+    const bn = [-nx, -nz], BP = s => { const q = W(s, tb, 0); return [q[0], q[2]]; };
+    { const [x, z] = BP(s0 + L * .3); opening(x, z, bn[0], bn[1], yg + .02, 1.05, 2.1, { kind: 'plain', wall }); }
+    { const [x, z] = BP(s0 + L * .72); opening(x, z, bn[0], bn[1], yg + 1.1, .8, 1.1, { kind: 'plain', wall }); if (two) { const [x2, z2] = BP(s0 + L * .5); opening(x2, z2, bn[0], bn[1], yf + .3, .85, 1.3, { kind: 'plain', wall }); } }
+    for (const [s, e, on] of [[s0, -1, o.endL], [s1, 1, o.endR]]) if (on) { const q = W(s, (fAt(s) + tb) / 2, 0), sx = -e * tx, sz = -e * tz;   // (the side faces away from the house's middle)
+      opening(q[0], q[2], -sx, -sz, yg + 1, .85, 1.3, { kind: 'win', wall, shut, mode: r() < .5 ? 'closed' : 'open', bars: true }); if (two) opening(q[0], q[2], -sx, -sz, yf + .3, .85, 1.3, { kind: 'plain', wall }); }
+    // now and then a chimney on the back slope (the kitchen)
+    if (r() < .22 && kind !== 'shedB') { const q = W(s0 + L * (.2 + r() * .6), tb - .6, 0), hh = (tb - fAt(s0)) / 2 * ro.pitch + 1.1; box(PL, q[0], ye + hh / 2, q[2], .7, hh, .6, wall.map(v => v * .95), ry, 4, 'b'); box(TL, q[0], ye + hh + .08, q[2], .95, .14, .85, tile, ry, 1.2, 'b');
+      box(DK, q[0], ye + hh + .02, q[2], .4, .1, .3, DARK, ry); }
+    return ye;
+  }
+
+  // a walled yard instead of a house (a solar): the street wall with a gate under a little tiled hood, a lean-to at the back,
+  // a tree showing over the wall
+  function yard(W, s0, s1, D, yg, o) {
+    const L = s1 - s0, wall = jit(WALLS[((o.id * 3) % WALLS.length + WALLS.length) % WALLS.length], .06), wh = 2.5 + r() * .5, y0 = yg - .45, tile = jit([1, .95, .9], .1);
+    const A = W(s0, 0, 0), Bq = W(s1, 0, 0), el = Math.hypot(Bq[0] - A[0], Bq[2] - A[2]), ex = (Bq[0] - A[0]) / el, ez = (Bq[2] - A[2]) / el, ry = along(ex, ez), n0 = W(0, -1, 0), o0 = W(0, 0, 0), nx = n0[0] - o0[0], nz = n0[2] - o0[2];
+    const wallRun = (sa, ta, sb, tbb) => { const a = W(sa, ta, 0), b = W(sb, tbb, 0), dx = b[0] - a[0], dz = b[2] - a[2], l = Math.hypot(dx, dz), px = -dz / l * .2, pz = dx / l * .2;
+      shell(PL, [[a[0] + px, a[2] + pz], [b[0] + px, b[2] + pz], [b[0] - px, b[2] - pz], [a[0] - px, a[2] - pz]], y0, yg, yg + wh, wall);
+      gableRoof(TL, (a[0] + b[0]) / 2, yg + wh, (a[2] + b[2]) / 2, l, .4, .2, .1, tile, null, along(dx / l, dz / l), 1.2); };
+    wallRun(s0, .2, s1, .2); if (o.endL) wallRun(s0 + .2, .2, s0 + .2, D - 2.8); if (o.endR) wallRun(s1 - .2, .2, s1 - .2, D - 2.8);
+    const gs = s0 + L * (.35 + r() * .3), g = W(gs, 0, 0), gw = 2 + r() * .4;
+    opening(g[0], g[2], nx, nz, yg + .02, gw, 2.3, { kind: 'door', wall, stone: r() < .5, leaf: pick([WOODD, WOOD, [.4, .3, .22]]), depth: .3 });
+    { const P = (a, b, c) => [g[0] + ex * a + nx * c, yg + b, g[2] + ez * a + nz * c];
+      qn(TL, P(-gw / 2 - .5, 2.75, .8), P(gw / 2 + .5, 2.75, .8), P(gw / 2 + .5, wh + .45, .1), P(-gw / 2 - .5, wh + .45, .1), tile, up3, 1.2);
+      box(PL, ...P(0, (wh + .4 + 2.4) / 2 + .02, .02), gw + 1.2, wh + .4 - 2.4, .5, wall, ry, 6, 'b'); midUV(PL, PL.p.length / 3 - 20); }
+    townHouse((s, t, y) => W(s, t + D - 2.8, y), s0, s1, 2.8, yg, 3.1, { id: o.id + 7, roof: 'shed', endL: o.endL, endR: o.endR, wall: wall.map(v => v * .97) });
+    const c = W(s0 + L * (.3 + r() * .4), 1.6 + r() * .6, 0); if (r() < .55) palm(c[0], c[2], .75 + r() * .2); else patioTree(c[0], c[2], .9 + r() * .3);
+  }
+
+  /* ---------- the gameplay buildings: houses, warehouses, huts, the customs house, the governor's house ---------- */
+  function house(b) {
+    const hut = b.kind === 'hut', ware = b.kind === 'warehouse', gov = b.kind === 'governor', cust = b.kind === 'customs', tav = b.name === 'La Taberna';
+    const yg = groundMin(b.x, b.z, b.w, b.d), y0 = yg - .45, nx = b.dx, nz = b.dz, ew = !!nx, Lf = ew ? b.d : b.w, Dp = ew ? b.w : b.d;
+    // the frame, turned a degree or so and shrunk to stay inside the footprint
+    const tw = (r() - .5) * .035, c = Math.cos(tw), s = Math.sin(tw), NX = nx * c - nz * s, NZ = nx * s + nz * c, UX = -NZ, UZ = NX;
+    const L = Lf - .5, D = Dp - .5, W = frame(b.x + NX * D / 2 - UX * L / 2, b.z + NZ * D / 2 - UZ * L / 2, UX, UZ, NX, NZ);
+    if (hut) { const wall = [.62, .5, .34], h = b.h; box(RB, b.x, y0 + (h + .45) / 2, b.z, b.w - .6, h + .45, b.d - .6, wall, tw * 3, 2.5); hipRoof(TH, b.x, yg + h, b.z, b.w - .6, b.d - .6, 3 + r() * .6, .7, jit(THATCH, .1), tw * 3, 1.5);
+      door(b.x + nx * (b.w / 2 - .3), b.z + nz * (b.d / 2 - .3), nx, nz, yg, 1, 1.8, WOODD, false); return; }
+    if (ware) { const wall = [.95, .92, .86], ye = yg + b.h, tile = jit([1, .94, .88], .08), k = RB.p.length / 3;
+      shell(RB, [W(0, 0, 0), W(L, 0, 0), W(L, D, 0), W(0, D, 0)].map(q => [q[0], q[2]]), y0, yg, ye, wall);
+      for (let i = k; i < RB.p.length / 3; i++) { RB.u[i * 2] *= 2.4; RB.u[i * 2 + 1] *= b.h / 2.5; }   // rubble in metres
+      roof(W, 0, L, 0, 0, D, ye, { roof: 'gable', pitch: .45, over: .55, sag: .12, tile, wall, vl: .4, vr: .4, gT: RB });
+      for (const e of [0, 1]) for (let q = .2; q < .85; q += .3) { const p2 = W(L * q, e ? D : 0, 0); opening(p2[0], p2[2], e ? -NX : NX, e ? -NZ : NZ, yg + (q > .4 && q < .6 && !e ? .02 : 2.4), q > .4 && q < .6 && !e ? 3.2 : .9, q > .4 && q < .6 && !e ? 3.2 : .9, q > .4 && q < .6 && !e ? { kind: 'door', wall: [.8, .76, .7], stone: true, leaf: WOODD } : { kind: 'win', wall: [.8, .76, .7], stone: true, bars: true }); }
+      const hb = W(L / 2, -1.4, ye - .4), hb0 = W(L / 2, 0, ye - .4); rod(WD, hb0, hb, .1, 5, WOODD);   // hoist beam
+      for (const q of [.12, .88]) { const p2 = W(L * q, D + .4, 0); batter(RB, p2[0], y0, p2[2], .8, b.h * .8 + .45, .9, .2, wall, along(UX, UZ), 2.5); }   // buttresses
+      return; }
+    const grand = gov || cust, h = b.h + (grand ? .4 : 0), wall = gov ? [.97, .93, .84] : cust ? [.93, .86, .7] : null;
+    // the main range along the street; behind it a lower wing down one side, and a walled yard in the corner
+    const deep = grand ? D : Math.min(D, 5.6 + r() * 1.2), wl = r() < .5;
+    townHouse(W, 0, L, deep, yg, h, { id: b.id, main: onMain(b.x + nx * (Dp / 2 + 4), b.z + nz * (Dp / 2 + 4)) && !grand, grand, doorAt: L / 2, endL: true, endR: true, wall, roof: grand ? 'hip' : tav ? 'gable' : undefined });
+    if (!grand && D - deep > 2.2) { const ww = Math.min(L * .45, 4.2), sa = wl ? 0 : L - ww, sb = wl ? ww : L;
+      const W2 = wl ? (s2, t2, y) => W(ww - t2, deep + s2, y) : (s2, t2, y) => W(L - ww + t2, deep + s2, y);   // the wing faces the yard, its back on the house's side
+      townHouse(W2, 0, D - deep, ww, yg, 3 + r() * .6, { id: b.id + 3, roof: 'shed', endL: false, endR: true, wall: (wall || WALLS[(b.id * 5) % WALLS.length]).map(v => v * .96) });
+      const sS = wl ? L : 0, yb = W(sS, deep, 0), yc = W(sS, D, 0), yd = W(wl ? ww : L - ww, D, 0), tile = jit([1, .95, .9], .1);   // the yard's walls
+      for (const [p1, p2] of [[yb, yc], [yc, yd]]) { const dx = p2[0] - p1[0], dz = p2[2] - p1[2], l = Math.hypot(dx, dz); if (l < .5) continue; const px = -dz / l * .2, pz = dx / l * .2, wc = (wall || [.9, .86, .78]).map(v => v * .95);
+        shell(PL, [[p1[0] + px, p1[2] + pz], [p2[0] + px, p2[2] + pz], [p2[0] - px, p2[2] - pz], [p1[0] - px, p1[2] - pz]], y0, yg, yg + 2.4, wc);
+        gableRoof(TL, (p1[0] + p2[0]) / 2, yg + 2.4, (p1[2] + p2[2]) / 2, l, .4, .2, .1, tile, null, along(dx / l, dz / l), 1.2); }
+      const ym = W(wl ? (ww + L) / 2 : (L - ww) / 2, (deep + D) / 2, 0); if (r() < .6) patioTree(ym[0], ym[2], .8 + r() * .3); }
+    if (tav) { const fx = W(L * .25, -.3, 0); rod(IR, [fx[0], yg + 3.4, fx[2]], [fx[0] + nx * 1.1, yg + 3.4, fx[2] + nz * 1.1], .03, 4, IRON); box(WD, fx[0] + nx * .9, yg + 2.95, fx[2] + nz * .9, nx ? .05 : .8, .55, nz ? .05 : .8, [.55, .2, .14]);
+      for (let k = 0; k < 4; k++) { const q = W(L * .62 + k * .75, -1.1, 0); barrel(q[0], yg, q[2], .9, k === 3); } }
+    if (grand) { // an arcade of round arches along the front
+      const sx = b.dx, sz = b.dz, L2 = (sx ? b.d : b.w) - 1, cx = b.x + sx * (b.w / 2 + 2.2), cz = b.z + sz * (b.d / 2 + 2.2), tx = -sz, tz = sx, n = Math.max(3, Math.round(L2 / 3.2)), ry = Math.atan2(sx, sz);
+      for (let k = 0; k <= n; k++) { const o2 = -L2 / 2 + L2 * k / n; box(ST, cx + tx * o2, y0 + 1.95, cz + tz * o2, .55, 3.9, .55, STONE, ry, 3); }
+      for (let k = 0; k < n; k++) { const o2 = -L2 / 2 + L2 * (k + .5) / n, rr = L2 / n / 2 - .28; arch(ST, cx + tx * o2 + sx * .3, y0 + 3.9 - rr * .2, cz + tz * o2 + sz * .3, rr, .6, STONE, ry, 6); }
+      box(ST, cx, y0 + 4.3, cz, sx ? .7 : L2 + .6, .8, sz ? .7 : L2 + .6, STONE, 0, 3); const k0 = PL.p.length / 3;
+      box(PL, (cx + b.x + sx * b.w / 2) / 2, y0 + 4.72, (cz + b.z + sz * b.d / 2) / 2, sx ? 2.2 : L2 + .6, .12, sz ? 2.2 : L2 + .6, STONE, 0, 3); midUV(PL, k0);
+      for (let k = 0; k <= n * 3; k++) { const o2 = -L2 / 2 + L2 * k / (n * 3); rod(ST, [cx + tx * o2, y0 + 4.78, cz + tz * o2], [cx + tx * o2, y0 + 5.5, cz + tz * o2], .07, 4, STONE); }   // balusters on the terrace
+      box(ST, cx, y0 + 5.55, cz, sx ? .3 : L2 + .4, .12, sz ? .3 : L2 + .4, STONE2, 0, 3); }
+  }
+
+  /* ---------- the rows: attached houses along the streets (terrain.ts, kind 'row'), each its own width, height, colour and
+     roof, fronts a little out of line; now and then a walled yard with a gate; on the plaza, arcades ---------- */
   function rowHouses(b) {
-    const nx = b.dx, nz = b.dz, ew = !!nx, D = ew ? b.w : b.d, ux = ew ? 0 : 1, uz = ew ? 1 : 0, s0 = ew ? b.z - b.d / 2 : b.x - b.w / 2, n = b.units.length;
-    const fx = b.x + nx * b.w / 2, fz = b.z + nz * b.d / 2, bx = b.x - nx * b.w / 2, bz = b.z - nz * b.d / 2;   // front and back faces' lines
-    let s = s0, hp = -1;
-    b.units.forEach(([L, h0], i) => { const sc = s + L / 2; s += L;
-      let h = h0; if (Math.abs(h - hp) < .4) h += h > hp ? .4 : -.4; hp = h;   // neighbours never share an eave (no z-fighting roofs)
-      const cx = ew ? b.x : sc, cz = ew ? sc : b.z, w = ew ? D : L, d = ew ? L : D, y0 = groundMin(cx, cz, w, d) - .35, H = h + .35, two = h >= 5.6;
-      const id = Math.round(sc * 7 + b.x * 3 + b.z * 5), wall = tint(WALLS[((id % 8) + 8) % 8], .95, .08), shut = SHUT[((id % 5) + 5) % 5];
-      const Fx = ew ? fx : sc, Fz = ew ? sc : fz, Bx = ew ? bx : sc, Bz = ew ? sc : bz, tx = ux, tz = uz;     // this unit's front and back centres
-      box(PL, cx, y0 + H / 2, cz, w, H, d, wall, 0, 4);
-      box(RB, cx + nx * .05, y0 + .45, cz + nz * .05, ew ? D + .1 : L - .02, .9, ew ? L - .02 : D + .1, [.62, .58, .5], 0, 2.5);                       // plinth
-      box(ST, cx, y0 + H - .12, cz, ew ? D + .28 : L - .02, .24, ew ? L - .02 : D + .28, STONE, 0, 3);                                                // cornice, front and back
-      if (two) box(ST, Fx + nx * .04, y0 + 3.15, Fz + nz * .04, ew ? .12 : L - .02, .16, ew ? L - .02 : .12, STONE, 0, 3);                             // string course
-      if (i) box(ST, Fx - tx * L / 2 + nx * .08, y0 + H / 2, Fz - tz * L / 2 + nz * .08, ew ? .16 : .38, H, ew ? .38 : .16, STONE2, 0, 3);          // pilaster at the party wall
-      // the roof: hipped at the ends of a row, a gable with the ridge along the street between neighbours
-      const rh = D * .3, tc = tint(TILE, .88, .22);
-      if (i === 0 || i === n - 1) hipRoof(TL, cx, y0 + H, cz, w, d, rh, .5, tc, 0, 1.2); else { gableRoof(TL, cx, y0 + H, cz, L, D, rh, .5, tc, null, ew ? Math.PI / 2 : 0, 1.2); gableEnds(PL, cx, y0 + H, cz, L, D, rh, .5, wall, ew ? Math.PI / 2 : 0); }
-      // the front: a door (offset in wider houses), barred windows either side, and the upper storey
-      const od = L > 6.4 ? (r() < .5 ? -1 : 1) * (L / 2 - 1.6) : 0, DX = Fx + tx * od, DZ = Fz + tz * od, shop = b.main && r() < .8;
-      door(DX, DZ, nx, nz, y0 + .35, shop ? 1.8 : 1.3, shop ? 2.6 : 2.3, [WOODD, WOOD, [.36, .26, .2], shut.map(v => v * .8)][id & 3], r() < .6);
-      const slots = [-L / 2 + 1.25, L / 2 - 1.25, ...(L > 7.4 ? [0] : [])].filter(o => Math.abs(o - od) > 2.1);
-      for (const o of slots) windowRow(Fx + tx * o, Fz + tz * o, nx, nz, 1, y0 + 1.25, 1, shop ? 'plain' : 'barred', shut);
-      const gal = two && b.main && L > 3.9 && r() < .7;
-      if (two) { const ups = [-L / 2 + 1.3, L / 2 - 1.3, ...(L > 6.8 ? [0] : [])], yf = y0 + 3.25;
-        if (gal) gallery(Fx, Fz, nx, nz, L - .12, y0 + .35, yf, y0 + H - .45);
-        else if (r() < .45) balcony(Fx, Fz, nx, nz, L - 1, yf - .05, r() < .3, r() < .5 ? WOOD : [.34, .45, .4]);
-        for (const o of ups) windowRow(Fx + tx * o, Fz + tz * o, nx, nz, 1, yf + .15, 1, b.main || r() < .4 ? 'tall' : 'plain', shut); }
-      // the street life at the wall: lanterns by the door, and on the main streets signs, awnings, barrels and crates
-      if (r() < .55 || b.main) lantern(DX + tx * 1.2 + nx * .02, y0 + 3, DZ + tz * 1.2 + nz * .02, nx, nz);
-      if (b.main) { const g = hAt(Fx + nx * .8, Fz + nz * .8);
-        if (!two) { porch(Fx, Fz, nx, nz, L - .12, y0 + .35, y0 + 3.1); }
-        if (r() < .75) sign(DX - tx * 1.3 + nx * .02, y0 + 2.95, DZ - tz * 1.3 + nz * .02, nx, nz, pick(SIGNS));
-        if (shop && two && !gal) awning(Fx + tx * (od ? -od * .4 : 0), y0 + 2.75, Fz + tz * (od ? -od * .4 : 0), nx, nz, Math.min(3.2, L - 1.6), 1.2, [pick(CLOTH), [.93, .88, .76]]);
-        const k = r(); if (k < .45) { for (let j = 0; j < 3; j++) barrel(DX + tx * (1.4 + j * .62) + nx * .5, g, DZ + tz * (1.4 + j * .62) + nz * .5, .85, j === 2 && r() < .5); }
-        else if (k < .75) { crate(DX - tx * 1.7 + nx * .55, g, DZ - tz * 1.7 + nz * .55, .9, r()); crate(DX - tx * 1.7 + nx * .55, g + .63, DZ - tz * 1.7 + nz * .55, .8, r()); sacks(DX + tx * 1.6 + nx * .6, g, DZ + tz * 1.6 + nz * .6); }
-        else { box(WD, DX + tx * 1.6 + nx * .45, g + .45, DZ + tz * 1.6 + nz * .45, ew ? .45 : 1.6, .08, ew ? 1.6 : .45, WOOD, 0, 2, ''); for (const e of [-.6, .6]) box(WD, DX + tx * (1.6 + e) + nx * .45, g + .22, DZ + tz * (1.6 + e) + nz * .45, .1, .44, .1, WOODD); } }   // a bench
-      // the back, on the courtyard: a door and a window or two
-      door(Bx + tx * L * .2, Bz + tz * L * .2, -nx, -nz, y0 + .35, 1.1, 2.1, WOODD, false);
-      windowRow(Bx - tx * L * .22, Bz - tz * L * .22, -nx, -nz, 1, y0 + 1.25, 1, 'plain', shut); if (two) windowRow(Bx, Bz, -nx, -nz, L, y0 + 3.9, Math.max(1, Math.floor(L / 3)), 'plain', shut);
-      // the ends of a row show windows down the side
-      for (const [k, e] of [[0, -1], [n - 1, 1]]) if (i === k) { const ex = cx + tx * e * L / 2, ez = cz + tz * e * L / 2; windowRow(ex, ez, tx * e, tz * e, D, y0 + 1.25, 1, 'barred', shut); if (two) windowRow(ex, ez, tx * e, tz * e, D, y0 + 3.9, 1, 'plain', shut); }
-    }); }
+    const nx = b.dx, nz = b.dz, ew = !!nx, D = ew ? b.w : b.d, ux = ew ? 0 : 1, uz = ew ? 1 : 0;
+    const L = ew ? b.d : b.w, W = frame(b.x + nx * D / 2 - ux * L / 2, b.z + nz * D / 2 - uz * L / 2, ux, uz, nx, nz);
+    const fx = b.x + nx * D / 2, fz = b.z + nz * D / 2, plaza = Math.hypot(fx - PLAZA.x, fz - PLAZA.z) < PLAZA.r + 22 && (PLAZA.x - fx) * nx + (PLAZA.z - fz) * nz > 0;
+    // split the row's units into houses 4-7 m wide (old lots were narrow)
+    const parts = []; for (const [Lu, h0] of b.units) { const k = Lu > 9 ? 2 : Lu > 6.6 && r() < .5 ? 2 : 1; let acc = 0;
+      for (let i = 0; i < k; i++) { const w = i === k - 1 ? Lu - acc : Lu / k * (.85 + r() * .3); parts.push([w, i ? (r() < .5 ? h0 : (h0 >= 5.6 ? 4.4 + r() * .5 : 6 + r())) : h0]); acc += w; } }
+    let s = 0, hp = -1; const n = parts.length;
+    parts.forEach(([Lu, h0], i) => { const s0 = s, s1 = s + Lu; s = s1; let h = h0; if (Math.abs(h - hp) < .45) h += h > hp ? .45 : -.45; hp = h;
+      const yg = groundMin((W(s0, 0, 0)[0] + W(s1, D, 0)[0]) / 2, (W(s0, 0, 0)[2] + W(s1, D, 0)[2]) / 2, ew ? D : Lu, ew ? Lu : D), id = Math.round((s0 + b.x) * 7 + b.z * 5);
+      const endL = i === 0, endR = i === n - 1;
+      if (!b.main && !plaza && n > 2 && !endL && !endR && Lu > 3.6 && r() < .2) { yard(W, s0, s1, D, yg, { id, endL, endR }); hp = 3.1; return; }
+      townHouse(W, s0, s1, D, yg, h, { id, main: b.main, plaza, row: true, endL, endR, roof: endL && endR ? 'hip' : undefined }); }); }
 
   /* ---------- the church: nave, buttresses, a raised gable front, the belfry tower, a dome over the crossing ---------- */
   function church(b) {
     const y0 = groundMin(b.x, b.z, b.w, b.d) - .4, h = b.h + .4, W = [.97, .94, .86], fx = b.dx, fz = b.dz, ry = Math.atan2(fx, fz), f = rot(b.x, b.z, ry);
     // in the church's own frame: +z is the front (the door), x across; the nave is b.w across and b.d long
     const along = Math.abs(fz) ? b.d : b.w, across = Math.abs(fz) ? b.w : b.d, P = (x, y, z) => f(x, y, z);
-    box(PL, b.x, y0 + h / 2, b.z, b.w, h, b.d, W, 0, 4); box(RB, b.x, y0 + .5, b.z, b.w + .2, 1, b.d + .2, [.66, .62, .54], 0, 2.5);
+    shell(PL, [[b.x - b.w / 2, b.z - b.d / 2], [b.x + b.w / 2, b.z - b.d / 2], [b.x + b.w / 2, b.z + b.d / 2], [b.x - b.w / 2, b.z + b.d / 2]], y0, y0 + .4, y0 + h, W, '', 8); box(RB, b.x, y0 + .5, b.z, b.w + .2, 1, b.d + .2, [.9, .88, .84], 0, 2.5);
     box(ST, b.x, y0 + h - .15, b.z, b.w + .4, .3, b.d + .4, STONE, 0, 3);
-    gableRoof(TL, b.x, y0 + h, b.z, along, across, across * .32, .4, TILE, null, ry + Math.PI / 2, 1.2); gableEnds(PL, b.x, y0 + h, b.z, along, across, across * .32, .4, W, ry + Math.PI / 2);
+    gableRoof(TL, b.x, y0 + h, b.z, along, across, across * .32, .4, TILE, null, ry + Math.PI / 2, 1.2); { const k = PL.p.length / 3; gableEnds(PL, b.x, y0 + h, b.z, along, across, across * .32, .4, W, ry + Math.PI / 2); midUV(PL, k); }
     for (const e of [-1, 1]) for (let k = 0; k < 4; k++) { const z = -along / 2 + along * (k + .5) / 4, p = P(e * (across / 2 + .45), y0, z); batter(ST, p[0], y0, p[2], .9, h * .85, 1.3, .25, STONE2, ry, 3); // buttresses
       const wp = P(e * (across / 2 + .02), 0, z - along / 8); box(DK, wp[0], y0 + h * .62, wp[2], .08, 2.6, 1.1, DARK, ry); arch(ST, wp[0], y0 + h * .62 + 1.3, wp[2], .55, .3, STONE, ry + Math.PI / 2 * e, 5); }
     // the front: a gable raised above the roof with scrolls, the door in a stone frame, a round window, niches
     const fr = P(0, 0, along / 2 + .1), Fh = h + across * .32 + 2.6;
-    { const tz = along / 2 + .15, A = P(-across / 2 - .3, y0, tz), Bp = P(across / 2 + .3, y0, tz); quad(PL, A, Bp, P(across / 2 + .3, y0 + h, tz), P(-across / 2 - .3, y0 + h, tz), W, 4);
+    { const tz = along / 2 + .15, A = P(-across / 2 - .3, y0, tz), Bp = P(across / 2 + .3, y0, tz), kf = PL.p.length / 3; quad(PL, A, Bp, P(across / 2 + .3, y0 + h, tz), P(-across / 2 - .3, y0 + h, tz), W, 4); for (let k = kf; k < PL.p.length / 3; k++) { PL.u[k * 2] *= 4 / 8; PL.u[k * 2 + 1] *= 4 / h; }
+      const kg = PL.p.length / 3;
       quad(PL, P(-across / 2 + .6, y0 + h, tz), P(across / 2 - .6, y0 + h, tz), P(across * .22, y0 + Fh - 1, tz), P(-across * .22, y0 + Fh - 1, tz), W, 4);
-      box(PL, fr[0], y0 + Fh - .5, fr[2], across * .44, 1, .4, W, ry, 4); box(ST, fr[0], y0 + Fh + .05, fr[2], across * .5, .2, .55, STONE, ry, 3);
+      box(PL, fr[0], y0 + Fh - .5, fr[2], across * .44, 1, .4, W, ry, 4); midUV(PL, kg); box(ST, fr[0], y0 + Fh + .05, fr[2], across * .5, .2, .55, STONE, ry, 3);
       for (const e of [-1, 1]) { const p = P(e * across * .3, 0, tz + .05); box(ST, p[0], y0 + h + .9, p[2], 1.4, 1.8, .4, STONE, ry, 3); cyl(ST, p[0], y0 + h + 1.8, p[2], .35, .1, .7, 6, STONE); }  // scroll pinnacles
       for (const e of [-1, -.33, .33, 1]) { const p = P(e * (across / 2 - .3), 0, tz + .12); box(ST, p[0], y0 + h / 2, p[2], .5, h, .3, STONE, ry, 3); } // pilasters
       const cr = P(0, 0, tz + .3); rod(IR, [cr[0], y0 + Fh + .1, cr[2]], [cr[0], y0 + Fh + 2, cr[2]], .07, 4, IRON); rod(IR, P(-.5, y0 + Fh + 1.45, tz + .3), P(.5, y0 + Fh + 1.45, tz + .3), .06, 4, IRON);
@@ -255,7 +449,8 @@ export function buildTown(scene, M, mats) {
       { const c = P(0, 0, tz + .28); box(ST, c[0], y0 + 6.05, c[2], 1, 1.15, .2, STONE, ry, 3); box(CL, ...P(0, y0 + 6.1, tz + .4), .62, .72, .05, [.62, .16, .12], ry); box(CL, ...P(0, y0 + 6.1, tz + .43), .2, .5, .03, [.86, .7, .25], ry); } }
     // the belfry tower at the front corner: shaft, cornices, an open belfry with a bell in each arch, a tiled pyramid cap
     const tw = 5.6, th = h + 12, tp = P(across / 2 - tw / 2 + .9, 0, along / 2 - tw / 2 + .6), by = y0 + th - 5.2; towers.church = { x: tp[0], z: tp[2], h: th + 6, r: tw / 2 + .3 };
-    box(PL, tp[0], (y0 + by) / 2, tp[2], tw, by - y0, tw, W, ry, 4); box(RB, tp[0], y0 + .6, tp[2], tw + .3, 1.2, tw + .3, [.66, .62, .54], ry, 2.5);
+    { const Tc = rot(tp[0], tp[2], ry); shell(PL, [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, c]) => { const q = Tc(a * tw / 2, 0, c * tw / 2); return [q[0], q[2]]; }), y0, y0 + .4, by, W, '', 9); }
+    box(RB, tp[0], y0 + .6, tp[2], tw + .3, 1.2, tw + .3, [.9, .88, .84], ry, 2.5); const kb = PL.p.length / 3;
     for (const yy of [y0 + h, by]) box(ST, tp[0], yy, tp[2], tw + .45, .35, tw + .45, STONE, ry, 3);
     const Tq = rot(tp[0], tp[2], ry);
     for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const q = Tq(a * (tw / 2 - .15), 0, c * (tw / 2 - .15)); box(ST, q[0], (y0 + y0 + th) / 2, q[2], .4, th, .4, STONE2, ry, 3);
@@ -274,16 +469,16 @@ export function buildTown(scene, M, mats) {
       rod(IR, [bl[0], by + 2.75, bl[2]], [bl[0], sp - .1, bl[2]], .05, 4, IRON);
       // two slit windows lighting the stair, on the shaft
       for (const yy of [y0 + h + 2.2, y0 + h + 5.6]) { const w0 = F(0, 0, z0 + .02); box(DK, w0[0], yy, w0[2], .32, 1.1, .05, DARK, a); box(ST, ...F(0, yy - .62, z0 + .08), .7, .14, .2, STONE, a, 3); arch(ST, w0[0] + nx * .05, yy + .55, w0[2] + nz * .05, .2, .2, STONE, a, 4); } }
-    box(ST, tp[0], y0 + th + .2, tp[2], tw + .7, .4, tw + .7, STONE, ry, 3); box(ST, tp[0], y0 + th + .5, tp[2], tw + .4, .2, tw + .4, STONE2, ry, 3);
+    midUV(PL, kb); box(ST, tp[0], y0 + th + .2, tp[2], tw + .7, .4, tw + .7, STONE, ry, 3); box(ST, tp[0], y0 + th + .5, tp[2], tw + .4, .2, tw + .4, STONE2, ry, 3);
     pyramid(TL, tp[0], y0 + th + .6, tp[2], tw + .5, 4.6, TILE, ry, 1.2);
     for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const q = Tq(a * (tw / 2 + .05), 0, c * (tw / 2 + .05)); box(ST, q[0], y0 + th + .85, q[2], .55, .5, .55, STONE, ry, 3);
       cyl(ST, q[0], y0 + th + 1.1, q[2], .22, .03, 1.3, 6, STONE); cyl(ST, q[0], y0 + th + 2.4, q[2], .1, .1, .1, 6, STONE2); }                      // pinnacles at the corners
     { const tt = y0 + th + 5.2; cyl(IR, tp[0], tt - .1, tp[2], .16, .16, .3, 8, IRON); rod(IR, [tp[0], tt, tp[2]], [tp[0], tt + 2, tp[2]], .07, 4, IRON); rod(IR, Tq(-.5, tt + 1.45, 0), Tq(.5, tt + 1.45, 0), .06, 4, IRON); }
     // the dome over the crossing near the back: a drum with windows, the dome in tile, a little lantern
     const dp = P(0, 0, -along / 2 + across * .55), dr = across * .36, dy = y0 + h + across * .32 - .8;
-    cyl(PL, dp[0], dy, dp[2], dr, dr, 2.2, 16, W, false); for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; box(DK, dp[0] + Math.cos(a) * (dr + .02), dy + 1.1, dp[2] + Math.sin(a) * (dr + .02), .5, 1.1, .5, DARK, -a); }
+    const kd = PL.p.length / 3; cyl(PL, dp[0], dy, dp[2], dr, dr, 2.2, 16, W, false); for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; box(DK, dp[0] + Math.cos(a) * (dr + .02), dy + 1.1, dp[2] + Math.sin(a) * (dr + .02), .5, 1.1, .5, DARK, -a); }
     let pr = dr + .2, py = dy + 2.2; for (let k = 1; k <= 6; k++) { const a = k / 6 * Math.PI / 2, rr = (dr + .2) * Math.cos(a), yy = dy + 2.2 + (dr + .2) * Math.sin(a) * .9; cyl(TL, dp[0], py, dp[2], pr, rr, yy - py, 16, TILE.map(v => v * .95), k === 6); pr = rr; py = yy; }
-    cyl(PL, dp[0], py - .1, dp[2], .55, .5, 1.2, 8, W); cyl(TL, dp[0], py + 1.1, dp[2], .7, 0, .8, 8, TILE); rod(IR, [dp[0], py + 1.8, dp[2]], [dp[0], py + 3, dp[2]], .05, 4, IRON);
+    cyl(PL, dp[0], py - .1, dp[2], .55, .5, 1.2, 8, W); midUV(PL, kd); cyl(TL, dp[0], py + 1.1, dp[2], .7, 0, .8, 8, TILE); rod(IR, [dp[0], py + 1.8, dp[2]], [dp[0], py + 3, dp[2]], .05, 4, IRON);
     // steps up to the door
     for (let k = 0; k < 3; k++) { const p = P(0, 0, along / 2 + 1.4 - k * .45); box(ST, p[0], y0 + .15 + k * .14, p[2], 5 - k * .4, .3, 1.2, STONE2, ry, 3); }
   }
@@ -468,7 +663,7 @@ export function buildTown(scene, M, mats) {
   function waterfront() {
     const SW = SEAWALL, y1 = 1.25;
     for (let x = SW.x0; x < SW.x1; x += 4) { const x2 = Math.min(SW.x1, x + 4); let z = SW.z; while (coastD((x + x2) / 2, z) > 0 && z > SW.z - 12) z -= .5; z += .6;
-      batter(ST, (x + x2) / 2, -2.5, z, x2 - x + .02, y1 + 2.5, 2.4, .25, [.72, .68, .6], 0, 3); box(ST, (x + x2) / 2, y1 + .15, z - .9, x2 - x + .02, .3, .9, STONE, 0, 3, '');
+      batter(ST, (x + x2) / 2, -2.5, z, x2 - x + .02, y1 + 2.5, 2.4, .25, [.9, .87, .82], 0, 3); box(ST, (x + x2) / 2, y1 + .15, z - .9, x2 - x + .02, .3, .9, STONE, 0, 3, '');
       if (Math.abs(x + 2 - QUAY.x) > 6 && Math.round(x / 4) % 3 === 0) cyl(IR, x + 2, y1 + .3, z - .9, .18, .14, .5, 8, IRON); }
     // steps down to the water, beside the piers
     for (const sx of [-4, 3]) for (let k = 0; k < 6; k++) { let z = SW.z; while (coastD(sx, z) > 0 && z > SW.z - 12) z -= .5; box(ST, sx, y1 - k * .3, z - .6 - k * .45, 2.2, .3, .5, STONE2, 0, 3); }
@@ -483,10 +678,11 @@ export function buildTown(scene, M, mats) {
         if (z + 3 <= p.z1 + .01) for (const s of [-1, 1]) rod(WD, [p.x + s * (hw - .1), yd - .6, z], [p.x + s * (hw - .1), -.4, z + 3], .09, 4, WOODD); // bracing
         rod(WD, [p.x - hw + .1, yd - .6, z], [p.x + hw - .1, -.2, z], .08, 4, WOODD); }
       for (const s of [-1, 1]) box(WD, p.x + s * (hw - .15), yd - .2, (p.z0 + p.z1) / 2, .22, .3, L, WOODD, 0, 2);
-      for (let z = p.z0; z < p.z1; z += .32) box(WD, p.x + (r() - .5) * .05, yd, z + .15, p.w + (r() - .5) * .1, .09, .28, tint(WOOD, .8, .35), (r() - .5) * .02, 2, '');
+      for (let z = p.z0; z < p.z1; z += .32) plank(p.x + (r() - .5) * .05, yd + .045 + (r() - .5) * .02, z + .15, p.w + (r() - .5) * .1, .28, tint(WOOD, .8, .35), (r() - .5) * .02);
+      box(WD, p.x, yd - .01, (p.z0 + p.z1) / 2, p.w, .1, L, WOODD, 0, 2, 'tb');   // the deck's edge
       for (const s of [-1, 1]) for (let z = p.z0 + .3; z <= p.z1 - .3; z += 3) { const x = p.x + s * (hw - .12); if (s < 0 && Math.abs(z - (p.z0 + 9.3)) < 1) continue;   // a gap for the ladder
         rod(WD, [x, yd, z], [x, yd + 1.15, z], .13, 6, WOODD); cyl(WD, x, yd + 1.15, z, .15, .1, .08, 6, WOODD);
-        if (z + 3 <= p.z1 - .3 && !(s < 0 && Math.abs(z + 3 - (p.z0 + 9.3)) < 1)) { rope(WD, [x, yd + 1.02, z], [x, yd + 1.02, z + 3], .22, .065, ROPE, 6); rope(WD, [x, yd + .55, z], [x, yd + .55, z + 3], .12, .045, ROPE, 4); } }
+        if (z + 3 <= p.z1 - .3 && !(s < 0 && Math.abs(z + 3 - (p.z0 + 9.3)) < 1)) { rope(WD, [x, yd + 1.02, z], [x, yd + 1.02, z + 3], .22, .065, ROPE, 4); rope(WD, [x, yd + .55, z], [x, yd + .55, z + 3], .12, .045, ROPE, 3); } }
       { const z = p.z0 + 9.3, x = p.x - hw - .15; for (const e of [-.3, .3]) rod(WD, [x, -1, z + e], [x, yd + .9, z + e], .05, 4, WOODD); for (let y = -.6; y < yd; y += .4) rod(WD, [x, y, z - .3], [x, y, z + .3], .035, 4, WOODD); }
       for (const z of [p.z0 + .7, p.z0 + 6, p.z0 + 12.5, p.z1 - 3]) for (const s of [-1, 1]) { const x = p.x + s * (hw - .45); cyl(IR, x, yd, z, .17, .13, .42, 8, IRON); cyl(IR, x, yd + .42, z, .2, .2, .07, 8, IRON); }
       // cargo along the west side: crates in stacks, barrels, sacks, a coil of rope
@@ -509,7 +705,8 @@ export function buildTown(scene, M, mats) {
     // the quay the men use: planking on piles out into the harbour (its top at 1.28, where nav.ts stands them)
     for (let z = QUAY.z0; z <= QUAY.z1; z += 3) for (const s of [-1, 1]) cyl(WD, QUAY.x + s * (QUAY.w / 2 - .2), -3.5, z, .22, .19, 4.6, 6, WOODD, true);
     for (const s of [-1, 0, 1]) box(WD, QUAY.x + s * (QUAY.w / 2 - .2), .95, (QUAY.z0 + QUAY.z1) / 2, .25, .3, QUAY.z1 - QUAY.z0 + 2, WOODD, 0, 2);
-    for (let z = QUAY.z0 - 1; z < QUAY.z1 + 1; z += .32) box(WD, QUAY.x + (r() - .5) * .04, 1.2, z + .15, QUAY.w, .1, .28, tint(WOOD, .85, .3), (r() - .5) * .02, 2, '');
+    for (let z = QUAY.z0 - 1; z < QUAY.z1 + 1; z += .32) plank(QUAY.x + (r() - .5) * .04, 1.25 + (r() - .5) * .02, z + .15, QUAY.w, .28, tint(WOOD, .85, .3), (r() - .5) * .02);
+    box(WD, QUAY.x, 1.18, (QUAY.z0 + QUAY.z1) / 2, QUAY.w, .1, QUAY.z1 - QUAY.z0 + 2, WOODD, 0, 2, 'tb');
     // the old stone quay (the one the men use): bollards and rope rails along its sides
     for (let z = QUAY.z0 + 1; z <= QUAY.z1 - 1; z += 4) for (const s of [-1, 1]) { const x = QUAY.x + s * (QUAY.w / 2 - .15); rod(WD, [x, 1.28, z], [x, 2.3, z], .08, 5, WOODD);
       if (z + 4 <= QUAY.z1 - 1) rope(WD, [x, 2.2, z], [x, 2.2, z + 4], .22, .06, [.66, .55, .38], 5); }
@@ -528,7 +725,7 @@ export function buildTown(scene, M, mats) {
     const tone = (x, z) => .93 + .07 * Math.sin(x * .37 + z * .21) * Math.cos(z * .29 - x * .13) + .04 * Math.sin(x * 1.9 + z * 2.7) * Math.sin(z * 1.3 - x * .7);
     const SETT = [.82, .72, .58], DUST = [.7, .6, .46];
     STREETS.forEach(S => { const A = S.pts[0], Bq = S.pts[1], L = Math.hypot(Bq.x - A.x, Bq.z - A.z), ux = (Bq.x - A.x) / L, uz = (Bq.z - A.z) / L, nx = -uz, nz = ux;
-      const W = S.w + 2.4, n = Math.ceil(L / 1.5), m = 8, base = CB.p.length / 3, lift = Math.abs(ux) > .5 ? .085 : .065;   // cross streets ride a little higher: no fighting where they meet
+      const W = S.w + 2.4, n = Math.ceil(L / 2), m = 4, base = CB.p.length / 3, lift = Math.abs(ux) > .5 ? .085 : .065;   // cross streets ride a little higher: no fighting where they meet
       for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { const s = i / n * L, edge = Math.abs(j / m - .5) * 2, side = j === 0 || j === m;
         let o = (j / m - .5) * W, x = A.x + ux * s + nx * o, z = A.z + uz * s + nz * o; const open = side && !inB(x, z, .2);
         if (open) { o -= Math.sign(o) * r() * .45; x = A.x + ux * s + nx * o; z = A.z + uz * s + nz * o; }            // a ragged edge on open ground
@@ -537,10 +734,11 @@ export function buildTown(scene, M, mats) {
       for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const a = base + i * (m + 1) + j, b = a + m + 1; CB.i.push(a, b, a + 1, a + 1, b, b + 1); }
       // a gutter of laid flags down the middle, and kerb stones where the paving gives onto open ground
       for (let i = 0; i < n; i++) { const s0 = i / n * L, s1 = (i + 1) / n * L, P = (s, o) => { const x = A.x + ux * s + nx * o, z = A.z + uz * s + nz * o; return [x, Math.max(.2, hAt(x, z) + lift + .012), z]; };
-        quad(ST, P(s0, .32), P(s0, -.32), P(s1, -.32), P(s1, .32), [.66, .61, .53].map(v => v * tone(A.x + ux * s0, A.z + uz * s0)), 3);
+        quad(ST, P(s0, .32), P(s0, -.32), P(s1, -.32), P(s1, .32), [.82, .78, .72].map(v => v * tone(A.x + ux * s0, A.z + uz * s0)), 3);
         for (const e of [-1, 1]) { const sm = (s0 + s1) / 2, x = A.x + ux * sm + nx * e * (W / 2 - .15), z = A.z + uz * sm + nz * e * (W / 2 - .15); if (inB(x, z, .3)) continue;
           if (STREETS.some(T => T !== S && onStreet(T, x, z, .3))) continue;   // no kerb across another street
-          box(ST, x, hAt(x, z) + lift - .02, z, Math.abs(ux) > .5 ? s1 - s0 - .06 : .3, .14, Math.abs(ux) > .5 ? .3 : s1 - s0 - .06, tint(STONE2, .9, .15), 0, 3); } }
+          { const y = hAt(x, z) + lift + .05, kc = tint(STONE2, .9, .15), P3 = (s, o, yy) => [A.x + ux * s + nx * (e * (W / 2 - .15) + o), yy, A.z + uz * s + nz * (e * (W / 2 - .15) + o)];   // a kerb: its top and its outer face
+            qn(ST, P3(s0 + .03, -.15, y), P3(s1 - .03, -.15, y), P3(s1 - .03, .15, y), P3(s0 + .03, .15, y), kc, up3, 3); qn(ST, P3(s0 + .03, e * .15, y), P3(s1 - .03, e * .15, y), P3(s1 - .03, e * .15, y - .25), P3(s0 + .03, e * .15, y - .25), kc.map(v => v * .85), [nx * e, 0, nz * e], 3); } } }
       // lanterns where the paving is open, and stalls and carts along the edges of the main streets
       if (S.main) for (let s = 6; s < L; s += 14) for (const e of [-1, 1]) { const x = A.x + ux * s + nx * e * (S.w / 2 + .6), z = A.z + uz * s + nz * e * (S.w / 2 + .6); if (!inB(x, z, .8) && coastD(x, z) > 3) lampPost(x, z); }
       if (S.main) for (let s = 10; s < L - 6; s += 9) { const e = r() < .5 ? -1 : 1, x = A.x + ux * s + nx * e * (S.w / 2 - .9), z = A.z + uz * s + nz * e * (S.w / 2 - .9); if (inB(x, z, 2.2) || coastD(x, z) < 4) continue;
@@ -551,10 +749,10 @@ export function buildTown(scene, M, mats) {
         CB.p.push(x, hAt(x, z) + .1, z); CB.n.push(0, 1, 0); CB.c.push(.84 * t, .75 * t, .62 * t, 1); CB.u.push(x, z); }
       for (let j = 0; j < rings; j++) for (let i = 0; i < n; i++) { const a = base + j * (n + 1) + i, b = a + n + 1; CB.i.push(a, a + 1, b, a + 1, b + 1, b); }
       const band = (r0, r1, a0, a1, k) => { for (let i = 0; i < k; i++) { const p = t => [PLAZA.x + Math.cos(t), 0, PLAZA.z + Math.sin(t)], b0 = a0 + (a1 - a0) * i / k, b1 = a0 + (a1 - a0) * (i + 1) / k;
-        const Q = [[r0, b0], [r1, b0], [r1, b1], [r0, b1]].map(([rr, t]) => { const x = PLAZA.x + Math.cos(t) * rr, z = PLAZA.z + Math.sin(t) * rr; return [x, hAt(x, z) + .115, z]; }); quad(ST, Q[0], Q[1], Q[2], Q[3], [.74, .69, .6], 3); } };
+        const Q = [[r0, b0], [r1, b0], [r1, b1], [r0, b1]].map(([rr, t]) => { const x = PLAZA.x + Math.cos(t) * rr, z = PLAZA.z + Math.sin(t) * rr; return [x, hAt(x, z) + .115, z]; }); quad(ST, Q[0], Q[1], Q[2], Q[3], [.9, .86, .8], 3); } };
       band(3.4, 4.1, 0, Math.PI * 2, 24); band(R - 1.6, R - 1, 0, Math.PI * 2, 48);
       for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + Math.PI / 8; { const P2 = (rr, da) => { const x = PLAZA.x + Math.cos(a + da / rr) * rr, z = PLAZA.z + Math.sin(a + da / rr) * rr; return [x, hAt(x, z) + .115, z]; };
-        quad(ST, P2(4.1, -.25), P2(R - 1.6, -.25), P2(R - 1.6, .25), P2(4.1, .25), [.74, .69, .6], 3); } }
+        quad(ST, P2(4.1, -.25), P2(R - 1.6, -.25), P2(R - 1.6, .25), P2(4.1, .25), [.9, .86, .8], 3); } }
       cyl(ST, PLAZA.x, y, PLAZA.z, 2.4, 2.4, .7, 16, STONE); cyl(ST, PLAZA.x, y + .7, PLAZA.z, 2.5, 2.5, .15, 16, STONE2); disc(DK, PLAZA.x, y + .62, PLAZA.z, 2.2, 16, [.16, .32, .36]);
       cyl(ST, PLAZA.x, y + .6, PLAZA.z, .35, .3, 1.8, 8, STONE); cyl(ST, PLAZA.x, y + 2.3, PLAZA.z, .2, 1.1, .4, 10, STONE2); cyl(ST, PLAZA.x, y + 2.7, PLAZA.z, .25, .1, .9, 8, STONE);
       for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + .3, x = PLAZA.x + Math.cos(a) * (PLAZA.r - 2), z = PLAZA.z + Math.sin(a) * (PLAZA.r - 2); if (k % 2) stall(x, z, -a + Math.PI / 2, pick(CLOTH)); else { box(WD, x, y + .45, z, 2, .1, .5, WOOD, -a + Math.PI / 2, 2, ''); for (const s of [-.8, .8]) box(WD, x + Math.sin(a) * s, y + .22, z - Math.cos(a) * s, .12, .44, .4, WOODD, -a + Math.PI / 2); } }
