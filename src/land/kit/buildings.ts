@@ -662,10 +662,23 @@ export function buildTown(scene, M, mats) {
   /* ---------- the waterfront: the stone quay wall with steps, the piers, the old quay's rails ---------- */
   function waterfront() {
     const SW = SEAWALL, y1 = 1.25;
-    for (let x = SW.x0; x < SW.x1; x += 4) { const x2 = Math.min(SW.x1, x + 4); if ((SW.gaps || []).some(([a, b]) => x2 > a && x < b)) continue;
-      let z = SW.z; while (coastD((x + x2) / 2, z) > 0 && z > SW.z - 60) z -= .5; z += .6; if (z > SW.z + .6) continue;   // (walked out to the water's edge, the shore curving away)
-      batter(ST, (x + x2) / 2, -2.5, z, x2 - x + .02, y1 + 2.5, 2.4, .25, [.9, .87, .82], 0, 3); box(ST, (x + x2) / 2, y1 + .15, z - .9, x2 - x + .02, .3, .9, STONE, 0, 3, '');
-      if (Math.abs(x + 2 - QUAY.x) > 6 && Math.round(x / 4) % 3 === 0) cyl(IR, x + 2, y1 + .3, z - .9, .18, .14, .5, 8, IRON); }
+    // one continuous wall along a smoothed line of the shore (each stretch between gaps): a battered face of ashlar from the
+    // sea floor to the coping, the coping a band of cut stone along the top, a bollard every 12 m
+    const shoreZ = x => { let z = SW.z; while (coastD(x, z) > 0 && z > SW.z - 60) z -= .5; return z + .6; };
+    const spans = []; { let cur = null; for (let x = SW.x0; x <= SW.x1 + .01; x += 2) { const gap = (SW.gaps || []).some(([a, b]) => x > a - 1 && x < b + 1);
+      if (gap) { if (cur) spans.push(cur); cur = null; continue; } (cur ||= []).push({ x, z: shoreZ(x) }); } if (cur) spans.push(cur); }
+    for (const P0 of spans) { if (P0.length < 3) continue;
+      const P = P0.map((p, i) => { let sz = 0, n = 0; for (let j = Math.max(0, i - 5); j <= Math.min(P0.length - 1, i + 5); j++) { sz += P0[j].z; n++; } return { x: p.x, z: sz / n }; });   // smoothed over ±10 m
+      P.forEach((p, i) => { const q = P[Math.min(P.length - 1, i + 1)], o = P[Math.max(0, i - 1)], tx = q.x - o.x, tz = q.z - o.z, l = Math.hypot(tx, tz) || 1; p.nx = tz / l; p.nz = -tx / l;   // outward (toward the sea, -z)
+        if (p.nz > 0) { p.nx = -p.nx; p.nz = -p.nz; } });
+      const yb = -2.5, out = .55, cw = 1.1, at = (p, o, y) => [p.x + p.nx * o, y, p.z + p.nz * o];
+      for (let i = 0; i < P.length - 1; i++) { const a = P[i], c = P[i + 1], tone = [.9, .87, .82].map(v => v * (.96 + .06 * Math.sin(a.x * .7)));
+        qn(ST, at(a, out, yb), at(c, out, yb), at(c, 0, y1), at(a, 0, y1), tone, [a.nx, .3, a.nz], 3);                          // the battered face
+        qn(ST, at(a, .12, y1), at(c, .12, y1), at(c, .12, y1 + .3), at(a, .12, y1 + .3), STONE, [a.nx, 0, a.nz], 3);           // the coping's front
+        qn(ST, at(a, .12, y1 + .3), at(c, .12, y1 + .3), at(c, -cw, y1 + .3), at(a, -cw, y1 + .3), STONE, [0, 1, 0], 3); }     // and its top
+      const e0 = P[0], e1 = P[P.length - 1];   // the ends, returned into the bank
+      for (const [p, sd] of [[e0, -1], [e1, 1]]) { const tx = -p.nz * sd, tz = p.nx * sd; qn(ST, at(p, out, yb), at(p, -cw, yb), at(p, -cw, y1 + .3), at(p, 0, y1 + .3), STONE, [tx, 0, tz], 3); }
+      for (let i = 3; i < P.length - 1; i += 6) { const p = P[i]; if (Math.abs(p.x - QUAY.x) > 6 && !PIERS.some(q => Math.abs(p.x - q.x) < 3)) cyl(IR, p.x - p.nx * .5, y1 + .3, p.z - p.nz * .5, .18, .14, .5, 8, IRON); } }
     // steps down to the water, beside the piers
     for (const sx of [-4, 3, -84, -55, 64, 96]) for (let k = 0; k < 6; k++) { let z = SW.z; while (coastD(sx, z) > 0 && z > SW.z - 60) z -= .5; box(ST, sx, y1 - k * .3, z - .6 - k * .45, 2.2, .3, .5, STONE2, 0, 3); }
     // wooden piers: bents of heavy piles with a cap beam and cross bracing, stringers, planking, thick rope rails on posts,
