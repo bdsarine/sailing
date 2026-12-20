@@ -8,11 +8,13 @@ import { actx, noise, soundOn } from '../game/fx';
 import { OceanGPU } from '../render/oceanGPU';
 import { PAL_UNIFORMS, DAY_PAL, applyPal } from '../render/palette';
 import * as MAP from './terrain';
+import { Q as QL } from '../render/quality';
 import { hAt, coastD, kindAt, COVER, vn, smooth, BUILDINGS, FORTS, PLAZA, QUAY, COVE, LOOKOUT, BOUNDS, COAST, CLIFFS, RIVER, BRIDGES, riverAt, bridgeDeck } from './terrain';
 import { kitMaterials } from './kit/materials';
 import { buildCoast } from './kit/coast';
 import { buildTown } from './kit/buildings';
 import { scatterRocks } from './kit/rocks';
+import { buildGround } from './kit/ground';
 import { addSway, setSwayTime, setSwayWind } from './kit/sway';
 import { W, live, SHIP, SWING } from './sim';
 import { loadMen } from './men';
@@ -29,13 +31,13 @@ function create() {
   const D2R = Math.PI / 180, rnd = (a = 1) => (Math.random() * 2 - 1) * a;
   const scene = new B.Scene(engine);
   scene.clearColor = new B.Color4(.86, .8, .74, 1);
-  scene.fogMode = B.Scene.FOGMODE_EXP2; scene.fogDensity = .0008; scene.fogColor = new C3(.88, .8, .72);
+  scene.fogMode = B.Scene.FOGMODE_EXP2; scene.fogDensity = .00085; scene.fogColor = new C3(.8, .79, .76);   // a cool grey haze: far hills fall back in layers
   scene.skipPointerMovePicking = true;
   // dawn: the sun just up over the sea to the east, long shadows west across the town
-  const SUN_AZ = 104 * D2R, SUN_EL = 15 * D2R;
+  const SUN_AZ = 104 * D2R, SUN_EL = 21 * D2R;   // (a little after sunrise: low enough for long shadows, high enough for colour)
   const sunDir = new V3(Math.sin(SUN_AZ) * Math.cos(SUN_EL), Math.sin(SUN_EL), Math.cos(SUN_AZ) * Math.cos(SUN_EL));
   const hemi = new B.HemisphericLight('lhemi', new V3(0, 1, 0), scene); hemi.intensity = .85; hemi.diffuse = new C3(.78, .82, .95); hemi.groundColor = new C3(.42, .36, .3);
-  const sun = new B.DirectionalLight('lsun', sunDir.scale(-1), scene); sun.intensity = 2.1; sun.diffuse = new C3(1, .76, .52); sun.position = sunDir.scale(300);
+  const sun = new B.DirectionalLight('lsun', sunDir.scale(-1), scene); sun.intensity = 2.1; sun.diffuse = new C3(1, .8, .6); sun.position = sunDir.scale(300);
 
   /* ---------- camera ---------- */
   const cam = new B.ArcRotateCamera('lcam', -Math.PI / 2, 1.05, 150, new V3(0, 4, 70), scene);
@@ -44,14 +46,20 @@ function create() {
   pipe.samples = 4; pipe.bloomEnabled = true; pipe.bloomThreshold = .9; pipe.bloomWeight = .2;
   pipe.imageProcessing.toneMappingEnabled = true; pipe.imageProcessing.toneMappingType = B.ImageProcessingConfiguration.TONEMAPPING_ACES;
   pipe.imageProcessing.exposure = 1.3; pipe.imageProcessing.contrast = 1.08;
-  pipe.imageProcessing.vignetteEnabled = true; pipe.imageProcessing.vignetteWeight = 1.4; pipe.imageProcessing.vignetteColor = new B.Color4(.08, .06, .1, 0);
+  pipe.imageProcessing.vignetteEnabled = true; pipe.imageProcessing.vignetteWeight = .7; pipe.imageProcessing.vignetteColor = new B.Color4(.08, .06, .1, 0);
   // the grade: warm, golden highlights from the low sun, cool blue-green in the shade
   { const cc = new B.ColorCurves(); cc.globalSaturation = 12; cc.highlightsHue = 35; cc.highlightsDensity = 18; cc.highlightsSaturation = 25;
     cc.shadowsHue = 200; cc.shadowsDensity = 22; cc.shadowsSaturation = 18; cc.midtonesHue = 30; cc.midtonesDensity = 6;
     pipe.imageProcessing.colorCurvesEnabled = true; pipe.imageProcessing.colorCurves = cc; }
   // the shade where things meet the ground and one another (screen-space ambient occlusion); ?nossao turns it off
-  if (!/nossao/.test(location.search)) try { const ao = new B.SSAO2RenderingPipeline('lssao', scene, { ssaoRatio: .5, blurRatio: .5 }, [cam], false);
-    Object.assign(ao, { radius: 1.6, totalStrength: 1.1, base: .12, samples: 12, maxZ: 260, minZAspect: .3, expensiveBlur: false }); } catch (e) { console.warn('No ambient occlusion:', e); }
+  // (High quality only: it costs a full extra pass over the scene; Medium and Low go without)
+  let ao = null; const aoOn = on => { try { const PM = scene.postProcessRenderPipelineManager;
+      if (on && !ao) { ao = new B.SSAO2RenderingPipeline('lssao', scene, { ssaoRatio: .5, blurRatio: .5 }, [cam], false);
+        Object.assign(ao, { radius: 1.6, totalStrength: 1.1, base: .12, samples: 12, maxZ: 260, minZAspect: .3, expensiveBlur: false }); }
+      else if (on) PM.attachCamerasToRenderPipeline('lssao', cam); else if (ao) PM.detachCamerasFromRenderPipeline('lssao', cam); } catch (e) { console.warn('No ambient occlusion:', e); } };
+  if (!/nossao/.test(location.search)) aoOn(QL.cur.ssao);
+  const DPR = Math.min(devicePixelRatio || 1, 2); engine.setHardwareScalingLevel(QL.cur.scale / DPR);
+  { const off = QL.onChange(c => { if (!/nossao/.test(location.search)) aoOn(c.ssao); engine.setHardwareScalingLevel(c.scale / DPR); lodUpdate(true); }); scene.onDisposeObservable.add(off); }
 
   /* ---------- sky and sea ---------- */
   const sky = B.MeshBuilder.CreateSphere('lsky', { diameter: 5000, segments: 24, sideOrientation: B.Mesh.BACKSIDE }, scene);
@@ -70,53 +78,28 @@ function create() {
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const dx = i / N - .5, dz = j / N - .5, r = Math.hypot(dx, dz) * 2, k = (j * N + i) * 4;
       const n = vn(i * .08, j * .08) * .6 + vn(i * .2 + 3, j * .2) * .4; im.data[k] = 238; im.data[k + 1] = 232; im.data[k + 2] = 222; im.data[k + 3] = Math.max(0, (1 - r) * (n * 1.3 - .25)) * 255; }
     g.putImageData(im, 0, 0); t.update(); t.hasAlpha = true;
-    const m = new B.StandardMaterial('lmistM', scene); m.diffuseTexture = t; m.useAlphaFromDiffuseTexture = true; m.disableLighting = true; m.emissiveColor = new C3(1, .97, .92); m.backFaceCulling = false; m.alpha = .5;
+    const m = new B.StandardMaterial('lmistM', scene); m.diffuseTexture = t; m.useAlphaFromDiffuseTexture = true; m.disableLighting = true; m.emissiveColor = new C3(1, .97, .92); m.backFaceCulling = false; m.alpha = .3;
     const plane = B.MeshBuilder.CreatePlane('lmist', { size: 1 }, scene); plane.rotation.x = Math.PI / 2; plane.bakeCurrentTransformIntoVertices(); plane.material = m; plane.isPickable = false;
     let s3 = 5; const q = () => (s3 = (s3 * 16807) % 2147483647) / 2147483647; const L = [];
     for (let i = 0; i < 4000 && L.length < 70; i++) { const x = BOUNDS.x0 + q() * (BOUNDS.x1 - BOUNDS.x0), z = BOUNDS.z0 + q() * (BOUNDS.z1 - BOUNDS.z0), h = hAt(x, z);
-      const low = h > -1 && h < 9 && (kindAt(x, z) === 3 || kindAt(x, z) === 4 || coastD(x, z) < 30 && coastD(x, z) > -40);
+      // in the jungle hollows and over the mangrove, not over the landing, the town or open water where the play is
+      const low = h > -1 && h < 9 && (kindAt(x, z) === 3 || kindAt(x, z) === 4) && Math.hypot(x - COVE.x, z - COVE.z) > 150 && Math.hypot(x, z) > 160;
       if (!low) continue; const sc = 60 + q() * 90; L.push({ x, z, y: Math.max(0, h) + 3 + q() * 5, s: sc, a: q() * 6.28 }); }
     const buf = new Float32Array(L.length * 16); plane.thinInstanceSetBuffer('matrix', buf, 16, false); plane.thinInstanceCount = L.length; plane.alwaysSelectAsActiveMesh = true;
     return { plane, m, L, buf }; })();
 
   /* ---------- the land ---------- */
-  // coloured by what grows there (terrain.kindAt), blended over a few metres so the edges are soft
   const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
   const GX = (BOUNDS.x0 + BOUNDS.x1) / 2, GZ = (BOUNDS.z0 + BOUNDS.z1) / 2, GW = BOUNDS.x1 - BOUNDS.x0 + 320, GH = BOUNDS.z1 - BOUNDS.z0 + 320;
-  const ground = B.MeshBuilder.CreateGround('lground', { width: GW, height: GH, subdivisions: 400, updatable: true }, scene);
-  { const p = ground.getVerticesData(B.VertexBuffer.PositionKind), col = new Float32Array(p.length / 3 * 4);
-    const SAND = [.92, .85, .69], WET = [.62, .54, .42], FLOOR = [.56, .55, .45], GRASS = [.27, .42, .13], DRY = [.44, .5, .2], JUNGLE = [.12, .24, .07], SWAMP = [.2, .24, .14], DIRT = [.6, .52, .4], TRACK = [.62, .53, .4];
-    const KC = [FLOOR, SAND, GRASS, JUNGLE, SWAMP, DIRT, TRACK, [.34, .31, .24], [.68, .64, .55]], O = [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]];
-    for (let i = 0; i < p.length; i += 3) { const x = p[i] + GX, z = p[i + 2] + GZ; p[i] = x; p[i + 2] = z; const h = hAt(x, z); p[i + 1] = h;
-      const d = coastD(x, z), n = vn(x * .05, z * .05), n2 = vn(x * .21 + 7, z * .21);
-      let c = [0, 0, 0]; for (const [ox, oz] of O) { const k = kindAt(x + ox, z + oz); let kc = KC[k];
-        if (k === 2) kc = mix(mix(GRASS, DRY, n * n * .7), [.19, .33, .09], (1 - n2) * .3); if (k === 1) kc = d < 3 ? mix(WET, SAND, smooth(-1, 3, d)) : mix(SAND, [.87, .79, .62], n2 * .3);
-        if (k === 8) kc = mix(KC[8], GRASS, smooth(.4, .7, n2) * .6);   // the rocky brink of a cliff, grass in the hollows if (k === 5) kc = mix(DIRT, DRY, n * .6);
-        c = c.map((v, j) => v + kc[j] / O.length); }
-      if (d < 0) c = mix(mix(c, [.6, .58, .47], smooth(0, 4, -d)), [.3, .34, .3], smooth(12, 40, -d));   // the sea floor: sand under the shallows, darker as it deepens
-      { const sl = Math.hypot(hAt(x + 2, z) - hAt(x - 2, z), hAt(x, z + 2) - hAt(x, z - 2)) / 4;   // bare rock where the hillside is steep
-        if (d > 0) c = mix(c, mix([.64, .61, .53], [.46, .44, .39], n2), smooth(.8, 1.2, sl) * (.15 + .7 * smooth(.45, .7, vn(x * .03 + 3, z * .03)))); }   // ...in patches, like outcrops
-      if (d > 0) { const rq = riverAt(x, z); if (rq.d < rq.hw + 6) c = mix(c, mix([.5, .45, .34], [.42, .4, .32], n2), (1 - smooth(rq.hw + .5, rq.hw + 6, rq.d)) * .75); }   // the river's banks: mud, sand and shingle
-      for (const g of MAP.CRAGS) { const dx = x - g.x, dz = z - g.z, al = dx * Math.cos(g.ang) - dz * Math.sin(g.ang), bk = -(dx * Math.sin(g.ang) + dz * Math.cos(g.ang));   // bare rock on a crag's top
-        if (Math.abs(al) < g.w / 2 + 4 && bk > 0 && bk < 12) c = mix(c, mix([.56, .54, .47], [.42, .41, .37], n2), (1 - smooth(g.w / 2 - 6, g.w / 2 + 4, Math.abs(al))) * (1 - smooth(3, 9, bk)) * smooth(.35, .6, vn(x * .15, z * .15)) * .6); }
-      c = mix(c, [.7, .62, .48], 1 - smooth(PLAZA.r - 4, PLAZA.r + 2, Math.hypot(x - PLAZA.x, z - PLAZA.z)));
-      for (const cv of COVER) { const r = Math.hypot(x - cv.x, z - cv.z) / cv.r; if (r < 1.15) c = mix(c, [.5, .48, .42], (1 - smooth(.75, 1.15, r)) * .8); }
-      for (const f of FORTS) if (Math.abs(x - f.x) < f.w / 2 + 8 && Math.abs(z - f.z) < f.d / 2 + 8) c = mix(c, [.58, .52, .42], .7);   // the glacis, cleared and trodden
-      const b = .9 + .2 * n2; const k = i / 3 * 4; col[k] = c[0] * b; col[k + 1] = c[1] * b; col[k + 2] = c[2] * b; col[k + 3] = 1; }
-    ground.updateVerticesData(B.VertexBuffer.PositionKind, p); ground.setVerticesData(B.VertexBuffer.ColorKind, col);
-    const nm = []; B.VertexData.ComputeNormals(p, ground.getIndices(), nm); ground.updateVerticesData(B.VertexBuffer.NormalKind, nm); ground.refreshBoundingInfo(); }
-  const grain = new B.DynamicTexture('lgrain', { width: 256, height: 256 }, scene, true);
-  { const g = grain.getContext(), im = g.createImageData(256, 256); for (let i = 0; i < im.data.length; i += 4) { const v = 200 + Math.random() * 55; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; }
-    g.putImageData(im, 0, 0); grain.update(); grain.wrapU = grain.wrapV = B.Texture.WRAP_ADDRESSMODE; grain.uScale = GW / 5; grain.vScale = GH / 5; }
-  const gm = new B.StandardMaterial('lgroundM', scene); gm.diffuseTexture = grain; gm.specularColor = new C3(.03, .03, .03); ground.material = gm;
-  { // a tiled bump of clods, ruts and pebbles, so the ground catches the low sun
-    const N = 256, bt = new B.DynamicTexture('lbump', { width: N, height: N }, scene, true), g = bt.getContext(), im = g.createImageData(N, N);
-    const hgt = new Float32Array(N * N); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { let v = 0, a = 1, f = 4 / N;
-      for (let o = 0; o < 4; o++) { v += a * vn(i * f * 8 + o * 13, j * f * 8 - o * 7) ; a *= .5; f *= 2.1; } hgt[j * N + i] = v; }
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const hx = hgt[j * N + (i + 1) % N] - hgt[j * N + (i + N - 1) % N], hz = hgt[((j + 1) % N) * N + i] - hgt[((j + N - 1) % N) * N + i];
-      const nx = -hx * 2.2, nz = -hz * 2.2, L = Math.hypot(nx, nz, 1), k = (j * N + i) * 4; im.data[k] = (nx / L * .5 + .5) * 255; im.data[k + 1] = (nz / L * .5 + .5) * 255; im.data[k + 2] = (1 / L * .5 + .5) * 255; im.data[k + 3] = 255; }
-    g.putImageData(im, 0, 0); bt.update(); bt.wrapU = bt.wrapV = B.Texture.WRAP_ADDRESSMODE; bt.uScale = GW / 9; bt.vScale = GH / 9; gm.bumpTexture = bt; gm.bumpTexture.level = .3;
-    if (useGPU) gm.diffuseTexture = null; }   // WebGPU allows 16 inputs to a fragment shader: the grain gives way to the bump
+  // the ground: a heightfield wearing seven painted layers blended by the terrain (kit/ground.ts)
+  // the grid's rows and columns are drawn in closer where the play is (the town, the landing, the bay's mouth) and spread
+  // out over the far hills: a 1:1 map from the even grid, so the mesh keeps its shape and needs no seams
+  const warp = (c0, w, bands) => { const N = 2048, cdf = new Float32Array(N + 1); for (let i = 0; i < N; i++) { const v = c0 - w / 2 + (i + .5) / N * w;
+      cdf[i + 1] = cdf[i] + 1 + bands.reduce((s, [a, b, k]) => s + k * smooth(a - 40, a, v) * (1 - smooth(b, b + 40, v)), 0); }
+    return u => { const t = (u / w + .5) * cdf[N]; let lo = 0, hi = N; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cdf[m] <= t) lo = m; else hi = m; }
+      return c0 - w / 2 + (lo + (t - cdf[lo]) / Math.max(1e-6, cdf[lo + 1] - cdf[lo])) / N * w; }; };
+  const WX = warp(GX, GW, [[-140, 140, 1.8], [-620, -480, 1.2], [-260, 260, .5]]), WZ = warp(GZ, GH, [[-130, 110, 1.8], [-320, -230, 1.2], [-540, -420, .6]]);
+  const { mesh: ground } = buildGround(scene, { x: GX, z: GZ, w: GW, h: GH, subdivisions: QL.cur.ground, warp: [WX, WZ], lite: QL.level === 0 });
   /* ---------- the coast: cliffs, caves, crags, shallows, surf, swash, the river (kit/coast.ts) ---------- */
   const KM = kitMaterials(scene);
   const coast = buildCoast(scene, MAP, KM);
@@ -129,6 +112,33 @@ function create() {
   function instances(mesh, list, colors) { const m = new Float32Array(list.length * 16), c = colors ? new Float32Array(list.length * 4) : null;
     list.forEach((M, i) => { M.copyToArray(m, i * 16); if (c) c.set(colors[i], i * 4); });
     mesh.thinInstanceSetBuffer('matrix', m, 16, true); if (c) mesh.thinInstanceSetBuffer('color', c, 4, true); mesh.isPickable = false; return mesh; }
+  /* distance levels for the plants (thousands of them): each set is split again whenever the camera moves, into the
+     detailed model near the camera, simpler ones further off, none past o.far or outside the view. Near ones out of view
+     are kept only if they cast a shadow into it. The quality level stretches the distances (QL.cur.lod) and pulls in o.far. */
+  const LODS = []; let lodK = 0; const lodAt = new V3(1e9, 0, 0), lodFw = new V3();
+  function lodSet(levels, list, colors, o = {}) { levels = levels.filter(L => L.m); const n = list.length; if (!n) { levels.forEach(L => L.m.setEnabled(false)); return; }
+    const mats = new Float32Array(n * 16), cols = colors ? new Float32Array(n * 4) : null; list.forEach((M, i) => { M.copyToArray(mats, i * 16); if (cols) cols.set(colors[i], i * 4); });
+    const bs = levels[0].m.getBoundingInfo().boundingSphere, c = bs.center, P = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) { const b = i * 16, sx = Math.hypot(mats[b], mats[b + 1], mats[b + 2]), sy = Math.hypot(mats[b + 4], mats[b + 5], mats[b + 6]);
+      P[i * 4] = mats[b + 12] + c.x * sx; P[i * 4 + 1] = mats[b + 13] + c.y * sy; P[i * 4 + 2] = mats[b + 14] + c.z * sx; P[i * 4 + 3] = bs.radius * Math.max(sx, sy); }
+    for (const L of levels) { L.M = new Float32Array(mats); L.C = cols ? new Float32Array(cols) : null; L.m.thinInstanceSetBuffer('matrix', L.M, 16, false); if (cols) L.m.thinInstanceSetBuffer('color', L.C, 4, false);
+      L.m.thinInstanceRefreshBoundingInfo(false); L.m.isPickable = false; L.m.alwaysSelectAsActiveMesh = true; }
+    LODS.push({ levels, mats, cols, P, n, o }); lodUpdate(true); }
+  function lodUpdate(force = false) { if (!LODS.length) return; const cp = cam.globalPosition, fw = cam.getDirection(B.Axis.Z);
+    if (!force && ((++lodK & 1) || (B.Vector3.DistanceSquared(cp, lodAt) < .3 && B.Vector3.Dot(fw, lodFw) > .9999))) return;
+    lodAt.copyFrom(cp); lodFw.copyFrom(fw); const cur = QL.cur;
+    // the camera's own view (scene.frustumPlanes is left at whichever shadow cascade rendered last)
+    const planes = B.Frustum.GetPlanes(cam.getTransformationMatrix(true));
+    for (const S of LODS) { const { levels, mats, cols, P, n, o } = S, cnt = levels.map(() => 0), far = (o.far || 1e9) * cur.cull;
+      for (let i = 0; i < n; i++) { const x = P[i * 4], y = P[i * 4 + 1], z = P[i * 4 + 2], r = P[i * 4 + 3], d = Math.hypot(x - cp.x, y - cp.y, z - cp.z);
+        if (d - r > far) continue;
+        let vis = true; if (planes) for (let p = 0; p < 6; p++) { const pl = planes[p], nn = pl.normal; if (nn.x * x + nn.y * y + nn.z * z + pl.d < -(r + 4)) { vis = false; break; } }
+        let li = 0; const dd = d * cur.lod; while (li < levels.length - 1 && dd > levels[li].to) li++;
+        if (!vis && !(o.cast && li === 0 && d < 70)) continue;
+        const k = cnt[li]++, L = levels[li]; L.M.set(mats.subarray(i * 16, i * 16 + 16), k * 16); if (cols) L.C.set(cols.subarray(i * 4, i * 4 + 4), k * 4); }
+      // (an empty level is switched off, never drawn with no copies: Babylon then drops the instance defines from the
+      //  shader while the colour buffer stays bound, and the shared plant material fails to compile)
+      levels.forEach((L, j) => { L.m.setEnabled(cnt[j] > 0); if (cnt[j]) { L.m.thinInstanceCount = cnt[j]; L.m.thinInstanceBufferUpdated('matrix'); if (cols) L.m.thinInstanceBufferUpdated('color'); } }); } }
   let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
   /* ---------- crew colours and the Spanish standard ---------- */
@@ -186,6 +196,7 @@ function create() {
   const bm = new B.StandardMaterial('lbushM', scene); bm.specularColor = new C3(0, 0, 0); bush.material = bm;
   const crown = clump('lcrown', [[0, .22, 0, .66], [.5, 0, .22, .54], [-.48, .02, .16, .54], [.04, -.04, -.52, .56]], -.2);   // 80 triangles, as many as the old single blob
   const cm = new B.StandardMaterial('lcrownM', scene); cm.specularColor = new C3(0, 0, 0); crown.material = cm; addSway(cm, { bend: .12, flutter: .014, freq: 4.5, base: 6 }); addSway(bm, { bend: .03, flutter: .02, freq: 6, base: 1.5 });
+  const crownFar = clump('lcrownF', [[0, .08, 0, .82]], -.2); crownFar.material = cm;   // one lobe (20 triangles) past 220 m
   const stem = B.MeshBuilder.CreateCylinder('lstem', { height: 1, diameterTop: .45, diameterBottom: .9, tessellation: 5 }, scene); stem.position.y = .5; stem.bakeCurrentTransformIntoVertices();
   const sm2 = new B.StandardMaterial('lstemM', scene); sm2.diffuseColor = new C3(.075, .07, .068); sm2.specularColor = new C3(0, 0, 0); stem.material = sm2;
   const rock = B.MeshBuilder.CreateIcoSphere('lrock', { radius: 1, subdivisions: 1, flat: true }, scene);
@@ -213,7 +224,7 @@ function create() {
     // mangrove: low, dense, dark thickets standing in the shallows of the lagoon
     for (let i = 0; i < 6000 && bl.length < 3300; i++) { const x = rx0 + r() * rxw, z = rz0 + r() * rzw; if (kindAt(x, z) !== 4) continue;
       const s = 1.6 + r() * 1.6; bl.push(Q(s, s * .55, x, Math.max(hAt(x, z), -.2) + s * .5, z)); const g = .7 + r() * .4; bc.push([.12 * g, .2 * g, .1 * g, 1]); }
-    instances(bush, bl, bc); instances(rock, rl); instances(crown, cl, cc); instances(stem, tl); }
+    lodSet([{ m: bush, to: 1e9 }], bl, bc, { far: 320 }); instances(rock, rl); lodSet([{ m: crown, to: 220 }, { m: crownFar, to: 1e9 }], cl, cc, { cast: true }); lodSet([{ m: stem, to: 1e9 }], tl, null, { far: 450 }); }
   const palm = (() => { const parts = [];
     const trunk = B.MeshBuilder.CreateCylinder('pt', { height: 9, diameterTop: .28, diameterBottom: .5, tessellation: 7 }, scene); trunk.position.y = 4.5; trunk.bakeCurrentTransformIntoVertices(); parts.push(paint(trunk, [.45, .37, .27]));
     for (let i = 0; i < 9; i++) { const f = B.MeshBuilder.CreateBox('pf', { width: .9, height: .05, depth: 4.4 }, scene);
@@ -242,6 +253,7 @@ function create() {
   assetUrl('PLANTS', './models/plants.glb').then(u => B.LoadAssetContainerAsync(u, scene, { pluginExtension: '.glb' })).then(c => {
     c.addAllToScene(); const pm = new B.StandardMaterial('plantM', scene); pm.specularColor = new C3(.03, .03, .03); pm.backFaceCulling = false; addSway(pm, { bend: .22, flutter: .012, freq: 6 });
     const pr = new B.StandardMaterial('plantRockM', scene); pr.specularColor = new C3(.03, .03, .03);
+    // (each plant comes with _lod1 and _lod2: simpler copies for the distance; tools/map/plants_lod.mjs)
     const M = {}; for (const m of c.meshes) { if (!m.getTotalVertices()) continue; m.setParent(null); m.bakeCurrentTransformIntoVertices();
       const col = m.getVerticesData(B.VertexBuffer.ColorKind); if (col) recolour(m, col);
       m.material = /rock/.test(m.name) ? pr : pm; m.isPickable = false; M[m.name] = m; }
@@ -264,8 +276,11 @@ function create() {
       if (k === 4 && n.man < 300) { add('mangrove', x, z, .7 + q() * .5); n.man++; continue; }
       if (hAt(x, z) > 14 && k !== 6 && q() < .05 && n.rock < 220 && clearOf(x, z, 3)) { add('rock' + (1 + Math.floor(q() * 3)), x, z, .7 + q() * 1.2, .6); n.rock++; } }
     for (const cv of COVER) for (let i = 0; i < 8; i++) { const a = q() * 6.283, rr = Math.sqrt(q()) * cv.r; add('rock' + (1 + Math.floor(q() * 3)), cv.x + Math.cos(a) * rr, cv.z + Math.sin(a) * rr, .8 + q() * 1.4, .6); }
-    for (const name in M) { const m = M[name]; if (!L[name]) { m.setEnabled(false); continue; } instances(m, L[name], LC[name]);
-      m.receiveShadows = true; if (!/fern|bush|mangrove|rock/.test(name)) sg.addShadowCaster(m, false); }
+    for (const name in M) { if (/_lod\d$/.test(name)) continue; const m = M[name], l1 = M[name + '_lod1'], l2 = M[name + '_lod2'];
+      if (!L[name]) { for (const x of [m, l1, l2]) if (x) x.setEnabled(false); continue; }
+      const small = /fern|bush/.test(name), cast = !/fern|bush|mangrove|rock/.test(name);
+      lodSet([{ m, to: small ? 30 : 60 }, { m: l1, to: small ? 90 : 200 }, { m: l2, to: 1e9 }], L[name], LC[name], { far: small ? 230 : /rock/.test(name) ? 420 : 0, cast });
+      for (const x of [m, l1, l2]) if (x) x.receiveShadows = true; if (cast) { sg.addShadowCaster(m, false); if (l1) sg.addShadowCaster(l1, false); } }
     palm.setEnabled(false);
   }).catch(e => console.warn('Plants not loaded for the raid:', e));
   /* ---------- the ship's boats ----------
@@ -474,8 +489,8 @@ function create() {
     src.connect(f); f.connect(g); g.connect(actx.destination); src.start(at, Math.random()); src.stop(at + 1.8); }
 
   /* ---------- shadows ---------- */
-  const sg = new B.CascadedShadowGenerator(1024, sun);
-  Object.assign(sg, { numCascades: 3, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .006, normalBias: .03, darkness: .3 });
+  const sg = new B.CascadedShadowGenerator(QL.cur.shadow, sun);
+  Object.assign(sg, { numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .006, normalBias: .03, darkness: .3 });
   for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, palm, boat, shipped, oarMesh, ball, crown, ...TOWN.casters, ...ROCKS, ...(coast.cliffs ? [coast.cliffs] : [])]) sg.addShadowCaster(m, false);
 
   /* ---------- the people: real figures once they have loaded (the block men stand in until then) ---------- */
@@ -663,7 +678,7 @@ function create() {
 
   /* ---------- each frame ---------- */
   let t = 0, bellT = -1, sinkT = 0; const _ms = new V3(), _mp = new V3(), _mq = new B.Quaternion();
-  function sync(dt) {
+  function sync(dt) { lodUpdate();
     t += dt;
     // the sloop rides the swell (placed first: men on her deck stand on it)
     const S = W.ship; if (S) { if (S.sunk) sinkT += dt; else sinkT = 0; const sk = Math.min(1, sinkT / 25);   // she goes down by the head, slowly
@@ -734,7 +749,7 @@ function create() {
     for (const ff of fortFlags) { const down = ff.f.silenced; ff.cloth.position.y += ((down ? -2.4 : 2.6) - ff.cloth.position.y) * Math.min(1, dt * .8); ff.cloth.setEnabled(ff.cloth.position.y > -2.2);
       ff.pole.rotation.y = Math.atan2(windTo.x, windTo.z) - Math.PI / 2 + Math.sin(t * 1.7 + ff.f.id) * .2; }
     if (ocean) { ocean.setWind(0, windTo); ocean.update(t, cam); }
-    { const k = Math.max(0, 1 - W.t / 900); mist.m.alpha = .45 * k; mist.plane.setEnabled(k > .02);   // burns off over a quarter of an hour
+    { const k = Math.max(0, 1 - W.t / 900); mist.m.alpha = .25 * k; mist.plane.setEnabled(k > .02);   // burns off over a quarter of an hour
       if (k > .02) { for (let i = 0; i < mist.L.length; i++) { const p = mist.L[i]; _ms.set(p.s, 1, p.s * .6); B.Quaternion.RotationYawPitchRollToRef(p.a + t * .004, 0, 0, _mq); _mp.set(p.x + Math.sin(t * .02 + i) * 6, p.y, p.z + t * .15 % 40);
         B.Matrix.ComposeToRef(_ms, _mq, _mp, _m); _m.copyToArray(mist.buf, i * 16); }
         mist.plane.thinInstanceBufferUpdated('matrix'); } }

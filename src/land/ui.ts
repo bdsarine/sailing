@@ -8,6 +8,8 @@
 // order points and the route the squads will take are drawn in the same frame as the click (the #lmarks SVG overlay).
 // Also: a card per squad grouped by boat's crew, a banner over every squad and every house worth breaking into, the state
 // of the town, pause and slow motion, Sail away, and the camera (arrows / screen edge / middle-drag / Q E / wheel).
+import { Q } from '../render/quality';
+let gfxSub = null;
 import { audio, actx } from '../game/fx';
 const actxNow = () => actx;
 import { hAt, BOUNDS, BUILDINGS, coastD, pushAshore } from './terrain';
@@ -65,6 +67,7 @@ export function mount(hooks) {
       <button id="lsail" type="button" title="Push off with every crew at the boats; anyone else is left behind">${svg('boat')} Sail away</button>
       <button id="lpause" type="button" title="Pause · Space">${svg('hold')}</button>
       <button id="lslow" type="button" title="Slow motion · T" aria-pressed="false">½×</button>
+      <button id="lgfx" type="button" title="Graphics quality: lower it if the raid runs slowly">${Q.name}</button>
       <button id="lhelpb" type="button" title="Controls" aria-pressed="true">?</button>
       <button id="lexit" type="button" title="Leave the raid">To the chart</button></div>
     <svg id="lmarks" aria-hidden="true"></svg><div id="lbanners"></div><div id="lbox" hidden></div>
@@ -85,6 +88,7 @@ export function mount(hooks) {
       <b>Camera</b>: arrow keys or the screen edge to scroll · <b>middle-drag</b> (or right-drag with nothing selected) to drag the map · <kbd>Alt</kbd>+drag or <kbd>Q</kbd><kbd>E</kbd> turn · wheel zoom · <kbd>F</kbd> follow · <kbd>V</kbd> fight camera</div>
     <div id="lend" class="panel" hidden><h2></h2><p></p><dl></dl><button id="lagain" type="button" class="primary">Raid again</button> <button id="lchart" type="button" class="quiet">To the chart</button></div>`;
   $('lpause').onclick = () => setPause(!paused); $('lslow').onclick = () => setSlow(!slow);
+  $('lgfx').onclick = () => Q.set((Q.level + 2) % 3); if (!gfxSub) gfxSub = Q.onChange(c => { if ($('lgfx')) $('lgfx').textContent = c.name; });
   $('lhelpb').onclick = () => { const h = $('lhelp'); h.hidden = !h.hidden; $('lhelpb').setAttribute('aria-pressed', !h.hidden); };
   $('lexit').onclick = () => onExit(); $('lagain').onclick = () => onAgain(); $('lchart').onclick = () => onExit(); $('lsail').onclick = trySail;
   setTimeout(() => { if ($('lhelp') && !$('lhelp').hidden) { $('lhelp').hidden = true; $('lhelpb').setAttribute('aria-pressed', false); } }, 30000);
@@ -406,7 +410,7 @@ function panBy(dx, dy) { const k = cam.radius * .0022, fx = -Math.cos(cam.alpha)
   cam.target.x += (-rx * dx + fx * dy) * k; cam.target.z += (-rz * dx + fz * dy) * k; flyTo = null; follow = false; }
 function focus(us, snap = false) { if (!us.length) return; let x = 0, z = 0; for (const u of us) { x += u.cx; z += u.cz; } x /= us.length; z /= us.length;
   // the opening view: from the hills behind the cove, looking out over the boats to the sloop at anchor offshore
-  if (snap) { cam.target.set(x + 10, Math.max(0, hAt(x + 10, z - 40)), z - 40); cam.radius = 190; cam.beta = .9; cam.alpha = Math.PI / 2 + .5; } else flyTo = { x, z }; }
+  if (snap) { cam.target.set(x - 8, Math.max(0, hAt(x - 8, z - 40)), z - 40); cam.radius = 190; cam.beta = .9; cam.alpha = 1.2; } else flyTo = { x, z }; }
 function camera(dt) {
   // the arrow keys and the screen edge scroll (WASD is gone: S is stop, A goes with Ctrl)
   const s = cam.radius * .9 * dt * (keys.ShiftLeft || keys.ShiftRight ? 2.2 : 1), a = cam.alpha, fx = -Math.cos(a), fz = -Math.sin(a), rx = -fz, rz = fx;

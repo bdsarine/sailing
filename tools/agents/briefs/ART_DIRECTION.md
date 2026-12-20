@@ -42,7 +42,7 @@ grid, low-poly blob trees, flat light).
 - Houses 1-3 storeys of 3.2-3.8 m; walls 0.5-0.8 m; eaves 0.4-0.9 m; roof pitch 18-30 deg.
 - Church tower 25-30 m; watch/bell tower 18-22 m; forts low and wide.
 - Wharves 3-6 m wide on piles 2-3 m apart, 30-80 m long, at least four.
-- Bay mouth 250-400 m; inner basin 600-900 m; anchorage 6-15 m deep; shallows 30-80 m along beaches.
+- Bay mouth ~300 m with an ~80 m channel through the reef; inner basin ~450 m long, 450-530 m wide; anchorage 6-9 m deep; shallows 10-80 m, varying.
 - Hills 60-180 m, spurs to the shore, < 35 deg except cliffs.
 - Ground resolution 1 m near town/landing/paths, 2-4 m elsewhere.
 
@@ -59,7 +59,7 @@ the quay (wharves on piles), plaza at its centre. Landing beach in a cove west o
 arcs, sloop anchored off it; trail inland to town. River with mangroves and a sandbar enters from the east.
 Jungle hills ring the bay. Gameplay anchors keep their roles: LANDING, sloop, TRAIL, QUAY, castle/forts, town.
 
-## Review cameras (built in Stage 1, tied to the new map's features)
+## Review cameras (tools/map/shoot.py review --full; top-down check: node tools/map/topo.mjs)
 Full lighting, SSAO on, compared with the previous stage and the matching reference:
 1. Bay overview: 450-550 m out over the mouth, 35 deg down.
 2. Raid view: the game camera at raid start (~190 m, beta .9) over the landing toward town.

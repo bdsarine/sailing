@@ -2,6 +2,7 @@
 // Rocks: boulders made from a sphere pushed about by noise and cut by a few random planes (so they have flat, broken
 // faces like real stone), coloured by height and facing (wet and dark at the foot, lichen on top). A few shapes are made
 // once and scattered as thin instances, each tinted a little. scatterRocks takes a list of { x, y, z, s, sy, ry } spots.
+import { rockSurface } from './ground';
 import { B, V3 } from '../../game/core';
 
 const fract = v => v - Math.floor(v);
@@ -36,7 +37,7 @@ export function rockMesh(scene, name, seed, col = [.6, .56, .5], moss = [.36, .4
 /** A family of boulder shapes sharing one material, scattered: spots are { x, y, z, s, sy?, ry?, tilt?, tint? }. */
 export function scatterRocks(scene, name, spots, opts = {}) {
   const kinds = opts.kinds || 5, mat = new B.StandardMaterial(name + 'M', scene); mat.specularColor = new B.Color3(.06, .06, .06); mat.specularPower = 24;
-  if (opts.tex) { mat.diffuseTexture = opts.tex; }
+  if (opts.tex) { mat.diffuseTexture = opts.tex; } else rockSurface(mat, { scale: 3.4, normal: .6 });   // the ground's photo-scanned limestone (kit/ground.ts)
   const meshes = [];
   for (let k = 0; k < kinds; k++) { const list = spots.filter((_, i) => i % kinds === k); if (!list.length) continue;
     const m = rockMesh(scene, name + k, k * 13 + (opts.seed || 1), opts.col, opts.moss); m.material = mat;
