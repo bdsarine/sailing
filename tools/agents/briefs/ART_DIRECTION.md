@@ -76,7 +76,9 @@ smooth on the target Mac every stage.
 
 ## Decisions
 - Spanish colonial town (an English/Dutch port can be a later map).
-- Blender-scripted modular kit (buildings, wharves, plants) assembled by game code.
+- Buildings: code-built kit (kit/buildings.ts: eaves and rafters, sagging barrel-tile roofs, deep openings, sills and rain
+  stains, rejas, balconies, galleries, plaza arcade) with ambientCG photo materials (tools/map/textures_town_acg.py).
+  Blender is not available in the workspace (its Python module needs Python 3.11), so the Blender kit route was dropped.
 - Greybox first: bay and town layout judged from the raid camera and playtested before textures.
 - Round 1 (PR #51) reused as raw material (ground textures, plant generator, triangle savings); not merged.
 - Optional, needs the user to allow the domains: CC0 scans from polyhaven.com / ambientcg.com.
