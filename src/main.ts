@@ -32,13 +32,18 @@ import { setupLighting } from './game/lighting';
 import { updateWakes, resetWakes } from './game/wakes';
 import { chartHooks } from './campaign/map';
 import { start as startLand } from './land/land';
+import { Q, watchFrame } from './render/quality';
+import { perfHud } from './render/perfhud';
 
 let paused = false, last = performance.now(), hud = 0;
 document.addEventListener('visibilitychange', () => { paused = document.hidden; last = performance.now(); });
 /* ================= loop ================= */
 const DPR = Math.min(devicePixelRatio || 1, 2);
-let ema = 16, quality = 1, slow = 0, fast = 0, warm = 0;
-const applyQuality = () => engine.setHardwareScalingLevel(quality / DPR);
+let ema = 16, quality = 0, slow = 0, fast = 0, warm = 0;   // quality: extra render downscale on top of the chosen level's
+const applyQuality = () => engine.setHardwareScalingLevel((Q.cur.scale + quality) / DPR);
+applyQuality(); Q.onChange(() => { quality = 0; applyQuality(); $('gfxb').textContent = 'Graphics: ' + Q.name; });
+$('gfxb').textContent = 'Graphics: ' + Q.name; $('gfxb').addEventListener('click', () => Q.set((Q.level + 2) % 3));
+perfHud(engine);
 let frameErrs = 0;
 scene.onAfterRenderObservable.add(() => { if (mode === 'battle') try { updateTags(); } catch (e) { if (frameErrs++ < 3) window.__err('Tags', e); } });
 scene.onBeforeRenderObservable.add(() => { try { frame(); } catch (e) { if (frameErrs++ < 3) window.__err('Frame', e); } });
@@ -47,10 +52,10 @@ function frame() {
   if (paused || mode !== 'battle') return;
   tick(dt);
   if ((hud += dt) > .12) { hud = 0; const rel = wrap(wf - P.hdg); updateHud(Math.abs(rel) / D2R, rel > 0 ? -1 : 1); }
-  ema = ema * .95 + engine.getDeltaTime() * .05;
+  ema = ema * .95 + engine.getDeltaTime() * .05; watchFrame(engine.getDeltaTime(), dt);
   if ((warm += dt) > 4) { slow = ema > 28 ? slow + dt : 0; fast = ema < 14 ? fast + dt : 0;
-    if (slow > 3 && quality < 1.75) { quality += .25; applyQuality(); slow = 0; }
-    if (fast > 6 && quality > 1) { quality -= .25; applyQuality(); fast = 0; } }
+    if (slow > 3 && quality < .75) { quality += .25; applyQuality(); slow = 0; }
+    if (fast > 6 && quality > 0) { quality -= .25; applyQuality(); fast = 0; } }
 }
 // one step of the simulation (also driven directly by the dev-only sim() hook for fast tests)
 // dev-only: per-system timing of the frame's work (window.__tprof = {} turns it on; totals in ms by system)
