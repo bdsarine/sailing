@@ -20,8 +20,7 @@ import { W, live, SHIP, SWING } from './sim';
 import { loadMen } from './men';
 import { Anim, gaitTable } from './anim';
 import { onQuay } from './nav';
-/** Where a land-only model comes from. The packaged game fetches the crew and plants only when the raid opens (window.
- *  <NAME>_LOAD, so a sea battle never loads them); older pages set <NAME>_URL directly; dev serves the file. */
+/** Resolve a model on demand. The packaged game uses window.<NAME>_LOAD, older pages set <NAME>_URL directly. */
 const assetUrl = (name, file) => Promise.resolve(window[name + '_LOAD'] ? window[name + '_LOAD']() : window[name + '_URL'] || file);
 
 export const V: any = {};
@@ -41,7 +40,7 @@ function create() {
 
   /* ---------- camera ---------- */
   const cam = new B.ArcRotateCamera('lcam', -Math.PI / 2, 1.05, 150, new V3(0, 4, 70), scene);
-  Object.assign(cam, { minZ: .5, maxZ: 7000, fov: .8, lowerRadiusLimit: 14, upperRadiusLimit: 560, lowerBetaLimit: .25, upperBetaLimit: 1.4 });
+  Object.assign(cam, { minZ: .5, maxZ: 7000, fov: .8, lowerRadiusLimit: 7, upperRadiusLimit: 560, lowerBetaLimit: .25, upperBetaLimit: 1.4 });
   const pipe = new B.DefaultRenderingPipeline('lpp', true, scene, [cam]);
   pipe.samples = 4; pipe.bloomEnabled = true; pipe.bloomThreshold = .9; pipe.bloomWeight = .2;
   pipe.imageProcessing.toneMappingEnabled = true; pipe.imageProcessing.toneMappingType = B.ImageProcessingConfiguration.TONEMAPPING_ACES;
@@ -506,13 +505,14 @@ function create() {
     const all = (FIG.groups && FIG.groups[group]) || OLD_LOOKS[group], lead = LEADER[group];
     if (lead && i === 0 && all.includes(lead)) return lead;
     const rank = all.length > 1 && lead ? all.filter(k => k !== lead) : all;
-    return rank[(i * 7 + id * 3) % rank.length];
+    // A step of seven used to repeat the same sailor through the entire seven-look roster.
+    return rank[(i + id * 5) % rank.length];
   }
   function wearLook(m, group, i, id) {
     if (m.figLook && m.figGroup === group) return;
     m.figLook = lookFor(group, i, id); m.figGroup = group;
     m.figBuild = FIG.build ? FIG.build(m.figLook, i * 31 + id * 7 + 1) : null;
-    if (m.A && m.figBuild) m.A.s = m.figBuild.s;
+    if (m.A && m.figBuild) m.A.s = m.figBuild.s * m.figBuild.w;
   }
   const GUN = u => u.type !== 'crew' && u.type !== 'militia';
   const DIES = ['die1', 'die2', 'die1', 'die3'], HITS = ['hit', 'hit2', 'hit3'];
@@ -530,7 +530,7 @@ function create() {
    *  skiff, on the sloop, on her side or hopping down he is drawn exactly where the simulation has him. */
   function animate(u, m, dt) {
     let A = m.A;
-    if (!A) { A = m.A = new Anim(FIG.clips, GT); if (m.figBuild) A.s = m.figBuild.s; m.px = m.x; m.pz = m.z; m.pyaw = m.yaw; m.seenSwing = m.swingT; m.seenShot = m.shotT; m.mv = false;
+    if (!A) { A = m.A = new Anim(FIG.clips, GT); if (m.figBuild) A.s = m.figBuild.s * m.figBuild.w; m.px = m.x; m.pz = m.z; m.pyaw = m.yaw; m.seenSwing = m.swingT; m.seenShot = m.shotT; m.mv = false;
       if (!m.alive) A.action(DIES[(m.i + u.id) % DIES.length], { hold: true, t0: 9 }); }
     const gun = GUN(u), an = m.anim, aboard = an === 'sit' || an === 'climb' || !!m.ride, pinned = m.alive && (aboard || !!m.onShip || m.y != null);
     _pitch = 0;
@@ -543,13 +543,17 @@ function create() {
       if (gun && m.shotT != null && m.shotT !== m.seenShot) { m.seenShot = m.shotT; if (!A.busy() && !aboard) A.action('fire', { fade: .1 }); }
     }
     let v = 0, back = false;
-    if (pinned) { m.px = m.x; m.pz = m.z; m.pyaw = m.yaw; m.mv = false; v = m.v; }
+    if (pinned) { m.px = m.x; m.pz = m.z; m.pyaw = m.yaw; m.mv = false; m.visualSpeed = 0; v = m.v; }
     else {
       // where the figure stands: after the simulation, lazily
       const ex = m.x - m.px, ez = m.z - m.pz, e = Math.hypot(ex, ez);
       if (m.alive && !A.busy()) {
-        if (!m.mv && (e > .35 || m.v > 1.2)) m.mv = true; else if (m.mv && e < .04 && m.v < .3) m.mv = false;
-        if (m.mv && e > 1e-4) { const sp = Math.min(Math.max(m.v, .9) + e * 1.2, u.T.run * 1.25), st = Math.min(e, sp * dt); m.px += ex / e * st; m.pz += ez / e * st; v = st / Math.max(dt, 1e-4); }
+        if (!m.mv && (e > .24 || m.v > .65)) m.mv = true; else if (m.mv && e < .04 && m.v < .3) m.mv = false;
+        // Let the feet catch up gradually; brake into a stop instead of snapping to the slot.
+        const speed = m.visualSpeed || 0;
+        const aim = m.mv ? Math.min(Math.max(m.v, .8) + e * 1.6, u.T.run * 1.15, Math.sqrt(22 * e) + m.v) : 0;
+        m.visualSpeed = speed + Math.max(-13 * dt, Math.min(9 * dt, aim - speed));
+        if (m.mv && e > 1e-4) { const st = Math.min(e, m.visualSpeed * dt); m.px += ex / e * st; m.pz += ez / e * st; v = st / Math.max(dt, 1e-4); }
       }
       // facing: the simulation's, turned at a man's pace; walking off somewhere he faces his way, stepping back he keeps facing his foe
       let want = m.alive ? m.yaw : m.pyaw;
@@ -563,12 +567,12 @@ function create() {
         if (m.rowing && m.ride) _pitch = (.2 * Math.cos(oarPh(m.ride)) - .04) * (m.ride.oars ?? 1); }   // forward to the catch, back on the pull
       else if (an === 'climb') { A.stand('work', 1.5); _pitch = .1; }   // hand over hand, leaning in to the hull
       else if (m.hop != null) A.move(Math.max(m.v, 1.4));
-      else if (v > .12) { A.move(back ? Math.min(v, GT.back.v * 1.3) : v, back); if (an === 'wade') _pitch = .08; }   // wading: a slow, high-stepping push
+      else if (v > (A.base.kind === 'loco' ? .09 : .25)) { A.move(back ? Math.min(v, GT.back.v * 1.3) : v, back); if (an === 'wade') _pitch = .08; }   // wading: a slow, high-stepping push
       else if (m.foe || u.melee.size && !aboard) A.stand(gun ? 'idle' : 'guard');
       else if (u.task && u.task.at) A.stand('work');
       else if (gun && m.load < 1 && W.alarm) A.stand('reload');
       else if (an === 'crouch') A.stand('crouch', .6);
-      else { A.stand('idle', .9);
+      else { A.stand('idle', .84 + .045 * ((m.i * 3 + u.id) % 6));
         // now and then (a different moment for each man) shifting his weight and looking round
         const T = W.t + m.i * 5.3 + u.id * 2.1, seg = Math.floor(T / 7.5);
         if (FIG.clips.idle2 && seg !== m.i2seg) { m.i2seg = seg; if ((seg * 7 + m.i * 3 + u.id) % 4 === 0) A.action('idle2', { fade: .35 }); } }
@@ -623,32 +627,60 @@ function create() {
     if (moving) { m.wfx = .32 + Math.random() * .12; m.wleg = !m.wleg; const s = m.wleg ? .17 : -.17, c = Math.cos(m.yaw), sn = Math.sin(m.yaw);
       const x = m.x + c * s + sn * .3, z = m.z - sn * s + c * .3; addSplash(x, z, 2); addRipple(x, z, 1.1, 1.3); }
     else { m.wfx = 1.6 + Math.random() * 2; addRipple(m.x, m.z, .8, 2.2); } }
+  // Soft contact under the boots survives at distances where the sun map
+  // cannot resolve a foot. Keep it off skiffs, water and climbing figures.
+  const contact = discs('bootShade', new C3(.055,.044,.04), .54, .64);
+  const falloff = new B.DynamicTexture('bootFalloff', 64, scene, true);
+  const ctx = falloff.getContext(), grad = ctx.createRadialGradient(32,32,0,32,32,32);
+  grad.addColorStop(0,'white'); grad.addColorStop(.48,'rgba(255,255,255,.52)'); grad.addColorStop(1,'transparent');
+  ctx.fillStyle = grad; ctx.fillRect(0,0,64,64); falloff.hasAlpha = true; falloff.update();
+  contact.d.material.opacityTexture = falloff;
+  function shadeBoots(x,y,z) {
+    if (contact.n >= 700 || y < .04 || y > hAt(x,z) + .1) return;
+    B.Matrix.TranslationToRef(x,y+.035,z,_m);
+    // Fit a tangent plane to the sand so the uphill half doesn't disappear.
+    _m.m[1] = (hAt(x+.4,z) - hAt(x-.4,z)) / .8;
+    _m.m[9] = (hAt(x,z+.4) - hAt(x,z-.4)) / .8;
+    _m.copyToArray(contact.buf, contact.n++ * 16);
+  }
   const FIGS3 = [MEN, BLADES, FOLK];
   function drawPeople(dt) {
     for (const F of FIGS3) { F.coat.thinInstanceCount = F.kit.thinInstanceCount = 0; if (F.arm) F.arm.thinInstanceCount = F.blade.thinInstanceCount = 0; }
-    const c = cam.globalPosition, far2 = 70 * 70;
+    const c = cam.globalPosition, far2 = 110 * 110;
+    // Keep the animator ticking outside the view. Only submit figures that
+    // can be seen or cast a shadow into the view (low dawn sun).
+    const planes = B.Frustum.GetPlanes(cam.getTransformationMatrix(true));
+    const inView = (x,y,z) => {
+      for (const p of planes) if (p.normal.x*x + p.normal.y*y + p.normal.z*z + p.d < -9) return false;
+      return true;
+    };
     for (const u of W.units) { const g = GROUP(u);
       for (const m of u.men) { if (m.aboard || m.left && W.result) continue;
         wearLook(m, g, m.i, u.id);
         const P = animate(u, m, dt); place(u, m); if (dt > 0) wadeFx(m, dt);
+        if (!inView(_mx,_my,_mz)) continue;
+        if (m.alive && !m.ride && !m.onShip && m.y == null) shadeBoots(_mx,_my,_mz);
         const lod = (_mx - c.x) ** 2 + (_mz - c.z) ** 2 > far2 ? 1 : 0;   // far off: one baked frame, no mixing
         FIG.putPose(FIG.crowds[m.figLook], _mx, _my, _mz, m.pyaw, _pitch, P, lod, m.figBuild); } }
     let fi = 0;
     for (const p of W.folk) { fi++; if (p.gone || p.delay > 0) continue;
+      if (!inView(p.x,hAt(p.x,p.z),p.z)) continue;
       wearLook(p, 'folk', fi, 5);
-      const A = p.A || (p.A = new Anim(FIG.clips, GT)); if (p.figBuild) A.s = p.figBuild.s; A.move(p.v || 3.2); A.update(dt);
+      const A = p.A || (p.A = new Anim(FIG.clips, GT)); if (p.figBuild) A.s = p.figBuild.s * p.figBuild.w; A.move(p.v || 3.2); A.update(dt);
       FIG.putPose(FIG.crowds[p.figLook], p.x, hAt(p.x, p.z), p.z, p.yaw, 0, A.out, (p.x - c.x) ** 2 + (p.z - c.z) ** 2 > far2 ? 1 : 0, p.figBuild); }
     // the forts' standing posts: gunners by their guns, sentries on the bastions, the guard at the gate; gone once the fort falls
     for (const p of POSTS) { if (p.fort.taken || (p.fort.silenced && p.role === 'gunner')) continue;
       if ((p.x - c.x) ** 2 + (p.z - c.z) ** 2 > 260 * 260) continue;
+      if (!inView(p.x,p.y,p.z)) continue;
       wearLook(p, 'soldier', p.role === 'officer' ? 0 : p.i + 1, 11 + p.fort.id);   // the officers wear the leader's coat
-      const A = p.A || (p.A = new Anim(FIG.clips, GT)); if (p.figBuild) A.s = p.figBuild.s;
+      const A = p.A || (p.A = new Anim(FIG.clips, GT)); if (p.figBuild) A.s = p.figBuild.s * p.figBuild.w;
       const T = W.t + p.i * 3.7;
       // sentries and officers turn their heads slowly along the sea; gunners and the gate guard stand square
       if (p.role === 'sentry' || p.role === 'officer') p.yaw = p.pyaw + (Math.sin(T * .09) * .55 + Math.sin(T * .23) * .2) * (p.role === 'sentry' ? 1 : .6);
       if (p.role === 'gunner' && W.alarm && FIG.clips.reload) A.stand('reload'); else { A.stand('idle', .9);
         const seg = Math.floor(T / 9); if (FIG.clips.idle2 && seg !== p.i2seg) { p.i2seg = seg; if ((seg + p.i) % 3 === 0) A.action('idle2', { fade: .35 }); } }
       A.update(dt); FIG.putPose(FIG.crowds[p.figLook], p.x, p.y, p.z, p.yaw, 0, A.out, (p.x - c.x) ** 2 + (p.z - c.z) ** 2 > far2 ? 1 : 0, p.figBuild); }
+    contact.d.setEnabled(contact.n > 0); flush(contact);
     FIG.flush();
   }
 

@@ -1,5 +1,6 @@
 // @ts-nocheck
 // Boarding: grapple, three deck zones with barricades, waves, swivels and counter-boarding.
+import { prepareBoarders, drawBoarders, clearBoarders } from './boarders';
 import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
@@ -91,6 +92,7 @@ export function startBoard(byThem = false) {
   const per = Math.max(1, Math.ceil((E.crew + P.crew) / MAX_FIGURES)), ozMax = Math.max(2, Math.abs(E.C.L - P.C.L) / 2 * .5);
   board = { phase: 'grapple', t0: t, bs, oz: Math.max(-ozMax, Math.min(ozMax, lp.z)), sel: 1, zones: [0, 1, 2, 3].map(i => ({ ctrl: i === 3 ? 1 : 0, taken: false, barr: null, shock: 0, eshock: 0 })),
     men: [], waveCd: 0, ctrCd: byThem ? 3.5 : 14, byThem, swivCd: 0, waves: 0, tick: 0, eStart: E.crew, pStart: P.crew, won: false, lines: null, per };
+  prepareBoarders();
   P.sail = 0; E.sail = 0; P.armed = [null, null]; E.steer = 0;
   // defenders: a third forward, the rest split between waist and the quarterdeck with their captain
   const n = Math.round(E.crew / per), split = [Math.round(n * .28), Math.round(n * .34)]; split.push(n - split[0] - split[1]);
@@ -113,6 +115,7 @@ export function startBoard(byThem = false) {
   sound('crack', new V3(E.x, 3, E.z), .8);
 }
 export function endBoard(why) { if (!board) return;
+  clearBoarders();
   board.men.forEach(m => m.m.dispose()); board.zones.forEach(z => z.barr && z.barr.dispose()); if (board.lines) board.lines.dispose();
   board = null; $('gunp').hidden = false; $('boardp').hidden = true; }
 export function killIn(team, zi, n) { const list = board.men.filter(m => m.team === team && m.zone === zi && m.st === 'fight');
@@ -151,20 +154,16 @@ export function stepBoard(dt) {
   if (E.sinking || P.sinking || E.gone) { endBoard(); return; }
   if (board.phase === 'grapple' && t - board.t0 > 3.5) { board.phase = 'fight'; say('Lashed alongside. Choose where to board, then send the first wave.'); }
   board.waveCd = Math.max(0, board.waveCd - dt); board.swivCd = Math.max(0, board.swivCd - dt);
-  // animate every man
-  const enemyCentre = zi => { const ms = board.men.filter(m => m.zone === zi && m.st === 'fight'); return ms; };
-  const fighting = [[0, 0], [0, 0], [0, 0], [0, 0]];   // figures fighting per zone and side, counted once a frame
-  for (const man of board.men) if (man.st === 'fight') fighting[man.zone][man.team]++;
+  // Movement timers are independent of the number drawn.
   for (const man of board.men) { const m = man.m;
     if (man.st === 'cross') { const u = (t - man.t0) / CROSS; if (u < 0) continue;
       if (u >= 1) { man.st = 'fight'; m.position.copyFrom(man.home); continue; }
       m.position.copyFrom(V3.Lerp(man.from, man.home, u)); m.position.y += Math.sin(Math.PI * u) * 1.3; }
     else if (man.st === 'walk') { const u = Math.min(1, (t - man.t0) / 1.6); m.position.copyFrom(V3.Lerp(man.from, man.home, u)); if (u >= 1) man.st = 'fight'; }
-    else if (man.st === 'fight') { const contested = fighting[man.zone][0] && fighting[man.zone][1];
-      const lunge = contested ? Math.sin(t * 7 + man.ph) * .22 : 0, dir = man.team === 0 ? -board.bs : board.bs;
-      m.position.set(man.home.x + lunge * dir, man.home.y + Math.abs(Math.sin(t * (contested ? 9 : 2) + man.ph)) * (contested ? .1 : .03), man.home.z + Math.sin(t * 3 + man.ph) * (contested ? .15 : .04));
-      m.rotation.z = contested ? Math.sin(t * 7 + man.ph) * .18 * dir : 0; }
-    else if (man.st === 'dead') { const u = Math.min(1, (t - man.t0) / .45); m.rotation.z = man.fall * u * Math.PI / 2; m.position.y = man.home.y - u * .38; } }
+    else if (man.st === 'dead' && m.isEnabled(false)) {
+      const u = Math.min(1, (t - man.t0) / .45); m.rotation.z = man.fall * u * Math.PI / 2; m.position.y = man.home.y - u * .38; }
+  }
+  drawBoarders(board, P, E, board.bs * boardGap(), t, dt, CROSS, DECK, deckHW, ZONES);
   if (board.phase !== 'fight') return;
   // pistol volley as each wave lands
   board.zones.forEach((Z, zi) => { if (Z.volleyAt && t >= Z.volleyAt) { const k = killIn(1, zi, pois(Z.volleyN * .14 * (.6 + Math.random() * .8)));

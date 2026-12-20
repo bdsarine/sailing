@@ -7,6 +7,8 @@
 // Hundreds of animated men still cost one draw call per look.
 import { B, V3 } from '../game/core';
 import '../render/meshopt';
+import { cloth, finishFigure } from './finish';
+import { settleKnees } from './knees';
 
 /** The looks in men.glb (one mesh each), as men.json lists them once loaded. */
 export let LOOKS = ['pirate_a', 'pirate_b', 'pirate_c', 'pirate_d', 'bucc', 'soldier', 'militia_a', 'militia_b', 'folk'];
@@ -110,15 +112,16 @@ export async function loadMen(scene, url, max = 260) {
       skel.prepare(true); const mats = skel.getTransformMatrices(anyMesh);
       data.set(mats.subarray(0, Math.min(per, mats.length)), (k.start + i) * per); }
     g.stop(); delete k.g; }
+  settleKnees(anyMesh, data, per, clips);
   const tex = B.RawTexture.CreateRGBATexture(data, (nb + 1) * 4, total, scene, false, false, B.Texture.NEAREST_SAMPLINGMODE, B.Constants.TEXTURETYPE_FLOAT);
   const mgr = new B.BakedVertexAnimationManager(scene); mgr.texture = tex; mgr.time = 0;
   // the figures: stay where the loader put them (their world matrix turns glTF's right hand into Babylon's left);
   // each man's placement D is carried through that: instance = W D W^-1
   const mat = new B.StandardMaterial('menM', scene); mat.specularColor = new B.Color3(.06, .06, .06);
+  mat.diffuseTexture = cloth(scene);
   const crowds = {};
   for (const name of LOOKS) { const m = meshes[name]; if (!m) continue;
-    // vertex colours come linear from glTF; the standard material wants them as they look
-    const col = m.getVerticesData(B.VertexBuffer.ColorKind); if (col) { for (let i = 0; i < col.length; i++) if (i % 4 !== 3) col[i] = Math.pow(col[i], 1 / 2.2); m.setVerticesData(B.VertexBuffer.ColorKind, col); }
+    finishFigure(m);
     m.material = mat; m.isPickable = false; m.alwaysSelectAsActiveMesh = true; m.bakedVertexAnimationManager = mgr;
     m.hasVertexAlpha = false;   // glTF's RGBA vertex colours would put the men in the blended pass, drawn over the water they wade in
     const W = m.computeWorldMatrix(true).clone(), Wi = W.clone().invert();
@@ -139,10 +142,11 @@ export async function loadMen(scene, url, max = 260) {
     if (loop) { const p = k.n - 1; f = ((f % p) + p) % p; } else f = Math.max(0, Math.min(k.n - 1, f));
     return k.start + Math.min(f, k.n - 1.001);
   }
-  function place(cr, x, y, z, yaw, pitch, v) {
+  function place(cr, x, y, z, yaw, pitch, v, frame = null) {
     if (cr.n >= cr.max) return false;
     if (v) _s.set(v.s * v.w, v.s, v.s * v.w); else _s.set(1, 1, 1);
     B.Quaternion.RotationYawPitchRollToRef(yaw, pitch, 0, _q); _p.set(x, y, z); B.Matrix.ComposeToRef(_s, _q, _p, _d);
+    if (frame) _d.multiplyToRef(frame, _d);
     cr.W.multiplyToRef(_d, _t); _t.multiplyToRef(cr.Wi, _o); _o.copyToArray(cr.M, cr.n * 16); return true;
   }
   /** Put a man in a crowd's next slot: position, facing (yaw), lean (pitch), and a frame of a clip (time t into it). */
@@ -150,8 +154,8 @@ export async function loadMen(scene, url, max = 260) {
     if (!place(cr, x, y, z, yaw, pitch, v)) return; const fr = row(clip, t, loop);
     cr.S[cr.n * 4] = fr; cr.S[cr.n * 4 + 1] = fr; cr.S[cr.n * 4 + 2] = 0; cr.S[cr.n * 4 + 3] = 0; cr.n++; }
   /** Put a man posed by an animator's output: two clip positions and the weight of the second; v his build (see build()). */
-  function putPose(cr, x, y, z, yaw, pitch, P, lod = 0, v = null) {
-    if (!place(cr, x, y, z, yaw, pitch, v)) return; let a = row(P.a, P.ta, P.la), b = row(P.b, P.tb, P.lb), w = P.w;
+  function putPose(cr, x, y, z, yaw, pitch, P, lod = 0, v = null, frame = null) {
+    if (!place(cr, x, y, z, yaw, pitch, v, frame)) return; let a = row(P.a, P.ta, P.la), b = row(P.b, P.tb, P.lb), w = P.w;
     if (lod) { a = Math.round(w > .5 ? b : a); b = a; w = 0; }   // far away: one baked frame, no mixing
     cr.S[cr.n * 4] = a; cr.S[cr.n * 4 + 1] = b; cr.S[cr.n * 4 + 2] = w; cr.S[cr.n * 4 + 3] = 0; cr.n++; }
   // a mesh with no thin instances would be drawn once as itself, at the origin: hide a look nobody wears this frame
