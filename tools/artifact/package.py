@@ -23,7 +23,8 @@ shutil.copy(f'{REPO}/public/models/men.json', f'{OUT}/models/men.json')
 for sub in ['sounds', 'textures']:
     os.makedirs(f'{OUT}/{sub}', exist_ok=True)
     for f in glob.glob(f'{REPO}/public/{sub}/*'):
-        if not f.endswith('.md'): shutil.copy(f, f'{OUT}/{sub}/')
+        if os.path.isdir(f): shutil.copytree(f, f'{OUT}/{sub}/{os.path.basename(f)}', dirs_exist_ok=True)   # e.g. textures/land
+        elif not f.endswith('.md'): shutil.copy(f, f'{OUT}/{sub}/')
 for f in glob.glob(OUT + '/assets/*'): os.remove(f)
 for f in glob.glob('/tmp/artdist/assets/*'): shutil.copy(f, OUT + '/assets/')
 # every model loads when it is first needed; the compressed copy if WebAssembly may run here (?rawmodels forces the other)
