@@ -191,6 +191,8 @@ function build() {
       h += Math.max(0, z - 120) * .04 * smooth(20, 80, d);
       h += ridges(x, z) * 58 * smooth(40, 190, d) * (1 - townW(x, z, 110));
       const tw = townW(x, z) * smooth(3, 14, d); h += (2 + Math.max(0, z + 50) * .045 - h) * tw;
+      // the quay apron: filled level with the quay wall's coping (1.55) behind the wall along the town front, rising into the town
+      if (x > SEAWALL.x0 - 2 && x < SEAWALL.x1 + 2 && z > -150 && z < -30 && !SEAWALL.gaps.some(([a, b]) => x > a - 1 && x < b + 1)) h = Math.max(h, 1.55 * (1 - smooth(16, 26, d)) + h * smooth(16, 26, d));
       const tr = trackD(x, z); if (tr < 8) h -= (1 - tr / 8) * .4;
       // crags: a rock face stands up out of the hillside, with a shelf of ground on top
       for (const g of CRAGS) { const dx = x - g.x, dz = z - g.z, along = dx * Math.cos(g.ang) - dz * Math.sin(g.ang), back = -(dx * Math.sin(g.ang) + dz * Math.cos(g.ang));
