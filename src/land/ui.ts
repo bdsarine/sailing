@@ -406,7 +406,7 @@ function panBy(dx, dy) { const k = cam.radius * .0022, fx = -Math.cos(cam.alpha)
   cam.target.x += (-rx * dx + fx * dy) * k; cam.target.z += (-rz * dx + fz * dy) * k; flyTo = null; follow = false; }
 function focus(us, snap = false) { if (!us.length) return; let x = 0, z = 0; for (const u of us) { x += u.cx; z += u.cz; } x /= us.length; z /= us.length;
   // the opening view: from the hills behind the cove, looking out over the boats to the sloop at anchor offshore
-  if (snap) { cam.target.set(x + 10, Math.max(0, hAt(x + 10, z - 40)), z - 40); cam.radius = 190; cam.beta = .9; cam.alpha = Math.PI / 2 + .5; } else flyTo = { x, z }; }
+  if (snap) { cam.target.set(x - 8, Math.max(0, hAt(x - 8, z - 40)), z - 40); cam.radius = 190; cam.beta = .9; cam.alpha = 1.2; } else flyTo = { x, z }; }
 function camera(dt) {
   // the arrow keys and the screen edge scroll (WASD is gone: S is stop, A goes with Ctrl)
   const s = cam.radius * .9 * dt * (keys.ShiftLeft || keys.ShiftRight ? 2.2 : 1), a = cam.alpha, fx = -Math.cos(a), fz = -Math.sin(a), rx = -fz, rz = fx;

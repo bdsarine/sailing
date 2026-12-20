@@ -1,7 +1,8 @@
 // @ts-nocheck
-// The raid map: a long bay running in from the sea between jungle hills, a Spanish town at its head built round a
-// plaza, a castle at the mouth and two forts by the town, a hidden cove down the coast with a trail through the hills,
-// and the royal road south over the mountains. Laid out from a sketch (sketch pixels -> metres, see W2).
+// The raid map: a round natural bay between two headlands, a reef across its mouth with one deep channel, a Spanish
+// town on its inner shore built round a plaza, a castle on the west headland and a fort on the east, a river with
+// mangroves coming in from the east, a hidden cove down the coast with a trail through the hills, and the royal road
+// south over the mountains (art direction: tools/agents/briefs/ART_DIRECTION.md). Laid out from a sketch (sketch pixels -> metres, see W2).
 // World axes: x east, z south (the sea is to the north, at negative z). Metres; water level y = 0.
 // The height field is sampled once into a grid, so heights, picking and the mesh all agree and lookups are cheap.
 
@@ -19,8 +20,14 @@ const S = 2, X0 = 290, Y0 = 316;               // 2 m to a sketch pixel; the pla
 const W2 = (sx, sy) => ({ x: (sx - X0) * S, z: (sy - Y0) * S });
 const pts = a => a.map(([x, y]) => W2(x, y));
 // the shore, west to east, land to the south of it; it runs into the bay and out again
-export const COAST = pts([[-80, 164], [-30, 162], [-10, 166], [2, 175], [14, 180], [28, 174], [45, 168], [70, 171], [92, 178], [110, 185], [150, 205], [190, 232],
-  [235, 265], [280, 290], [320, 287], [338, 265], [322, 240], [280, 214], [230, 184], [175, 150], [125, 128], [170, 110], [230, 100], [300, 95], [380, 92], [460, 90]]);
+export const COAST = [[-740, -304], [-680, -306], [-620, -296], [-576, -282], [-552, -272], [-524, -284], [-490, -298],   // 0-6 the cove
+  [-452, -322], [-412, -354], [-372, -392], [-332, -428], [-292, -458], [-252, -482], [-216, -496],               // 7-13 the west headland's sea face
+  [-190, -492], [-176, -472], [-188, -444],                                                                     // 14-16 its point
+  [-206, -404], [-222, -372], [-214, -346], [-192, -330], [-210, -314], [-232, -292], [-236, -256], [-226, -222], [-206, -180], [-172, -138], [-118, -100], // 17-27 the bay's west shore, a rocky point
+  [-64, -72], [-20, -54], [20, -54], [60, -58], [100, -70], [140, -90], [172, -114], [196, -140],               // 28-35 the town's waterfront, the river mouth
+  [206, -176], [200, -214], [214, -248], [244, -258], [278, -266], [298, -290], [292, -318], [264, -332], [228, -340], [206, -364], [196, -402], [182, -438], [154, -468], // 36-48 east shore, a cove
+  [112, -490], [104, -510], [134, -530], [196, -540], [262, -526], [326, -500], [384, -480], [452, -470], [540, -466], [660, -464]] // 49-58 the east headland, the coast beyond
+  .map(([x, z]) => ({ x, z }));
 // the land's west and east sides (beyond the playing area) wander south from the coast's ends; they count as shore too,
 // so the coast's ends come down to the sea as headlands, not cut walls
 const side = (a, k) => [a, ...Array.from({ length: 30 }, (_, i) => { const z = a.z + (i + 1) * (768 - a.z) / 30, t = (z - a.z) / 120;
@@ -29,17 +36,23 @@ const WEST = side(COAST[0], 1), EAST = side(COAST[COAST.length - 1], -1);
 const LAND = [...COAST, ...EAST.slice(1), ...WEST.slice(1).reverse()];
 /** Every shoreline, for drawing surf and sand along: the coast and the land's two sides. */
 export const SHORES = [COAST, WEST, EAST];
-export const BOUNDS = { x0: W2(-30, 0).x, x1: W2(395, 0).x, z0: W2(0, 20).z, z1: W2(0, 478).z };
+export const BOUNDS = { x0: -640, x1: 400, z0: -592, z1: 324 };
 /** Where the boats come in: a little cove well down the coast, out of sight of the castle. */
 export const COVE = W2(14, 177);
 export const TRAIL = pts([[16, 186], [40, 205], [70, 222], [100, 236], [140, 262], [175, 288], [205, 312], [250, 318]]);
 export const ROAD = pts([[292, 336], [296, 365], [302, 400], [310, 452], [313, 478]]);
 export const PLAZA = { x: 0, z: 0, r: 14 };
 export const QUAY = { x: -30, z0: -96, z1: -56, w: 5 };
-export const LOOKOUT = W2(245, 140);           // a hill on the north shore of the bay, looking out to sea
-const HILLS = [[115, 262, 60, 34, 34], [215, 384, 90, 42, 52], [245, 138, 62, 22, 26], [352, 192, 34, 44, 50], [60, 372, 50, 36, 32], [-20, 300, 40, 50, 30], [390, 330, 40, 60, 45]]
-  .map(([x, y, rx, ry, h]) => ({ ...W2(x, y), rx: rx * S, rz: ry * S, h }));
-const MANGROVE = [{ ...W2(333, 276), rx: 44, rz: 30 }, { ...W2(345, 262), rx: 28, rz: 22 }];
+export const LOOKOUT = { x: -372, z: -248 };     // a hill between the cove and the bay, looking out to sea
+// the hills ring the bay: x, z, radii and height in metres
+const HILLS = [[-300, -420, 70, 45, 20], [-372, -250, 58, 48, 30], [-460, -120, 90, 70, 40], [-560, 40, 110, 90, 55], [-270, 120, 110, 70, 48],
+  [-60, 270, 150, 70, 62], [170, 200, 110, 80, 58], [330, 40, 90, 100, 52], [340, -250, 80, 120, 48], [262, -470, 64, 36, 22]]
+  .map(([x, z, rx, rz, h]) => ({ x, z, rx, rz, h }));
+/** The reef across the bay's mouth: two shoals, one deep channel between them. */
+export const REEF = [{ x: -106, z: -498, rx: 50, rz: 15 }, { x: 58, z: -522, rx: 34, rz: 12 }, { x: 176, z: -152, rx: 26, rz: 9 }];   // the last: the river's sandbar
+const MANGROVE = [{ x: 206, z: -128, rx: 40, rz: 26 }, { x: 176, z: -110, rx: 26, rz: 16 }];
+/** Where the castle, the east fort and the waterfront battery stand (the erosion keeps clear of them; BUILDINGS below). */
+const FORTS0 = [{ x: -226, z: -462 }, { x: 170, z: -512 }, { x: 38, z: -50 }];
 export const TOWN = { x0: -100, x1: 100, z0: -55, z1: 70 };
 
 /* ---------- coast features: cliffs, sea caves, crags, the river and its bridges (map data for kit/coast.ts) ----------
@@ -50,24 +63,25 @@ export const TOWN = { x0: -100, x1: 100, z0: -55, z1: 70 };
 const coastAt = f => { const i = Math.min(COAST.length - 2, Math.floor(f)), t = f - i, a = COAST[i], b = COAST[i + 1]; return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }; };
 function coastLine(a, b) { const P = [coastAt(a)]; for (let i = Math.ceil(a); i < b; i++) if (i > a) P.push(COAST[i]); P.push(coastAt(b)); return P; }
 export const CLIFFS = [
-  { line: coastLine(0, 2.55), h: [24, 28, 22, 15], taper: 30, caves: [{ at: 70, w: 13, h: 12 }] },          // the west point, beyond the cove
-  { line: coastLine(6.35, 9.5), h: [6, 9, 11, 8, 6], taper: 25, caves: [{ at: 120, w: 7, h: 5.5 }] },     // low cliffs between the cove and the bay
-  { line: coastLine(18.75, 25), h: [10, 16, 20, 26, 30, 28, 24, 20], taper: 35, caves: [{ at: 210, w: 15, h: 13 }, { at: 430, w: 9, h: 7.5 }] }, // the castle's headland and the north coast
+  { line: coastLine(0, 2.55), h: [24, 28, 22, 15], taper: 30, caves: [{ at: 70, w: 13, h: 12 }] },                 // the west point, beyond the cove
+  { line: coastLine(6.4, 9.5), h: [6, 9, 11, 8, 6], taper: 25, caves: [{ at: 120, w: 7, h: 5.5 }] },            // low cliffs between the cove and the headland
+  { line: coastLine(10, 15.3), h: [12, 18, 24, 28, 26, 20], taper: 30, caves: [{ at: 150, w: 14, h: 12 }] },    // the west headland, under the castle
+  { line: coastLine(50.3, 55.5), h: [14, 22, 26, 22, 16], taper: 30, caves: [{ at: 160, w: 10, h: 8 }] },          // the east headland
 ].map(c => { let L = 0; c.len = c.line.map((p, i) => (L += i ? Math.hypot(p.x - c.line[i - 1].x, p.z - c.line[i - 1].z) : 0)); c.L = L; return c; });
 // ang left out: the crag faces straight down the hillside it stands on (worked out from HILLS); turn adds to that
 export const CRAGS = [
-  { x: -150, z: 168, w: 30, h: 16 }, { x: -400, z: 60, w: 24, h: 12, cave: true }, { x: -430, z: -150, w: 18, h: 9 },
-  { x: 150, z: 44, w: 26, h: 14 }, { x: -70, z: -330, w: 18, h: 10 }, { x: 60, z: 210, w: 34, h: 18 }, { x: -560, z: 0, w: 26, h: 14 },
-  { x: -150, z: 90, w: 28, h: 14, turn: .3 }, { x: -222, z: 112, w: 22, h: 12, cave: true }, { x: 110, z: -286, w: 30, h: 15 }, { x: 152, z: -228, w: 20, h: 11, turn: -.3 },
-  { x: -332, z: -140, w: 22, h: 11 }, { x: 214, z: -22, w: 24, h: 13 },
+  { x: -330, z: -190, w: 26, h: 14 }, { x: -470, z: -110, w: 24, h: 12, cave: true }, { x: -560, z: 0, w: 26, h: 14 }, { x: -150, z: 160, w: 30, h: 16 },
+  { x: -250, z: 100, w: 22, h: 12, cave: true }, { x: 60, z: 220, w: 34, h: 18 }, { x: 300, z: -190, w: 28, h: 14 }, { x: 320, z: -360, w: 22, h: 12 },
+  { x: 260, z: 90, w: 24, h: 13 }, { x: -320, z: -430, w: 18, h: 9 },
 ].map(g => { if (g.ang != null) return g; let gx = 0, gz = 0;
   for (const H of HILLS) { const e = ell(g.x, g.z, H), k = H.h * Math.exp(-1.9 * e) * 3.8; gx += k * (g.x - H.x) / (H.rx * H.rx); gz += k * (g.z - H.z) / (H.rz * H.rz); }
   return { ...g, ang: Math.atan2(gx, gz) + (g.turn || 0) }; });
-/** The river: from the hills south-east of the town, under the royal road, round the town's west side to the bay. */
-export const RIVER = { pts: [{ x: 240, z: 210 }, { x: 150, z: 160 }, { x: 60, z: 140 }, { x: 0, z: 128 }, { x: -60, z: 112 }, { x: -100, z: 80 }, { x: -120, z: 40 },
-  { x: -118, z: 0 }, { x: -104, z: -24 }, { x: -86, z: -56 }, { x: -66, z: -74 }, { x: -58, z: -88 }], w: 7, w1: 14 };
-/** Bridges: a stone arch where the royal road crosses the river, planks on trestles where the trail from the cove does. */
-export const BRIDGES = [{ kind: 'stone', x: 17.6, z: 131.4, ang: Math.atan2(12, 70), len: 26, w: 5.5 }, { kind: 'wood', x: -116.6, z: -2.4, ang: Math.atan2(90, 12), len: 22, w: 3 }];
+/** The river: from the hills south-east of the town, down past its east side to the bay, mangroves at its mouth. */
+export const RIVER = { pts: [{ x: 330, z: 230 }, { x: 272, z: 168 }, { x: 222, z: 108 }, { x: 198, z: 50 }, { x: 188, z: -10 }, { x: 180, z: -60 }, { x: 186, z: -100 }, { x: 198, z: -138 }], w: 7, w1: 14 };
+/** The cart track east out of town, over the river by the stone bridge, to the farms. */
+export const LANE = [{ x: 86, z: 17 }, { x: 140, z: 18 }, { x: 190, z: 17 }, { x: 240, z: 26 }, { x: 320, z: 12 }, { x: 410, z: 4 }];
+/** Bridges: a stone arch where the cart track crosses the river. */
+export const BRIDGES = [{ kind: 'stone', x: 189.5, z: 17, ang: Math.PI / 2, len: 26, w: 5.5 }];
 /** The main street (Calle Real) from the waterfront to the edge of town, and the town's other cobbled streets. */
 export const STREETS = [{ main: true, pts: [{ x: 17, z: -54 }, { x: 17, z: 60 }], w: 8 }, { pts: [{ x: -17, z: -46 }, { x: -17, z: 60 }], w: 7 },
   { pts: [{ x: -51, z: -46 }, { x: -51, z: 52 }], w: 7 }, { pts: [{ x: 51, z: -46 }, { x: 51, z: 52 }], w: 7 }, { pts: [{ x: -84, z: -17 }, { x: 84, z: -17 }], w: 7 },
@@ -80,7 +94,9 @@ export const SEAWALL = { x0: -48, x1: 30, z: -54 };
 function segD(px, pz, a, b) { const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((px - a.x) * dx + (pz - a.z) * dz) / (dx * dx + dz * dz))); return Math.hypot(px - a.x - dx * t, pz - a.z - dz * t); }
 function inPoly(px, pz, Pl) { let c = false; for (let i = 0, j = Pl.length - 1; i < Pl.length; j = i++) { const a = Pl[i], b = Pl[j]; if ((a.z > pz) !== (b.z > pz) && px < (b.x - a.x) * (pz - a.z) / (b.z - a.z) + a.x) c = !c; } return c; }
 function lineD(px, pz, L) { let d = 1e9; for (let i = 0; i < L.length - 1; i++) d = Math.min(d, segD(px, pz, L[i], L[i + 1])); return d; }
-function coastExact(x, z) { const d = Math.min(lineD(x, z, COAST), x < WEST[0].x + 160 ? lineD(x, z, WEST) : 1e9, x > EAST[0].x - 160 ? lineD(x, z, EAST) : 1e9); return inPoly(x, z, LAND) ? d : -d; }   // (a side is only looked at near it)
+function coastExact(x, z) { let d = lineD(x, z, COAST);   // the sides wander no more than 15 m off their first point's x: skip one that can't be nearer
+  if (Math.abs(x - WEST[0].x) - 15 < d) d = Math.min(d, lineD(x, z, WEST)); if (Math.abs(x - EAST[0].x) - 15 < d) d = Math.min(d, lineD(x, z, EAST));
+  return inPoly(x, z, LAND) ? d : -d; }
 function ell(x, z, e) { return ((x - e.x) / e.rx) ** 2 + ((z - e.z) / e.rz) ** 2; }
 
 /* river: distance to its centreline, and how far along (0 at the source) */
@@ -109,10 +125,11 @@ const G = 2, GM = 170, GX0 = BOUNDS.x0 - GM, GZ0 = BOUNDS.z0 - GM, GNX = Math.ce
 let HG = null, DG = null, KG = null;
 /** Ground kinds: 0 sea, 1 beach, 2 open ground, 3 jungle, 4 mangrove, 5 town, 6 trail or road. */
 export const KIND = { sea: 0, beach: 1, open: 2, jungle: 3, mangrove: 4, town: 5, track: 6, river: 7, rock: 8 };
-function townW(x, z) { const dx = Math.max(TOWN.x0 - x, 0, x - TOWN.x1), dz = Math.max(TOWN.z0 - z, 0, z - TOWN.z1); return 1 - smooth(0, 30, Math.hypot(dx, dz)); }
+function townW(x, z, f = 30) { const dx = Math.max(TOWN.x0 - x, 0, x - TOWN.x1), dz = Math.max(TOWN.z0 - z, 0, z - TOWN.z1); return 1 - smooth(0, f, Math.hypot(dx, dz)); }
 function natural(x, z) { const d = coastExact(x, z); if (d < 0) return 0;
   let h = Math.min(d * .06, 1.6) + smooth(15, 70, d) * (1.2 + vn(x * .02, z * .02) * 3 + vn(x * .07 + 5, z * .07) * 1.2);
   for (const H of HILLS) { const e = ell(x, z, H); h += H.h * 1.35 * Math.exp(-1.9 * e) * smooth(5, 40, d); }
+  h += Math.max(0, z - 120) * .04 * smooth(20, 80, d) + ridges(x, z) * 58 * smooth(40, 190, d) * (1 - townW(x, z, 110));
   const tw = townW(x, z) * smooth(3, 14, d); return h + (2 + Math.max(0, z + 50) * .012 - h) * tw; }
 function riverBed() { const q = riverQ(0, 0), n = Math.ceil(q.L / 4) + 1; RB = new Float32Array(n); let acc = 0, i = 0; const P = RIVER.pts;
   for (let k = 0; k < n; k++) { const s = k * 4; while (i < P.length - 2 && acc + Math.hypot(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z) < s) { acc += Math.hypot(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z); i++; }
@@ -122,19 +139,45 @@ function riverBed() { const q = riverQ(0, 0), n = Math.ceil(q.L / 4) + 1; RB = n
 export function bedAt(s) { if (!RB) riverBed(); const f = Math.max(0, Math.min(RB.length - 1.001, s / 4)), i = Math.floor(f); return RB[i] + (RB[i + 1] - RB[i]) * (f - i); }
 /** The river at (x, z): its half-width there, distance from the centre, the bed and the water surface. */
 export function riverAt(x, z) { const q = riverQ(x, z), hw = (RIVER.w + (RIVER.w1 - RIVER.w) * q.s / q.L) / 2, bed = bedAt(q.s); return { d: q.d, s: q.s, L: q.L, hw, bed, surf: Math.max(.05, bed + .7) }; }
+/* the hills' shape: warped, ridged noise, so they run in spurs and valleys down to the shore rather than sitting as blobs */
+function ridges(x, z) { const wx = x + 70 * (vn(x * .0045, z * .0045) - .5), wz = z + 70 * (vn(x * .0045 + 9.3, z * .0045 + 3.1) - .5);
+  let v = 0, a = .58, f = 1 / 260; for (let o = 0; o < 3; o++) { const n = 1 - Math.abs(2 * vn(wx * f + o * 17, wz * f - o * 11) - 1); v += a * n * n; a *= .5; f *= 2.03; } return v; }
+const trackD = (x, z) => Math.min(lineD(x, z, TRAIL), lineD(x, z, ROAD), lineD(x, z, LANE));
+/* water erosion: droplets run downhill over the height grid, picking up and dropping soil, cutting gullies into the hills.
+ Seeded, so every load gets the same land. mask (0..1 per cell) keeps it off the town, the paths, cliffs, river and shore. */
+function erode(Hm, mask, drops) { let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647, R = 2, BR = [];
+  for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) { const w = R + .5 - Math.hypot(di, dj); if (w > 0) BR.push([di, dj, w]); } const bw = BR.reduce((s, b) => s + b[2], 0); BR.forEach(b => b[2] /= bw);
+  const hg = (px, pz) => { const i = Math.floor(px), j = Math.floor(pz), u = px - i, v = pz - j, k = j * GNX + i, a = Hm[k], b = Hm[k + 1], c = Hm[k + GNX], d = Hm[k + GNX + 1];
+    return [a * (1 - u) * (1 - v) + b * u * (1 - v) + c * (1 - u) * v + d * u * v, ((b - a) * (1 - v) + (d - c) * v) / G, ((c - a) * (1 - u) + (d - b) * u) / G]; };
+  for (let n = 0; n < drops; n++) { let px = 3 + r() * (GNX - 7), pz = 3 + r() * (GNZ - 7); if (mask[Math.floor(pz) * GNX + Math.floor(px)] < .05) continue;
+    let dx = 0, dz = 0, sp = 1, wat = 1, sed = 0;
+    for (let st = 0; st < 48; st++) { const i = Math.floor(px), j = Math.floor(pz), u = px - i, v = pz - j, k = j * GNX + i, [h, gx, gz] = hg(px, pz);
+      dx = dx * .08 - gx * .92; dz = dz * .08 - gz * .92; const L = Math.hypot(dx, dz); if (L < 1e-6) break; dx /= L; dz /= L; px += dx; pz += dz;
+      if (px < 3 || pz < 3 || px > GNX - 4 || pz > GNZ - 4) break; const nh = hg(px, pz)[0], dh = nh - h, m = mask[k];
+      const cap = Math.max(-dh, .02) * sp * wat * 3.2;
+      if (sed > cap || dh > 0) { const dep = (dh > 0 ? Math.min(dh, sed) : (sed - cap) * .25) * Math.max(m, .3); sed -= dep;
+        Hm[k] += dep * (1 - u) * (1 - v); Hm[k + 1] += dep * u * (1 - v); Hm[k + GNX] += dep * (1 - u) * v; Hm[k + GNX + 1] += dep * u * v; }
+      else { const ero = Math.min((cap - sed) * .3, -dh); for (const [di, dj, w] of BR) { const q = (j + dj) * GNX + i + di, e = ero * w * mask[q]; Hm[q] -= e; sed += e; } }
+      sp = Math.sqrt(Math.max(0, sp * sp + dh * -4)); wat *= .985; } } }
 function build() {
   if (!RB) riverBed();
-  HG = new Float32Array(GNX * GNZ); DG = new Float32Array(GNX * GNZ); KG = new Uint8Array(GNX * GNZ);
+  HG = new Float32Array(GNX * GNZ); DG = new Float32Array(GNX * GNZ); KG = new Uint8Array(GNX * GNZ); const EM = new Float32Array(GNX * GNZ);
+  const CNX = (GNX >> 2) + 2, CNZ = (GNZ >> 2) + 2, CD = new Float32Array(CNX * CNZ); for (let j = 0; j < CNZ; j++) for (let i = 0; i < CNX; i++) CD[j * CNX + i] = coastExact(GX0 + i * 4 * G, GZ0 + j * 4 * G);
   for (let j = 0; j < GNZ; j++) for (let i = 0; i < GNX; i++) {
-    const x = GX0 + i * G, z = GZ0 + j * G, k = j * GNX + i, d = coastExact(x, z); DG[k] = d;
+    const x = GX0 + i * G, z = GZ0 + j * G, k = j * GNX + i;
+    // the shore distance exactly near the shore, and from a coarse 8 m grid of it further off (it changes smoothly there)
+    const ci = Math.min(CNX - 2, i >> 2), cj = Math.min(CNZ - 2, j >> 2), cu = (i - ci * 4) / 4, cv = (j - cj * 4) / 4, ck = cj * CNX + ci;
+    const dc = (CD[ck] * (1 - cu) + CD[ck + 1] * cu) * (1 - cv) + (CD[ck + CNX] * (1 - cu) + CD[ck + CNX + 1] * cu) * cv, d = Math.abs(dc) < 30 ? coastExact(x, z) : dc; DG[k] = d;
     let h;
-    if (d < 0) h = Math.max(-9, d * .09);
+    if (d < 0) { h = Math.max(-9, d * .09 * (.55 + 1.1 * vn(x * .011 + 4.2, z * .011 + 7.7)));   // the shelf runs out wide off some stretches, drops off quickly off others
+      for (const R of REEF) { const e = ell(x, z, R) * (1 + .5 * (vn(x * .035, z * .035) - .5)); if (e < 2.2) h = Math.max(h, -.6 - 1.2 * e + .5 * vn(x * .12, z * .12) - (e > 1 ? (e - 1) * 4 : 0)); } }
     else {
       h = Math.min(d * .06, 1.6) + smooth(15, 70, d) * (1.2 + vn(x * .02, z * .02) * 3 + vn(x * .07 + 5, z * .07) * 1.2);
       for (const H of HILLS) { const e = ell(x, z, H); h += H.h * 1.35 * Math.exp(-1.9 * e) * smooth(5, 40, d) * (1 + .25 * Math.abs(vn(x * .045 + H.x, z * .045) * 2 - 1) * Math.exp(-e)); }
       h += Math.max(0, z - 120) * .04 * smooth(20, 80, d);
+      h += ridges(x, z) * 58 * smooth(40, 190, d) * (1 - townW(x, z, 110));
       const tw = townW(x, z) * smooth(3, 14, d); h += (2 + Math.max(0, z + 50) * .012 - h) * tw;
-      const tr = Math.min(lineD(x, z, TRAIL), lineD(x, z, ROAD)); if (tr < 8) h -= (1 - tr / 8) * .4;
+      const tr = trackD(x, z); if (tr < 8) h -= (1 - tr / 8) * .4;
       // crags: a rock face stands up out of the hillside, with a shelf of ground on top
       for (const g of CRAGS) { const dx = x - g.x, dz = z - g.z, along = dx * Math.cos(g.ang) - dz * Math.sin(g.ang), back = -(dx * Math.sin(g.ang) + dz * Math.cos(g.ang));
         if (Math.abs(along) < g.w / 2 + 10 && back > -2 && back < 30) h += g.h * .7 * smooth(-1, 3, back) * (1 - smooth(8, 30, back)) * (1 - smooth(g.w / 2 - 4, g.w / 2 + 10, Math.abs(along))); }
@@ -148,9 +191,11 @@ function build() {
     const rq = riverAt(x, z); let wet = false;
     if (d >= -2 && rq.d < rq.hw + 12) { const bank = rq.bed + .2 + Math.max(0, rq.d - rq.hw * .6) * .55; if (bank < h) h = rq.d < rq.hw + 1 ? Math.min(h, bank) : h + (bank - h) * (1 - smooth(rq.hw + 1, rq.hw + 12, rq.d)); wet = rq.d < rq.hw; }
     HG[k] = h;
+    if (d > 30 && !cliff && !ctop) EM[k] = smooth(30, 80, d) * smooth(6, 18, h) * (1 - townW(x, z, 60)) * smooth(10, 30, trackD(x, z)) * smooth(rq.hw + 8, rq.hw + 30, rq.d)
+      * (cq ? smooth(40, 90, cq.d) : 1) * FORTS0.reduce((m, f) => m * smooth(30, 60, Math.hypot(x - f.x, z - f.z)), 1) * CRAGS.reduce((m, g) => m * smooth(20, 45, Math.hypot(x - g.x, z - g.z)), 1);
     // what grows there
-    let kind = d < 0 ? 0 : d < 22 ? 1 : 2;
-    if (d >= 0) { const tw = townW(x, z), tr = Math.min(lineD(x, z, TRAIL), lineD(x, z, ROAD));
+    let kind = d < 0 ? 0 : d < 5 + 22 * vn(x * .013 + 3.7, z * .013 - 1.2) ? 1 : 2;   // the beach, wide in the bights, a strip by the points
+    if (d >= 0) { const tw = townW(x, z), tr = trackD(x, z);
       if (MANGROVE.some(m => ell(x, z, m) < 1)) kind = 4;
       else if (tw > .55) kind = 5;
       else if (tr < 3.5) kind = 6;
@@ -161,7 +206,10 @@ function build() {
     if (wet && d >= 0) kind = 7;
     KG[k] = kind;
   }
+  if (!NO_ERODE) { const t0 = performance.now(); erode(HG, EM, 90000); ERODE_MS = performance.now() - t0; }
 }
+export let ERODE_MS = 0;
+const NO_ERODE = typeof location !== 'undefined' && /[?&]noerode/.test(location.search);
 function sample(A, x, z) { const fx = Math.max(0, Math.min(GNX - 1.001, (x - GX0) / G)), fz = Math.max(0, Math.min(GNZ - 1.001, (z - GZ0) / G));
   const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * GNX + i;
   return (A[k] * (1 - u) + A[k + 1] * u) * (1 - v) + (A[k + GNX] * (1 - u) + A[k + GNX + 1] * u) * v; }
@@ -207,8 +255,8 @@ add({ name: 'La Taberna', kind: 'house', x: 0, z: P - 4, w: 12, d: 10, h: 5, doo
   for (const [x, z] of [[-86, 30], [-88, 52], [-70, 66], [-30, 66], [30, 64], [62, 60], [88, 40], [90, 12], [-92, -6], [24, 84], [-14, 84]])
     add({ name: 'Bohío', kind: 'hut', x, z, w: 6, d: 6, h: 2.6, door: z > 50 ? 'n' : x > 0 ? 'w' : 'e', loot: [0, 40, 80, 20][Math.floor(r() * 4)], search: 8, what: 'a few coins' }); }
 /* ---------- the forts: guns facing the water, a gate on the land side ---------- */
-add({ name: 'Castillo de San Felipe', kind: 'fort', ...W2(162, 128), w: 24, d: 24, h: 6, door: 'e', loot: 500, search: 35, what: 'the castle’s pay chest', guns: 4, range: 320, garrison: 12 });
-add({ name: 'Fuerte Santiago', kind: 'fort', ...W2(236, 274), w: 22, d: 22, h: 5.5, door: 's', loot: 300, search: 30, what: 'the fort’s pay chest', guns: 4, range: 300, garrison: 12 });
+add({ name: 'Castillo de San Felipe', kind: 'fort', x: FORTS0[0].x, z: FORTS0[0].z, w: 24, d: 24, h: 6, door: 's', loot: 500, search: 35, what: 'the castle’s pay chest', guns: 4, range: 320, garrison: 12 });
+add({ name: 'Fuerte Santiago', kind: 'fort', x: FORTS0[1].x, z: FORTS0[1].z, w: 22, d: 22, h: 5.5, door: 's', loot: 300, search: 30, what: 'the fort’s pay chest', guns: 4, range: 300, garrison: 12 });
 add({ name: 'Batería de San Jerónimo', kind: 'fort', x: 38, z: -50, w: 20, d: 10, h: 4, door: 's', loot: 150, search: 20, what: 'the gunners’ pay', guns: 3, range: 260, garrison: 8 });
 /* ---------- the rows: attached houses filling each block along its streets, courtyards behind (to look at only) ----------
  Each row is one BUILDINGS entry (loot 0: nothing to take, but men can't walk through it) holding its units, house by house
@@ -236,7 +284,7 @@ BUILDINGS.forEach((b, i) => { b.id = i; const o = { n: [0, -1], s: [0, 1], e: [1
 export const FORTS = BUILDINGS.filter(b => b.kind === 'fort');
 
 /* ---------- cover: rocks, walls, jungle and mangrove ---------- */
-export const COVER = [{ ...W2(40, 196), r: 10, kind: 'rocks' }, { ...W2(205, 250), r: 9, kind: 'rocks' }].map(c => ({ ...c, k: .4 }));
+export const COVER = [{ ...W2(40, 196), r: 10, kind: 'rocks' }, { x: -262, z: -70, r: 9, kind: 'rocks' }].map(c => ({ ...c, k: .4 }));
 const WALL = { kind: 'wall', k: .5 }, JUNGLE = { kind: 'jungle', k: .55 }, SWAMP = { kind: 'mangrove', k: .6 };
 export function coverAt(x, z) {
   for (const c of COVER) if ((x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r) return c;

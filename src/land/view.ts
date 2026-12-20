@@ -83,8 +83,17 @@ function create() {
   // coloured by what grows there (terrain.kindAt), blended over a few metres so the edges are soft
   const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
   const GX = (BOUNDS.x0 + BOUNDS.x1) / 2, GZ = (BOUNDS.z0 + BOUNDS.z1) / 2, GW = BOUNDS.x1 - BOUNDS.x0 + 320, GH = BOUNDS.z1 - BOUNDS.z0 + 320;
-  const ground = B.MeshBuilder.CreateGround('lground', { width: GW, height: GH, subdivisions: 400, updatable: true }, scene);
-  { const p = ground.getVerticesData(B.VertexBuffer.PositionKind), col = new Float32Array(p.length / 3 * 4);
+  const ground = B.MeshBuilder.CreateGround('lground', { width: GW, height: GH, subdivisions: 520, updatable: true }, scene);
+  // the grid's rows and columns are drawn in closer where the play is (the town, the landing, the bay's mouth) and spread
+  // out over the far hills: a 1:1 map from the even grid, so the mesh keeps its shape and needs no seams
+  const warp = (c0, w, bands) => { const N = 2048, cdf = new Float32Array(N + 1); for (let i = 0; i < N; i++) { const v = c0 - w / 2 + (i + .5) / N * w;
+      cdf[i + 1] = cdf[i] + 1 + bands.reduce((s, [a, b, k]) => s + k * smooth(a - 40, a, v) * (1 - smooth(b, b + 40, v)), 0); }
+    return u => { const t = (u / w + .5) * cdf[N]; let lo = 0, hi = N; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cdf[m] <= t) lo = m; else hi = m; }
+      return c0 - w / 2 + (lo + (t - cdf[lo]) / Math.max(1e-6, cdf[lo + 1] - cdf[lo])) / N * w; }; };
+  const WX = warp(GX, GW, [[-140, 140, 1.8], [-620, -480, 1.2], [-260, 260, .5]]), WZ = warp(GZ, GH, [[-130, 110, 1.8], [-320, -230, 1.2], [-540, -420, .6]]);
+  { const p = ground.getVerticesData(B.VertexBuffer.PositionKind), col = new Float32Array(p.length / 3 * 4), uv = new Float32Array(p.length / 3 * 2);
+    for (let i = 0; i < p.length; i += 3) { p[i] = WX(p[i]) - GX; p[i + 2] = WZ(p[i + 2]) - GZ; uv[i / 3 * 2] = p[i] / GW + .5; uv[i / 3 * 2 + 1] = p[i + 2] / GH + .5; }
+    ground.setVerticesData(B.VertexBuffer.UVKind, uv);
     const SAND = [.92, .85, .69], WET = [.62, .54, .42], FLOOR = [.56, .55, .45], GRASS = [.27, .42, .13], DRY = [.44, .5, .2], JUNGLE = [.12, .24, .07], SWAMP = [.2, .24, .14], DIRT = [.6, .52, .4], TRACK = [.62, .53, .4];
     const KC = [FLOOR, SAND, GRASS, JUNGLE, SWAMP, DIRT, TRACK, [.34, .31, .24], [.68, .64, .55]], O = [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]];
     for (let i = 0; i < p.length; i += 3) { const x = p[i] + GX, z = p[i + 2] + GZ; p[i] = x; p[i + 2] = z; const h = hAt(x, z); p[i + 1] = h;
