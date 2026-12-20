@@ -16,6 +16,7 @@ export { BakedVertexAnimationManager } from '@babylonjs/core/BakedVertexAnimatio
 export { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture';
 export { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 export { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture';
+export { Frustum } from '@babylonjs/core/Maths/math.frustum';
 export { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture';
 export { Texture } from '@babylonjs/core/Materials/Textures/texture';
 export { ColorCurves } from '@babylonjs/core/Materials/colorCurves';

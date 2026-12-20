@@ -150,7 +150,9 @@ function create() {
     LODS.push({ levels, mats, cols, P, n, o }); lodUpdate(true); }
   function lodUpdate(force = false) { if (!LODS.length) return; const cp = cam.globalPosition, fw = cam.getDirection(B.Axis.Z);
     if (!force && ((++lodK & 1) || (B.Vector3.DistanceSquared(cp, lodAt) < .3 && B.Vector3.Dot(fw, lodFw) > .9999))) return;
-    lodAt.copyFrom(cp); lodFw.copyFrom(fw); const planes = scene.frustumPlanes, cur = QL.cur;
+    lodAt.copyFrom(cp); lodFw.copyFrom(fw); const cur = QL.cur;
+    // the camera's own view (scene.frustumPlanes is left at whichever shadow cascade rendered last)
+    const planes = B.Frustum.GetPlanes(cam.getTransformationMatrix(true));
     for (const S of LODS) { const { levels, mats, cols, P, n, o } = S, cnt = levels.map(() => 0), far = (o.far || 1e9) * cur.cull;
       for (let i = 0; i < n; i++) { const x = P[i * 4], y = P[i * 4 + 1], z = P[i * 4 + 2], r = P[i * 4 + 3], d = Math.hypot(x - cp.x, y - cp.y, z - cp.z);
         if (d - r > far) continue;
