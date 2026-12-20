@@ -24,22 +24,38 @@ export function cloth(scene: Scene) {
   return tex;
 }
 
-export function finishFigure(mesh: Mesh) {
+export function finishFigure(mesh: Mesh, reference: Mesh) {
   const V = B.VertexBuffer;
   const p = mesh.getVerticesData(V.PositionKind, false, true), c = mesh.getVerticesData(V.ColorKind, false, true);
   const n = mesh.getVerticesData(V.NormalKind, false, true), joints = mesh.getVerticesData(V.MatricesIndicesKind);
   if (!p || !c || !n || !joints) return;
   const names = mesh.skeleton.bones.map(b => b.name);
+  // Meshopt recentres and uniformly scales each skin independently. Recover
+  // the original rig's metre coordinates from its two bind-pose wrists.
+  const wrist = (model: Mesh, side: string) => model.skeleton.bones.find(b => b.name === 'Hand.' + side)
+    ?.getAbsoluteInverseBindMatrix().clone().invert().getTranslation();
+  const left = wrist(mesh,'L'), right = wrist(mesh,'R');
+  const refL = wrist(reference,'L'), refR = wrist(reference,'R');
+  const refScale = refL && refR ? (refL.x - refR.x) / 1.13568 : 1;
+  const span = left && right ? left.x - right.x : 0;
+  const scale = span > .001 ? 1.13568 / span : 1;
+  const dx = span > .001 ? -(left.x + right.x) * .5 * scale : 0;
+  const dy = span > .001 ? 1.43210 - left.y * scale : 0;
+  const dz = span > .001 ? .08555 - left.z * scale : 0;
   const uv = new Float32Array(p.length / 3 * 2);
   const sums = new Map<number, number[]>(), weld: number[][] = [];
   const blade = /^(pirate|militia)/.test(mesh.name), armed = !mesh.name.startsWith('folk');
   for (let i = 0; i < p.length / 3; i++) {
-    const a = i * 3, b = i * 4, x = p[a], y = p[a+1], z = p[a+2], ax = Math.abs(x);
+    const a = i * 3, b = i * 4;
+    p[a] = p[a]*scale + dx;
+    p[a+1] = p[a+1]*scale + dy;
+    p[a+2] = p[a+2]*scale + dz;
+    const x = p[a], y = p[a+1], z = p[a+2], ax = Math.abs(x);
     const bone = names[joints[b]], head = bone === 'Head';
     const r = c[b], g = c[b+1], blue = c[b+2];
     const metal = blue > .7 && r > .65 && g > .68;
     // Scale the entire head, hat and hair together around the base of the skull.
-    if (head) {
+    if (span > .001 && head) {
       const k = clamp((y - 1.51) / .07);
       p[a] *= 1 - .14 * k;
       p[a+1] -= (y - 1.56) * .12 * k;
@@ -50,7 +66,7 @@ export function finishFigure(mesh: Mesh) {
         p[a+2] -= .003;
       }
     }
-    if (bone === 'Hand.R' || bone === 'Hand.L') {
+    if (span > .001 && (bone === 'Hand.R' || bone === 'Hand.L')) {
       const right = x < 0;
       // Rigid brass, steel and wood share the hand joint. Keep the grip straight.
       const prop = right && armed && (metal || (r > .68 && blue < .25 && g > .48) ||
@@ -73,6 +89,12 @@ export function finishFigure(mesh: Mesh) {
         p[a+1] = 1.446 - rad + Math.cos(angle) * h;
         if (grip) p[a+2] -= clamp((z - .13) * 15) * .055;
       }
+    }
+    // Every look uses the same animation palette, baked on the reference skin.
+    if (refL && refR && span > .001) {
+      p[a] = p[a]*refScale + (refL.x + refR.x)*.5;
+      p[a+1] = (p[a+1]-1.43210)*refScale + refL.y;
+      p[a+2] = (p[a+2]-.08555)*refScale + refL.z;
     }
     // Soften the facet breaks across duplicate vertices without welding UVs or colours.
     const key = Math.round(x*5000)*1e9 + Math.round(y*5000)*30000 + Math.round(z*5000);

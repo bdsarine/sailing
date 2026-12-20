@@ -121,7 +121,7 @@ export async function loadMen(scene, url, max = 260) {
   mat.diffuseTexture = cloth(scene);
   const crowds = {};
   for (const name of LOOKS) { const m = meshes[name]; if (!m) continue;
-    finishFigure(m);
+    finishFigure(m, anyMesh);
     m.material = mat; m.isPickable = false; m.alwaysSelectAsActiveMesh = true; m.bakedVertexAnimationManager = mgr;
     m.hasVertexAlpha = false;   // glTF's RGBA vertex colours would put the men in the blended pass, drawn over the water they wade in
     const W = m.computeWorldMatrix(true).clone(), Wi = W.clone().invert();
