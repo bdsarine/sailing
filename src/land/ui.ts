@@ -419,8 +419,10 @@ function camera(dt) {
   if (keys.ArrowRight) { mx -= rx; mz -= rz; } if (keys.ArrowLeft) { mx += rx; mz += rz; }
   if (mx || mz) { flyTo = null; follow = false; }
   // the screen edge scrolls, as in the old real-time games
-  if (mouse.in && !down && document.hasFocus()) { const E = 10, w = innerWidth, h = innerHeight;
-    if (mouse.x < E) { mx += rx; mz += rz; } if (mouse.x > w - E) { mx -= rx; mz -= rz; } if (mouse.y < E) { mx += fx; mz += fz; } if (mouse.y > h - E) { mx -= fx; mz -= fz; } }
+  // within E px of an edge, faster the closer the pointer gets: a touch at the band's inner side, ~2x the old pace at the edge
+  if (mouse.in && !down && document.hasFocus()) { const E = 60, w = innerWidth, h = innerHeight, k = d => { const t = Math.max(0, Math.min(1, (E - d) / E)); return t * t * 2.1; };
+    const kl = k(mouse.x), kr = k(w - 1 - mouse.x), kt = k(mouse.y), kb = k(h - 1 - mouse.y);
+    mx += rx * (kl - kr) + fx * (kt - kb); mz += rz * (kl - kr) + fz * (kt - kb); }
   cam.target.x += mx * s; cam.target.z += mz * s;
   if (keys.KeyQ) cam.alpha += dt * 1.2; if (keys.KeyE) cam.alpha -= dt * 1.2;
   if (fightCam) {   // low and close over the nearest hand-to-hand fight (your selected crews' first), or over the selection

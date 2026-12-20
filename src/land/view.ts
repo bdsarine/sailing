@@ -123,7 +123,8 @@ function create() {
     for (const L of levels) { L.M = new Float32Array(mats); L.C = cols ? new Float32Array(cols) : null; L.m.thinInstanceSetBuffer('matrix', L.M, 16, false); if (cols) L.m.thinInstanceSetBuffer('color', L.C, 4, false);
       L.m.thinInstanceRefreshBoundingInfo(false); L.m.isPickable = false; L.m.alwaysSelectAsActiveMesh = true; }
     LODS.push({ levels, mats, cols, P, n, o }); lodUpdate(true); }
-  function lodUpdate(force = false) { if (!LODS.length) return; const cp = cam.globalPosition, fw = cam.getDirection(B.Axis.Z);
+  const NOLOD = /[?&]nolod\b/.test(location.search);   // (a test switch: the first split only)
+  function lodUpdate(force = false) { if (!LODS.length || (NOLOD && !force)) return; const cp = cam.globalPosition, fw = cam.getDirection(B.Axis.Z);
     if (!force && ((++lodK & 1) || (B.Vector3.DistanceSquared(cp, lodAt) < .3 && B.Vector3.Dot(fw, lodFw) > .9999))) return;
     lodAt.copyFrom(cp); lodFw.copyFrom(fw); const cur = QL.cur;
     // the camera's own view (scene.frustumPlanes is left at whichever shadow cascade rendered last)
