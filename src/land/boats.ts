@@ -195,11 +195,8 @@ const freeSlot = () => { for (let i = 0; i < SLOTS.length; i++) if (slotFree(i))
  *  cove (where setupRaid put her) with every squad on her deck, and the boats towing astern in a line. */
 export function startAboard() {
   const S = W.ship; W.fromSea = true; W.landed = false;
-  const dx = S.x - LANDING.x, dz = S.z - LANDING.z, L = Math.hypot(dx, dz) || 1;
-  // she anchors as close in to the cove as her draught allows (in two fathoms and more, with room to swing), so the boats
-  // have a short pull to the beach; never farther out than where the raid has always had her
-  let ax = S.x, az = S.z; for (let r = 20; r < L; r += 4) { const x = LANDING.x + dx / L * r, z = LANDING.z + dz / L * r; if (hAt(x, z) < -3.5) { ax = x + dx / L * 14; az = z + dz / L * 14; break; } }
-  if (Math.hypot(ax - LANDING.x, az - LANDING.z) > L) { ax = S.x; az = S.z; }
+  // she comes to anchor where the raid has always had her, off the cove (sim.ts setupRaid), from farther out
+  const ax = S.x, az = S.z, dx = ax - LANDING.x, dz = az - LANDING.z, L = Math.hypot(dx, dz) || 1;
   let k = 110; while (k > 20 && hAt(ax + dx / L * k, az + dz / L * k) > -4) k -= 10;   // in from the offing, in deep water all the way
   S.x = ax + dx / L * k; S.z = az + dz / L * k; S.hdg = Math.atan2(-dx, -dz); S.spd = 2.2; S.goal = { x: ax, z: az };
   for (const p of DECK) p.man = null;
