@@ -160,12 +160,26 @@ for (const [kind, crew, count] of [['sloop',80,30], ['brigantine',130,50], ['sev
   const launched = boats.orderLandFromShip(ours, beach.x, beach.z);
   assert.ok(launched.length && launched.every(sk => sk.after.x0 === beach.x && sk.after.z0 === beach.z));
   assert.equal(ours.flatMap(u=>u.men).filter(m=>m.ride).length, count);
+  sim.step(.05); // aboard or descending the ship's side, before anyone has landed
+  assert.ok(ours.every(sim.atBoats), 'counted hands changing boats as left ashore');
   if (kind === 'brigantine') {
     for (let i = 0; i < 6000 && !w.landed; i++) sim.step(.05);
     assert.ok(w.landed, 'no one reached the beach');
   }
   sim.sailAway();
   assert.equal(w.result.men + w.result.dead + w.result.left, count);
+  if (!w.landed) assert.equal(w.result.left, 0);
 }
+// A mixed group has two survivors on deck, one in the boat, one waiting on shore and one casualty.
+const mixed = sim.setupRaid({squads: 1});
+const group = mixed.units[0];
+group.cx = sim.LANDING.x + 100;
+group.men[0].onShip = group.men[1].onShip = true;
+Object.assign(group.men[2], { ride: {}, seat: 0 });
+Object.assign(group.men[3], { ride: {}, seat: -1 });
+group.men[4].alive = false;
+assert.ok(!sim.atBoats(group));
+sim.sailAway();
+assert.deepEqual([mixed.result.dead, mixed.result.left, mixed.result.men], [1,1,3]);
 print('Boarding, contact and raid checks passed');
 process.exit(0);
