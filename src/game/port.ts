@@ -1,7 +1,8 @@
 // @ts-nocheck
 // A Spanish port on the battle's horizon, and the way from the sea battle into the raid ashore.
 // Every battle (but the boarding test) has the port of San José somewhere off to one side, away from the Spaniards:
-// a hilly island with a town round a bay, a castle and a fort on the headlands either side. Stand in toward her harbour:
+// the raid map itself, seen whole from the sea (game/isle: the raid's own ground, coast, town, forts and plants), with its
+// town round the bay, the castle and the east fort on the headlands either side. Stand in toward her harbour (the bay's mouth):
 // inside RAID_RANGE of it the camera swings in over the town, the screen goes dark and the raid ashore opens with your
 // ship standing in from the sea, the boats towing astern and the landing party on deck (land/boats.ts
 // startAboard). The battle waits where it was while you raid. When the boats are back (or you give up the raid) you

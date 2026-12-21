@@ -103,7 +103,7 @@ app.whenReady().then(async () => {
       let tris = 0, port = 0; const am = s.getActiveMeshes(); for (let i = 0; i < am.length; i++) { const m = am.data[i]; const k = m.hasThinInstances ? m.thinInstanceCount : 1, t = (m.getTotalIndices() / 3) * k; tris += t;
         let p = m; while (p && p.name !== 'port') p = p.parent; if (p) port += t; }
       times.sort((a, b) => a - b);
-      const IP = (await import('/src/game/isle/prepare.ts')).ISLE_PREP; return { prep: IP && { jobs: IP.jobs, errors: IP.errors }, buildMs: window.__game.port.PORT.buildMs, buildMsBy: window.__game.port.PORT.buildMsBy, frames: times.length, medianMs: times[times.length >> 1], drawCallsPerFrame: calls / Math.max(1, times.length), activeMeshes: am.length, activeTris: Math.round(tris), portTris: Math.round(port), meshes: s.meshes.length }; })()`);
+      const IP = (await import('/src/game/isle/prepare.ts').catch(() => ({})))?.ISLE_PREP; return { prep: IP && { jobs: IP.jobs, errors: IP.errors }, buildMs: window.__game.port.PORT.buildMs, buildMsBy: window.__game.port.PORT.buildMsBy, frames: times.length, medianMs: times[times.length >> 1], drawCallsPerFrame: calls / Math.max(1, times.length), activeMeshes: am.length, activeTris: Math.round(tris), portTris: Math.round(port), meshes: s.meshes.length }; })()`);
     console.log('perf', JSON.stringify(st)); fs.writeFileSync(path.join(OUT, 'stats.json'), JSON.stringify(st, null, 1));
   }
   console.log('errors', JSON.stringify(errs.slice(0, 20)));
