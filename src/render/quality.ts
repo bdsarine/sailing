@@ -84,11 +84,15 @@ export function bindResolution(engine) {
   return update;
 }
 
-/** Babylon preserves the shadow caster list when recreating the map. */
-export function bindShadows(scene, generator) {
+/** Babylon preserves the shadow caster list when recreating the map.
+ *  o.cascades false: change only the map's size while the scene lives. A new cascade count changes every shadowed
+ *  material's shader, and the raid's alpha-cut foliage takes long to rebuild: it would hitch the very frame the game
+ *  dropped quality to stop hitching. The raid takes the new count when it is next built. */
+export function bindShadows(scene, generator, o: any = {}) {
+  const live = o.cascades !== false;
   const off = Q.onChange(c => {
     if (generator.mapSize !== c.shadow) generator.mapSize = c.shadow;
-    if (generator.numCascades !== c.cascades) generator.numCascades = c.cascades;
+    if (live && generator.numCascades !== c.cascades) generator.numCascades = c.cascades;
   });
   scene.onDisposeObservable.add(off);
 }
