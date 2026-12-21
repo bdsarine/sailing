@@ -98,7 +98,9 @@ export function streetD(x, z) { let d = 1e9; for (const S of STREETS) { const [a
   d = Math.min(d, Math.hypot(dx, dz) - S.w / 2); } return d; }
 /** Wooden piers off the waterfront (to look at: the men use the stone quay, QUAY) and the stone quay wall along the shore. */
 export const PIERS = [{ x: 8, z0: -82, z1: -53, w: 3.6 }, { x: 24, z0: -76, z1: -54, w: 3 }];
-export const SEAWALL = { x0: -48, x1: 30, z: -54 };
+/** The quay wall along the whole town front (kit/buildings.ts walks each stretch out to the water's edge from z), leaving
+ out the battery's front (gaps: [x0, x1] where it stops). */
+export const SEAWALL = { x0: -112, x1: 122, z: -54, gaps: [[26, 52]] };
 
 /* ---------- distance to the shore (signed: + on land) ---------- */
 function segD(px, pz, a, b) { const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((px - a.x) * dx + (pz - a.z) * dz) / (dx * dx + dz * dz))); return Math.hypot(px - a.x - dx * t, pz - a.z - dz * t); }
@@ -180,6 +182,8 @@ function build() {
     const dc = (CD[ck] * (1 - cu) + CD[ck + 1] * cu) * (1 - cv) + (CD[ck + CNX] * (1 - cu) + CD[ck + CNX + 1] * cu) * cv, d = Math.abs(dc) < 30 ? coastExact(x, z) : dc; DG[k] = d;
     let h;
     if (d < 0) { h = Math.max(-9, d * .09 * (.55 + 1.1 * vn(x * .011 + 4.2, z * .011 + 7.7)));   // the shelf runs out wide off some stretches, drops off quickly off others
+      // dredged water off the town's quay wall (SEAWALL, below): deep enough to lie alongside a few metres out
+      if (x > -116 && x < 126 && z > -150 && z < -40 && d > -45 && !(x > 26 && x < 52)) { const w = 1 - smooth(28, 45, -d); h = Math.min(h, h + (-(.8 + 3.7 * smooth(0, 10, -d)) - h) * w); }   // (blending back into the natural floor by 45 m out)
       for (const R of REEF) { const e = ell(x, z, R) * (1 + .5 * (vn(x * .035, z * .035) - .5)); if (e < 2.2) h = Math.max(h, -.6 - 1.2 * e + .5 * vn(x * .12, z * .12) - (e > 1 ? (e - 1) * 4 : 0)); } }
     else {
       h = Math.min(d * .06, 1.6) + smooth(15, 70, d) * (1.2 + vn(x * .02, z * .02) * 3 + vn(x * .07 + 5, z * .07) * 1.2);
@@ -187,6 +191,8 @@ function build() {
       h += Math.max(0, z - 120) * .04 * smooth(20, 80, d);
       h += ridges(x, z) * 58 * smooth(40, 190, d) * (1 - townW(x, z, 110));
       const tw = townW(x, z) * smooth(3, 14, d); h += (2 + Math.max(0, z + 50) * .045 - h) * tw;
+      // the quay apron: filled level with the quay wall's coping (1.55) behind the wall along the town front, rising into the town
+      if (x > SEAWALL.x0 - 2 && x < SEAWALL.x1 + 2 && z > -150 && z < -30 && !SEAWALL.gaps.some(([a, b]) => x > a - 1 && x < b + 1)) h = Math.max(h, 1.55 * (1 - smooth(16, 26, d)) + h * smooth(16, 26, d));
       const tr = trackD(x, z); if (tr < 8) h -= (1 - tr / 8) * .4;
       // crags: a rock face stands up out of the hillside, with a shelf of ground on top
       for (const g of CRAGS) { const dx = x - g.x, dz = z - g.z, along = dx * Math.cos(g.ang) - dz * Math.sin(g.ang), back = -(dx * Math.sin(g.ang) + dz * Math.cos(g.ang));
@@ -296,6 +302,9 @@ add({ name: 'Batería de San Jerónimo', kind: 'fort', x: 38, z: -50, w: 20, d: 
 BUILDINGS.forEach((b, i) => { b.id = i; const o = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] }[b.door];
   b.dx = o[0]; b.dz = o[1]; b.doorX = b.x + o[0] * (b.w / 2 + 3); b.doorZ = b.z + o[1] * (b.d / 2 + 3); });
 export const FORTS = BUILDINGS.filter(b => b.kind === 'fort');
+/* more wharves along the town front: each from the quay wall straight out to about 3 m of water (to look at, like PIERS above) */
+for (const [x, w] of [[-92, 3.2], [-62, 3.6], [72, 3.4], [104, 3]]) { let z = -40; while (coastD(x, z) > 0 && z > -140) z -= .5; const z1 = z + 1.4; let z0 = z1 - 18;
+  while (hAt(x, z0) > -3 && z0 > z1 - 60) z0 -= 2; PIERS.push({ x, z0, z1, w }); }
 
 /* ---------- cover: rocks, walls, jungle and mangrove ---------- */
 export const COVER = [{ ...W2(40, 196), r: 10, kind: 'rocks' }, { x: -262, z: -70, r: 9, kind: 'rocks' }].map(c => ({ ...c, k: .4 }));

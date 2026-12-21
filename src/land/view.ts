@@ -64,6 +64,18 @@ function create() {
   const sky = B.MeshBuilder.CreateSphere('lsky', { diameter: 5000, segments: 24, sideOrientation: B.Mesh.BACKSIDE }, scene);
   sky.infiniteDistance = true; sky.applyFog = false; sky.isPickable = false;
   const ocean = useGPU ? new OceanGPU(scene, sky, sunDir) : null;
+  // the shore for the swell to die down toward (WebGPU only: elsewhere the sea is flat): 1 in the open sea; less in water
+  // sheltered from it (the fetch over a fan of bearings, ended by land or a reef, as the surf works it out in kit/coast.ts);
+  // nothing at the water's edge, so the shallows, surf and swash laid over the sea there never have the swell through them
+  if (ocean) { const N = 128, X0 = BOUNDS.x0 - 300, Z0 = BOUNDS.z0 - 300, WX = BOUNDS.x1 - BOUNDS.x0 + 600, WZ = BOUNDS.z1 - BOUNDS.z0 + 600, px = new Uint8Array(N * N * 4);
+    const fan = [0, .785, 1.571, 2.356, 3.142, 3.927, 4.712, 5.498];
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = X0 + (i + .5) / N * WX, z = Z0 + (j + .5) / N * WZ, d = coastD(x, z); let k = 0;
+      if (d < 0) { let sum = 0; for (const a of fan) { const dx = Math.cos(a), dz = Math.sin(a); let f = 8;
+          while (f < 700) { const qx = x + dx * f, qz = z + dz * f, qd = coastD(qx, qz); if (qd >= 0 || (qd < -30 && hAt(qx, qz) > -1.8)) break; f += 16; } sum += f; }
+        const open = sum / fan.length / 700; k = (.18 + .82 * smooth(.25, .85, open)) * smooth(2, 55, -d); }
+      const v = Math.round(k * 255), o = (j * N + i) * 4; px[o] = px[o + 1] = px[o + 2] = v; px[o + 3] = 255; }
+    const t = new B.RawTexture(px, N, N, B.Constants.TEXTUREFORMAT_RGBA, scene, false, false, B.Texture.BILINEAR_SAMPLINGMODE);
+    ocean.setShore(t, X0, Z0, WX, WZ); }
   if (!ocean) { // WebGL: the shared GLSL sky, and a plain sheet of water
     const sm = new B.ShaderMaterial('lskyM', scene, { vertex: 'sky', fragment: 'sky' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', ...PAL_UNIFORMS] });
     applyPal(sm, DAY_PAL); sm.backFaceCulling = false; sm.disableDepthWrite = true; sky.material = sm; sm.setVector3('sunDir', sunDir); sm.setFloat('time', 0);

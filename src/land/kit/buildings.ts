@@ -662,11 +662,25 @@ export function buildTown(scene, M, mats) {
   /* ---------- the waterfront: the stone quay wall with steps, the piers, the old quay's rails ---------- */
   function waterfront() {
     const SW = SEAWALL, y1 = 1.25;
-    for (let x = SW.x0; x < SW.x1; x += 4) { const x2 = Math.min(SW.x1, x + 4); let z = SW.z; while (coastD((x + x2) / 2, z) > 0 && z > SW.z - 12) z -= .5; z += .6;
-      batter(ST, (x + x2) / 2, -2.5, z, x2 - x + .02, y1 + 2.5, 2.4, .25, [.9, .87, .82], 0, 3); box(ST, (x + x2) / 2, y1 + .15, z - .9, x2 - x + .02, .3, .9, STONE, 0, 3, '');
-      if (Math.abs(x + 2 - QUAY.x) > 6 && Math.round(x / 4) % 3 === 0) cyl(IR, x + 2, y1 + .3, z - .9, .18, .14, .5, 8, IRON); }
+    // one continuous wall along a smoothed line of the shore (each stretch between gaps): a battered face of ashlar from the
+    // sea floor to the coping, the coping a band of cut stone along the top, a bollard every 12 m
+    const shoreZ = x => { let z = SW.z; while (coastD(x, z) > 0 && z > SW.z - 60) z -= .5; return z + .6; };
+    const spans = []; { let cur = null; for (let x = SW.x0; x <= SW.x1 + .01; x += 2) { const gap = (SW.gaps || []).some(([a, b]) => x > a - 1 && x < b + 1);
+      if (gap) { if (cur) spans.push(cur); cur = null; continue; } (cur ||= []).push({ x, z: shoreZ(x) }); } if (cur) spans.push(cur); }
+    for (const P0 of spans) { if (P0.length < 3) continue;
+      const P = P0.map((p, i) => { let sz = 0, n = 0; for (let j = Math.max(0, i - 5); j <= Math.min(P0.length - 1, i + 5); j++) { sz += P0[j].z; n++; } return { x: p.x, z: sz / n }; });   // smoothed over ±10 m
+      P.forEach((p, i) => { const q = P[Math.min(P.length - 1, i + 1)], o = P[Math.max(0, i - 1)], tx = q.x - o.x, tz = q.z - o.z, l = Math.hypot(tx, tz) || 1; p.nx = tz / l; p.nz = -tx / l;   // outward (toward the sea, -z)
+        if (p.nz > 0) { p.nx = -p.nx; p.nz = -p.nz; } });
+      const yb = -2.5, out = .55, cw = 1.1, at = (p, o, y) => [p.x + p.nx * o, y, p.z + p.nz * o];
+      for (let i = 0; i < P.length - 1; i++) { const a = P[i], c = P[i + 1], tone = [.9, .87, .82].map(v => v * (.96 + .06 * Math.sin(a.x * .7)));
+        qn(ST, at(a, out, yb), at(c, out, yb), at(c, 0, y1), at(a, 0, y1), tone, [a.nx, .3, a.nz], 3);                          // the battered face
+        qn(ST, at(a, .12, y1), at(c, .12, y1), at(c, .12, y1 + .3), at(a, .12, y1 + .3), STONE, [a.nx, 0, a.nz], 3);           // the coping's front
+        qn(ST, at(a, .12, y1 + .3), at(c, .12, y1 + .3), at(c, -cw, y1 + .3), at(a, -cw, y1 + .3), STONE, [0, 1, 0], 3); }     // and its top
+      const e0 = P[0], e1 = P[P.length - 1];   // the ends, returned into the bank
+      for (const [p, sd] of [[e0, -1], [e1, 1]]) { const tx = -p.nz * sd, tz = p.nx * sd; qn(ST, at(p, out, yb), at(p, -cw, yb), at(p, -cw, y1 + .3), at(p, 0, y1 + .3), STONE, [tx, 0, tz], 3); }
+      for (let i = 3; i < P.length - 1; i += 6) { const p = P[i]; if (Math.abs(p.x - QUAY.x) > 6 && !PIERS.some(q => Math.abs(p.x - q.x) < 3)) cyl(IR, p.x - p.nx * .5, y1 + .3, p.z - p.nz * .5, .18, .14, .5, 8, IRON); } }
     // steps down to the water, beside the piers
-    for (const sx of [-4, 3]) for (let k = 0; k < 6; k++) { let z = SW.z; while (coastD(sx, z) > 0 && z > SW.z - 12) z -= .5; box(ST, sx, y1 - k * .3, z - .6 - k * .45, 2.2, .3, .5, STONE2, 0, 3); }
+    for (const sx of [-4, 3, -84, -55, 64, 96]) for (let k = 0; k < 6; k++) { let z = SW.z; while (coastD(sx, z) > 0 && z > SW.z - 60) z -= .5; box(ST, sx, y1 - k * .3, z - .6 - k * .45, 2.2, .3, .5, STONE2, 0, 3); }
     // wooden piers: bents of heavy piles with a cap beam and cross bracing, stringers, planking, thick rope rails on posts,
     // bollards, a ladder, cargo stacked along one side; boats moored alongside
     const ROPE = [.66, .55, .38];
@@ -694,13 +708,20 @@ export function buildTown(scene, M, mats) {
     // boats moored alongside the piers, their painters made fast to a bollard; a sloop's longboat with a stubby mast
     { const Bs = [[PIERS[0].x + PIERS[0].w / 2 + 1.5, PIERS[0].z0 + 9, 0, 6.5, true, [.25, .38, .5]], [PIERS[0].x - PIERS[0].w / 2 - 1.4, PIERS[0].z0 + 19, Math.PI, 5.5, false, [.55, .22, .16]],
         [PIERS[1].x - PIERS[1].w / 2 - 1.9, PIERS[1].z0 + 6, .06, 5, false, [.3, .42, .3]], [PIERS[1].x + PIERS[1].w / 2 + 1.5, PIERS[1].z0 + 14, Math.PI - .05, 7, true, [.6, .5, .26]], [-7.2, SEAWALL.z - 7, .12, 5, false, [.5, .3, .2]], [.8, SEAWALL.z - 8, Math.PI + .1, 6, true, [.22, .3, .44]]];
+      const PAINT = [[.25, .38, .5], [.55, .22, .16], [.3, .42, .3], [.6, .5, .26], [.5, .3, .2], [.22, .3, .44], [.42, .32, .22]];
+      for (const p of PIERS.slice(2)) { const L = p.z1 - p.z0; for (const [s, f, flip] of [[1, .3, 0], [-1, .62, 1], [1, .8, 1]]) { if (r() < .25) continue;
+          Bs.push([p.x + s * (p.w / 2 + 1.6), p.z0 + L * f, flip ? Math.PI + (r() - .5) * .1 : (r() - .5) * .1, 5 + r() * 2.5, r() < .4, pick(PAINT)]); } }
       for (const [x, z, ang, len, mast, paint] of Bs) { if (hAt(x, z) > -.6) continue; boat(x, .3, z, ang, len, mast, paint);
-        const bow = [x + Math.sin(ang) * len * .48, .85, z + Math.cos(ang) * len * .48], px = Math.abs(x - PIERS[0].x) < 9 ? PIERS[0].x : PIERS[1].x; if (Math.abs(x - px) < 4) rope(WD, bow, [px + Math.sign(x - px) * 1.2, 1.7, bow[2] + 1.4], .4, .03, ROPE, 5); else rope(WD, bow, [x, 1.6, SEAWALL.z - 1.2], .5, .03, ROPE, 5); } }
+        const bow = [x + Math.sin(ang) * len * .48, .85, z + Math.cos(ang) * len * .48], px = PIERS.reduce((a, p) => Math.abs(x - p.x) < Math.abs(x - a) ? p.x : a, 1e9); if (Math.abs(x - px) < 4) rope(WD, bow, [px + Math.sign(x - px) * 1.2, 1.7, bow[2] + 1.4], .4, .03, ROPE, 5); else rope(WD, bow, [x, 1.6, SEAWALL.z - 1.2], .5, .03, ROPE, 5); } }
+    // fishing boats drawn up on the beaches either side of the town, bows to the sea
+    for (const x0 of [-150, -138, -127, 140, 151, 163]) { const x = x0 + (r() - .5) * 3; let z = -30; while (coastD(x, z) > 2.5 && z > -160) z -= .5;
+      if (coastD(x, z) < 0 || Math.abs(hAt(x, z)) > 1.2 || BUILDINGS.some(b => Math.abs(x - b.x) < b.w / 2 + 3 && Math.abs(z - b.z) < b.d / 2 + 3)) continue;
+      const gx = coastD(x + 1, z) - coastD(x - 1, z), gz = coastD(x, z + 1) - coastD(x, z - 1); boat(x, hAt(x, z) + .28, z, Math.atan2(-gx, -gz) + (r() - .5) * .4, 4.5 + r() * 1.5, false, pick([[.42, .32, .22], [.3, .42, .3], [.55, .22, .16], [.25, .38, .5]])); }
     // market stalls with awnings along the waterfront, against the house fronts across the street from the quay wall
     for (let x = SW.x0 + 5; x < SW.x1 - 4; x += 4.2) { const z = SW.z + 6.6; if (Math.abs(x - QUAY.x) < 4 || BUILDINGS.some(b => { const g = b.kind === 'row' ? .05 : b.kind === 'fort' ? 9 : 1.4; return Math.abs(x - b.x) < b.w / 2 + 1.5 + g && Math.abs(z - b.z) < b.d / 2 + 1 + g; })) continue;
       stall(x, z, Math.PI, pick(CLOTH)); }
-    // a cargo crane at the end of the first pier
-    { const p = PIERS[0], x = p.x - .4, z = p.z0 + 1.5, yd = 1.4; rod(WD, [x, yd, z], [x, yd + 6.5, z], .2, 6, WOODD); rod(WD, [x, yd + 6, z], [x + .2, yd + 6.6, z - 4], .12, 5, WOODD); rod(WD, [x, yd + 3, z], [x + .1, yd + 6.2, z - 2.5], .08, 4, WOODD);
+    // cargo cranes at the ends of the first pier and the longest of the new ones
+    for (const p of [PIERS[0], PIERS[2]].filter(Boolean)) { const x = p.x - .4, z = p.z0 + 1.5, yd = 1.4; rod(WD, [x, yd, z], [x, yd + 6.5, z], .2, 6, WOODD); rod(WD, [x, yd + 6, z], [x + .2, yd + 6.6, z - 4], .12, 5, WOODD); rod(WD, [x, yd + 3, z], [x + .1, yd + 6.2, z - 2.5], .08, 4, WOODD);
       rod(WD, [x + .2, yd + 6.6, z - 4], [x + .2, yd + 2.4, z - 4], .02, 3, [.6, .5, .35]); box(WD, x + .2, yd + 2, z - 4, .8, .8, .8, [.6, .45, .28]); }
     // the quay the men use: planking on piles out into the harbour (its top at 1.28, where nav.ts stands them)
     for (let z = QUAY.z0; z <= QUAY.z1; z += 3) for (const s of [-1, 1]) cyl(WD, QUAY.x + s * (QUAY.w / 2 - .2), -3.5, z, .22, .19, 4.6, 6, WOODD, true);

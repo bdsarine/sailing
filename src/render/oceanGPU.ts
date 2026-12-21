@@ -145,9 +145,11 @@ uniform viewProjection: mat4x4f;
 uniform camPos: vec3f;
 uniform L0: f32; uniform L1: f32; uniform L2: f32;
 uniform lodScale: f32;
+uniform shoreB: vec4f;
 var disp0: texture_2d<f32>; var disp0Sampler: sampler;
 var disp1: texture_2d<f32>; var disp1Sampler: sampler;
 var disp2: texture_2d<f32>; var disp2Sampler: sampler;
+var shore: texture_2d<f32>; var shoreSampler: sampler;
 varying vWorld: vec3f;
 varying vLod: vec4f;
 @vertex fn main(input: VertexInputs) -> FragmentInputs {
@@ -163,6 +165,8 @@ varying vLod: vec4f;
   let big = d.y;
   d += textureSampleLevel(disp1, disp1Sampler, xz / uniforms.L1, 0.).xyz * l1 * step(spacing, 3.);
   d += textureSampleLevel(disp2, disp2Sampler, xz / uniforms.L2, 0.).xyz * l2 * step(spacing, 1.);
+  // the swell dies down toward a shore and in sheltered water (setShore: 1 in the open sea, 0 at the water's edge)
+  d *= textureSampleLevel(shore, shoreSampler, (xz - uniforms.shoreB.xy) * uniforms.shoreB.zw, 0.).r;
   wp += d;
   vertexOutputs.vWorld = wp;
   // w: how far this point stands above the big swell around it, for light glowing through the crests
@@ -178,7 +182,9 @@ uniform foamBias: f32;
 uniform ship0: vec4f; uniform ship1: vec4f; uniform ship2: vec4f; uniform ship3: vec4f;
 uniform shipK0: vec4f; uniform shipK1: vec4f; uniform shipK2: vec4f; uniform shipK3: vec4f;
 uniform focus: f32; uniform rainK: vec4f;
+uniform shoreB: vec4f;
 ${PALU}
+var shore: texture_2d<f32>; var shoreSampler: sampler;
 var der0: texture_2d<f32>; var der0Sampler: sampler;
 var der1: texture_2d<f32>; var der1Sampler: sampler;
 var der2: texture_2d<f32>; var der2Sampler: sampler;
@@ -215,13 +221,14 @@ fn rainRings(q: vec2f, dist: f32) -> vec3f {
   // slopes from all three cascades -> the normal; the Jacobian (how much the surface folds) -> whitecaps
   let der = textureSample(der0, der0Sampler, uv0) + textureSample(der1, der1Sampler, uv1) * lod.y + textureSample(der2, der2Sampler, uv2) * lod.z;
   let jac = textureSample(turb0, turb0Sampler, uv0).x + textureSample(turb1, turb1Sampler, uv1).x + textureSample(turb2, turb2Sampler, uv2).x;
+  let calm = textureSample(shore, shoreSampler, (q - uniforms.shoreB.xy) * uniforms.shoreB.zw).r;   // as in the vertex shader
   var inside = 0.;
   var hf = hullFoam(uniforms.ship0, uniforms.shipK0, q, t, &inside) + hullFoam(uniforms.ship1, uniforms.shipK1, q, t, &inside) + hullFoam(uniforms.ship2, uniforms.shipK2, q, t, &inside) + hullFoam(uniforms.ship3, uniforms.shipK3, q, t, &inside);
   if (inside > .5) { discard; } // never draw the sea inside a hull
-  let slope = vec2f(der.x / (1. + der.z), der.y / (1. + der.w));
+  let slope = vec2f(der.x / (1. + der.z), der.y / (1. + der.w)) * calm;
   var n = normalize(vec3f(-slope.x, 1., -slope.y));
   let toCam = uniforms.camPos - p; let dist = length(toCam); let v = toCam / dist; let rr = rainRings(q, dist); n = normalize(n + vec3f(rr.x, 0., rr.y));
-  var foam = clamp((-jac + uniforms.foamBias) * 2.4, 0., 1.);
+  var foam = clamp((-jac + uniforms.foamBias) * 2.4, 0., 1.) * calm * calm;
   var brk = .55 + .9 * vnoise(q * 1.3 + vec2f(t * .2, 0.));
   if (uniforms.storm.x > 0.) { // a gale tears the breaking crests' foam downwind into streaks (not round blotches)
     let w = uniforms.stormB.zw; let wq = vec2f(dot(q, w), dot(q, vec2f(-w.y, w.x)));
@@ -299,16 +306,22 @@ export class OceanGPU {
     this.mesh = radialMesh(scene);
     const mat = new B.ShaderMaterial('seaGPU', scene, { vertexSource: SEA_V, fragmentSource: SEA_F }, {
       attributes: ['position'],
-      uniforms: ['world', 'viewProjection', 'camPos', 'sunDir', 'time', 'L0', 'L1', 'L2', 'lodScale', 'foamBias', 'ship0', 'ship1', 'ship2', 'ship3', 'shipK0', 'shipK1', 'shipK2', 'shipK3', 'focus', "rainK", ...PAL_UNIFORMS],
-      samplers: ['disp0', 'disp1', 'disp2', 'der0', 'der1', 'der2', 'turb0', 'turb1', 'turb2'],
+      uniforms: ['world', 'viewProjection', 'camPos', 'sunDir', 'time', 'L0', 'L1', 'L2', 'lodScale', 'foamBias', 'shoreB', 'ship0', 'ship1', 'ship2', 'ship3', 'shipK0', 'shipK1', 'shipK2', 'shipK3', 'focus', "rainK", ...PAL_UNIFORMS],
+      samplers: ['disp0', 'disp1', 'disp2', 'der0', 'der1', 'der2', 'turb0', 'turb1', 'turb2', 'shore'],
       shaderLanguage: B.ShaderLanguage.WGSL });
     mat.backFaceCulling = false; this.mat = mat; this.mesh.material = mat;
     for (let i = 0; i < 3; i++) { const c = this.gen.getCascade(i); mat.setTexture('disp' + i, c.displacement); mat.setTexture('der' + i, c.derivatives); }
+    // no shore until one is given (the battle): a 1 x 1 white texture, the open sea everywhere
+    const open = new B.RawTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, B.Constants.TEXTUREFORMAT_RGBA, scene, false, false, B.Texture.NEAREST_SAMPLINGMODE);
+    mat.setTexture('shore', open); mat.setVector4('shoreB', new B.Vector4(0, 0, 0, 0));
     mat.setFloat('L0', this.L[0]); mat.setFloat('L1', this.L[1]); mat.setFloat('L2', this.L[2]); mat.setFloat('lodScale', 7.13); mat.setFloat('foamBias', 2.72);
     this.ships = [0, 1, 2, 3].map(() => new B.Vector4(1e6, 1e6, 0, 0)); this.shipK = [0, 1, 2, 3].map(() => new B.Vector4(1, 1, .7, 0));
     this.wind = { idx: -1, from: 1e9 };
     this.waveMul = 1; // the test slider's multiplier on the wind's wave height
   }
+  /** A shore for the swell to die down toward: tex.r is 1 in the open sea and 0 at the water's edge, over the rectangle
+   x0..x0+w, z0..z0+h (clamped beyond it). The waves, their slopes and their whitecaps are all scaled by it. */
+  setShore(tex, x0, z0, w, h) { tex.wrapU = tex.wrapV = B.Texture.CLAMP_ADDRESSMODE; this.mat.setTexture('shore', tex); this.mat.setVector4('shoreB', new B.Vector4(x0, z0, 1 / w, 1 / h)); }
   /** Target RMS wave height (m) for the current wind and slider. Significant wave height is about 4x this. */
   sigma() { return SIGMA[Math.max(0, this.wind.idx)] * this.waveMul; }
   /** Scale the sea for testing: m times the wind's usual height. The spectrum is rebuilt and recalibrated. */
