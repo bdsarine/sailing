@@ -528,7 +528,7 @@ function create() {
   /* ---------- shadows ---------- */
   const sg = new B.CascadedShadowGenerator(QL.cur.shadow, sun);
   Object.assign(sg, { numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .006, normalBias: .03, darkness: .3 });
-  bindShadows(scene, sg);
+  bindShadows(scene, sg, { cascades: false });   // map size live; the cascade count at the next raid's start (build)
   for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, boat, shipped, oarMesh, ball, ...PLANT_CASTERS, ...TOWN.casters, ...ROCKS, ...(coast.cliffs ? [coast.cliffs] : [])]) sg.addShadowCaster(m, false);
   /* compile every plant's shaders (and their shadow casters') now, while the raid loads, rather than the first time a level
      comes into view: the leaves' alpha-cut shaders are slow to build and would hitch the frame. A level that has no copies
@@ -733,6 +733,7 @@ function create() {
   /* ---------- per raid ---------- */
   let flags = [], chests = new Map();
   function build() { loadShip();
+    if (sg.numCascades !== QL.cur.cascades) sg.numCascades = QL.cur.cascades;   // (a quality change takes its cascades here, behind the fade: see bindShadows)
     for (const f of flags) f.dispose(); flags = []; for (const c of chests.values()) c.dispose(); chests.clear();
     for (const F of [MEN, BLADES, FOLK]) { F.n = 0; F.coat.thinInstanceCount = F.kit.thinInstanceCount = 0; if (F.arm) F.arm.thinInstanceCount = F.blade.thinInstanceCount = 0; }
     for (const ps of [smoke, flash, dust, spray, sparks]) ps.q.clear(); bellT = -1;
