@@ -102,7 +102,8 @@ function create() {
 
   /* ---------- the land ---------- */
   const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
-  const { mesh: ground } = buildGround(scene, { prepared: takeGrid(QL.cur.ground), lite: QL.level === 0 });
+  const { grid, town } = takeGrid(QL.cur.ground);
+  const { mesh: ground } = buildGround(scene, { prepared: grid, lite: QL.level === 0 });
   /* ---------- the coast: cliffs, caves, crags, shallows, surf, swash, the river (kit/coast.ts) ---------- */
   const KM = kitMaterials(scene);
   const coast = buildCoast(scene, MAP, KM);
@@ -157,7 +158,7 @@ function create() {
   const poleMat = new B.StandardMaterial('lpoleM', scene); poleMat.diffuseColor = new C3(.35, .26, .16); poleMat.specularColor = new C3(0, 0, 0);
 
   /* ---------- the town: houses, church, forts, waterfront, streets, bridges (kit/buildings.ts) ---------- */
-  const TOWN = buildTown(scene, MAP, KM);
+  const TOWN = buildTown(scene, MAP, KM, town);
   const fortFlags = [];
   for (const fl of TOWN.flags) { const pole = B.MeshBuilder.CreateCylinder('fpole', { height: 8, diameter: .14, tessellation: 5 }, scene); pole.material = poleMat; pole.isPickable = false; pole.position.set(fl.x, fl.y + 4, fl.z);
     const cloth = B.MeshBuilder.CreatePlane('fcloth', { width: 2.4, height: 1.6 }, scene); cloth.material = flagMats[1]; cloth.parent = pole; cloth.position.set(1.25, 2.8, 0); cloth.isPickable = false;
