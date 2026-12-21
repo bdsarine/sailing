@@ -458,7 +458,7 @@ function create() {
      yet is given one for the compile (it stays switched off), as an empty one would compile without its tint colours. */
   { const ms = scene.meshes.filter(m => /^(tree|palm|under|bush|mangrove|tuft)/.test(m.name) && m.material && m.hasThinInstances);
     for (const m of ms) if (!m.isEnabled() && !m.thinInstanceCount) m.thinInstanceCount = 1;
-    Promise.all(ms.map(m => m.material.forceCompilationAsync(m).catch(() => {})))
+    Promise.all(ms.map(m => m.material.forceCompilationAsync(m, { useInstances: true }).catch(() => {})))
       .then(() => lodUpdate(true)).catch(() => {}); }
 
   /* ---------- the people: real figures once they have loaded (the block men stand in until then) ---------- */
