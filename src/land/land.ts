@@ -15,7 +15,7 @@ import { initView } from './view';
 import { watchFrame, resetWatch } from '../render/quality';
 import { mount, unmount, frame, ui } from './ui';
 
-let looping = false, opts = {}, intro = null;
+let looping = false, opts = {}, intro = null, active = false;   // active: the raid is on (its interface mounted)
 export function start(o = {}) {
   opts = o || {}; const sea = opts.sea || null;
   // her class first (the view loads her model): the battle's own ship from the sea, the sloop from the chart
@@ -25,6 +25,7 @@ export function start(o = {}) {
   setupRaid(sea ? { squads: landingSquads(sea.crew) } : {}); if (sea) startAboard(); navWarm(); build(); resetWatch();
   document.body.classList.add('on-land'); setMode('land');
   mount({ exit, again: () => start(opts), sea });
+  active = true;
   intro = sea ? { t: 0 } : null;
   // tell the battle once the town is on screen (its first frames can take a moment while shaders compile), so it can lift its curtain
   if (sea && sea.onReady) { let n = 0, done = false; const fire = () => { if (!done) { done = true; sea.onReady(); } };
@@ -32,6 +33,7 @@ export function start(o = {}) {
     setTimeout(fire, 12000); }
   if (!looping) { looping = true;
     scene.onBeforeRenderObservable.add(() => {
+      if (!active) return;   // left: the town may still be drawn behind the fade back to sea, but nothing steps or updates
       const real = Math.min(.05, engine.getDeltaTime() / 1000), dt = ui.paused() ? 0 : real * ui.speed();
       // the simulation in steps of at most 1/20 s
       let left = dt; while (left > 1e-4) { const h = Math.min(.05, left); step(h); left -= h; }
@@ -52,7 +54,7 @@ function introCam(cam, dt) {
   if (intro.t > 5) intro = null;
 }
 function exit() {
-  const sea = opts.sea; intro = null;
+  const sea = opts.sea; intro = null; active = false;
   if (sea && !W.result) sailAway();   // leaving from the sea: whoever is at the boats comes off, anyone else is left
   document.body.classList.remove('on-land'); unmount();
   if (sea) { const r = W.result; opts = {}; if (sea.onReturn) sea.onReturn(r); return; }
