@@ -2,6 +2,7 @@
 // The raid: crews of twelve come ashore at dawn, slip into a sleeping Spanish town, break into its church, houses and
 // warehouses, and carry what they find back to the boats before the militia turn out and the soldiers come from the fort.
 // No rendering here: the view reads W and drains W.events for smoke, sound and news.
+import { RS } from './vessel';
 import { pathFor } from './nav';
 import { stepSquads, setDest, orderGroupMove, orderStop, initSquad, doorSpot, free } from './squad';
 import { setupSkiffs, stepBoats } from './boats';
@@ -418,16 +419,19 @@ const LOOT_MEN = 5 * SQUADS_PER_BOAT;
 export const CREWS = [['Black Ned\u2019s boat', 'Black Ned\u2019s men', 'Gunner Hale\u2019s men', 'crew'], ['Calico\u2019s boat', 'Calico\u2019s men', 'Jenkins\u2019s men', 'crew'],
   ['Long Tom\u2019s boat', 'Long Tom\u2019s guns', 'Dutch Piet\u2019s guns', 'bucc'], ['The Frenchman\u2019s boat', 'The Frenchman\u2019s men', 'Le Basque\u2019s men', 'crew'],
   ['Old Sam\u2019s boat', 'Old Sam\u2019s men', 'Whistling Dick\u2019s men', 'crew'], ['The jolly boat', 'Diego\u2019s men', 'One-eyed Will\u2019s men', 'crew']];
-export function setupRaid() {
+export function setupRaid(o: any = {}) {
+  LANDING.x = COVE.x; LANDING.z = COVE.z + 14;   // (a raid from the sea may land elsewhere: boats.ts moves it)
+  const nSq = Math.max(1, Math.min(12, o.squads || 6 * SQUADS_PER_BOAT));
   W.ship = { x: -585, z: -350, hdg: Math.PI / 2, spd: 0, goal: null, target: null, ammo: 'round', load: [1, 1], balls: [], why: '', fired: 0, hull: 100, sunk: false };
   Object.assign(W, { t: 0, events: [], pending: [], spawns: [], piles: [], folk: [], alarm: false, alarmT: 0, why: '', banked: 0, result: null, soldiersAt: 0, str: 1, fromSea: false, landed: false });   // fromSea: the raid began aboard (boats.ts startAboard); landed: a boat has put men ashore
   W.units = []; uid = 0; W.buildings = BUILDINGS; setupSkiffs();
   for (const b of BUILDINGS) { b.taken = !b.loot; b.prog = 0; }
   for (const f of FORTS) { f.load = 1; f.breach = 0; f.silenced = false; }
   // six boats' crews of SQUADS_PER_BOAT squads of five (the captain's, then his mate's); Long Tom's are buccaneers
-  CREWS.forEach(([boat, a, b, ty], i) => [a, b].slice(0, SQUADS_PER_BOAT).forEach((nm, h) => {
+  // (from the sea: as many squads as her crew spares, nSq; the captains' squads first, then the mates')
+  for (let q = 0; q < nSq; q++) { const i = q % 6, h = Math.floor(q / 6), [boat, a, b, ty] = CREWS[i], nm = h ? b : a;
     const p = { x: LANDING.x - 31 + i * 11.5 + h * 5, z: LANDING.z + 2 + h * 9 }; pushAshore(p, 4);   // each squad its own patch of sand
-    const u = makeUnit(0, ty, nm, 5, p.x, p.z, 0); u.crew = boat; u.boatIdx = i; u.half = h; W.units.push(u); initSquad(u, true); }));
+    const u = makeUnit(0, ty, nm, 5, p.x, p.z, 0); u.crew = boat; u.boatIdx = i; u.half = h; W.units.push(u); initSquad(u, true); }
   // sentries: where the trail comes out of the jungle, the plaza, the quay; a lookout on the hill over the bay mouth
   [['Centinelas del camino', -104, 14, -Math.PI / 2, 0], ['Centinelas de la plaza', 2, 12, Math.PI, 0], ['Centinelas del muelle', -30, -44, 0, 0], ['Vigía del cerro', LOOKOUT.x, LOOKOUT.z, Math.PI, 420]]
     .forEach(([nm, x, zz, f, sea]) => { const u = makeUnit(1, 'sentry', nm, 2, x, zz, f); u.sea = sea; W.units.push(u); });
@@ -441,12 +445,14 @@ export function setupRaid() {
  Four guns a side (6-pounders). She turns to bring a broadside to bear (at anchor, by a spring on her cable; under way, by
  the helm) and fires when it bears and the guns are loaded. Round shot reaches 480 m and skips on along the ground after it
  lands; grape is a cone of small balls, deadly inside 170 m. Neither cares whose men it falls among. */
-export const SHIP = { range: { round: 480, grape: 170 }, reload: 24, guns: [3.0, .4, -2.2, -4.8], beam: 2.4, speed: 3, draught: -2 };
+export const SHIP = RS;   // her class's guns, reload, speed, turning and draught (vessel.ts: the battle's ship, or the sloop)
 const deep = (x, z) => hAt(x, z) < SHIP.draught;
+/** Deep enough for her whole length: her middle, and her bow and stern on this heading. */
+const hullDeep = (x, z, h) => { const k = RS.L * .42, sx = Math.sin(h) * k, sz = Math.cos(h) * k; return deep(x, z) && deep(x + sx, z + sz) && deep(x - sx, z - sz); };
 const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.2832 * v); };
 export function orderSail(x, z) { const S = W.ship; S.target = null; S.why = '';
   // stop short of the shoals: walk back along the line toward her until the water is deep enough
-  let tx = x, tz = z; for (let k = 0; k < 60 && !deep(tx, tz); k++) { tx += (S.x - tx) * .08; tz += (S.z - tz) * .08; }
+  let tx = x, tz = z; for (let k = 0; k < 60 && !hullDeep(tx, tz, Math.atan2(tx - S.x, tz - S.z)); k++) { tx += (S.x - tx) * .08; tz += (S.z - tz) * .08; }
   S.goal = { x: tx, z: tz }; }
 /** t: a unit, a building, or a point { x, z } on land. */
 export function orderBombard(t) { const S = W.ship; S.target = t; S.goal = null; S.why = ''; }
@@ -463,15 +469,15 @@ function shipStep(dt) {
   if (tp) { const d = Math.hypot(tp.x - S.x, tp.z - S.z), brg = Math.atan2(tp.x - S.x, tp.z - S.z), range = SHIP.range[S.ammo];
     if (d > range * .95) { // out of reach: stand in toward it while the water is deep enough
       wantHdg = brg; want = SHIP.speed;
-      const ax = S.x + Math.sin(S.hdg) * 12, az = S.z + Math.cos(S.hdg) * 12; if (!deep(ax, az)) { want = 0; S.why = 'shoal'; } else S.why = ''; }
+      const ax = S.x + Math.sin(S.hdg) * (RS.L * .5 + 6), az = S.z + Math.cos(S.hdg) * (RS.L * .5 + 6); if (!deep(ax, az)) { want = 0; S.why = 'shoal'; } else S.why = ''; }
     else { S.why = '';
       const rel = wrapA(brg - S.hdg), side = rel > 0 ? 1 : 0; wantHdg = brg - (side ? 1 : -1) * Math.PI / 2;
       if (Math.abs(wrapA(wantHdg - S.hdg)) < .12 && S.load[side] >= 1) broadside(side, tp, d); } }
   else if (S.goal) { const d = Math.hypot(S.goal.x - S.x, S.goal.z - S.z); wantHdg = Math.atan2(S.goal.x - S.x, S.goal.z - S.z); want = d > 8 ? SHIP.speed : 0; if (d < 8) S.goal = null; }
-  if (wantHdg != null) { const err = wrapA(wantHdg - S.hdg); S.hdg += clamp(err, -dt * (S.spd > 1 ? .12 : .07), dt * (S.spd > 1 ? .12 : .07)); if (Math.abs(err) > 1.2) want = Math.min(want, 1.2); }
+  if (wantHdg != null) { const err = wrapA(wantHdg - S.hdg); const tr = RS.turn * (S.spd > 1 ? 1 : .6); S.hdg += clamp(err, -dt * tr, dt * tr); if (Math.abs(err) > 1.2) want = Math.min(want, 1.2); }
   S.spd += clamp(want - S.spd, -dt * .5, dt * .3);
   const nx = S.x + Math.sin(S.hdg) * S.spd * dt, nz = S.z + Math.cos(S.hdg) * S.spd * dt;
-  if (deep(nx, nz)) { S.x = nx; S.z = nz; } else { S.spd = 0; if (S.goal) S.goal = null; }
+  if (hullDeep(nx, nz, S.hdg)) { S.x = nx; S.z = nz; } else { if (S.spd > .5) S.why = 'shoal'; S.spd = 0; if (S.goal) S.goal = null; }
   // shot in flight
   for (let i = S.balls.length - 1; i >= 0; i--) { const b = S.balls[i]; if (b.atShip) continue; b.t += dt; if (b.t >= b.tf) { S.balls.splice(i, 1); land(b); } }
 }
@@ -479,8 +485,8 @@ function broadside(side, tp, d) {
   const S = W.ship, sg = side ? 1 : -1, fx = Math.sin(S.hdg), fz = Math.cos(S.hdg), rx = fz, rz = -fx, grape = S.ammo === 'grape';
   S.load[side] = 0; S.fired++; if (!W.alarm) raiseAlarm('guns');
   const muzzles = [];
-  SHIP.guns.forEach((gz, g) => { const mx = S.x + rx * sg * (SHIP.beam + .9) + fx * gz, mz = S.z + rz * sg * (SHIP.beam + .9) + fz * gz; muzzles.push({ x: mx, z: mz });
-    const delay = g * .18 + Math.random() * .1;
+  SHIP.guns.forEach((gz, g) => { const mx = S.x + rx * sg * (RS.halfW(gz) + .9) + fx * gz, mz = S.z + rz * sg * (RS.halfW(gz) + .9) + fz * gz; muzzles.push({ x: mx, z: mz });
+    const delay = g * Math.min(.18, 2.4 / SHIP.guns.length) + Math.random() * .1;
     for (let k = 0; k < (grape ? 7 : 1); k++) { const sd = grape ? .07 * d + 2 : .016 * d + 1.5;
       const tx = tp.x + gauss() * sd, tz = tp.z + gauss() * sd, L = Math.hypot(tx - mx, tz - mz);
       S.balls.push({ x0: mx, z0: mz, x1: tx, z1: tz, t: -delay, tf: L / (grape ? 260 : 330) + .05, grape, dx: (tx - mx) / L, dz: (tz - mz) / L, L }); } });
@@ -490,7 +496,7 @@ function broadside(side, tp, d) {
 function land(b) {
   const x = b.x1, z = b.z1;
   if (b.atShip) { const S = W.ship; // a fort's shot at the sloop: a hit if it falls within her length
-    if (!S.sunk && Math.hypot(S.x - x, S.z - z) < 8) { S.hull = Math.max(0, S.hull - 2.5 - Math.random() * 2); W.events.push({ kind: 'shiphit', x, z, from: b.from });
+    if (!S.sunk && Math.hypot(S.x - x, S.z - z) < Math.max(8, RS.L * .5)) { S.hull = Math.max(0, S.hull - (2.5 + Math.random() * 2) / RS.tough); W.events.push({ kind: 'shiphit', x, z, from: b.from });
       if (S.hull <= 0) { S.sunk = true; W.events.push({ kind: 'sunk' }); } }
     else W.events.push({ kind: 'splash', x, z, grape: false });
     return; }

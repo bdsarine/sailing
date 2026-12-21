@@ -1,7 +1,7 @@
 // @ts-nocheck
 // Entry to the raid ashore: switches the page from the naval game to the town and back.
 // start() opens the raid as it always has (the crews on the sand of the cove, the boats drawn up behind them).
-// start({ sea: { port, ship, onReturn } }) opens it from a sea battle (game/port.ts): the sloop stands in to her anchorage
+// start({ sea: { port, ship, cls, crew, onReturn } }) opens it from a sea battle (game/port.ts): the sloop stands in to her anchorage
 // off the cove with the landing party on deck and the boats towing astern (boats.ts startAboard), the camera comes in
 // from the sea over her, and leaving the raid hands its result back to the battle (onReturn) instead of the chart.
 import { engine } from '../game/core';
@@ -9,6 +9,7 @@ import { mode, setMode } from '../game/game';
 import * as SIM from './sim';
 import { W, step, setupRaid, sailAway, LANDING } from './sim';
 import { startAboard } from './boats';
+import { setRaidShip, landingSquads, RS } from './vessel';
 import { navWarm } from './nav';
 import { initView } from './view';
 import { watchFrame, resetWatch } from '../render/quality';
@@ -17,9 +18,11 @@ import { mount, unmount, frame, ui } from './ui';
 let looping = false, opts = {}, intro = null;
 export function start(o = {}) {
   opts = o || {}; const sea = opts.sea || null;
+  // her class first (the view loads her model): the battle's own ship from the sea, the sloop from the chart
+  setRaidShip(sea && sea.cls || 'sloop');
   const V = initView(), { scene, build, sync } = V;
   (window as any).__land = { V, W, SIM, introStep: dt => { if (intro) introCam(V.cam, dt); } };   // for headless looks and tests (tools/map/shoot.cjs)
-  setupRaid(); if (sea) startAboard(); navWarm(); build(); resetWatch();
+  setupRaid(sea ? { squads: landingSquads(sea.crew) } : {}); if (sea) startAboard(); navWarm(); build(); resetWatch();
   document.body.classList.add('on-land'); setMode('land');
   mount({ exit, again: () => start(opts), sea });
   intro = sea ? { t: 0 } : null;

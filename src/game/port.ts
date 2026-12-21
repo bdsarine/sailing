@@ -223,7 +223,7 @@ function lockStep(dt) {
 function enterRaid() {
   if (!hooks.land) { PORT.lock = null; setFade(false); return; }
   // the raid lands thirty men (land/sim.ts); they are taken from her crew while ashore
-  try { hooks.land({ sea: { port: PORT.name, ship: P.Name, onReturn: backToSea, onReady: () => setFade(false) } }); }
+  try { hooks.land({ sea: { port: PORT.name, ship: P.Name, cls: P.C.kind, crew: P.crew, onReturn: backToSea, onReady: () => setFade(false) } }); }
   catch (e) { console.error(e); PORT.lock = null; setMode('battle'); setFade(false); return; }
 }
 /** The raid is over: back at sea, standing out from the harbour, with what it cost and brought. */
