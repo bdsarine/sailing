@@ -37,48 +37,91 @@ export const HULL_BOX = [new V3(-3.2, -1.9, -8.3), new V3(3.2, 2.7, 9.6)];
 export const CREW_BOX = [new V3(-3, 1.6, -8), new V3(3, 3.8, 8.6)];
 export const RIG_BOX = [new V3(-7.5, 3.2, -15.5), new V3(7.5, 26, 17.5)];
 
+// All sails of the same resolution share their immutable spatial coefficients.
+// sin(space + time) = sin(space) cos(time) + cos(space) sin(time).
+const patterns = new Map();
+function clothPattern(N) {
+  if (patterns.has(N)) return patterns.get(N);
+  const M = N + 1, field = () => new Float64Array(M * M);
+  const belly = field(), slack = field(), head = field();
+  const gust = field(), gustCos = field(), gust2 = field(), gust2Cos = field(), gust3 = field(), gust3Cos = field();
+  const left = field(), leftCos = field(), right = field(), rightCos = field();
+  const ripple = field(), rippleCos = field(), flutter = field(), flutterCos = field();
+  const clew = (u, v) => Math.exp(-(u*u + v*v) / .09);
+  const hold = new Float32Array(M * M);
+  for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) { const u = i / N, v = j / N;
+    const q = i*M+j, span = Math.sin(Math.PI*u);
+    function wave(a, b, angle, weight = 1) {
+      a[q] = Math.sin(angle)*weight;
+      b[q] = Math.cos(angle)*weight;
+    }
+    wave(gust, gustCos, 6.283*(u*1.2 + v*.35));
+    wave(gust2, gust2Cos, 6.283*(u*2.6 - v*.8));
+    wave(gust3, gust3Cos, 6.283*(u*4.5 + v*2.1));
+    wave(left, leftCos, (u-v)*30, clew(u,v));
+    wave(right, rightCos, (1-u-v)*30, clew(1-u,v));
+    wave(ripple, rippleCos, v*11 + u*5, Math.pow(Math.abs(2*u-1),4)*(1-.4*v));
+    wave(flutter, flutterCos, u*9 + v*4);
+    belly[q] = Math.pow(span,.75)*Math.pow(Math.sin(Math.PI*Math.min(Math.pow(v,.82)*1.04,1)),.6)*(1-.15*v);
+    slack[q] = Math.pow(v,1.2)*Math.pow(span,.6)*.22;
+    head[q] = Math.sin(u*Math.PI*22)*Math.max(0,v-.88)*.55*span;
+    hold[q] = Math.min(1, (1 - v) / .12) * (1 - Math.exp(-(u * u + v * v) / .02)) * (1 - Math.exp(-((1 - u) * (1 - u) + v * v) / .02)) * (1 - Math.exp(-((1 - u) * (1 - u) + (1 - v) * (1 - v)) / .015)) * (1 - Math.exp(-(u * u + (1 - v) * (1 - v)) / .015)); }
+  const pattern = { belly, slack, head, hold, gust, gustCos, gust2, gust2Cos, gust3, gust3Cos,
+    left, leftCos, right, rightCos, ripple, rippleCos, flutter, flutterCos };
+  patterns.set(N, pattern);
+  return pattern;
+}
+
 export function makeSail(name, parent, m, N = 24, flag = false) {
-  // the cloth: a belly from the wind, and the creases a painter looks for: tension lines fanning diagonally up from
-  // each clew (the lower corners, hauled down by the sheets), and slack folds hanging from the head
-  const clew = (du, dv) => Math.exp(-(du * du + dv * dv) / .09), FULL = flag ? 1 : 2.1, M = N + 1;
+  const FULL = flag ? 1 : 2.1, M = N + 1, pattern = clothPattern(N);
+  const { belly, slack, head, hold, gust, gustCos, gust2, gust2Cos, gust3, gust3Cos,
+    left, leftCos, right, rightCos, ripple, rippleCos, flutter, flutterCos } = pattern;
   const seed = [...name].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) % 1000 / 159;
   // The canvas as a membrane: every grid point moves along the sail's normal, pulled toward the wind's pressure, tied to
   // its neighbours (so a push travels across the cloth as a wave and comes back off the edges) and damped by the air.
   // It is held along the head and at the corners, and free in between, so the loose edges move most.
   const D = new Float32Array(M * M), DV = new Float32Array(M * M);
-  const hold = new Float32Array(M * M);
-  for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) { const u = i / N, v = j / N;
-    hold[i * M + j] = Math.min(1, (1 - v) / .12) * (1 - Math.exp(-(u * u + v * v) / .02)) * (1 - Math.exp(-((1 - u) * (1 - u) + v * v) / .02)) * (1 - Math.exp(-((1 - u) * (1 - u) + (1 - v) * (1 - v)) / .015)) * (1 - Math.exp(-(u * u + (1 - v) * (1 - v)) / .015)); }
   function membrane(dt, t, amt, flut) {
     const sub = 3, h = dt / sub, k = 9, kc = 520, damp = 2.6 + 3 / (1 + flut * 6);
     // gust fronts sweeping across the sail, and a ragged, flogging push when she is up in the wind
     const amp = .22 + .09 * Math.min(amt, 2.4) + .9 * flut, g = .55 + .45 * Math.sin(t * .8 + seed * 1.7);
     for (let s_ = 0; s_ < sub; s_++) { const tt = t + s_ * h;
-      for (let i = 1; i < N; i++) for (let j = 1; j < N; j++) { const q = i * M + j, u = i / N, v = j / N;
+      const a = seed - tt*2.6, b = seed*3 - tt*4.4, c = seed*5 - tt*9;
+      const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cc = Math.cos(c), sc = Math.sin(c);
+      for (let i = 1; i < N; i++) for (let j = 1; j < N; j++) {
+        const q = i * M + j;
         const lap = D[q - M] + D[q + M] + D[q - 1] + D[q + 1] - 4 * D[q];
-        const p = amp * g * (Math.sin(6.283 * (u * 1.2 + v * .35) - tt * 2.6 + seed) * .55 + Math.sin(6.283 * (u * 2.6 - v * .8) - tt * 4.4 + seed * 3) * .3
-          + Math.sin(6.283 * (u * 4.5 + v * 2.1) - tt * 9 + seed * 5) * .15 * (1 + flut * 4));
+        const p = amp*g*((gust[q]*ca + gustCos[q]*sa)*.55 + (gust2[q]*cb + gust2Cos[q]*sb)*.3
+          + (gust3[q]*cc + gust3Cos[q]*sc)*.15*(1 + flut*4));
         DV[q] += (lap * kc + (p - D[q]) * k - DV[q] * damp) * h; }
       for (let q = 0; q < M * M; q++) { D[q] = (D[q] + DV[q] * h) * hold[q]; if (hold[q] === 0) DV[q] = 0; } }
   }
-  const grid = (p00, p10, p01, p11, bill, amt, flut, t) => { const pa = [];
-    const drift = Math.sin(t * .23 + seed) * .5, drift2 = Math.cos(t * .17 + seed * 2) * .6; // the folds wander as the wind shifts
-    const cell = (i, j) => { const u = i / N, v = j / N, a = V3.Lerp(p00, p01, v), b = V3.Lerp(p10, p11, v), p = V3.Lerp(a, b, u);
-      // filled by the wind: a deep round belly, fullest a little below the middle, the cloth bagging out above the foot
-      const bulge = Math.pow(Math.sin(Math.PI * u), .75) * Math.pow(Math.sin(Math.PI * Math.min(Math.pow(v, .82) * 1.04, 1)), .6) * (1 - .15 * v) * FULL;
-      const fl = flut * Math.sin(t * 13 + u * 9 + v * 4) * (flag ? u : Math.sin(Math.PI * u)) * .5;
-      if (flag) return p.add(bill.scale(amt * bulge + fl));
-      const crease = (Math.sin((u - v) * 30 + drift) * clew(u, v) + Math.sin((1 - u - v) * 30 + drift2) * clew(1 - u, v)) * .2
-        + Math.sin(u * Math.PI * 22) * Math.max(0, v - .88) * .55 * Math.sin(Math.PI * u)
-        // slack canvas bagging in long vertical folds from the head, deepest where it hangs free
-        + (Math.sin(u * Math.PI * 5 + 1.3 + drift) * .7 + Math.sin(u * Math.PI * 3 + .4 + drift2) * .3)
-          * Math.pow(v, 1.2) * Math.pow(Math.sin(Math.PI * u), .6) * .22 * (1.5 - Math.min(1, amt / 2.5));
-      // ripples running along the free edges where the cloth flutters, worse when she is luffing
-      const edge = Math.pow(Math.abs(2 * u - 1), 4) * (1 - .4 * v), rip = Math.sin(v * 11 - t * 8.5 + u * 5) * edge * (.04 + flut * .3);
-      return p.add(bill.scale(amt * bulge + fl + rip + crease * Math.min(1, .35 + amt) + D[i * M + j])); };
-    if (flag) for (let j = 0; j <= N; j++) { const row = []; for (let i = 0; i <= N; i++) row.push(cell(i, j)); pa.push(row); }
-    else for (let i = 0; i <= N; i++) { const row = []; for (let j = 0; j <= N; j++) row.push(cell(i, j)); pa.push(row); }
-    return pa; };
+  // Refill the same ribbon paths. Flags use the transposed UV orientation.
+  const paths = Array.from({ length: M }, () => Array.from({ length: M }, () => V3.Zero()));
+  const a = V3.Zero(), b = V3.Zero();
+  function grid(p00, p10, p01, p11, bill, amt, flut, t) {
+    const drift = Math.sin(t*.23 + seed)*.5, drift2 = Math.cos(t*.17 + seed*2)*.6;
+    const cl = Math.cos(drift), sl = Math.sin(drift), cr = Math.cos(drift2), sr = Math.sin(drift2);
+    const cf = Math.cos(t*13), sf = Math.sin(t*13), ce = Math.cos(t*8.5), se = Math.sin(t*8.5);
+    for (let i = 0; i <= N; i++) {
+      const u = i/N, width = (flag ? u : Math.sin(Math.PI*u))*flut*.5;
+      const folds = (Math.sin(u*Math.PI*5 + 1.3 + drift)*.7 + Math.sin(u*Math.PI*3 + .4 + drift2)*.3)
+        * (1.5 - Math.min(1, amt/2.5));
+      V3.LerpToRef(p00, p10, u, a);
+      V3.LerpToRef(p01, p11, u, b);
+      for (let j = 0; j <= N; j++) {
+        const q = i*M+j, p = flag ? paths[j][i] : paths[i][j];
+        V3.LerpToRef(a, b, j/N, p);
+        let offset = amt*belly[q]*FULL + width*(flutter[q]*cf + flutterCos[q]*sf);
+        if (!flag) {
+          const crease = (left[q]*cl + leftCos[q]*sl + right[q]*cr + rightCos[q]*sr)*.2 + head[q] + folds*slack[q];
+          offset += (ripple[q]*ce - rippleCos[q]*se)*(.04 + flut*.3) + crease*Math.min(1,.35 + amt) + D[q];
+        }
+        p.x += bill.x*offset; p.y += bill.y*offset; p.z += bill.z*offset;
+      }
+    }
+    return paths;
+  }
   const z = V3.Zero(), mesh = B.MeshBuilder.CreateRibbon(name, { pathArray: grid(z, new V3(0, 0, -1), new V3(0, 1, 0), new V3(0, 1, -1), z, 0, 0, 0), updatable: true }, scene);
   mesh.material = m; mesh.parent = parent;
   // the cloth has weight: its belly follows the wind like a damped spring, lagging, then filling with a little
