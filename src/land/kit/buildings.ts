@@ -1,9 +1,11 @@
 // @ts-nocheck
+import { buildDoors } from './doors';
 import { toMesh } from './mesh';
 import { townData } from './townData';
 
-export function buildTown(scene, M, mats, prepared = null) {
-  const { batches, posts, flags, towers, patios, plants, fixtures } = prepared || townData(M);
+/** opt.far: the town as a ship sees it (townData's far version); prepared data must have been made with the same opt. */
+export function buildTown(scene, M, mats, prepared = null, opt = undefined) {
+  const { batches, posts, flags, towers, patios, plants, fixtures, entrances } = prepared || townData(M, opt);
   const { PL, TL, WD, ST, RB, CB, TH, IR, DK, GL, CL } = batches;
   for (const post of posts) post.fort = M.FORTS[post.fort];
   for (const flag of flags) flag.f = M.FORTS[flag.f];
@@ -12,5 +14,7 @@ export function buildTown(scene, M, mats, prepared = null) {
   const cob = add(CB, 'kTownCobbles', mats.cobble); if (cob) { cob.material.zOffset = -1; }
   add(TH, 'kTownThatch', mats.thatch); add(IR, 'kTownIron', mats.iron); add(DK, 'kTownDark', mats.dark); add(GL, 'kTownGlow', mats.glow); add(CL, 'kTownCloth', mats.cloth);
   const tris = [PL, TL, WD, ST, RB, CB, TH, IR, DK, GL, CL].reduce((s, T) => s + T.i.length / 3, 0);
-  return { meshes, posts, flags, towers, tris, patios, plants, fixtures, casters: meshes.filter(m => m !== cob) };
+  const doors = opt?.far ? null : buildDoors(scene, M.BUILDINGS, entrances, mats.wood);
+  if (doors) meshes.push(doors.mesh);
+  return { meshes, doors, posts, flags, towers, tris, patios, plants, fixtures, casters: meshes.filter(m => m !== cob) };
 }

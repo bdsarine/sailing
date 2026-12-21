@@ -226,6 +226,11 @@ function build() {
 }
 export let ERODE_MS = 0;
 const NO_ERODE = typeof location !== 'undefined' && /[?&]noerode/.test(location.search);
+/** The ground grid's fields as built here (heights, shore distance, kinds), to hand to a worker: a worker sets
+ *  globalThis.__terrainFields to them before it imports this module, which then takes them instead of building its own. */
+export function terrainFields() { if (!HG) build(); return { HG, DG, KG }; }
+function adoptTerrain(f) { if (f && f.HG && f.HG.length === GNX * GNZ && f.DG.length === GNX * GNZ && f.KG.length === GNX * GNZ) { HG = f.HG; DG = f.DG; KG = f.KG; } }
+adoptTerrain(globalThis.__terrainFields);
 function sample(A, x, z) { const fx = Math.max(0, Math.min(GNX - 1.001, (x - GX0) / G)), fz = Math.max(0, Math.min(GNZ - 1.001, (z - GZ0) / G));
   const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * GNX + i;
   return (A[k] * (1 - u) + A[k + 1] * u) * (1 - v) + (A[k + GNX] * (1 - u) + A[k + GNX + 1] * u) * v; }
@@ -300,7 +305,10 @@ add({ name: 'Batería de San Jerónimo', kind: 'fort', x: 38, z: -50, w: 20, d: 
         const q = rect(a, a + Lt, D), units = w.map(v => [Lt * v / sw, r() < .72 ? 6 + r() * 1.3 : 4.3 + r() * .6]);
         add({ name: 'Casas', kind: 'row', x: (q[0] + q[2]) / 2, z: (q[1] + q[3]) / 2, w: q[2] - q[0], d: q[3] - q[1], h: Math.max(...units.map(u => u[1])), door: side, loot: 0, search: 0, what: '', units, main: onMain(fx + nx * 4, fz + nz * 4) }); } } } }
 BUILDINGS.forEach((b, i) => { b.id = i; const o = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] }[b.door];
-  b.dx = o[0]; b.dz = o[1]; b.doorX = b.x + o[0] * (b.w / 2 + 3); b.doorZ = b.z + o[1] * (b.d / 2 + 3); });
+  b.dx = o[0]; b.dz = o[1]; b.doorX = b.x + o[0] * (b.w / 2 + 3); b.doorZ = b.z + o[1] * (b.d / 2 + 3);
+  // For simulation without the town renderer. The built map supplies the exact sill.
+  b.entrance = { x: b.doorX - b.dx*3, z: b.doorZ - b.dz*3, nx: b.dx, nz: b.dz };
+});
 export const FORTS = BUILDINGS.filter(b => b.kind === 'fort');
 /* more wharves along the town front: each from the quay wall straight out to about 3 m of water (to look at, like PIERS above) */
 for (const [x, w] of [[-92, 3.2], [-62, 3.6], [72, 3.4], [104, 3]]) { let z = -40; while (coastD(x, z) > 0 && z > -140) z -= .5; const z1 = z + 1.4; let z0 = z1 - 18;

@@ -37,7 +37,7 @@ export const SQ = { stats: { orders: 0, assigns: 0, crossRaw: 0, crossFinal: 0, 
 const note = (kind, u, extra) => { const L = SQ.log; if (L.length > 300) L.splice(0, 100); L.push(Object.assign({ t: Math.round(W.t * 100) / 100, kind, u: u.name }, extra)); };
 
 /** The squad code moves this man (not seated in a boat, climbing, on the sloop or gone home). */
-export const free = m => m.alive && !m.aboard && !m.ride && !m.onShip;
+export const free = m => m.alive && !m.aboard && !m.ride && !m.onShip && !m.passage;
 /** Where a squad stands to break into a building: a few metres out from its door, facing it. */
 export function doorSpot(b) {
   const d = b.door, nx = d === 'e' ? 1 : d === 'w' ? -1 : 0, nz = d === 's' ? 1 : d === 'n' ? -1 : 0;

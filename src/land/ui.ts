@@ -90,7 +90,7 @@ export function mount(hooks) {
       <kbd>R</kbd> rush (sprint, no firing) · <kbd>C</kbd> charge the nearest · <kbd>B</kbd> back to the boats · <kbd>Space</kbd> pause · <kbd>T</kbd> slow<br>
       Your crews fight with pistol and cutlass: they fire once as they close, then it is blades. Left alone, they go for any enemy who comes near or shoots at them (not when holding). Buccaneers stand off and shoot.<br>
       Sentries see what is in front of them: creep up from behind or through cover, then rush them. A shot wakes the town.<br>
-      <b>Camera</b>: arrow keys or the screen edge to scroll · <b>middle-drag</b> (or right-drag with nothing selected) to drag the map · <kbd>Alt</kbd>+drag or <kbd>Q</kbd><kbd>E</kbd> turn · wheel zoom · <kbd>F</kbd> follow · <kbd>V</kbd> fight camera</div>
+      <b>Camera</b>: arrow keys or the screen edge to scroll · <b>middle-drag</b> (or right-drag with nothing selected) to drag the map · <kbd>Q</kbd><kbd>E</kbd>, <kbd>Alt</kbd>+drag or a sideways two-finger swipe to turn all the way round (<kbd>Alt</kbd>+drag up and down tilts a little) · wheel zoom · <kbd>F</kbd> follow · <kbd>V</kbd> fight camera</div>
     <div id="lend" class="panel" hidden><h2></h2><p></p><dl></dl><button id="lagain" type="button" class="primary">Raid again</button> <button id="lchart" type="button" class="quiet">To the chart</button></div>`;
   $('lpause').onclick = () => setPause(!paused); $('lslow').onclick = () => setSlow(!slow);
   $('lgfx').onclick = () => Q.set((Q.level + 2) % 3); if (!gfxSub) gfxSub = Q.onChange(c => { if ($('lgfx')) $('lgfx').textContent = c.name; });
@@ -198,7 +198,7 @@ let down = null, keys = {}, touches = new Map(), pinch = null;
 function unitAt(px, py) {
   for (const u of W.units) { const b = u.ban; if (!b || !live(u) || b.style.display === 'none') continue; const r = b.getBoundingClientRect(); if (px >= r.left && px <= r.right && py >= r.top && py <= r.bottom) return u; }
   let best = null, bd = 16 * 16;
-  for (const u of W.units) { if (!live(u)) continue; for (const m of u.men) { if (!m.alive || m.aboard || m.ride) continue; const s = V.toScreen(m.x, (m.y ?? hAt(m.x, m.z)) + 1, m.z); if (!s) continue;
+  for (const u of W.units) { if (!live(u)) continue; for (const m of u.men) { if (!m.alive || m.indoors || m.aboard || m.ride) continue; const s = V.toScreen(m.x, (m.y ?? hAt(m.x, m.z)) + 1, m.z); if (!s) continue;
     const d = (s.x - px) ** 2 + (s.y - py) ** 2; if (d < bd) { bd = d; best = u; } } }
   return best; }
 /** The skiff under a screen point: by the ground point, or within 22 px of its middle on screen. */
@@ -314,7 +314,10 @@ function bindInput() {
       if (face !== null) command(d.x, d.y, d.shift || e.shiftKey, face); else command(e.clientX, e.clientY, d.shift || e.shiftKey); }
     canvas.style.cursor = 'default'; };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
-  canvas.addEventListener('wheel', e => { if (!active()) return; e.preventDefault(); cam.radius = clamp(cam.radius * (1 + Math.sign(e.deltaY) * Math.min(.25, Math.abs(e.deltaY) * .0012)), cam.lowerRadiusLimit, cam.upperRadiusLimit); }, { passive: false });
+  // the wheel zooms; a sideways two-finger swipe on a trackpad (or a tilting wheel) turns the camera round
+  canvas.addEventListener('wheel', e => { if (!active()) return; e.preventDefault();
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && !e.ctrlKey) { cam.alpha += clamp(e.deltaX * (e.deltaMode ? 16 : 1), -120, 120) * .004; return; }
+    cam.radius = clamp(cam.radius * (1 + Math.sign(e.deltaY) * Math.min(.25, Math.abs(e.deltaY) * .0012)), cam.lowerRadiusLimit, cam.upperRadiusLimit); }, { passive: false });
   addEventListener('keydown', e => { if (!active() || e.target.tagName === 'INPUT') return; keys[e.code] = true; const k = e.code, ctrl = e.ctrlKey || e.metaKey;
     if (['Space', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(k)) e.preventDefault();
     if (ctrl && /^(Digit|Numpad)[1-9]$/.test(k)) e.preventDefault();   // Ctrl+1-9 is ours, not the browser's tabs
@@ -333,7 +336,7 @@ function bindInput() {
     else if (k === 'KeyL') boatsAway();
     else if (k === 'KeyB') { const f = onFoot(); for (const u of f) { cancelEmbark(u); ord.boats(u); } if (f.length) { mark(LANDING.x, LANDING.z, 'boats', f); drawMarks(); } ack(f); }
     else if (k === 'KeyF') { follow = !follow; if (follow) focus(us); }
-    else if (k === 'KeyV') { fightCam = !fightCam; say(fightCam ? 'Fight camera: down among the blades (V to leave)' : 'Fight camera off'); if (!fightCam) { cam.beta = Math.min(cam.beta, 1.05); } }
+    else if (k === 'KeyV') { fightCam = !fightCam; say(fightCam ? 'Fight camera: over the nearest fight (V to leave)' : 'Fight camera off'); if (!fightCam) { cam.beta = Math.min(cam.beta, 1.05); } }
     else if (k === 'KeyC') { const t = hover && hover.team ? hover : null, f = onFoot();
       for (const u of f) { const e2 = t || nearestFoe(u); if (e2) { cancelEmbark(u); ord.attack(u, e2, true); } } if (t) { flash(t.ban); mark(t.cx, t.cz, 'attack', f); drawMarks(); } ack(f); } });
   addEventListener('keyup', e => { keys[e.code] = false; }); addEventListener('blur', () => { keys = {}; });
@@ -427,7 +430,7 @@ const active = () => !!root && root.childElementCount > 0 && document.body.class
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function boxSelect(x0, y0, x1, y1, add) { const [a, b] = [Math.min(x0, x1), Math.max(x0, x1)], [c, d] = [Math.min(y0, y1), Math.max(y0, y1)];
   const inBox = (x, y, z) => { const s = V.toScreen(x, y, z); return s && s.x >= a && s.x <= b && s.y >= c && s.y <= d; };
-  const got = W.units.filter(u => !u.team && fighting(u) && u.men.some(m => m.alive && !m.aboard && inBox(m.x, (m.y ?? hAt(m.x, m.z)) + 1, m.z)));
+  const got = W.units.filter(u => !u.team && fighting(u) && u.men.some(m => m.alive && !m.indoors && !m.aboard && inBox(m.x, (m.y ?? hAt(m.x, m.z)) + 1, m.z)));
   const sks = got.length ? [] : (W.skiffs || []).filter(s => inBox(s.x, .6, s.z));   // squads first; the boats only when the box holds no men
   if (add) { sel = [...new Set([...sel, ...got])]; skSel = [...new Set([...skSel, ...sks])]; }
   else if (got.length || sks.length) { sel = got; skSel = sks; shipSel = false; }
@@ -463,7 +466,8 @@ function camera(dt) {
     const tgt = cam.target, near = W.units.filter(u => live(u) && u.melee.size);
     let best = null, bd = 1e9; for (const u of near) { const d = Math.hypot(u.cx - tgt.x, u.cz - tgt.z) * (sel.includes(u) ? .3 : 1); if (d < bd) { bd = d; best = u; } }
     const f = best || selectable()[0]; if (f) flyTo = { x: f.cx, z: f.cz };
-    cam.radius += (26 - cam.radius) * Math.min(1, dt * 1.5); cam.beta += (1.1 - cam.beta) * Math.min(1, dt * 1.5); cam.alpha += dt * .05; }   // high enough to see over the scrub
+    const r = Math.max(26, cam.lowerRadiusLimit), b = Math.min(1.1, cam.upperBetaLimit);   // as close and low as the camera may come
+    cam.radius += (r - cam.radius) * Math.min(1, dt * 1.5); cam.beta += (b - cam.beta) * Math.min(1, dt * 1.5); cam.alpha += dt * .05; }   // high enough to see over the scrub
   if (follow) { const us = selectable(); if (us.length) { let x = 0, z = 0; for (const u of us) { x += u.cx; z += u.cz; } flyTo = { x: x / us.length, z: z / us.length }; } }
   if (flyTo) { const k = Math.min(1, dt * 3); cam.target.x += (flyTo.x - cam.target.x) * k; cam.target.z += (flyTo.z - cam.target.z) * k; if (!follow && Math.hypot(flyTo.x - cam.target.x, flyTo.z - cam.target.z) < .5) flyTo = null; }
   cam.target.x = clamp(cam.target.x, BOUNDS.x0 - 60, BOUNDS.x1 + 60); cam.target.z = clamp(cam.target.z, BOUNDS.z0 - 60, BOUNDS.z1 + 40);

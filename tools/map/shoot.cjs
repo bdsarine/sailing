@@ -9,7 +9,7 @@ const fs = require('fs'), path = require('path');
 const ARGV = process.argv.slice(process.argv.findIndex(a => /shoot\.cjs$/.test(a)) + 1);
 const args = ARGV.filter(a => !a.startsWith('--')), opt = Object.fromEntries(ARGV.filter(a => a.startsWith('--')).map(a => { const [k, v] = a.slice(2).split('='); return [k, v ?? true]; }));
 const OUT = path.resolve(args[0] || 'shots'), W = +(opt.w || 1280), H = +(opt.h || 720), WAIT = +(opt.wait || 40) * 1000;
-const URL = opt.url || 'http://127.0.0.1:5199/?webgl&nossao#land';
+const URL = opt.url || 'http://127.0.0.1:5199/?webgl&nossao&freecam#land';   // ?freecam: the review views go lower than the player's camera may
 // name: [target x, y, z, alpha, beta, radius] for the raid's ArcRotateCamera (alpha around y from +x, beta from straight down)
 const PRESETS = {
   overview: [-150, 10, -150, -1.9, .95, 560],

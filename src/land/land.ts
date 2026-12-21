@@ -13,7 +13,7 @@ import { startAboard } from './boats';
 import { setRaidShip, landingSquads, RS } from './vessel';
 import { waitForRaid } from './ready';
 import { navWarm } from './nav';
-import { initView } from './view';
+import { initView, RAID_CAM } from './view';
 import { resetWatch } from '../render/quality';
 import { mount, unmount, frame, ui } from './ui';
 
@@ -30,6 +30,9 @@ export function start(o = {}) {
   mount({ exit, again: () => start(opts), sea });
   active = true;
   intro = sea ? { t: 0 } : null;
+  // the shot in from the sea starts lower than the player's camera may go (a look in at the land over the sloop);
+  // afterwards the tilt limit eases back to the player's range (below), so the view never jumps
+  V.cam.upperBetaLimit = intro ? Math.max(RAID_CAM.betaMax, 1.22) : RAID_CAM.betaMax;
   // tell the battle once the town is on screen (its first frames can take a moment while shaders compile), so it can lift its curtain
   cancelReady = sea?.onReady ? waitForRaid(scene, sea.onReady) : () => {};
   if (!looping) { looping = true;
@@ -40,7 +43,7 @@ export function start(o = {}) {
       const metrics = import.meta.env.DEV && window.__bench, started = metrics && performance.now();
       const elapsed = advanceFrame(ui.paused() ? 0 : engine.getDeltaTime() * .001 * ui.speed(), step);
       if (metrics) metrics.step(started, elapsed);
-      sync(dt); frame(real); if (intro) introCam(V.cam, real); W.events.length = 0; });
+      sync(dt); frame(real); if (intro) introCam(V.cam, real); else settleTilt(V.cam, real); W.events.length = 0; });
     engine.runRenderLoop(() => { if (mode === 'land') scene.render(); }); }
 }
 /** From the sea: the camera starts out over the water behind the sloop, looking in at the land, and comes in to frame her
@@ -55,6 +58,10 @@ function introCam(cam, dt) {
   cam.alpha += (-Math.PI / 2 + .35 - cam.alpha) * k; cam.beta += (1.02 - cam.beta) * k; cam.radius += (170 - cam.radius) * k;
   intro.mark = [cam.target.x, cam.target.z, cam.alpha, cam.radius];
   if (intro.t > 5) intro = null;
+}
+/** After the shot in from the sea: bring the tilt limit (and with it the camera) back up to the player's range, gently. */
+function settleTilt(cam, dt) {
+  if (cam.upperBetaLimit > RAID_CAM.betaMax) cam.upperBetaLimit = Math.max(RAID_CAM.betaMax, Math.min(cam.upperBetaLimit, cam.beta) - dt * .25);
 }
 function exit() {
   const sea = opts.sea; intro = null; active = false;

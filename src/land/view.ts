@@ -28,6 +28,12 @@ import { onQuay } from './nav';
 const assetUrl = (name, file) => Promise.resolve(window[name + '_LOAD'] ? window[name + '_LOAD']() : window[name + '_URL'] || file);
 
 export const V: any = {};
+/** The player's camera in the raid: it turns all the way round, but only tilts a little, from nearly overhead
+ *  (betaMin, from straight down) to about 30 degrees below the horizon (betaMax), and never comes in closer than rMin.
+ *  So it never nears the ground and never looks out toward the horizon, and the town in view stays about what it was.
+ *  ?freecam gives back the old wide range (down to street level), for the map review shots (tools/map/shoot). */
+export const FREE_CAM = typeof location !== 'undefined' && /[?&]freecam\b/.test(location.search);
+export const RAID_CAM = FREE_CAM ? { betaMin: .25, betaMax: 1.4, rMin: 7, rMax: 560 } : { betaMin: .6, betaMax: 1.05, rMin: 60, rMax: 480 };
 export function initView() { if (!V.scene) Object.assign(V, create()); return V; }
 
 function create() {
@@ -44,7 +50,7 @@ function create() {
 
   /* ---------- camera ---------- */
   const cam = new B.ArcRotateCamera('lcam', -Math.PI / 2, 1.05, 150, new V3(0, 4, 70), scene);
-  Object.assign(cam, { minZ: .5, maxZ: 7000, fov: .8, lowerRadiusLimit: 7, upperRadiusLimit: 560, lowerBetaLimit: .25, upperBetaLimit: 1.4 });
+  Object.assign(cam, { minZ: .5, maxZ: 7000, fov: .8, lowerRadiusLimit: RAID_CAM.rMin, upperRadiusLimit: RAID_CAM.rMax, lowerBetaLimit: RAID_CAM.betaMin, upperBetaLimit: RAID_CAM.betaMax });
   const pipe = new B.DefaultRenderingPipeline('lpp', true, scene, [cam]);
   pipe.samples = 4; pipe.bloomEnabled = true; pipe.bloomThreshold = .9; pipe.bloomWeight = .2;
   pipe.imageProcessing.toneMappingEnabled = true; pipe.imageProcessing.toneMappingType = B.ImageProcessingConfiguration.TONEMAPPING_ACES;
@@ -163,6 +169,14 @@ function create() {
   const TOWN = buildTown(scene, MAP, KM, town);
   // The combat simulation is horizontal. Project figures and standards onto
   // the same sloping stone surface as the fixed guards, including during a raid.
+  function footHeight(m,x,z) {
+    const y = walkHeight(x,z);
+    if (!m.passage) return y;
+    const b = m.passage.b, d = b.entrance;
+    const depth = (x-d.x)*d.nx + (z-d.z)*d.nz;
+    if (b.kind === 'church') return Math.max(y,d.y + Math.min(.18, .18 - Math.max(0,depth-.75)*.32));
+    return depth < .5 ? Math.max(y,d.y) : y;
+  }
   const ramps = MAP.FORTS.map(f => TOWN.towers[f.id].ramp);
   const walkHeight = (x, z) => {
     const ground = hAt(x, z);
@@ -614,7 +628,7 @@ function create() {
     let A = m.A;
     if (!A) { A = m.A = new Anim(FIG.clips, GT); if (m.figBuild) A.s = m.figBuild.s * m.figBuild.w; m.px = m.x; m.pz = m.z; m.pyaw = m.yaw; m.seenSwing = m.swingT; m.seenShot = m.shotT; m.mv = false;
       if (!m.alive) A.action(DIES[(m.i + u.id) % DIES.length], { hold: true, t0: 9 }); }
-    const gun = GUN(u), an = m.anim, aboard = an === 'sit' || an === 'climb' || !!m.ride, pinned = m.alive && (aboard || !!m.onShip || m.y != null);
+    const gun = GUN(u), an = m.anim, aboard = an === 'sit' || an === 'climb' || !!m.ride, pinned = m.alive && (aboard || !!m.onShip || !!m.passage || m.y != null);
     _pitch = 0;
     if (!m.alive) { if (!A.dead()) { m.pyaw = m.yaw; A.action(DIES[(m.i + u.id) % DIES.length], { hold: true, fade: .08 }); } }
     else {
@@ -651,7 +665,7 @@ function create() {
       else if (m.hop != null) A.move(Math.max(m.v, 1.4));
       else if (v > (A.base.kind === 'loco' ? .09 : .25)) { A.move(back ? Math.min(v, GT.back.v * 1.3) : v, back); if (an === 'wade') _pitch = .08; }   // wading: a slow, high-stepping push
       else if (m.foe || u.melee.size && !aboard) A.stand(gun ? 'idle' : 'guard');
-      else if (u.task && u.task.at) A.stand('work');
+      else if (u.task?.at && (u.task.b.pile || m.passage)) A.stand('work');
       else if (gun && m.load < 1 && W.alarm) A.stand('reload');
       else if (an === 'crouch') A.stand('crouch', .6);
       else { A.stand('idle', .84 + .045 * ((m.i * 3 + u.id) % 6));
@@ -673,7 +687,7 @@ function create() {
     if (an === 'climb' && m.y != null) { _my = m.y + (S ? shipNode.position.y + .1 : 0); return; }     // her side rises and falls with her
     if (m.ride) { _my = (m.y ?? (m.ride.y ?? 0) + SEAT_TOP) + skiffDY(m.ride, m.x, m.z); if (an === 'sit') _my -= SIT_DROP; return; }
     if (m.y != null && m.alive) { _my = m.y; if (an === 'sit') _my -= SIT_DROP; return; }
-    _mx = m.px; _mz = m.pz; const h = walkHeight(_mx, _mz), bd = bridgeDeck(_mx, _mz); _my = bd != null ? Math.max(h, bd) : onQuay(_mx, _mz) ? Math.max(h, QUAY_TOP) : h < WADE_FLOOR ? WADE_FLOOR : h;
+    _mx = m.px; _mz = m.pz; const h = footHeight(m,_mx,_mz), bd = bridgeDeck(_mx, _mz); _my = bd != null ? Math.max(h, bd) : onQuay(_mx, _mz) ? Math.max(h, QUAY_TOP) : h < WADE_FLOOR ? WADE_FLOOR : h;
   }
   /* wading: small splashes at the knees as they push through, rings spreading on the water round their legs */
   const RIP_MAX = 128, RX = new Float32Array(RIP_MAX), RZ = new Float32Array(RIP_MAX), RA = new Float32Array(RIP_MAX).fill(-1), RS = new Float32Array(RIP_MAX), RL = new Float32Array(RIP_MAX);
@@ -754,7 +768,7 @@ function create() {
       return true;
     };
     for (const u of W.units) { const g = GROUP(u);
-      for (const m of u.men) { if (m.aboard || m.left && W.result) continue;
+      for (const m of u.men) { if (m.aboard || m.indoors || m.left && W.result) continue;
         wearLook(m, g, m.i, u.id);
         const P = animate(u, m, dt); place(u, m); if (dt > 0) wadeFx(m, dt);
         if (!inView(_mx,_my,_mz)) continue;
@@ -810,7 +824,7 @@ function create() {
 
   /* ---------- each frame ---------- */
   let t = 0, bellT = -1, sinkT = 0; const _ms = new V3(), _mp = new V3(), _mq = new B.Quaternion();
-  function sync(dt) { lodUpdate();
+  function sync(dt) { lodUpdate(); TOWN.doors.update(W.t);
     t += dt;
     // the sloop rides the swell (placed first: men on her deck stand on it)
     const S = W.ship; if (S) { if (S.sunk) sinkT += dt; else sinkT = 0; const sk = Math.min(1, sinkT / 25);   // she goes down by the head, slowly
@@ -829,8 +843,8 @@ function create() {
         pole.isPickable = cloth.isPickable = false; sg.addShadowCaster(cloth); pole.cloth = cloth; flags.push(pole); u.flag = pole; } }
       const F = figOf(u), drawn = F === BLADES || melee, brandish = u.charge && u.speed > 2;
       for (const m of u.men) { if (FIG) break; if (m.k == null) dress(F, m, PAL[u.type]); if (m.k == null) continue;
-        if (m.aboard || m.left && W.result) { hide(F, m); continue; }
-        let yaw = m.yaw, pitch = 0, y = walkHeight(m.x, m.z), ap = 0, ar = .08;
+        if (m.aboard || m.indoors || m.left && W.result) { hide(F, m); continue; }
+        let yaw = m.yaw, pitch = 0, y = footHeight(m,m.x,m.z), ap = 0, ar = .08;
         if (!m.alive) { const f = Math.min(1, (W.t - m.deadT) / .55); pitch = f * f * Math.PI / 2 * m.fallDir; y += f * .12; ap = -.3 - f * 1.2; }
         else { m.phase += dt * m.v * 3.2; y += Math.abs(Math.sin(m.phase)) * Math.min(.07, m.v * .025); pitch = Math.min(.25, m.v * .05) * (rout ? 2 : 1);
           const sa = (W.t - m.swingT) / SWING, pa = W.t - m.parryT, st = W.t - m.stagT;
@@ -840,7 +854,7 @@ function create() {
           else if (brandish) { ap = -2.7 + Math.sin(t * 9 + m.i) * .2; ar = .2; }                         // blades up, roaring, as they run in
           else { ap = Math.sin(m.phase) * .4 * Math.min(1, m.v * .3) - (F === BLADES ? .2 : 0); }
           if (st >= 0 && st < .45) { pitch -= .3 * (1 - st / .45); }                                          // rocked back by the cut
-          if (u.task && u.task.at) yaw += Math.sin(t * 3 + m.i * 1.7) * .5; } // busy at the door
+          if (u.task?.at && u.task.b.pile) yaw += Math.sin(t * 3 + m.i * 1.7) * .5; } // busy at the door
         pose(F, m, yaw, pitch, y); arm(F, m, ap, ar, drawn || !m.alive && F === BLADES); }
       const f = u.flag; if (f) { const show = live(u) && u.state !== 'rout' && !u.boat && !u.onShip && u.men.some(ashore);   // no colours planted in a boat or on her deck
         f.setEnabled(show);
@@ -895,8 +909,8 @@ function create() {
   }
 
   function marks(sel, hover, ghost) {
-    for (const u of sel) if (live(u)) for (const m of u.men) if (m.alive && !m.aboard) put(SEL, m.x, m.z);
-    if (hover && live(hover)) for (const m of hover.men) if (m.alive && !m.aboard) put(hover.team ? FOE : HOV, m.x, m.z, .05);
+    for (const u of sel) if (live(u)) for (const m of u.men) if (m.alive && !m.aboard && !m.indoors) put(SEL, m.x, m.z);
+    if (hover && live(hover)) for (const m of hover.men) if (m.alive && !m.aboard && !m.indoors) put(hover.team ? FOE : HOV, m.x, m.z, .05);
     if (ghost) for (const g of ghost) put(GHOST, g.x, g.z, .07);
     flush(SEL); flush(HOV); flush(FOE); flush(GHOST);
   }
