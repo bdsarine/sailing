@@ -89,7 +89,7 @@ function tick(dt, visualDt = dt) {
   TP('camera', () => { updateCamera(dt); stepWindFx(dt, SHIPS); seaHear(dt); }); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
   TP('storm', () => { stepRain(dt); stepLightning(dt); stormLight(dt); stepNight(dt); });
   TP('worldvis', () => updateWorldVisuals(seaAt.x, seaAt.z));
-  if (PORTM.PORT.on && !PORTM.PORT.raided && PORTM.harbourDist() < 1250) prepareRaid(Q.cur.ground);
+  if (!globalThis.__HEADLESS && PORTM.PORT.on && !PORTM.PORT.raided && PORTM.harbourDist() < 1250) prepareRaid(Q.cur.ground);
   TP('port', () => stepPort(dt, { ended, board }));   // the port on the horizon: her label, the shoals, and the raid when you stand in (port.ts)
 }
 function fit() { if (!applyQuality()) engine.resize(); const tall = engine.getRenderWidth() < engine.getRenderHeight();
