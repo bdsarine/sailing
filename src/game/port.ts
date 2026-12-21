@@ -236,7 +236,6 @@ function backToSea(r) {
     const lost = r ? r.dead + r.left : 0; P.crew = Math.max(1, P.crew - lost);
     if (r && campaignFight) { camp.gold = (camp.gold || 0) + r.banked; save(); }
     resetWakes(); setView(wasView === 3 ? 3 : wasView); camTarget.position.set(P.x, 9, P.z);
-    dispatchEvent(new Event('resize'));   // main.ts sets the battle's render scale again (the raid sets its own)
     setFade(false);
     if (r) say(r.banked ? `The boats are back from ${PORT.name} with ${Math.round(r.banked).toLocaleString('en')} pieces of eight.${lost ? ` ${lost} men lost.` : ''}` : `The boats are back from ${PORT.name} with nothing.${lost ? ` ${lost} men lost.` : ''}`, !r.banked);
   }, 400);

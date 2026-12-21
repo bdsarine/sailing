@@ -36,16 +36,19 @@ import { chartHooks } from './campaign/map';
 import { start as startLand } from './land/land';
 import { stepPort, portHooks } from './game/port';
 import * as PORTM from './game/port';
-import { Q, watchFrame } from './render/quality';
+import { Q, watchFrame, resetWatch, bindResolution } from './render/quality';
 import { perfHud } from './render/perfhud';
 
 let paused = false, last = performance.now(), hud = 0;
-document.addEventListener('visibilitychange', () => { paused = document.hidden; last = performance.now(); });
+document.addEventListener('visibilitychange', () => { paused = document.hidden; resetWatch(); last = performance.now(); });
 /* ================= loop ================= */
-const DPR = Math.min(devicePixelRatio || 1, 2);
-let ema = 16, quality = 0, slow = 0, fast = 0, warm = 0;   // quality: extra render downscale on top of the chosen level's
-const applyQuality = () => engine.setHardwareScalingLevel((Q.cur.scale + quality) / DPR);
-applyQuality(); Q.onChange(() => { quality = 0; applyQuality(); $('gfxb').textContent = 'Graphics: ' + Q.name; });
+const applyQuality = bindResolution(engine);
+Q.onChange(() => { $('gfxb').textContent = 'Graphics: ' + Q.name; });
+let previousMode = mode;
+engine.onEndFrameObservable.add(() => {
+  if (previousMode !== mode) { previousMode = mode; resetWatch(); last = performance.now(); return; }
+  if (mode !== 'chart' && !paused) watchFrame(engine.getDeltaTime());
+});
 $('gfxb').textContent = 'Graphics: ' + Q.name; $('gfxb').addEventListener('click', () => Q.set((Q.level + 2) % 3));
 const currentScene = () => mode === 'land' ? window.__land.V.scene : scene;
 perfHud(engine, currentScene);
@@ -61,11 +64,6 @@ function frame() {
   tick(dt);
   metrics?.step(started, dt);
   if ((hud += dt) > .12) { hud = 0; const rel = wrap(wf - P.hdg); updateHud(Math.abs(rel) / D2R, rel > 0 ? -1 : 1); }
-  if (Q.locked) return;
-  ema = ema * .95 + engine.getDeltaTime() * .05; watchFrame(engine.getDeltaTime(), dt);
-  if ((warm += dt) > 4) { slow = ema > 28 ? slow + dt : 0; fast = ema < 14 ? fast + dt : 0;
-    if (slow > 3 && quality < .75) { quality += .25; applyQuality(); slow = 0; }
-    if (fast > 6 && quality > 0) { quality -= .25; applyQuality(); fast = 0; } }
 }
 // one step of the simulation (also driven directly by the dev-only sim() hook for fast tests)
 // dev-only: per-system timing of the frame's work (window.__tprof = {} turns it on; totals in ms by system)
@@ -85,7 +83,7 @@ function tick(dt) {
   TP('worldvis', () => updateWorldVisuals(seaAt.x, seaAt.z));
   TP('port', () => stepPort(dt, { ended, board }));   // the port on the horizon: her label, the shoals, and the raid when you stand in (port.ts)
 }
-function fit() { applyQuality(); engine.resize(); const tall = engine.getRenderWidth() < engine.getRenderHeight();
+function fit() { if (!applyQuality()) engine.resize(); const tall = engine.getRenderWidth() < engine.getRenderHeight();
   for (const c of [cam, gunCam]) c.fovMode = tall ? B.Camera.FOVMODE_HORIZONTAL_FIXED : B.Camera.FOVMODE_VERTICAL_FIXED;
   cam.fov = tall ? 1.02 : .733; gunCam.fov = tall ? 1.45 : 1.05; }
 addEventListener('resize', fit); fit();
