@@ -206,6 +206,9 @@ class RockSurface extends B.MaterialPluginBase {
     const v3 = wgsl ? 'vec3' : 'vec3', v4 = wgsl ? 'vec4' : 'vec4', v2 = wgsl ? 'vec2' : 'vec2';
     const code = `#ifdef GROCK
 ${D('kP', v3)} = ${P} * ${K}.x;
+${this.o?.strata ? `kP.y += .25*sin(kP.x*1.71+kP.z*1.13) + .17*sin(kP.z*2.67-kP.x*.82+kP.y*.75);
+kP.x += .16*sin(kP.y*1.6+kP.z);
+kP.z += .13*sin(kP.y*1.3-kP.x);` : ''}
 ${D('kN', v3)} = normalW;
 ${D('kW', v3)} = pow(abs(kN), ${V3}(4.)); kW = kW / (kW.x + kW.y + kW.z);
 ${D('kC', v4)} = ${T('gAlb', 'kP.zy')} * kW.x + ${T('gAlb', 'kP.xz')} * kW.y + ${T('gAlb', 'kP.xy')} * kW.z;

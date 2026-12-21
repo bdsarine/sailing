@@ -97,7 +97,7 @@ export const STREETS = [{ main: true, pts: [{ x: 17, z: -54 }, { x: 17, z: 94 }]
 export function streetD(x, z) { let d = 1e9; for (const S of STREETS) { const [a, b] = S.pts, dx = Math.max(Math.min(a.x, b.x) - x, 0, x - Math.max(a.x, b.x)), dz = Math.max(Math.min(a.z, b.z) - z, 0, z - Math.max(a.z, b.z));
   d = Math.min(d, Math.hypot(dx, dz) - S.w / 2); } return d; }
 /** Wooden piers off the waterfront (to look at: the men use the stone quay, QUAY) and the stone quay wall along the shore. */
-export const PIERS = [{ x: 8, z0: -82, z1: -53, w: 3.6 }, { x: 24, z0: -76, z1: -54, w: 3 }];
+export const PIERS = [{ x: 8, z0: -82, z1: -53, w: 3.6 }, { x: 18.5, z0: -80, z1: -53, w: 3 }];
 /** The quay wall along the whole town front (kit/buildings.ts walks each stretch out to the water's edge from z), leaving
  out the battery's front (gaps: [x0, x1] where it stops). */
 export const SEAWALL = { x0: -112, x1: 122, z: -54, gaps: [[26, 52]] };

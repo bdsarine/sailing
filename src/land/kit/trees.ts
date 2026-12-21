@@ -105,16 +105,16 @@ function palm(lod, seed) {
   const H = 10, seg = [10, 6, 3][lod], sides = [7, 5, 3][lod], cv = .5 + r() * .6, pts = [], rs = [];
   for (let j = 0; j <= seg; j++) { const t = j / seg; pts.push(new V3(Math.pow(t, 2.2) * cv, H * t, 0)); rs.push(.17 + .07 * (1 - t) + .16 * Math.pow(Math.max(0, 1 - t * 9), 2)); }
   tube(bark, pts, rs, sides, t => .7 + .3 * t, 1.6, 1);
-  const T = pts[seg].add(new V3(0, .15, 0)), n = [15, 11, 8][lod], S = [8, 5, 3][lod], fold = lod === 2 ? 0 : .5;
+  const T = pts[seg].add(new V3(0, .15, 0)), n = [22, 16, 11][lod], S = [8, 5, 3][lod], fold = lod === 2 ? 0 : .5;
   for (let i = 0; i < n; i++) {
     const az = i * 2.39996 + r() * .3, e0 = 1.15 - 1.45 * (i / (n - 1)) + (r() - .5) * .15, Lf = 4.4 * (.85 + r() * .25) * (i < 2 ? .75 : 1);
     const dirAt = e => new V3(Math.cos(az) * Math.cos(e), Math.sin(e), Math.sin(az) * Math.cos(e));
     const side = new V3(-Math.sin(az), 0, Math.cos(az)), P = [T.clone()];
     for (let j = 1; j <= S; j++) { const t = j / S, e = e0 - (1.05 + (e0 < 0 ? .3 : 0)) * Math.pow(t, 1.5); P.push(P[j - 1].add(dirAt(e).scale(Lf / S))); }
-    const w = 1.125 / 2, ids = [];
+    const w = 1.52 / 2, ids = [];
     for (let j = 0; j <= S; j++) { const t = j / S, tg = (j < S ? P[j + 1].subtract(P[j]) : P[j].subtract(P[j - 1])).normalize();
       let up = V3.Cross(tg, side).normalize(); if (up.y < 0) up = up.scale(-1);
-      const shade = (.58 + .42 * t) * (e0 < 0 ? .82 : 1), out = P[j].subtract(T).normalize(), nn = up.scale(.55).add(out.scale(.45)).normalize();
+      const shade = (.72 + .33 * t) * (e0 < 0 ? .84 : 1), out = P[j].subtract(T).normalize(), nn = up.scale(.55).add(out.scale(.45)).normalize();
       const a = P[j].add(side.scale(w * Math.cos(fold))).subtract(up.scale(w * Math.sin(fold))), b = P[j].subtract(side.scale(w * Math.cos(fold))).subtract(up.scale(w * Math.sin(fold)));
       ids.push([leaf.v(a, nn, uvOf('C', t, 0), shade), leaf.v(P[j], nn, uvOf('C', t, .5), shade), leaf.v(b, nn, uvOf('C', t, 1), shade)]); }
     for (let j = 0; j < S; j++) { leaf.q(ids[j][0], ids[j + 1][0], ids[j + 1][1], ids[j][1]); leaf.q(ids[j][1], ids[j + 1][1], ids[j + 1][2], ids[j][2]); } }

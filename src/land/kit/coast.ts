@@ -51,11 +51,16 @@ function rockFace(T, cols, caves, o) {
     for (let j = 0; j <= R + 2; j++) {
       let y, off, cap = j > R, saw = 0, inCave = 0, rim = 0;
       if (!cap) { y = c.y0 + (c.y1 - c.y0) * j / R;
-        saw = fract(y / bed + .4 * vn(c.s * .015, 7));   // beds dip gently along the face
+        saw = fract(y / bed + .4 * vn(c.s * .015, 7) + .45 * vn(c.s * .09, y * .08));   // beds dip gently along the face
         // big buttresses and bays, beds that jut out and step back (an upward-facing ledge at the top of each), small bumps
         off = 1.3 * (vn(c.s * .045, y * .05) - .5) * 2 + .55 * saw + .35 * (vn(c.s * .4, y * .3) - .5) + (o.crag ? 1.2 * (vn(c.s * .18, y * .12) - .5) : 0);
         if (!o.crag && y > -.6 && y < 1.6) off -= 1.1 * Math.sin(Math.PI * (y + .6) / 2.2);   // the wave-cut notch
         off -= y * (o.crag ? .03 : .015);                                                     // leaning back a little as it rises
+        if (!o.crag) {
+          const crack = vn(c.s*.19, y*.058);
+          off += (crack-.45)*1.48;
+          off += .46 * Math.sin(y*.32+c.s*.1) * vn(c.s*.1, y*.15);
+        }
         if (j === R) off = -.5;
         for (const cv of caves) off += (cv.out || 0) * (1 - smooth(.7, 1.8, Math.abs((c.s - cv.s) / (cv.w / 2))));   // the headland a cave is cut into stands out from the face
         for (const cv of caves) { const ds = (c.s - cv.s) / (cv.w / 2); if (Math.abs(ds) > 1.5) continue; const ya = cv.floor + cv.h * Math.pow(Math.max(0, 1 - ds * ds), .4);
@@ -94,7 +99,7 @@ export function buildCoast(scene, M, mats) {
   const stoneN = ntex(scene, 'kCliffN', 256, stoneH, 6);
   // the faces wear the ground's photo-scanned limestone three ways (kit/ground.ts rockSurface); the drawn beds stand in until it loads
   const rockM = new B.StandardMaterial('kCliffM', scene); rockM.diffuseTexture = stoneT; rockM.bumpTexture = stoneN; rockM.bumpTexture.level = .8;
-  rockSurface(rockM, { scale: 4.2, normal: .8 }).ready = () => { rockM.diffuseTexture = null; rockM.bumpTexture = null; };
+  rockSurface(rockM, { scale: 5.8, normal: .52, mix: .67, strata: true }).ready = () => { rockM.diffuseTexture = null; rockM.bumpTexture = null; };
   rockM.specularColor = new C3(.05, .05, .045); rockM.specularPower = 20; rockM.backFaceCulling = false;
   const LIME = { pal: [[.86, .81, .7], [.72, .7, .64], [.84, .72, .55]], grass: [.33, .42, .17] };
   /* cliffs */

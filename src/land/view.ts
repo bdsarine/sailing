@@ -18,6 +18,7 @@ import { scatterRocks } from './kit/rocks';
 import { takeGrid } from './prepare';
 import { buildGround } from './kit/ground';
 import { addSway, setSwayTime, setSwayWind } from './kit/sway';
+import { plantTown } from './kit/gardens';
 import { treeKit } from './kit/trees';
 import { W, live, SHIP, SWING, ashore } from './sim';
 import { loadMen } from './men';
@@ -160,6 +161,37 @@ function create() {
 
   /* ---------- the town: houses, church, forts, waterfront, streets, bridges (kit/buildings.ts) ---------- */
   const TOWN = buildTown(scene, MAP, KM, town);
+  // The combat simulation is horizontal. Project figures and standards onto
+  // the same sloping stone surface as the fixed guards, including during a raid.
+  const ramps = MAP.FORTS.map(f => TOWN.towers[f.id].ramp);
+  const walkHeight = (x, z) => {
+    const ground = hAt(x, z);
+    for (const r of ramps) {
+      const dx = x - r.x, dz = z - r.z;
+      if (Math.abs(dx * r.nz - dz * r.nx) > 1.75) continue;
+      const along = dx * r.nx + dz * r.nz;
+      if (along >= -.35 && along <= r.length)
+        return Math.max(ground, r.start + (r.end - r.start) * Math.max(0, along / r.length));
+    }
+    return ground;
+  };
+  // Select different physical barrels for each volley. Keep this visual offset
+  // local to the renderer so range, accuracy, impact time and damage stay intact.
+  const fortOrigins = new WeakMap();
+  function fortVolley(event, ship) {
+    const tower = TOWN.towers[event.f.id], free = tower.guns.slice();
+    event.muzzles.forEach((mz, i) => {
+      const score = g => (g.nx * event.rx + g.nz * event.rz) * 16 - Math.hypot(mz.x - g.x, mz.z - g.z);
+      const best = free.reduce((a,b) => score(a) > score(b) ? a : b);
+      free.splice(free.indexOf(best), 1);
+      const { nx, nz } = best, x = best.x + nx * 2.62, z = best.z + nz * 2.62, y = tower.walk + .95;
+      const shot = ship?.balls.find(b => b.from === event.f && b.x0 === mz.x && b.z0 === mz.z && !fortOrigins.has(b));
+      if (shot) fortOrigins.set(shot, { x, y, z });
+      for (let k = 0; k < 6; k++) emit(smoke, x + nx*k*.5, y + Math.random()*.6, z + nz*k*.5, nx*1.6, nz*1.6);
+      emit(flash, x, y, z);
+      boom(x, z, i*.3, .8);
+    });
+  }
   const fortFlags = [];
   for (const fl of TOWN.flags) { const pole = B.MeshBuilder.CreateCylinder('fpole', { height: 8, diameter: .14, tessellation: 5 }, scene); pole.material = poleMat; pole.isPickable = false; pole.position.set(fl.x, fl.y + 4, fl.z);
     const cloth = B.MeshBuilder.CreatePlane('fcloth', { width: 2.4, height: 1.6 }, scene); cloth.material = flagMats[1]; cloth.parent = pole; cloth.position.set(1.25, 2.8, 0); cloth.isPickable = false;
@@ -228,6 +260,8 @@ function create() {
       if (k === 4 && n.man < 650) { const sc = .75 + q() * .5; put(TK.mangrove[0], x, z, sc, sc, 0, tint(.85), Math.max(hAt(x, z), -.4) - hAt(x, z) - .1); n.man++; continue; }
       // grass and sedge on the open ground and the back of the beaches
       if ((k === 2 || k === 1 && d > 9) && n.tuft < 12000 && q() < .7 && MAP.streetD(x, z) > 2 && clearOf(x, z, .5)) { const sc = .7 + q() * .8; put(TK.tuft[0], x, z, sc, sc * (.7 + q() * .6), .2, [1, 1, 1, 1], -.04); n.tuft++; } }
+    // Append after the wild scatter so garden edits never move the jungle.
+    plantTown(MAP, TOWN, TK, put);
     const DIST = { broad: [45, 150], palm: [50, 170], under: [30], bush: [30], mangrove: [45], tuft: [] }, FAR = { under: 230, bush: 300, tuft: 120 };
     const ONLY = (/[?&]plantkinds=([a-z,]+)/.exec(location.search) || [])[1];   // (a test switch: only these kinds)
     for (const kind of ['broad', 'palm', 'under', 'bush', 'mangrove', 'tuft']) for (const lv of TK[kind]) { const st = ONLY && !ONLY.split(',').includes(kind) ? null : sets.get(lv);
@@ -527,7 +561,9 @@ function create() {
 
   /* ---------- shadows ---------- */
   const sg = new B.CascadedShadowGenerator(QL.cur.shadow, sun);
-  Object.assign(sg, { numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .006, normalBias: .03, darkness: .3 });
+  // Include casters beyond the camera slice (low sun, tall walls), with a
+  // small depth bias now that each slice spans the island toward the sun.
+  Object.assign(sg, { depthClamp: false, numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .00012, normalBias: .07, darkness: .19 });
   bindShadows(scene, sg, { cascades: false });   // map size live; the cascade count at the next raid's start (build)
   for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, boat, shipped, oarMesh, ball, ...PLANT_CASTERS, ...TOWN.casters, ...ROCKS, ...(coast.cliffs ? [coast.cliffs] : [])]) sg.addShadowCaster(m, false);
   /* compile every plant's shaders (and their shadow casters') now, while the raid loads, rather than the first time a level
@@ -637,7 +673,7 @@ function create() {
     if (an === 'climb' && m.y != null) { _my = m.y + (S ? shipNode.position.y + .1 : 0); return; }     // her side rises and falls with her
     if (m.ride) { _my = (m.y ?? (m.ride.y ?? 0) + SEAT_TOP) + skiffDY(m.ride, m.x, m.z); if (an === 'sit') _my -= SIT_DROP; return; }
     if (m.y != null && m.alive) { _my = m.y; if (an === 'sit') _my -= SIT_DROP; return; }
-    _mx = m.px; _mz = m.pz; const h = hAt(_mx, _mz), bd = bridgeDeck(_mx, _mz); _my = bd != null ? Math.max(h, bd) : onQuay(_mx, _mz) ? Math.max(h, QUAY_TOP) : h < WADE_FLOOR ? WADE_FLOOR : h;
+    _mx = m.px; _mz = m.pz; const h = walkHeight(_mx, _mz), bd = bridgeDeck(_mx, _mz); _my = bd != null ? Math.max(h, bd) : onQuay(_mx, _mz) ? Math.max(h, QUAY_TOP) : h < WADE_FLOOR ? WADE_FLOOR : h;
   }
   /* wading: small splashes at the knees as they push through, rings spreading on the water round their legs */
   const RIP_MAX = 128, RX = new Float32Array(RIP_MAX), RZ = new Float32Array(RIP_MAX), RA = new Float32Array(RIP_MAX).fill(-1), RS = new Float32Array(RIP_MAX), RL = new Float32Array(RIP_MAX);
@@ -648,14 +684,31 @@ function create() {
     const m = B.MeshBuilder.CreateGround('lripple', { width: 1, height: 1 }, scene), mt = new B.StandardMaterial('lripM', scene);
     mt.diffuseTexture = tx; mt.useAlphaFromDiffuseTexture = true; mt.disableLighting = true; mt.emissiveColor = new C3(.72, .76, .76); mt.specularColor = new C3(0, 0, 0); mt.zOffset = -3; mt.backFaceCulling = false;
     m.material = mt; m.isPickable = false; m.alwaysSelectAsActiveMesh = true; m.hasVertexAlpha = true;
-    const M = new Float32Array(RIP_MAX * 16), Cb = new Float32Array(RIP_MAX * 4); m.thinInstanceSetBuffer('matrix', M, 16, false); m.thinInstanceSetBuffer('color', Cb, 4, false); m.thinInstanceCount = 0;
+    const M = new Float32Array((RIP_MAX + 8) * 16), Cb = new Float32Array((RIP_MAX + 8) * 4); m.thinInstanceSetBuffer('matrix', M, 16, false); m.thinInstanceSetBuffer('color', Cb, 4, false); m.thinInstanceCount = 0;
     return { m, M, Cb }; })();
   function addRipple(x, z, size, life) { const i = ripHead; ripHead = (ripHead + 1) % RIP_MAX; RX[i] = x; RZ[i] = z; RA[i] = 0; RS[i] = size; RL[i] = life; }
+  // Reserve eight slots beyond the wading pool. The fountain never evicts
+  // a crew ripple and uses the same texture and draw call.
+  const bowlY = hAt(PLAZA.x, PLAZA.z) + .887;
   function drawRipples(dt) { const M = ripple.M, C = ripple.Cb; let n = 0;
     for (let i = 0; i < RIP_MAX; i++) { if (RA[i] < 0) continue; RA[i] += dt; const k = RA[i] / RL[i]; if (k >= 1) { RA[i] = -1; continue; }
       const sc = .35 + RS[i] * Math.sqrt(k), a = (1 - k) * (1 - k) * .32, o = n * 16;
       M[o] = sc; M[o + 1] = 0; M[o + 2] = 0; M[o + 3] = 0; M[o + 4] = 0; M[o + 5] = 1; M[o + 6] = 0; M[o + 7] = 0; M[o + 8] = 0; M[o + 9] = 0; M[o + 10] = sc; M[o + 11] = 0;
       M[o + 12] = RX[i]; M[o + 13] = .07; M[o + 14] = RZ[i]; M[o + 15] = 1; C[n * 4] = C[n * 4 + 1] = C[n * 4 + 2] = 1; C[n * 4 + 3] = a; n++; }
+    if (Math.hypot(cam.position.x-PLAZA.x,cam.position.y-bowlY,cam.position.z-PLAZA.z) < 76) {
+      for (let j = 0; j < 8; j++) {
+        const a = j*Math.PI/4, phase = (W.t*1.45 + j*.37) % 1;
+        const d = .18 + phase*.52, o = n*16;
+        M[o] = M[o+10] = d;
+        M[o+5] = M[o+15] = 1;
+        M[o+12] = PLAZA.x + Math.cos(a)*1.84;
+        M[o+13] = bowlY;
+        M[o+14] = PLAZA.z + Math.sin(a)*1.84;
+        C[n*4] = C[n*4+1] = C[n*4+2] = 1;
+        C[n*4+3] = .46*(1-phase);
+        n++;
+      }
+    }
     ripple.m.thinInstanceCount = n; if (n) { ripple.m.thinInstanceBufferUpdated('matrix'); ripple.m.thinInstanceBufferUpdated('color'); } }
   const SPL_MAX = 256, SPL = new Float32Array(SPL_MAX * 3); let splHead = 0, splTail = 0;
   const splash = (() => { const ps = new B.ParticleSystem('lsplash', 600, scene); ps.particleTexture = smokeTex;
@@ -713,7 +766,7 @@ function create() {
       if (!inView(p.x,hAt(p.x,p.z),p.z)) continue;
       wearLook(p, 'folk', fi, 5);
       const A = p.A || (p.A = new Anim(FIG.clips, GT)); if (p.figBuild) A.s = p.figBuild.s * p.figBuild.w; A.move(p.v || 3.2); A.update(dt);
-      FIG.putPose(FIG.crowds[p.figLook], p.x, hAt(p.x, p.z), p.z, p.yaw, 0, A.out, (p.x - c.x) ** 2 + (p.z - c.z) ** 2 > far2 ? 1 : 0, p.figBuild); }
+      FIG.putPose(FIG.crowds[p.figLook], p.x, walkHeight(p.x, p.z), p.z, p.yaw, 0, A.out, (p.x - c.x) ** 2 + (p.z - c.z) ** 2 > far2 ? 1 : 0, p.figBuild); }
     // the forts' standing posts: gunners by their guns, sentries on the bastions, the guard at the gate; gone once the fort falls
     for (const p of POSTS) { if (p.fort.taken || (p.fort.silenced && p.role === 'gunner')) continue;
       if ((p.x - c.x) ** 2 + (p.z - c.z) ** 2 > 260 * 260) continue;
@@ -777,7 +830,7 @@ function create() {
       const F = figOf(u), drawn = F === BLADES || melee, brandish = u.charge && u.speed > 2;
       for (const m of u.men) { if (FIG) break; if (m.k == null) dress(F, m, PAL[u.type]); if (m.k == null) continue;
         if (m.aboard || m.left && W.result) { hide(F, m); continue; }
-        let yaw = m.yaw, pitch = 0, y = hAt(m.x, m.z), ap = 0, ar = .08;
+        let yaw = m.yaw, pitch = 0, y = walkHeight(m.x, m.z), ap = 0, ar = .08;
         if (!m.alive) { const f = Math.min(1, (W.t - m.deadT) / .55); pitch = f * f * Math.PI / 2 * m.fallDir; y += f * .12; ap = -.3 - f * 1.2; }
         else { m.phase += dt * m.v * 3.2; y += Math.abs(Math.sin(m.phase)) * Math.min(.07, m.v * .025); pitch = Math.min(.25, m.v * .05) * (rout ? 2 : 1);
           const sa = (W.t - m.swingT) / SWING, pa = W.t - m.parryT, st = W.t - m.stagT;
@@ -791,14 +844,14 @@ function create() {
         pose(F, m, yaw, pitch, y); arm(F, m, ap, ar, drawn || !m.alive && F === BLADES); }
       const f = u.flag; if (f) { const show = live(u) && u.state !== 'rout' && !u.boat && !u.onShip && u.men.some(ashore);   // no colours planted in a boat or on her deck
         f.setEnabled(show);
-        if (show) { const x = u.cx - Math.sin(u.face) * 1, z = u.cz - Math.cos(u.face) * 1; f.position.set(x, Math.max(hAt(x, z), onQuay(x, z) ? QUAY_TOP : -.6) + 1.7, z);
+        if (show) { const x = u.cx - Math.sin(u.face) * 1, z = u.cz - Math.cos(u.face) * 1; f.position.set(x, Math.max(walkHeight(x, z), onQuay(x, z) ? QUAY_TOP : -.6) + 1.7, z);
           f.rotation.y = Math.atan2(windTo.x, windTo.z) - Math.PI / 2 + Math.sin(t * 2.3 + u.id) * .25; f.cloth.rotation.y = Math.sin(t * 5 + u.id) * .15; } } }
     if (!FIG) { flush2(MEN); flush2(BLADES); }
     if (!FIG) for (const p of W.folk) { if (p.k == null) dress(FOLK, p, PAL.folk); if (p.k == null) continue;
-      if (p.gone || p.delay > 0) { hide(FOLK, p); continue; } p.phase += dt * 3.2 * 3.2; pose(FOLK, p, p.yaw, .25, hAt(p.x, p.z) + Math.abs(Math.sin(p.phase)) * .07); }
+      if (p.gone || p.delay > 0) { hide(FOLK, p); continue; } p.phase += dt * 3.2 * 3.2; pose(FOLK, p, p.yaw, .25, walkHeight(p.x, p.z) + Math.abs(Math.sin(p.phase)) * .07); }
     if (!FIG) flush2(FOLK);
     // chests of dropped plunder
-    for (const p of W.piles) if (!chests.has(p) && !p.taken) { const c = chest.clone('lc'); c.setEnabled(true); c.position.set(p.x, hAt(p.x, p.z), p.z); c.rotation.y = rnd(3); chests.set(p, c); }
+    for (const p of W.piles) if (!chests.has(p) && !p.taken) { const c = chest.clone('lc'); c.setEnabled(true); c.position.set(p.x, walkHeight(p.x, p.z), p.z); c.rotation.y = rnd(3); chests.set(p, c); }
     for (const [p, c] of chests) if (p.taken) { c.dispose(); chests.delete(p); }
     // events: smoke, flashes, sound, the bell, steel
     clangN = 0;
@@ -815,8 +868,10 @@ function create() {
     }
     if (bellT >= 0) { if (bellT === 0 || Math.floor((bellT + dt) / 1.7) > Math.floor(bellT / 1.7)) bell(0); bellT += dt; if (bellT > 40) bellT = -1; }
     // the sloop rides the swell; her shot flies in long arcs
-    if (S) { let n = 0; for (const b of S.balls) { if (b.t < 0 || n >= 400) continue; const k = b.t / b.tf, x = b.x0 + (b.x1 - b.x0) * k, z = b.z0 + (b.z1 - b.z0) * k;
-        const ya = b.y0 ?? SHOT_Y, yb = b.atShip ? HIT_Y : hAt(b.x1, b.z1), y = (ya + (yb - ya) * k) + b.L * .05 * 4 * k * (1 - k) * (b.grape ? .6 : 1); B.Matrix.TranslationToRef(x, Math.max(y, 0), z, _m); _m.copyToArray(BB, n++ * 16); }
+    if (S) { let n = 0; for (const b of S.balls) { if (b.t < 0 || n >= 400) continue; const k = b.t / b.tf;
+        const start = b.atShip && fortOrigins.get(b), x0 = start?.x ?? b.x0, z0 = start?.z ?? b.z0;
+        const x = x0 + (b.x1 - x0) * k, z = z0 + (b.z1 - z0) * k;
+        const ya = start?.y ?? b.y0 ?? SHOT_Y, yb = b.atShip ? HIT_Y : hAt(b.x1, b.z1), y = (ya + (yb - ya) * k) + b.L * .05 * 4 * k * (1 - k) * (b.grape ? .6 : 1); B.Matrix.TranslationToRef(x, Math.max(y, 0), z, _m); _m.copyToArray(BB, n++ * 16); }
       ball.thinInstanceCount = n; ball.thinInstanceBufferUpdated('matrix'); }
     for (const e of W.events) {
       if (e.kind === 'broadside') e.muzzles.forEach((mz, g) => { const y = GUN_Y[g] ?? 1.9;
@@ -824,9 +879,7 @@ function create() {
         emit(flash, mz.x, y, mz.z); boom(mz.x, mz.z, g * .18); });
       if (e.kind === 'impact') { puff(dust, e.x, hAt(e.x, e.z) + (e.wall ? 2.5 : .3), e.z, e.grape ? 2 : e.wall ? 10 : 7); if (!e.grape) boom(e.x, e.z, 0, .35); }
       if (e.kind === 'splash') puff(spray, e.x, 0, e.z, e.grape ? 2 : 8);
-      if (e.kind === 'fortfire') { const y = hAt(e.f.x, e.f.z) + e.f.h + .4; e.muzzles.forEach((mz, g) => {
-        for (let k = 0; k < 6; k++) emit(smoke, mz.x + e.rx * k * .5, y + Math.random() * .6, mz.z + e.rz * k * .5, e.rx * 1.6, e.rz * 1.6);
-        emit(flash, mz.x, y, mz.z); boom(mz.x, mz.z, g * .3, .8); }); }
+      if (e.kind === 'fortfire') fortVolley(e, S);
       if (e.kind === 'shiphit') { puff(dust, e.x, HIT_Y + 1, e.z, 6); puff(spray, e.x + rnd(3), 0, e.z + rnd(3), 3); boom(e.x, e.z, 0, .5); }
       if (e.kind === 'sunk') puff(spray, S.x, 0, S.z, 30);
     }
