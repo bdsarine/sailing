@@ -1,7 +1,11 @@
 // Sky and sea shaders. The sea vertex shader runs the same Gerstner waves as src/sim/waves.ts,
 // so ships float on exactly the swell that is drawn.
+import { SKY_GLSL, SKY_DOME_GLSL } from './sky';
 export function registerShaders(B: any): void {
-const SKY_FN = `
+// the water's own colour in the troughs and in the crests
+const WATER = (baked: boolean) => baked ? 'vec3 deep=deepC.rgb*1.05, shal=deepC.rgb*vec3(4.,3.,2.1)*(.35+.65*deepC.w);' : 'vec3 deep=vec3(.015,.11,.17)*look.y, shal=vec3(.05,.32,.36)*look.y;';
+// baked: the battle draws with the pictured skies (sky.ts); without it (the raid's sky) the sky is skyCol's plain one
+const SKY_FN = (baked: boolean) => `
 uniform vec3 sunDir; uniform vec3 zen; uniform vec3 hor; uniform vec3 sunC; uniform vec3 disc; uniform vec3 cloud; uniform vec3 cloudLit; uniform vec3 low; uniform vec3 foamC; uniform vec4 look;
 uniform vec4 storm; uniform vec4 stormB; uniform vec4 eye; uniform vec4 nite; uniform vec4 gunP;
 // palette.ts: look.x haze, look.y water depth, look.z glow about the sun, look.w the band of light along the horizon under it
@@ -40,13 +44,14 @@ float fbm3(vec2 p){ return .5*noise(p)+.25*noise(p*2.03)+.125*noise(p*4.12)+.062
 float seaHaze(float dist, float foc){ return 1.-exp(-pow(max(dist-foc,0.)*.0011*look.x,1.6)); }
 // the open sea seen in direction d (d.y < 0), as the sea shader draws it but flat and without its foam pattern: for the
 // sea beyond the drawn patch (sky shader) and the patch's last stretch (sea shader), so its edge never shows
+${baked ? SKY_GLSL : ''}
 vec3 farSea(vec3 d){ float ndv=max(-d.y,0.), fres=min(.02+.98*pow(1.-ndv,5.),.6);
-  vec3 deep=vec3(.015,.11,.17)*look.y, shal=vec3(.05,.32,.36)*look.y;
+  ${WATER(baked)}
   vec3 body=mix(deep,shal,.1375+.15*pow(max(dot(d,sunDir)*.5+.5,0.),4.));
   if(storm.x>0.){ float l=dot(body,vec3(.3,.55,.15)); body=mix(body,vec3(.8,1.05,.92)*l*.8+vec3(.008,.014,.011),storm.x*.9); fres*=1.-.3*storm.x; }
-  vec3 c=mix(body,skyCol(vec3(d.x,-d.y,d.z)),fres);
+  vec3 c=mix(body,${baked ? 'skyRefl(normalize(vec3(d.x,max(-d.y,.02)+.02,d.z)),6.)' : 'skyCol(vec3(d.x,-d.y,d.z))'},fres);
   return mix(c,foamC*.5,.07*storm.x); }
-vec3 farSeaHazed(vec3 d, float dist){ return mix(farSea(d),skyCol(vec3(d.x,0.,d.z)),seaHaze(dist,eye.y)); }`;
+vec3 farSeaHazed(vec3 d, float dist){ return mix(farSea(d),${baked ? 'skyHaze' : 'skyCol'}(vec3(d.x,0.,d.z)),seaHaze(dist,eye.y)); }`;
 // The storm's clouds over the sky colour c, after Backhuysen's and van de Velde's gales: heavy rolling masses of slate
 // with umber and olive in them, darker underneath, lit at the edges where a rift opens toward the sun; ragged scud
 // driving low and fast with the wind; rain curtains hanging to the sea; the horizon lost in grey rain. d: the view
@@ -82,20 +87,23 @@ vec3 stormClouds(vec3 d, vec3 c, float sd){
   return o+FLASH*storm.z*flashW(d)*(.08+.5*cov*(1.-.6*core)+.25*sc); }`;
 B.Effect.ShadersStore.skyVertexShader = `precision highp float;
 attribute vec3 position; uniform mat4 worldViewProjection; varying vec3 vDir;
-void main(){ vDir=position; gl_Position=worldViewProjection*vec4(position,1.); }`;
-B.Effect.ShadersStore.skyFragmentShader = `precision highp float; varying vec3 vDir; uniform float time;` + SKY_FN + STORM_CLOUDS + `
-void main(){ vec3 d=normalize(vDir); vec3 c=skyCol(d);
-  float s=max(dot(d,sunDir),0.); c+=disc*smoothstep(.9993,.9997,s);
+// (drawn at the far plane, whatever the order: land can stand beyond the dome's 2.5 km)
+void main(){ vDir=position; gl_Position=worldViewProjection*vec4(position,1.); gl_Position.z=gl_Position.w*.99999; }`;
+for (const baked of [false, true]) B.Effect.ShadersStore[baked ? 'skyBFragmentShader' : 'skyFragmentShader'] = `precision highp float; varying vec3 vDir; uniform float time;` + SKY_FN(baked) + (baked ? SKY_DOME_GLSL : '') + STORM_CLOUDS + `
+void main(){ vec3 d=normalize(vDir); float s=max(dot(d,sunDir),0.);
+${baked ? `  vec3 c=vec3(0.); if(storm.x<1.) c=fairDome(d,time); if(storm.x>0.) c=mix(c,skyCol(d),storm.x);` : `  vec3 c=skyCol(d);
+  c+=disc*smoothstep(.9993,.9997,s);
   if(nite.x>0.) c+=stars(d,time)*(1.-storm.x)*(1.-smoothstep(.97,.999,s));
   if(d.y>.01&&storm.x<.999){ vec2 uv=d.xz/(d.y+.12)*1.4+vec2(time*.006,time*.002);
     float cl=smoothstep(.48,.78,fbm(uv)); float lit=pow(s,3.);
     vec3 cc=mix(cloud,cloudLit,lit)*mix(.82,1.08,fbm(uv*2.+3.));
-    c=mix(c,cc,cl*smoothstep(.01,.22,d.y)*.85*(1.-storm.x)); }
+    c=mix(c,cc,cl*smoothstep(.01,.22,d.y)*.85*(1.-storm.x)); }`}
   if(storm.x>0.&&d.y>-.05) c=stormClouds(d,c,s);
   if(d.y<0.&&eye.z>0.){ // the open sea beyond the drawn patch (light.ts eye: none for the reflection probe)
     float fdist=max(eye.x,.5)/max(-d.y,1e-5), k=smoothstep(eye.z*.55,eye.z*.85,fdist);
     if(k>0.) c=mix(c,farSeaHazed(d,fdist)+FLASH*storm.z*flashW(d)*.04,k); }
   gl_FragColor=vec4(c,1.); }`;
+B.Effect.ShadersStore.skyBVertexShader = B.Effect.ShadersStore.skyVertexShader;
 B.Effect.ShadersStore.seaVertexShader = `precision highp float;
 attribute vec3 position; uniform mat4 world; uniform mat4 viewProjection; uniform float time; uniform vec4 waves[5];
 varying vec3 vPos; varying vec3 vNrm; varying float vCrest; varying vec2 vLoc;
@@ -128,7 +136,7 @@ vec3 rainRings(vec2 q, float dist){
   return vec3(o.xy*.07*fade,min(o.z,1.)*fade);
 }
 
-` + SKY_FN + `
+` + SKY_FN(true) + `
 // ships[i]: x, z, heading, speed in m/s (far away when unused). shipK[i]: her length and beam as multiples of the sloop's, and her middle
 // (hulls.ts seaK): every hull is drawn as the sloop's outline, stretched.
 // the sloop's half-beam at a station (same formula as ship.ts halfW), z from -8 (stern) to 9.4 (stem)
@@ -167,13 +175,12 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
   vec3 n=normalize(vNrm+vec3(r.x,0.,r.y)*.07*rough*exp(-dist*.006));vec3 rr=rainRings(q,dist); n=normalize(n+vec3(rr.x,0.,rr.y));
   float ndv=max(dot(n,v),0.); float fres=.02+.98*pow(1.-ndv,5.);
   vec3 rd=reflect(-v,n); rd.y=abs(rd.y);
-  vec3 sky=skyCol(rd);
-  vec3 deep=vec3(.015,.11,.17)*look.y, shal=vec3(.05,.32,.36)*look.y;
+  vec3 sky=skyRefl(normalize(vec3(rd.x,max(rd.y,.02)+.02,rd.z)),4.6+2.*clamp(dist/500.,0.,1.));
+  ${WATER(true)}
   float sss=pow(max(dot(-v,sunDir)*.5+.5,0.),4.)*clamp(vCrest*1.4+.25,0.,1.);
   vec3 body=mix(deep,shal,clamp(vCrest*.9+.25,0.,1.)*.55+sss*.6);
   if(storm.x>0.){ float l=dot(body,vec3(.3,.55,.15)); body=mix(body,vec3(.8,1.05,.92)*l*.8+vec3(.008,.014,.011),storm.x*.9); fres*=1.-.3*storm.x; } // a dark grey-green under the overcast
-  float sp=max(dot(rd,sunDir),0.);
-  vec3 col=mix(body,sky,fres)+disc*.333*(pow(sp,900.)*9.+pow(sp,90.)*(.35+.6*look.w));
+  vec3 col=mix(body,sky,fres)+glitter(n,v,sunDir,dist);
   float fm=smoothstep(.1,.28,vCrest*rough+(fbm(q*.18+t*.04)-.5)*.35);
   if(storm.x<=0.){ fm*=fbm(q*1.3-t*.15)*1.4; col=mix(col,foamC*1.03,clamp(fm,0.,1.)*.55); }
   else { // a gale: the breaking crests' foam is torn downwind into streaks, under the overcast's grey light (not white
@@ -197,5 +204,5 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
   float ef=smoothstep(.82,.98,max(abs(vLoc.x),abs(vLoc.y))/1300.);
   if(ef>0.&&eye.z>0.){ vec3 dd=normalize(vPos-camPos); dd.y=min(dd.y,-1e-4); col=mix(col,farSea(dd),ef); }
   float fg=seaHaze(dist,focus);   // haze begins past what the camera is looking at
-  gl_FragColor=vec4(mix(col,skyCol(fd),fg),1.); }`;
+  gl_FragColor=vec4(mix(col,skyHaze(fd),fg),1.); }`;
 }

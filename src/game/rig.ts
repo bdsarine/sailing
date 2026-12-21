@@ -88,7 +88,7 @@ function makeStreamer(name, parent, len, w0, w1, n, spanish = false) {
     if (!cam || !sun || !gt) return; const p = parent.getAbsolutePosition(), c = cam.globalPosition;
     const vx = p.x - c.x, vy = p.y + 40 - c.y, vz = p.z - c.z, l = Math.hypot(vx, vy, vz) || 1, d = sun.direction;
     const k = Math.max(0, Math.min(1, (-(vx * d.x + vy * d.y + vz * d.z) / l + .15) / .85));
-    gt.level = .32 + .85 * k * k * (3 - 2 * k); });
+    const lit = ropeLight(); gt.level = (.32 + .85 * k * k * (3 - 2 * k)) * Math.min(1, .05 + 1.1 * (lit.r + lit.g + lit.b) / 3); });   // (and no more than the light there is)
   let frame = 0;
   return { mesh, set(base, dir, wind, droop, tt, every) {
     if (++frame % every) return;

@@ -30,14 +30,28 @@ there the sea is a spectral FFT ocean and ships get physically based lighting fr
 Other browsers, or any browser with `?webgl` added to the URL, get the older WebGL 2 version with a simpler sea.
 `?fft=64` or `?fft=128` lowers the ocean's resolution for slow GPUs.
 
-## Night battles
+## Light and sky
 
-About one battle in five is fought at night, by moonlight alone: a dark sea with a silver road under the moon, stars,
-and every gun that fires throwing a flash into the dark. Close by, the flash lights the powder smoke from inside and
+A battle is fought in one of five lights, by chance: a day light half the time, a dusk three fights in ten, night one in
+five. The **Light** button in the settings drawer goes round them, and the battles after it keep that light until the page
+reloads; or choose one on the address.
+
+| Light | Address | Chance | |
+| --- | --- | --- | --- |
+| Trade wind | `?day` | 1 in 4 | A clear day: deep blue sky, white clouds along the horizon, a bright blue sea |
+| Golden afternoon | `?golden` | 1 in 4 | A low gold sun, tall clouds, warm haze |
+| Fire sunset | `?dusk` | 3 in 20 | The sun on the sea's edge, clouds on fire, a road of light on the water |
+| Afterglow | `?afterglow` | 3 in 20 | The sun just gone: rose low down, pale blue above, the high cloud still pink |
+| Silver moon | `?night` | 1 in 5 | Moonlight alone, and dark: far ships show by their sails and by the flash of their guns |
+
+Each sky is a picture worked out beforehand by `tools/sky` (light scattered through the air, and through the thickness of
+every cloud) and shipped in `public/textures/sky`, about half a megabyte to a megabyte each, loaded when a battle first
+needs it. `src/render/sky.ts` draws it on the sky, in the sea's reflections and in the haze, on WebGPU and WebGL alike. To
+change a sky, edit `tools/sky/looks.ts` and run `tools/sky/bake.cjs` (see the note at its top).
+
+At night every gun that fires throws a flash into the dark. Close by, the flash lights the powder smoke from inside and
 turns the ship's sails and hull, and the water around her, orange for an instant; far off, an action shows as small flashes
-at the firing ships. The **Light** button in the settings drawer cycles day, dusk and night,
-and the battles after it keep that light until the page reloads; `?night`, `?dusk` or `?day` on the address picks one
-from the start.
+at the firing ships.
 
 ## Building maps (the map kit)
 

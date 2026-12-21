@@ -33,7 +33,7 @@ export const gunCam = new B.UniversalCamera('gunCam', new V3(0, 5, 0), scene);
 gunCam.minZ = .15; gunCam.maxZ = 7000; gunCam.fov = 1.05; gunCam.inputs.clear();
 export let lookYaw = 0, lookPitch = 0, gunDir = null;
 export const pipe = new B.DefaultRenderingPipeline('pp', true, scene, [cam, gunCam]);
-pipe.samples = 4; pipe.fxaaEnabled = false; pipe.bloomEnabled = true; pipe.bloomThreshold = .9; pipe.bloomWeight = .22; pipe.bloomKernel = 32; pipe.bloomScale = .5;
+pipe.samples = 4; pipe.fxaaEnabled = false; pipe.bloomEnabled = true; pipe.bloomThreshold = .9; pipe.bloomWeight = .22; pipe.bloomKernel = 64; pipe.bloomScale = .5;
 pipe.imageProcessing.toneMappingEnabled = true; pipe.imageProcessing.toneMappingType = B.ImageProcessingConfiguration.TONEMAPPING_ACES;
 pipe.imageProcessing.exposure = 1.08; pipe.imageProcessing.contrast = 1.12;
 pipe.imageProcessing.vignetteEnabled = true; pipe.imageProcessing.vignetteWeight = 1.6; pipe.imageProcessing.vignetteColor = new B.Color4(.05, .08, .12, 0);

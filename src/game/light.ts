@@ -1,27 +1,34 @@
 // @ts-nocheck
-// The time of day for a battle: the sun's height and colour, the sky and sea palette, the fill light, the haze over the
-// ships, the camera's exposure and bloom, and the tint of the smoke and foam. Day is the clear trade-wind afternoon;
-// dusk is the sun a hand's breadth above the western sea, the sky copper under violet, the haze thick and warm,
-// ships backlit against the glare and a road of fire on the water. Night is moonlight alone: the moon stands where the
-// sun would (sunDir, the sun light and the shadows are the moon's then), cold and dim, a road of silver under it, the
-// ships dark shapes against the pale haze of the horizon, and the guns' flashes the only warm light (night.ts).
+// The time of day for a battle: the sun's height and colour, the sky and sea, the fill light, the haze over the ships, the
+// camera's exposure and bloom, and the tint of the smoke and foam. Five lights: two by day (Trade wind, a clear blue day;
+// Golden afternoon, a low gold sun), two at dusk (Fire sunset; Afterglow, the sun just gone) and one by night (Silver moon:
+// moonlight alone, and properly dark; the moon stands where the sun would, so sunDir, the sun light and the shadows are
+// the moon's then, and the guns' flashes are the only warm light, night.ts). Each light's sky is a picture made beforehand
+// (render/sky.ts, tools/sky): el here must match the sun's height it was made with (Afterglow's sun is below the horizon
+// there; here el is where its last glow lights the ships from).
 import { B, V3, C3, D2R, scene } from './core';
 import { sunDir, sea, ocean } from './world';
 import { SAIL_MATS } from './materials';
 import { hemi, sun, pipe } from './camera';
 import { probe, shadows } from './lighting';
-import { DAY, DUSK, NIGHT, STORM, STORM_DUSK, STORM_NIGHT, PAL, setPal, mixPal, GLOW, SMOKE, SMOKE_DAY, SMOKE_DUSK, SMOKE_NIGHT, SMOKE_STORM, SMOKE_STORM_NIGHT, setSmoke } from '../render/palette';
+import { SKY, useSky, skyScale, hazeColor } from '../render/sky';
+import { DAY, GOLDEN, DUSK, AFTERGLOW, NIGHT, STORM, STORM_DUSK, STORM_NIGHT, PAL, setPal, mixPal, GLOW, SMOKE, SMOKE_DAY, SMOKE_GOLDEN, SMOKE_DUSK, SMOKE_AFTERGLOW, SMOKE_NIGHT, SMOKE_STORM, SMOKE_STORM_NIGHT, setSmoke } from '../render/palette';
 import { setNight } from './night';
 
+/** storm: which of STORM_LIGHTS a storm brings over it. say: a few words for the battle's opening line. */
 const LIGHTS = {
-  day: { name: 'Day', el: 17, az: 228, pal: DAY, sun: [1, .86, .66], sunI: 2.1, hemiD: [.75, .85, 1], hemiG: [.12, .2, .24], hemiI: .18, env: .9,
-    fog: [.86, .8, .7], fogD: .0007, exp: 1.08, con: 1.12, vig: [.05, .08, .12], vigW: 1.6, bloomT: .9, bloomW: .22, glow: [1, 1, 1], shadow: .25, smoke: SMOKE_DAY },
-  dusk: { name: 'Dusk', el: 4.5, az: 266, pal: DUSK, sun: [1, .56, .27], sunI: 1.8, hemiD: [.55, .46, .66], hemiG: [.07, .05, .07], hemiI: .26, env: 1.1,
-    fog: [.34, .26, .28], fogD: .001, exp: 1.04, con: 1.2, vig: [.12, .05, .04], vigW: 2.2, bloomT: .62, bloomW: .4, glow: [.74, .54, .46], shadow: .3, smoke: SMOKE_DUSK },
-  // the moon some 25 degrees up: dim, cold light, but enough to read sails and hulls; the exposure is opened up the way the
-  // eye adapts, so the picture is dark blue rather than black; bloom low, so the moon, the lanterns and the flashes glow
-  night: { name: 'Night', el: 25, az: 140, pal: NIGHT, sun: [.66, .76, 1], sunI: .62, hemiD: [.3, .4, .66], hemiG: [.015, .02, .035], hemiI: .16, env: 1.1,
-    fog: [.04, .055, .085], fogD: .00085, exp: 1.6, con: 1.14, vig: [0, .01, .03], vigW: 2.4, bloomT: .5, bloomW: .45, glow: [.3, .36, .48], shadow: .45, smoke: SMOKE_NIGHT },
+  day: { name: 'Trade wind', storm: 'day', el: 36, az: 228, pal: DAY, sun: [1, .94, .84], sunI: 3.1, hemiD: [.7, .85, 1], hemiG: [.1, .2, .26], hemiI: .2, env: 1.05,
+    fogD: .0004, exp: 1.12, con: 1.12, vig: [0, 0, 0], vigW: .5, bloomT: 1.6, bloomW: .18, glow: [1, 1, 1], shadow: .22, smoke: SMOKE_DAY, say: '' },
+  golden: { name: 'Golden afternoon', storm: 'day', el: 12.6, az: 228, pal: GOLDEN, sun: [1, .8, .54], sunI: 3, hemiD: [.7, .78, 1], hemiG: [.14, .17, .2], hemiI: .2, env: 1.05,
+    fogD: .00065, exp: 1.08, con: 1.14, vig: [.04, .03, .02], vigW: .7, bloomT: 1.7, bloomW: .22, glow: [1, .93, .82], shadow: .22, smoke: SMOKE_GOLDEN, say: ' The afternoon is wearing on and the light is gold on the water.' },
+  dusk: { name: 'Fire sunset', storm: 'dusk', el: 1.9, az: 266, pal: DUSK, sun: [1, .52, .24], sunI: 2.2, hemiD: [.5, .42, .68], hemiG: [.07, .05, .08], hemiI: .26, env: 1.1,
+    fogD: .0006, exp: 1.06, con: 1.18, vig: [.06, .02, .04], vigW: 1.1, bloomT: 1.5, bloomW: .3, glow: [.78, .56, .5], shadow: .3, smoke: SMOKE_DUSK, say: ' The sun is low over the sea and the light is going.' },
+  afterglow: { name: 'Afterglow', storm: 'dusk', el: 5, az: 266, pal: AFTERGLOW, sun: [1, .6, .56], sunI: .75, hemiD: [.5, .5, .85], hemiG: [.06, .05, .09], hemiI: .34, env: 1.25,
+    fogD: .0006, exp: 1.12, con: 1.14, vig: [.02, .01, .05], vigW: 1.1, bloomT: 1.4, bloomW: .22, glow: [.56, .5, .6], cloth: .6, shadow: .6, smoke: SMOKE_AFTERGLOW, say: ' The sun is down, and the last of the light is on the sea.' },
+  // a full moon low enough to see: dim, cold light, enough to read sails by; the exposure is opened up the way the eye
+  // adapts; bloom low, so the moon, the lanterns and the flashes glow
+  night: { name: 'Silver moon', storm: 'night', el: 14.5, az: 140, pal: NIGHT, sun: [.62, .76, 1], sunI: .27, hemiD: [.26, .38, .68], hemiG: [.008, .012, .022], hemiI: .075, env: 1.1,
+    fogD: .0005, exp: 1.6, con: 1.12, vig: [0, .004, .012], vigW: 1.2, bloomT: .8, bloomW: .26, glow: [.12, .15, .21], cloth: .14, shadow: .35, smoke: SMOKE_NIGHT, say: ' It is night, the moon is up, and every gun will show as a flash in the dark.' },
 };
 /** The storm's light, blended over the time of day by W.storm (light.ts stormLight): the sun dimmed and diffused behind
  *  the overcast, cooler; a grey sky's light all round; a close grey-green haze; lower contrast but deep darks; no glare. */
@@ -30,8 +37,8 @@ const STORM_LIGHTS = {
     fogD: .0017, exp: 1.02, con: 1.04, vig: [.02, .03, .03], vigW: 2.4, bloomT: 1.6, bloomW: .05, glow: [.7, .74, .73], shadow: .88, smoke: SMOKE_STORM },
   dusk: { pal: STORM_DUSK, sun: [.8, .62, .5], sunI: .28, hemiD: [.42, .4, .44], hemiG: [.06, .05, .05], hemiI: .38, env: 1.3,
     fogD: .0019, exp: 1.02, con: 1.08, vig: [.04, .03, .03], vigW: 2.6, bloomT: 1.4, bloomW: .08, glow: [.5, .45, .43], shadow: .88, smoke: SMOKE_STORM },
-  night: { pal: STORM_NIGHT, sun: [.5, .55, .66], sunI: .12, hemiD: [.3, .34, .42], hemiG: [.02, .02, .025], hemiI: .22, env: 1.2,
-    fogD: .0016, exp: 1.6, con: 1.06, vig: [0, .01, .02], vigW: 2.6, bloomT: .9, bloomW: .2, glow: [.22, .24, .28], shadow: .9, smoke: SMOKE_STORM_NIGHT },
+  night: { pal: STORM_NIGHT, sun: [.5, .55, .66], sunI: .08, hemiD: [.3, .34, .42], hemiG: [.01, .01, .013], hemiI: .1, env: 1.2,
+    fogD: .0016, exp: 1.6, con: 1.06, vig: [0, .01, .02], vigW: 2.6, bloomT: .9, bloomW: .2, glow: [.1, .11, .13], shadow: .9, smoke: SMOKE_STORM_NIGHT },
 };
 export let light = 'day';
 /** Multiply a particle system's colours (and its colour gradients) by the light's tint, from the colours it was made with. */
@@ -44,18 +51,18 @@ function tintParticles(ps, g) {
 }
 export const lightName = () => LIGHTS[light].name;
 
-/** Light the battle for a time of day ('day', 'dusk' or 'night'). */
+/** Light the battle: one of LIGHTS. */
 export function setLight(which) {
   if (!LIGHTS[which]) which = 'day';
   light = which; const L = LIGHTS[which]; const b = document.getElementById('lightb'); if (b) b.textContent = 'Light: ' + L.name;
-  setNight(which === 'night');
+  setNight(which === 'night'); clothLight(L.cloth ?? 1);
   const el = L.el * D2R, az = (which === 'night' ? moonAz : L.az) * D2R;
   sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
   sun.direction = sunDir.scale(-1); sun.position = sun.direction.scale(-400); sun.diffuse = new C3(...L.sun); sun.intensity = L.sunI;
   st.sunLit = false; sailLight(1);
   hemi.diffuse = new C3(...L.hemiD); hemi.groundColor = new C3(...L.hemiG); hemi.intensity = L.hemiI;
-  setPal(L.pal); setSmoke(L.smoke);
-  scene.fogColor = new C3(...L.fog); scene.fogDensity = L.fogD;
+  setPal(L.pal); setSmoke(L.smoke); useSky(which);
+  hazeOver(); scene.fogDensity = L.fogD;
   const ip = pipe.imageProcessing; ip.exposure = L.exp; ip.contrast = L.con; ip.vignetteColor = new B.Color4(...L.vig, 0); ip.vignetteWeight = L.vigW;
   pipe.bloomThreshold = L.bloomT; pipe.bloomWeight = L.bloomW;
   if (shadows) shadows.darkness = L.shadow;
@@ -69,20 +76,42 @@ export function setLight(which) {
   if (probe) { scene.environmentIntensity = L.env; probe.cubeTexture.resetRefreshCounter(); }
   st.applied = -1; st.probeS = 0; // the storm, if there is one, is laid over this afresh
 }
+/** What shines by itself a little, so as not to go black in the shade (the flags' cloth, a great ship's painted sides), does
+ *  so only as far as there is light to do it by. */
+function clothLight(k) { for (const t of scene.textures) if (/_glow$/.test(t.name)) t.level = .32 * k;
+  for (const m of scene.materials) if (m._fill0) m.emissiveColor.copyFrom(m._fill0).scaleInPlace(k); }
+/** The haze over ships and land: the colour the sky and sea fade into, on the bearing the camera looks. (The materials
+ *  take the fog's colour as sRGB, so it is put to them that way.) */
+const _hz = [.7, .75, .8], _fwd = new V3();
+function hazeOver() { const c = scene.activeCamera; if (!c) return; c.getDirectionToRef(V3.Forward(), _fwd);
+  const h = hazeColor(Math.atan2(_fwd.x, _fwd.z) - Math.atan2(sunDir.x, sunDir.z), _hz); if (h) scene.fogColor.set(Math.pow(h[0], 1 / 2.2), Math.pow(h[1], 1 / 2.2), Math.pow(h[2], 1 / 2.2)); }
+/** How fast the clouds go round the sky (turns a second: a cloud ten kilometres off in the trade wind), and how far they may
+ *  go before their light would no longer fit the sun's bearing. */
+const DRIFT = 5e-5, DRIFT_MAX = .045;
+/** Every frame: turn the pictured sky to the sun, let its clouds drift with the wind, and fade them in when they have just loaded. */
+function skyUpdate(dt) {
+  if (SKY.ready && SKY.amount < 1) { SKY.amount = Math.min(1, SKY.amount + dt * 1.5); if (SKY.amount === 1) probe?.cubeTexture.resetRefreshCounter(); }
+  const side = windTo.x * sunDir.z - windTo.z * sunDir.x; // across the sun's bearing, to one side or the other
+  st.turn = Math.max(-DRIFT_MAX, Math.min(DRIFT_MAX, st.turn - Math.sign(side) * DRIFT * dt * (1 + 2 * (W.gale || 0))));
+  PAL.bakeK.set(Math.atan2(sunDir.x, sunDir.z), st.turn, skyScale(), SKY.ready ? SKY.amount : 0); hazeOver(); }
+// a light's sky has just come: the ships' reflections were taken without it
+SKY.onReady = () => { probe?.cubeTexture.resetRefreshCounter(); };
 export const reapplyLight = () => setLight(light);
 /** The time of day chosen with the Light button, kept for the next battles until the page is reloaded (null: by chance). */
 let chosen = null;
 /** Where the moon stands (degrees from north): a new bearing for each night battle. */
 let moonAz = LIGHTS.night.az;
-/** A time of day for a new battle: ?day, ?dusk or ?night in the address to choose, or the one picked with the Light
- *  button; otherwise by chance: day about half the time, dusk three fights in ten, night one in five. */
+/** The light for a new battle: ?day, ?golden, ?dusk, ?afterglow or ?night in the address to choose, or the one picked with
+ *  the Light button; otherwise by chance: a day light half the time, a dusk three fights in ten (either of the two as
+ *  likely), night one in five. */
 export function pickLight() { const q = location.search, r = Math.random(); moonAz = Math.random() * 360;
-  setLight(/[?&]night\b/.test(q) ? 'night' : /dusk/.test(q) ? 'dusk' : /[?&]day/.test(q) ? 'day' : chosen || (r < .2 ? 'night' : r < .5 ? 'dusk' : 'day')); }
-/** The Light button: day, dusk, night, round again. */
-export const toggleLight = () => setLight(chosen = light === 'day' ? 'dusk' : light === 'dusk' ? 'night' : 'day');
+  st.turn = 0;
+  const asked = ['golden', 'afterglow', 'night', 'dusk', 'day'].find(k => new RegExp('[?&]' + k + '\\b').test(q));
+  setLight(asked || chosen || (r < .2 ? 'night' : r < .35 ? 'dusk' : r < .5 ? 'afterglow' : r < .75 ? 'day' : 'golden')); }
+/** The Light button: Trade wind, Golden afternoon, Fire sunset, Afterglow, Silver moon, round again. */
+export const toggleLight = () => { const K = Object.keys(LIGHTS); setLight(chosen = K[(K.indexOf(light) + 1) % K.length]); };
 /** A few words for the battle's opening line. */
-export const lightSay = () => light === 'dusk' ? ' The sun is low over the sea and the light is going.'
-  : light === 'night' ? ' It is night, the moon is up, and every gun will show as a flash in the dark.' : '';
+export const lightSay = () => LIGHTS[light].say;
 
 /* ================= the storm over the time of day, and the lightning's light ================= */
 import { W } from './weather';
@@ -92,7 +121,7 @@ const lerp = (a, b, f) => a + (b - a) * f;
 const mix3 = (o, a, b, f) => { o.r = a[0] + (b[0] - a[0]) * f; o.g = a[1] + (b[1] - a[1]) * f; o.b = a[2] + (b[2] - a[2]) * f; return o; };
 /** applied: the storm level the light was last laid at (-1: not yet); probeS / probeT: the level the sky probe was
  *  last taken at, and when; glowS: the level the smoke and foam were last tinted at; drift: the clouds' travel. */
-const st = { applied: -1, probeS: 0, probeT: 0, glowS: 0, drift: [0, 0], bearing: 99, sunLit: false, sailK: 1, eyeHook: false };
+const st = { applied: -1, probeS: 0, probeT: 0, glowS: 0, drift: [0, 0], bearing: 99, sunLit: false, sailK: 1, eyeHook: false, turn: 0 };
 const _fd = new V3(), _sd = new V3();
 /** The sails' own light (materials.ts canvasMat: strong sky fill and sun so cloth reads among the lightest things in a
  *  painting) scaled by k: under the overcast there is no sun to make them glow, and the sky is grey. */
@@ -126,10 +155,11 @@ export function stormLight(dt) {
   const s = W.storm < .002 ? 0 : Math.min(1, W.storm), f = Math.max(0, Math.min(1.5, W.flash || 0)), dark = Math.max(0, Math.min(1, W.dark || 0));
   // the clouds drive with the wind (the shaders read the travel; faster in a gale)
   st.drift[0] += windTo.x * dt * (.004 + .012 * s + .006 * (W.gale || 0)); st.drift[1] += windTo.z * dt * (.004 + .012 * s + .006 * (W.gale || 0));
+  skyUpdate(dt);
   if (s === 0 && f === 0) {
     if ((st.applied !== 0 && st.applied !== -1) || st.sunLit) setLight(light);  // back to fair weather: the time of day as it was (and its sky probe)
     st.applied = 0; PAL.storm.set(0, 0, 0, 99); return; }
-  const L = LIGHTS[light], X = STORM_LIGHTS[light];
+  const L = LIGHTS[light], X = STORM_LIGHTS[L.storm];
   // the sky and sea
   if (s !== st.applied) mixPal(L.pal, X.pal, s);
   PAL.storm.set(s, dark * s, f, st.bearing);
@@ -152,7 +182,7 @@ export function stormLight(dt) {
   else if (st.sunLit) { sunDir.scaleToRef(-1, sun.direction); sun.direction.scaleToRef(-400, sun.position); st.sunLit = false; }
   // the haze over the ships matches the sea's haze: the horizon of the sky
   const fogK = (1 - .22 * dark * s);
-  scene.fogColor.r = lerp(L.fog[0], PAL.hor.x * fogK, s) + .05 * fl; scene.fogColor.g = lerp(L.fog[1], PAL.hor.y * fogK, s) + .06 * fl; scene.fogColor.b = lerp(L.fog[2], PAL.hor.z * fogK, s) + .08 * fl;
+  const F = scene.fogColor; F.r = lerp(F.r, PAL.hor.x * fogK, s) + .05 * fl; F.g = lerp(F.g, PAL.hor.y * fogK, s) + .06 * fl; F.b = lerp(F.b, PAL.hor.z * fogK, s) + .08 * fl;
   scene.fogDensity = lerp(L.fogD, X.fogD, s) * (1 + .25 * dark * s);
   const ip = pipe.imageProcessing; ip.exposure = lerp(L.exp, X.exp, s) * (1 - .06 * dark * s) + .08 * fl; ip.contrast = lerp(L.con, X.con, s);
   mix3(ip.vignetteColor, L.vig, X.vig, s); ip.vignetteWeight = lerp(L.vigW, X.vigW, s);

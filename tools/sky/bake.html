@@ -1,0 +1,28 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Sky bake</title><p>Opened by tools/sky/bake.cjs.</p>
+<script type="module">
+import { BAKE } from './bake.wgsl.ts'; import { makeNoise } from './noise.ts'; import { LOOKS } from './looks.ts';
+const D = Math.PI / 180, N = 96, adapter = await navigator.gpu.requestAdapter(), dev = await adapter.requestDevice(), Q = dev.queue;
+dev.addEventListener('uncapturederror', e => console.error(e.error.message));
+const nz = dev.createTexture({ dimension: '3d', size: [N, N, N], format: 'rgba8unorm', usage: 6 });
+Q.writeTexture({ texture: nz }, makeNoise(N), { bytesPerRow: N * 4, rowsPerImage: N }, [N, N, N]);
+const smp = dev.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat', magFilter: 'linear', minFilter: 'linear' });
+const pipe = await dev.createComputePipelineAsync({ layout: 'auto', compute: { module: dev.createShaderModule({ code: BAKE }), entryPoint: 'main' } });
+const half = h => { const s = h & 32768 ? -1 : 1, e = h >> 10 & 31, m = h & 1023; return s * (e ? 2 ** (e - 15) * (1 + m / 1024) : m / 1024 * 2 ** -14); };
+async function run(k, W, H, onlyAir) { const p = LOOKS[k], s = p.sun, el = s.el * D, az = s.az * D, c = p.clouds, a = p.air, ci = p.cirrus;
+  const P = new Float32Array([Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el), s.I, ...s.tint, a.ms, a.haze, a.g, a.ozone ?? 1, a.exp, c.cover, c.base, c.height, c.dens, ci.cover, ci.alt, ...c.seed, ...c.top, c.amb, ...c.under, 1, ...(a.floor || [0, 0, 0]), 0,
+    ...(a.grade || [1, 1, 1]), a.sat, 0, H, onlyAir ? 1 : 0, az, ...a.horizon, a.horizonH, c.tall, c.cell, 1, c.far]);
+  const out = dev.createTexture({ size: [W, H], format: 'rgba16float', usage: 1 | 8 }), buf = dev.createBuffer({ size: P.byteLength, usage: 128 | 8 });
+  const bind = dev.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: out.createView() }, { binding: 1, resource: smp }, { binding: 2, resource: nz.createView() }, { binding: 3, resource: { buffer: buf } }] });
+  for (let y = 0; y < H; y += 32) { P[36] = y; P[37] = Math.min(H, y + 32); Q.writeBuffer(buf, 0, P); const e = dev.createCommandEncoder(), g = e.beginComputePass(); g.setPipeline(pipe); g.setBindGroup(0, bind); g.dispatchWorkgroups(Math.ceil(W / 8), 4); g.end(); Q.submit([e.finish()]); await Q.onSubmittedWorkDone(); }
+  const row = Math.ceil(W * 8 / 256) * 256, rb = dev.createBuffer({ size: row * H, usage: 1 | 8 }), e = dev.createCommandEncoder(); e.copyTextureToBuffer({ texture: out }, { buffer: rb, bytesPerRow: row }, [W, H]); Q.submit([e.finish()]); await rb.mapAsync(1);
+  const r = new Uint16Array(rb.getMappedRange()), o = new Float32Array(W * H * 4), h = new Uint16Array(W * H * 4); for (let y = 0; y < H; y++) for (let i = 0; i < W * 4; i++) o[y * W * 4 + i] = half(h[y * W * 4 + i] = r[y * row / 2 + i]);
+  rb.unmap(); out.destroy(); return { o, h }; }
+const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
+window.LOOKS = Object.keys(LOOKS);
+// the clouds as 8-bit colour: the square root of the light over the brightest of it (scale), and how much sky they hide
+window.clouds = async (k, W, H) => { const { o } = await run(k, W, H, false), n = W * H, v = []; for (let i = 0; i < n; i += 7) v.push(Math.max(o[i * 4], o[i * 4 + 1], o[i * 4 + 2])); v.sort((a, b) => a - b);
+  const scale = Math.max(.02, v[Math.floor(v.length * .9995)]), u = new Uint8Array(n * 4); for (let i = 0; i < n; i++) { for (let c = 0; c < 3; c++) u[i * 4 + c] = Math.min(255, Math.round(Math.sqrt(Math.max(0, o[i * 4 + c]) / scale) * 255)); u[i * 4 + 3] = Math.round(Math.max(0, Math.min(1, o[i * 4 + 3])) * 255); }
+  return { scale, data: b64(u) }; };
+window.air = async (k, W, H) => { const { h } = await run(k, W, H, true), n = W * H, u = new Uint16Array(n * 3); for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) u[i * 3 + c] = h[i * 4 + c]; return b64(new Uint8Array(u.buffer)); };
+window.ready = 1;
+</script>
