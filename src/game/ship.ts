@@ -294,9 +294,7 @@ export function sailShip(s, dt) {
   const heelT = lee * sf * w.f * rigF * C.heelK * Math.sin(Math.min(off, 120) * D2R) * 6.5 * D2R * (off < C.irons - 2 ? .2 : 1) + s.flood * .004 + (s.sinking ? s.sinking * .02 : 0);
   s.heel += (heelT * (1 + .3 * W.gust) - s.heel) * dt * .8;   // a gust lays her over (the wind's push goes as its speed squared)
   s.roll += (Math.atan2(hR - hP, sw * 2) * .6 - s.roll) * k;
-  s.root.position.set(s.x, s.y, s.z);
-  s.root.rotationQuaternion = B.Quaternion.RotationYawPitchRoll(s.hdg, s.pitch, -(s.roll + s.heel));
-  s.root.computeWorldMatrix(true); s.root.getWorldMatrix().invertToRef(s.inv);
+  syncShipPose(s);
   // sails
   const irons = off < C.irons, flut = (irons ? .35 : off < C.irons + 6 ? .12 : 0) + .08 * W.gust * W.gale, ragged = (100 - s.rig) / 100 * .25;
   // the main boom swings off to 80 degrees running; the schooner's long main boom only to 65, or it passes between her
@@ -387,14 +385,58 @@ function segClosest(ax, az, bx, bz, cx, cz, dx, dz) { // closest points between 
 }
 /** Lying alongside to board: her centreline from ours. */
 export const boardGap = () => P.C.BEAM + E.C.BEAM + 2.2;
+/** Keep picking, shot tests and rendering in the same frame after a position correction. */
+export function syncShipPose(s) {
+  s.root.position.set(s.x, s.y, s.z);
+  s.root.rotationQuaternion = B.Quaternion.RotationYawPitchRoll(s.hdg, s.pitch, -(s.roll + s.heel));
+  s.root.computeWorldMatrix(true); s.root.getWorldMatrix().invertToRef(s.inv);
+}
+
+const radius = C => Math.max(Math.abs(C.Z0 + .6), Math.abs(C.Z1 - .8)) + C.BEAM;
+function ends(s) {
+  const a = s.C.Z0 + .6, b = s.C.Z1 - .8, x = Math.sin(s.hdg), z = Math.cos(s.hdg);
+  return [s.x + x * a, s.z + z * a, s.x + x * b, s.z + z * b];
+}
+// Crossing or coincident keels have no closest-point normal. Use the shorter
+// separating translation along either keel normal, preserving a stable tie.
+function crossed(a, b, gap) {
+  let best = { push: Infinity, ux: 0, uz: 0 };
+  for (const line of [a, b]) {
+    let x = line[3] - line[1], z = line[0] - line[2];
+    const length = Math.hypot(x, z);
+    x /= length; z /= length;
+    const a0 = a[0]*x + a[1]*z, a1 = a[2]*x + a[3]*z;
+    const b0 = b[0]*x + b[1]*z, b1 = b[2]*x + b[3]*z;
+    const forward = Math.max(a0, a1) - Math.min(b0, b1) + gap;
+    const back = Math.max(b0, b1) - Math.min(a0, a1) + gap;
+    const push = Math.min(forward, back) / 2;
+    if (push < best.push) best = { push, ux: forward <= back ? x : -x, uz: forward <= back ? z : -z };
+  }
+  return best;
+}
+function translate(s, dx, dz) {
+  s.x += dx; s.z += dz;
+  syncShipPose(s);
+}
 export function separateShips() {
+  // P sails before E. Once lashed, use the enemy's current pose, including its turn this tick.
+  const lashed = board && board.phase !== 'grapple' && !E.gone && !P.gone;
+  if (lashed) {
+    const at = V3.TransformCoordinates(new V3(board.bs * boardGap(), 0, board.oz), E.root.getWorldMatrix());
+    P.x = at.x; P.z = at.z; P.hdg = E.hdg; P.spd = E.spd; P.vel.copyFrom(E.vel); syncShipPose(P);
+  }
   for (let i = 0; i < SHIPS.length; i++) for (let j = i + 1; j < SHIPS.length; j++) { const A = SHIPS[i], Bs = SHIPS[j];
-    if (A.gone || Bs.gone || Math.abs(A.x - Bs.x) + Math.abs(A.z - Bs.z) > 40) continue;
-    const ends = s => { const a = s.C.Z0 + .6, b = s.C.Z1 - .8; return [s.x + Math.sin(s.hdg) * a, s.z + Math.cos(s.hdg) * a, s.x + Math.sin(s.hdg) * b, s.z + Math.cos(s.hdg) * b]; };
-    const [p1x, p1z, p2x, p2z] = segClosest(...ends(A), ...ends(Bs)), nx = p2x - p1x, nz = p2z - p1z, d = Math.hypot(nx, nz), over = A.C.BEAM + Bs.C.BEAM + .1 - d;
-    if (over <= 0) continue;
-    const ux = d > 1e-4 ? nx / d : 1, uz = d > 1e-4 ? nz / d : 0, push = over / 2;
-    A.x -= ux * push; A.z -= uz * push; Bs.x += ux * push; Bs.z += uz * push;
+    if (A.gone || Bs.gone || (lashed && A === P && Bs === E)) continue;
+    const dx = A.x - Bs.x, dz = A.z - Bs.z, reach = radius(A.C) + radius(Bs.C) + .1;
+    if (dx * dx + dz * dz > reach * reach) continue;
+    const a = ends(A), b = ends(Bs);
+    const [p1x, p1z, p2x, p2z] = segClosest(...a, ...b), nx = p2x - p1x, nz = p2z - p1z;
+    const d = Math.hypot(nx, nz), gap = A.C.BEAM + Bs.C.BEAM + .1;
+    if (gap - d <= 1e-7) continue;
+    const { ux, uz, push } = d > 1e-6 ? { ux: nx/d, uz: nz/d, push: (gap - d)/2 } : crossed(a, b, gap);
+    translate(A, -ux * push, -uz * push); translate(Bs, ux * push, uz * push);
+    if (lashed && (A === P || A === E)) translate(A === P ? E : P, -ux * push, -uz * push);
+    if (lashed && (Bs === P || Bs === E)) translate(Bs === P ? E : P, ux * push, uz * push);
     const closing = (A.vel.x - Bs.vel.x) * ux + (A.vel.z - Bs.vel.z) * uz; // m/s toward each other
     A.spd *= .985; Bs.spd *= .985;
     if (closing > 1.5 && t > (A.ramAt || 0) && t > (Bs.ramAt || 0)) { A.ramAt = Bs.ramAt = t + 2;

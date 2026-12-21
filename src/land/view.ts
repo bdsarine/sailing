@@ -778,7 +778,8 @@ function create() {
           if (st >= 0 && st < .45) { pitch -= .3 * (1 - st / .45); }                                          // rocked back by the cut
           if (u.task && u.task.at) yaw += Math.sin(t * 3 + m.i * 1.7) * .5; } // busy at the door
         pose(F, m, yaw, pitch, y); arm(F, m, ap, ar, drawn || !m.alive && F === BLADES); }
-      const f = u.flag; if (f) { const show = live(u) && u.state !== 'rout' && !u.boat && !u.onShip;   // no colours planted in a boat or on her deck f.setEnabled(show);
+      const f = u.flag; if (f) { const show = live(u) && u.state !== 'rout' && !u.boat && !u.onShip;   // no colours planted in a boat or on her deck
+        f.setEnabled(show);
         if (show) { const x = u.cx - Math.sin(u.face) * 1, z = u.cz - Math.cos(u.face) * 1; f.position.set(x, Math.max(hAt(x, z), onQuay(x, z) ? QUAY_TOP : -.6) + 1.7, z);
           f.rotation.y = Math.atan2(windTo.x, windTo.z) - Math.PI / 2 + Math.sin(t * 2.3 + u.id) * .25; f.cloth.rotation.y = Math.sin(t * 5 + u.id) * .15; } } }
     if (!FIG) { flush2(MEN); flush2(BLADES); }

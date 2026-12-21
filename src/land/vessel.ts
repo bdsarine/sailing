@@ -33,6 +33,9 @@ export function setRaidShip(kind = 'sloop') {
 }
 setRaidShip('sloop');
 
-/** How many men go ashore from a crew: about three in eight, in squads of five, at least twenty and at most sixty (twelve
+/** How many men go ashore from a crew: about three in eight, in squads of five, normally twenty to sixty (twelve
  *  squads: two to a boat in the six boats). The rest stay aboard to work her and her guns. */
-export const landingSquads = crew => Math.max(4, Math.min(12, Math.round((crew || 80) * .375 / 5)));
+export const landingSquads = (crew = 80) => {
+  // A battle can continue with as few as 14 hands. Never launch more than are aboard.
+  return Math.min(Math.floor(crew / 5), 12, Math.max(4, Math.round(crew * .375 / 5)));
+};
