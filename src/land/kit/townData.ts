@@ -16,10 +16,21 @@ const STONE = [1, .97, .93], STONE2 = [.86, .83, .78], DARK = [.07, .06, .06], W
 const SHUT = [[.25, .42, .32], [.22, .34, .5], [.45, .3, .18], [.58, .24, .18], [.3, .45, .48]];
 const CLOTH = [[.86, .3, .22], [.9, .82, .62], [.3, .45, .62], [.86, .6, .24], [.42, .55, .35], [.92, .9, .84]];
 
-export function townData(M) {
-  seed = 11;
+/** The town's vertex data. opt.far: the version seen from a ship (300 m and more): props too small to read from there
+ *  (lanterns, barrels, crates, carts, stalls, signs, awnings, shot, ropes, balusters, window reveals and frames, kerbs)
+ *  are left out or drawn flat, the same houses in the same colours (the random sequence is kept), and lights are kept
+ *  for a few lanterns and some windows (in the glow batch) to light the town at night. */
+export function townData(M, opt = {}) {
+  seed = 11; const FAR = !!opt.far;
   const { BUILDINGS, FORTS, hAt, coastD, QUAY, PIERS, SEAWALL, STREETS, BRIDGES, PLAZA, riverAt } = M;
-  const PL = batch(), TL = batch(), WD = batch(), ST = batch(), RB = batch(), CB = batch(), TH = batch(), IR = batch(), DK = batch(), GL = batch(), CL = batch();
+  let PL = batch(), TL = batch(), WD = batch(), ST = batch(), RB = batch(), CB = batch(), TH = batch(), IR = batch(), DK = batch(), GL = batch(), CL = batch();
+  // far: a batch that keeps nothing, and a way to run a prop with every batch swapped for it (so its random draws still happen)
+  const NUL = (() => { const a = { push() { return 0; }, length: 0 }; return { p: a, n: a, c: a, u: a, i: a }; })();
+  const mute = fn => (...a) => { const sv = [PL, TL, WD, ST, RB, CB, TH, IR, DK, GL, CL]; PL = TL = WD = ST = RB = CB = TH = IR = DK = GL = CL = NUL;
+    try { return fn(...a); } finally { [PL, TL, WD, ST, RB, CB, TH, IR, DK, GL, CL] = sv; } };
+  // far: which lights burn at night (a steady pick by place, not the random sequence)
+  const hash2 = (x, z) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
+  const WARM = [[1, .8, .5], [1, .7, .38], [.95, .62, .3], [1, .86, .6]], warm = (x, z, k = 1) => WARM[Math.floor(hash2(z, x) * 4)].map(v => v * k);
   const posts = [], flags = [], towers = {};
   const groundMin = (x, z, w, d, ry = 0) => { const f = rot(x, z, ry); let m = 1e9; for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) { const p = f(a * w / 2, 0, c * d / 2); m = Math.min(m, hAt(p[0], p[2])); } return m; };
 
@@ -46,13 +57,17 @@ export function townData(M) {
   // a wooden balcony along a wall at floor height y: slab, brackets, balusters, rail; roofed (a lean-to of tile) if `roofed`
   function balcony(x, z, nx, nz, L, y, roofed, col = WOOD) { const ry = Math.atan2(nx, nz), tx = -nz, tz = nx, D = 1.1;
     box(WD, x + nx * D / 2, y, z + nz * D / 2, L, .14, D, col, ry, 2, '');
+    if (FAR) { box(WD, x + nx * (D - .06), y + .55, z + nz * (D - .06), L + .1, .9, .1, col.map(v => v * .8), ry, 1, 'b');
+      if (roofed) { const f = rot(x, z, ry), a = L / 2 + .2; for (const o of [-L / 2 + .1, L / 2 - .1]) box(WD, x + tx * o + nx * (D - .05), y + 1.15, z + tz * o + nz * (D - .05), .14, 2.3, .14, col, ry, 1, 'b');
+        quad(TL, f(-a, y + 2.35, D + .35), f(a, y + 2.35, D + .35), f(a, y + 2.9, -.05), f(-a, y + 2.9, -.05), TILE, 1); } return; }
     for (let o = -L / 2 + .4; o <= L / 2 - .3; o += 1.6) { const bx = x + tx * o, bz = z + tz * o; rod(WD, [bx + nx * .05, y - .7, bz + nz * .05], [bx + nx * D * .9, y - .05, bz + nz * D * .9], .06, 4, WOODD); }
     const n = Math.max(2, Math.round(L / .22)); for (let k = 0; k <= n; k++) { const o = -L / 2 + L * k / n, bx = x + tx * o + nx * (D - .06), bz = z + tz * o + nz * (D - .06); rod(WD, [bx, y + .07, bz], [bx, y + .95, bz], .028, 3, col); }
     for (const e of [-1, 1]) { const o = e * L / 2; for (let d = .2; d < D; d += .25) rod(WD, [x + tx * o + nx * d, y + .07, z + tz * o + nz * d], [x + tx * o + nx * d, y + .95, z + tz * o + nz * d], .028, 3, col); }
     box(WD, x + nx * (D - .06), y + 1, z + nz * (D - .06), L + .1, .08, .12, WOODD, ry, 1, '');
     if (roofed) { for (const o of [-L / 2 + .1, L / 2 - .1]) rod(WD, [x + tx * o + nx * (D - .05), y, z + tz * o + nz * (D - .05)], [x + tx * o + nx * (D - .05), y + 2.3, z + tz * o + nz * (D - .05)], .07, 5, col);
       const f = rot(x, z, ry), a = L / 2 + .2; quad(TL, f(-a, y + 2.35, D + .35), f(a, y + 2.35, D + .35), f(a, y + 2.9, -.05), f(-a, y + 2.9, -.05), TILE, 1); } }
-  function lantern(x, y, z, nx, nz) { rod(IR, [x, y, z], [x + nx * .55, y, z + nz * .55], .03, 4, IRON); box(IR, x + nx * .55, y - .12, z + nz * .55, .26, .05, .26, IRON);
+  function lantern(x, y, z, nx, nz) { if (FAR) { if (hash2(x, z) < .25) box(GL, x + nx * .55, y - .38, z + nz * .55, .42, .55, .42, warm(x, z)); return; }
+    rod(IR, [x, y, z], [x + nx * .55, y, z + nz * .55], .03, 4, IRON); box(IR, x + nx * .55, y - .12, z + nz * .55, .26, .05, .26, IRON);
     box(GL, x + nx * .55, y - .38, z + nz * .55, .2, .34, .2, [1, .85, .55]); box(IR, x + nx * .55, y - .58, z + nz * .55, .24, .05, .24, IRON); }
   function barrel(x, y, z, s = 1, onSide = false) { if (onSide) { rod(WD, [x - .45 * s, y + .3 * s, z], [x + .45 * s, y + .3 * s, z], .3 * s, 8, [.48, .34, .2]); return; }
     cyl(WD, x, y, z, .27 * s, .32 * s, .45 * s, 8, [.48, .34, .2], false); cyl(WD, x, y + .45 * s, z, .32 * s, .27 * s, .45 * s, 8, [.48, .34, .2]); cyl(IR, x, y + .2 * s, z, .3 * s, .31 * s, .05, 8, IRON, false); cyl(IR, x, y + .7 * s, z, .31 * s, .3 * s, .05, 8, IRON, false); }
@@ -71,7 +86,8 @@ export function townData(M) {
     for (const [a, c] of [[-1.3, -.9], [1.3, -.9], [-1.3, .9], [1.3, .9]]) { const p = f(a, y, c); rod(WD, p, [p[0], y + (c < 0 ? 2.5 : 2.1), p[2]], .05, 4, WOOD); }
     box(WD, x, y + .85, z, 2.6, .08, 1.4, WOOD, ry, 2, ''); quad(CL, f(-1.45, y + 2.05, 1.1), f(1.45, y + 2.05, 1.1), f(1.45, y + 2.55, -1.05), f(-1.45, y + 2.55, -1.05), cloth);
     for (let k = 0; k < 6; k++) { const p = f(-1 + k * .4, y + .95, (r() - .5) * .6); box(CL, p[0], p[1], p[2], .3, .18, .3, pick([[.85, .55, .2], [.7, .2, .15], [.5, .62, .25], [.88, .8, .4]]), r()); } }
-  function lampPost(x, z) { const y = hAt(x, z); cyl(IR, x, y, z, .09, .06, 3, 6, IRON); box(IR, x, y + 3.05, z, .34, .06, .34, IRON); box(GL, x, y + 3.3, z, .24, .4, .24, [1, .85, .55]); pyramid(IR, x, y + 3.5, z, .4, .25, IRON); }
+  function lampPost(x, z) { const y = hAt(x, z); if (FAR) { if (hash2(x, z) < .4) box(GL, x, y + 3.3, z, .45, .55, .45, warm(x, z)); return; }
+    cyl(IR, x, y, z, .09, .06, 3, 6, IRON); box(IR, x, y + 3.05, z, .34, .06, .34, IRON); box(GL, x, y + 3.3, z, .24, .4, .24, [1, .85, .55]); pyramid(IR, x, y + 3.5, z, .4, .25, IRON); }
   // a painted sign hanging from an iron bracket, square to the wall at (x, z), facing out along (nx, nz)
   function sign(x, y, z, nx, nz, col) { const ry = Math.atan2(nx, nz) + Math.PI / 2;
     rod(IR, [x, y, z], [x + nx * 1.25, y, z + nz * 1.25], .035, 4, IRON); rod(IR, [x, y - .45, z], [x + nx * .5, y, z + nz * .5], .025, 3, IRON);
@@ -89,14 +105,15 @@ export function townData(M) {
     for (let k = 0; k <= n; k++) { const o = -L / 2 + .15 + (L - .3) * k / n, b = P(o, d - .15, 0);
       box(WD, b[0], y0 + .12, b[2], .34, .24, .34, WOODD, ry, 1, '');                                           // the post's foot
       rod(WD, [b[0], y0 + .24, b[2]], [b[0], yf - .45, b[2]], .11, 6, col);                                        // the shaft
-      for (const yy of [y0 + .9, yf - .9]) cyl(WD, b[0], yy, b[2], .14, .14, .14, 6, WOODD);                       // turned rings
+      if (!FAR) for (const yy of [y0 + .9, yf - .9]) cyl(WD, b[0], yy, b[2], .14, .14, .14, 6, WOODD);                       // turned rings
       box(WD, b[0], yf - .32, b[2], .32, .26, .32, WOODD, ry, 1, '');                                              // the capital
-      for (const e of [-1, 1]) rod(WD, [b[0], yf - 1.05, b[2]], P(o + e * .7, d - .15, yf - .2), .045, 4, WOODD);  // brackets
-      rod(WD, [b[0] - nx * (d - .3), yf - .7, b[2] - nz * (d - .3)], [b[0], yf - .22, b[2]], .045, 4, WOODD);
+      if (!FAR) { for (const e of [-1, 1]) rod(WD, [b[0], yf - 1.05, b[2]], P(o + e * .7, d - .15, yf - .2), .045, 4, WOODD);  // brackets
+        rod(WD, [b[0] - nx * (d - .3), yf - .7, b[2] - nz * (d - .3)], [b[0], yf - .22, b[2]], .045, 4, WOODD); }
       rod(WD, [b[0], yf + .05, b[2]], [b[0], yt, b[2]], .075, 5, col); }                                         // the upper post
     box(WD, ...P(0, d - .15, yf - .14), L, .24, .22, WOODD, ry, 1, '');                                              // the beam
     box(WD, ...P(0, d / 2, yf), L, .12, d, col, ry, 2, '');                                                         // the floor
-    const nb = Math.round(L / .24); for (let k = 0; k <= nb; k++) { const b = P(-L / 2 + L * k / nb, d - .1, 0); rod(WD, [b[0], yf + .06, b[2]], [b[0], yf + .92, b[2]], .026, 3, col); }
+    if (FAR) box(WD, ...P(0, d - .1, yf + .5), L, .86, .08, col.map(v => v * .8), ry, 1, 'b');
+    else { const nb = Math.round(L / .24); for (let k = 0; k <= nb; k++) { const b = P(-L / 2 + L * k / nb, d - .1, 0); rod(WD, [b[0], yf + .06, b[2]], [b[0], yf + .92, b[2]], .026, 3, col); } }
     box(WD, ...P(0, d - .1, yf + .96), L + .05, .08, .14, WOODD, ry, 1, ''); box(WD, ...P(0, d - .1, yf + .1), L, .06, .1, WOODD, ry, 1, '');
     quad(TL, P(-L / 2 - .2, d + .35, yt - .1), P(L / 2 + .2, d + .35, yt - .1), P(L / 2 + .2, -.05, yt + .55), P(-L / 2 - .2, -.05, yt + .55), tint(TILE, .92, .14), 1.2);
     quad(TL, P(-L / 2 - .2, d + .35, yt - .1), P(-L / 2 - .2, d + .35, yt - .22), P(L / 2 + .2, d + .35, yt - .22), P(L / 2 + .2, d + .35, yt - .1), TILE.map(v => v * .7), 1.2); }
@@ -122,7 +139,7 @@ export function townData(M) {
     const G = [[.2, .3, .12], [.25, .34, .14], [.18, .27, .11], [.27, .33, .16]];
     for (let k = 0; k < 7; k++) { const a = k / 6 * Math.PI * 2 + r() * .8, rr = k ? (1 + r() * .5) * s : 0, cx = top[0] + Math.cos(a) * rr, cz = top[2] + Math.sin(a) * rr, cy = top[1] + (k ? .3 + r() * .6 : 1.3) * s, R = (k ? 1 + r() * .5 : 1.5) * s;
       if (k && k < 4) rod(WD, top, [cx * .7 + top[0] * .3, cy - R * .5, cz * .7 + top[2] * .3], .07 * s, 4, [.38, .31, .23]);
-      const k0 = CL.p.length / 3; ball(CL, cx, cy, cz, R, G[k % 4], 6, 4);
+      const k0 = CL.p.length / 3; ball(CL, cx, cy, cz, R, G[k % 4], FAR ? 5 : 6, FAR ? 3 : 4);
       for (let i = k0; i < CL.p.length / 3; i++) { const nx = CL.n[i * 3], ny = CL.n[i * 3 + 1], nz = CL.n[i * 3 + 2], f = 1 + .22 * Math.sin(nx * 5.3 + nz * 2.1 + k) * Math.cos(ny * 4.7 - nz * 3.3), sq = ny < 0 ? .7 : 1;
         CL.p[i * 3] = cx + nx * R * f; CL.p[i * 3 + 1] = cy + ny * R * f * sq * .8; CL.p[i * 3 + 2] = cz + nz * R * f; const sh = .72 + .38 * (ny * .5 + .5); CL.c[i * 4] *= sh; CL.c[i * 4 + 1] *= sh; CL.c[i * 4 + 2] *= sh; } } }
   // a ship's boat moored or drawn up: a lofted hull of planks, thwarts, now and then a stubby mast
@@ -229,6 +246,18 @@ export function townData(M) {
     const tx = -nz, tz = nx, ry = Math.atan2(nx, nz), P = (a, b, c) => [x + tx * a + nx * c, y + b, z + tz * a + nz * c], N = [nx, 0, nz];
     const door = o.kind === 'door', d = o.depth ?? (door ? .24 : .2), fw = o.fw ?? (o.stone ? .22 : .13), hw = Wd / 2, TF = o.stone ? ST : PL;
     const fc = o.stone ? STONE : o.wall.map(v => Math.min(1, v * 1.06)), rc = o.wall.map(v => v * .78);
+    if (FAR) { // the opening flat on the wall (8 cm out, clear of the wall at a kilometre), shutters and door leaves flat on it;
+      // some windows lit at night. The random draws of the full version are made all the same.
+      const lit = !door && hash2(x * 1.7, z * 1.3 + y) < (o.kind === 'plain' ? .04 : .075), fo = .08;
+      const gw = lit ? .15 : 0; qn(lit ? GL : DK, P(-hw - gw, -gw, fo), P(hw + gw, -gw, fo), P(hw + gw, Hd + gw, fo), P(-hw - gw, Hd + gw, fo), lit ? warm(x, z, .45 + .55 * hash2(z, y)) : DARK, N);
+      if (o.kind === 'plain') return;
+      if (!door) { jit(STONE, .1); if (r() < .65 && y - (o.yg ?? y - 9) > .9) r(); }
+      if (o.shut) { const sh = o.shut, m = o.mode || 'open', ow2 = hw + (o.fw ?? (o.stone ? .22 : .13));
+        if (m !== 'closed') for (const e of m === 'half' ? [1] : [-1, 1]) { const c = e * (ow2 + hw / 2 + .03); qn(WD, P(c - hw / 2, 0, fo + .02), P(c + hw / 2, 0, fo + .02), P(c + hw / 2, Hd, fo + .02), P(c - hw / 2, Hd, fo + .02), sh, N); }
+        if (m !== 'open') for (const e of m === 'half' ? [-1] : [-1, 1]) { const c = e * hw / 2; qn(WD, P(c - hw / 2, 0, fo + .03), P(c + hw / 2, 0, fo + .03), P(c + hw / 2, Hd, fo + .03), P(c - hw / 2, Hd, fo + .03), sh.map(v => v * .92), N); } }
+      if (o.reja) { tint(TILE, .9, .12); qn(WD, P(-hw - .15, -.1, fo + .04), P(hw + .15, -.1, fo + .04), P(hw + .15, .05, fo + .04), P(-hw - .15, .05, fo + .04), WOODD, N); }
+      if (door && r() >= .25) qn(WD, P(-hw + .02, 0, fo + .02), P(hw - .02, 0, fo + .02), P(hw - .02, Hd - .03, fo + .02), P(-hw + .02, Hd - .03, fo + .02), o.leaf || WOODD, N);
+      return; }
     qn(DK, P(-hw, 0, .01), P(hw, 0, .01), P(hw, Hd, .01), P(-hw, Hd, .01), DARK, N);
     const k0 = TF.p.length / 3;
     qn(TF, P(-hw, 0, .01), P(-hw, 0, d), P(-hw, Hd, d), P(-hw, Hd, .01), rc, [-tx, 0, -tz].map(v => -v));
@@ -284,11 +313,11 @@ export function townData(M) {
     let nx = ez, nz = -ex; if (nx * (n0[0] - o0[0]) + nz * (n0[2] - o0[2]) < 0) { nx = -nx; nz = -nz; }
     const FP = (s, upper) => { const q = W(s, arc && !upper ? 2.6 : fAt(s), 0); return [q[0], q[2]]; }, ry = along(ex, ez);
     // eaves: rafter tails under the front's overhang, or a moulded cornice
-    if (ro.over > .62 && kind !== 'shedB') { for (let s = s0 + .3; s < s1 - .2; s += .6) rod(WD, W(s, fAt(s), ye - .12), W(s, fAt(s) - ro.over + .06, ye - ro.over * ro.pitch - .1), .055, 4, WOODD); }
+    if (ro.over > .62 && kind !== 'shedB') { if (!FAR) for (let s = s0 + .3; s < s1 - .2; s += .6) rod(WD, W(s, fAt(s), ye - .12), W(s, fAt(s) - ro.over + .06, ye - ro.over * ro.pitch - .1), .055, 4, WOODD); }
     else { const c = W((s0 + s1) / 2, (f0 + f1) / 2 - .08, ye - .16); box(PL, c[0], c[1], c[2], el + .16, .2, .2, wall.map(v => Math.min(1, v * 1.05)), ry, 6, 'b'); midUV(PL, PL.p.length / 3 - 20); }
     // a base: a painted band, a stone plinth, or bare plaster with the damp showing
     const base = r(); if (base < .28) { const bc = pick([[.62, .52, .42], [.5, .55, .58], [.7, .44, .34], [.45, .5, .42]]), k = PL.p.length / 3;
-        qn(PL, [A[0] + nx * .02, y0, A[2] + nz * .02], [Bq[0] + nx * .02, y0, Bq[2] + nz * .02], [Bq[0] + nx * .02, yg + .75, Bq[2] + nz * .02], [A[0] + nx * .02, yg + .75, A[2] + nz * .02], bc, [nx, 0, nz], 6); midUV(PL, k); }
+        const bo = FAR ? .07 : .02; qn(PL, [A[0] + nx * bo, y0, A[2] + nz * bo], [Bq[0] + nx * bo, y0, Bq[2] + nz * bo], [Bq[0] + nx * bo, yg + .75, Bq[2] + nz * bo], [A[0] + nx * bo, yg + .75, A[2] + nz * bo], bc, [nx, 0, nz], 6); midUV(PL, k); }
       else if (base < .5) { const c = W((s0 + s1) / 2, (f0 + f1) / 2 - .06, 0); box(RB, c[0], (y0 + yg + .55) / 2, c[2], el, yg + .55 - y0, .16, [.92, .9, .86], ry, 2.5, 'b'); }
     // the front: a door and windows below; above, windows or balcony doors, a balcony or (on the main streets) a gallery
     const nw = Math.max(1, Math.round(L / 2.5)), slot = k => s0 + L * (k + .5) / nw + (r() - .5) * .3, di = o.doorAt != null ? -1 : Math.min(nw - 1, Math.floor(r() * nw));
@@ -592,7 +621,7 @@ export function townData(M) {
     // sentry boxes (garitas) on the bastion points: a corbelled cone, the round box with a slit, a dome and finial
     for (let i = 0; i < NO; i++) { if (i % 5 !== 2) continue; const [x, z] = O[i], dx = x - f.x, dz = z - f.z, L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L, gx = x - ux * .35, gz = z - uz * .35;
       cyl(ST, gx, top - 1.5, gz, .2, .9, 1.3, 12, STONE2, false); rod(ST, [gx, top - .25, gz], [gx, top - .05, gz], .98, 12, STONE);
-      cyl(ST, gx, top - .2, gz, .85, .85, 2.3, 12, STONE, false); box(DK, gx + ux * .82, top + 1.1, gz + uz * .82, .22, .9, .3, DARK, Math.atan2(ux, uz));
+      cyl(ST, gx, top - .2, gz, .85, .85, 2.3, 12, STONE, false); { const lit = FAR && i % 10 === 2; box(lit ? GL : DK, gx + ux * .82, top + 1.1, gz + uz * .82, lit ? .4 : .22, .9, .3, lit ? warm(gx, gz) : DARK, Math.atan2(ux, uz)); }
       for (const s of [-1, 1]) box(DK, gx + (ux * .5 - uz * s * .7), top + 1.1, gz + (uz * .5 + ux * s * .7), .18, .7, .3, DARK, Math.atan2(ux * .5 - uz * s * .7, uz * .5 + ux * s * .7));
       rod(ST, [gx, top + 2.05, gz], [gx, top + 2.2, gz], .97, 12, STONE);
       let pr = .95, py = top + 2.2; for (let k = 1; k <= 4; k++) { const an = k / 4 * Math.PI / 2, rr = .95 * Math.cos(an), yy = top + 2.2 + .95 * Math.sin(an); cyl(ST, gx, py, gz, pr, rr, yy - py, 12, STONE2, k === 4); pr = rr; py = yy; }
@@ -609,6 +638,7 @@ export function townData(M) {
       { const c = Fp(0, fo + .05); for (const s of [-1, 1]) { const d = Fp(s * .62, fo + .05); box(WD, d[0], y0 + 1.55, d[1], 1.2, 3.1, .08, WOODD, ry); for (const yy of [.7, 1.6, 2.5]) { const b = Fp(s * .62, fo + .1); box(IR, b[0], y0 + yy, b[1], 1.05, .08, .03, IRON, ry); } }
         box(DK, c[0], y0 + 3.6, c[1], 2.4, .8, .07, DARK, ry); }
       for (const s of [-1, 1]) { const c = Fp(s * 1.42, fo + .12); box(ST, c[0], y0 + 1.6, c[1], .3, 3.2, .3, STONE.map(v => v * 1.1), ry, 3); }   // jambs
+      if (FAR) for (const s of [-1, 1]) { const c = Fp(s * 2.7, fo + .5); box(GL, c[0], y0 + 3.6, c[1], .5, .65, .5, warm(c[0], c[1]), ry); }   // lanterns at the gate
       arch(ST, ...(() => { const c = Fp(0, fo + .2); return [c[0], y0 + 3.2, c[1]]; })(), 1.3, .3, STONE.map(v => v * 1.12), ry, 7);
       { const c = Fp(0, fo + .1); box(ST, c[0], y0 + 7, c[1], 2.6, 2, .3, [.9, .86, .76], ry, 3); const d = Fp(0, fo + .27); box(CL, d[0], y0 + 7, d[1], 1.1, 1.3, .05, [.75, .15, .12], ry); const e2 = Fp(0, fo + .29); box(CL, e2[0], y0 + 7.15, e2[1], .5, .45, .05, [.9, .75, .25], ry); }
       { const L0 = Fp(-3.5, fo + .1), R0 = Fp(3.5, fo + .1), A0 = Fp(0, fo + .1); tri(ST, [L0[0], top + 1.3, L0[1]], [R0[0], top + 1.3, R0[1]], [A0[0], top + 2.7, A0[1]], STONE.map(v => v * 1.1), 3);
@@ -624,12 +654,13 @@ export function townData(M) {
     for (const g of guns) { const ry = Math.atan2(g.nx, g.nz), F = rot(g.x, g.z, ry), y = walk + .1, CAR = [.46, .25, .16];
       for (const s of [-1, 1]) { const ch = F(s * .34, y + .42, -.05); box(WD, ch[0], ch[1], ch[2], .12, .46, 1.5, CAR, ry, 1, ''); const c2 = F(s * .34, y + .72, .35); box(WD, c2[0], c2[1], c2[2], .12, .2, .6, CAR, ry, 1, ''); }
       { const tr = F(0, y + .5, -.75); box(WD, tr[0], tr[1], tr[2], .6, .12, .14, CAR, ry, 1, ''); }
-      for (const zz of [-.55, .5]) { const A = F(-.55, y + .2, zz), Bq = F(.55, y + .2, zz); rod(WD, A, Bq, .06, 4, WOODD); for (const s of [-1, 1]) { const c = F(s * .5, y + .2, zz); rod(WD, [c[0] - Math.cos(ry) * .06, c[1], c[2] + Math.sin(ry) * .06], [c[0] + Math.cos(ry) * .06, c[1], c[2] - Math.sin(ry) * .06], .2, 8, WOODD); } }
-      rod(IR, F(0, y + .8, -.95), F(0, y + .82, 0), .23, 8, IRON); rod(IR, F(0, y + .82, 0), F(0, y + .84, 2.3), .18, 8, IRON);          // reinforce and chase
+      if (!FAR) for (const zz of [-.55, .5]) { const A = F(-.55, y + .2, zz), Bq = F(.55, y + .2, zz); rod(WD, A, Bq, .06, 4, WOODD); for (const s of [-1, 1]) { const c = F(s * .5, y + .2, zz); rod(WD, [c[0] - Math.cos(ry) * .06, c[1], c[2] + Math.sin(ry) * .06], [c[0] + Math.cos(ry) * .06, c[1], c[2] - Math.sin(ry) * .06], .2, 8, WOODD); } }
+      if (FAR) rod(IR, F(0, y + .8, -.95), F(0, y + .85, 2.62), .22, 5, IRON);                                                         // the barrel, run out
+      else { rod(IR, F(0, y + .8, -.95), F(0, y + .82, 0), .23, 8, IRON); rod(IR, F(0, y + .82, 0), F(0, y + .84, 2.3), .18, 8, IRON);          // reinforce and chase
       rod(IR, F(0, y + .84, 2.3), F(0, y + .85, 2.62), .23, 8, IRON); rod(IR, F(0, y + .82, -.05), F(0, y + .82, .08), .26, 8, IRON);     // the muzzle swell, a ring
       { const cb = F(0, y + .8, -1.1); ball(IR, cb[0], cb[1], cb[2], .1, IRON, 6, 3); } { const tn = F(0, y + .74, .2); rod(IR, [tn[0] - Math.cos(ry) * .4, tn[1], tn[2] + Math.sin(ry) * .4], [tn[0] + Math.cos(ry) * .4, tn[1], tn[2] - Math.sin(ry) * .4], .07, 5, IRON); }
       { const sp = F(1.25, 0, -.9); shotPile(sp[0], y, sp[2], ry); }
-      { const r0 = F(-1.05, y, -.2), r1 = F(-1.05, y + 2.3, .55); rod(WD, r0, r1, .035, 4, WOOD); const hd = F(-1.05, y + 2.32, .56); cyl(WD, hd[0], hd[1] - .15, hd[2], .1, .1, .3, 6, WOODD); }
+      { const r0 = F(-1.05, y, -.2), r1 = F(-1.05, y + 2.3, .55); rod(WD, r0, r1, .035, 4, WOOD); const hd = F(-1.05, y + 2.32, .56); cyl(WD, hd[0], hd[1] - .15, hd[2], .1, .1, .3, 6, WOODD); } }
       posts.push({ x: F(-.95, 0, -1.4)[0], y, z: F(-.95, 0, -1.4)[2], yaw: ry - .3, role: 'gunner', fort: f });
       if (r() < .7) posts.push({ x: F(1, 0, -1.7)[0], y, z: F(1, 0, -1.7)[2], yaw: ry + .5, role: 'gunner', fort: f }); }
     // inside: barracks along one side, the powder magazine, a cistern, the flag on the seaward bastion
@@ -678,7 +709,7 @@ export function townData(M) {
         qn(ST, at(a, .12, y1 + .3), at(c, .12, y1 + .3), at(c, -cw, y1 + .3), at(a, -cw, y1 + .3), STONE, [0, 1, 0], 3); }     // and its top
       const e0 = P[0], e1 = P[P.length - 1];   // the ends, returned into the bank
       for (const [p, sd] of [[e0, -1], [e1, 1]]) { const tx = -p.nz * sd, tz = p.nx * sd; qn(ST, at(p, out, yb), at(p, -cw, yb), at(p, -cw, y1 + .3), at(p, 0, y1 + .3), STONE, [tx, 0, tz], 3); }
-      for (let i = 3; i < P.length - 1; i += 6) { const p = P[i]; if (Math.abs(p.x - QUAY.x) > 6 && !PIERS.some(q => Math.abs(p.x - q.x) < 3)) cyl(IR, p.x - p.nx * .5, y1 + .3, p.z - p.nz * .5, .18, .14, .5, 8, IRON); } }
+      if (!FAR) for (let i = 3; i < P.length - 1; i += 6) { const p = P[i]; if (Math.abs(p.x - QUAY.x) > 6 && !PIERS.some(q => Math.abs(p.x - q.x) < 3)) cyl(IR, p.x - p.nx * .5, y1 + .3, p.z - p.nz * .5, .18, .14, .5, 8, IRON); } }
     // steps down to the water, beside the piers
     for (const sx of [-4, 3, -84, -55, 64, 96]) for (let k = 0; k < 6; k++) { let z = SW.z; while (coastD(sx, z) > 0 && z > SW.z - 60) z -= .5; box(ST, sx, y1 - k * .3, z - .6 - k * .45, 2.2, .3, .5, STONE2, 0, 3); }
     // wooden piers: bents of heavy piles with a cap beam and cross bracing, stringers, planking, thick rope rails on posts,
@@ -686,25 +717,25 @@ export function townData(M) {
     const ROPE = [.66, .55, .38];
     for (const p of PIERS) { const L = p.z1 - p.z0, yd = 1.35, hw = p.w / 2;
       for (let z = p.z0; z <= p.z1 + .01; z += 3) { const lean = (r() - .5) * .12;
-        for (const s of [-1, 1]) { const px = p.x + s * (hw - .1); rod(WD, [px + lean, -3.5, z], [px, yd - .05, z], .27, 8, tint(WOODD, .85, .25));
-          cyl(WD, px, -.25, z, .3, .3, .5, 8, [.24, .26, .2]); }                                                             // weed and wet at the waterline
+        for (const s of [-1, 1]) { const px = p.x + s * (hw - .1); rod(WD, [px + lean, -3.5, z], [px, yd - .05, z], .27, FAR ? 4 : 8, tint(WOODD, .85, .25));
+          if (!FAR) cyl(WD, px, -.25, z, .3, .3, .5, 8, [.24, .26, .2]); }                                                             // weed and wet at the waterline
         box(WD, p.x, yd - .42, z, p.w + .7, .32, .34, WOODD, 0, 1);                                                          // the cap beam
         if (z + 3 <= p.z1 + .01) for (const s of [-1, 1]) rod(WD, [p.x + s * (hw - .1), yd - .6, z], [p.x + s * (hw - .1), -.4, z + 3], .09, 4, WOODD); // bracing
         rod(WD, [p.x - hw + .1, yd - .6, z], [p.x + hw - .1, -.2, z], .08, 4, WOODD); }
       for (const s of [-1, 1]) box(WD, p.x + s * (hw - .15), yd - .2, (p.z0 + p.z1) / 2, .22, .3, L, WOODD, 0, 2);
       for (let z = p.z0; z < p.z1; z += .32) plank(p.x + (r() - .5) * .05, yd + .045 + (r() - .5) * .02, z + .15, p.w + (r() - .5) * .1, .28, tint(WOOD, .8, .35), (r() - .5) * .02);
-      box(WD, p.x, yd - .01, (p.z0 + p.z1) / 2, p.w, .1, L, WOODD, 0, 2, 'tb');   // the deck's edge
-      for (const s of [-1, 1]) for (let z = p.z0 + .3; z <= p.z1 - .3; z += 3) { const x = p.x + s * (hw - .12); if (s < 0 && Math.abs(z - (p.z0 + 9.3)) < 1) continue;   // a gap for the ladder
+      box(WD, p.x, yd - .01 + (FAR ? .05 : 0), (p.z0 + p.z1) / 2, p.w, .1, L, FAR ? WOOD.map(v => v * .85) : WOODD, 0, 2, FAR ? 'b' : 'tb');   // the deck's edge
+      if (!FAR) for (const s of [-1, 1]) for (let z = p.z0 + .3; z <= p.z1 - .3; z += 3) { const x = p.x + s * (hw - .12); if (s < 0 && Math.abs(z - (p.z0 + 9.3)) < 1) continue;   // a gap for the ladder
         rod(WD, [x, yd, z], [x, yd + 1.15, z], .13, 6, WOODD); cyl(WD, x, yd + 1.15, z, .15, .1, .08, 6, WOODD);
         if (z + 3 <= p.z1 - .3 && !(s < 0 && Math.abs(z + 3 - (p.z0 + 9.3)) < 1)) { rope(WD, [x, yd + 1.02, z], [x, yd + 1.02, z + 3], .22, .065, ROPE, 4); rope(WD, [x, yd + .55, z], [x, yd + .55, z + 3], .12, .045, ROPE, 3); } }
-      { const z = p.z0 + 9.3, x = p.x - hw - .15; for (const e of [-.3, .3]) rod(WD, [x, -1, z + e], [x, yd + .9, z + e], .05, 4, WOODD); for (let y = -.6; y < yd; y += .4) rod(WD, [x, y, z - .3], [x, y, z + .3], .035, 4, WOODD); }
-      for (const z of [p.z0 + .7, p.z0 + 6, p.z0 + 12.5, p.z1 - 3]) for (const s of [-1, 1]) { const x = p.x + s * (hw - .45); cyl(IR, x, yd, z, .17, .13, .42, 8, IRON); cyl(IR, x, yd + .42, z, .2, .2, .07, 8, IRON); }
+      if (!FAR) { const z = p.z0 + 9.3, x = p.x - hw - .15; for (const e of [-.3, .3]) rod(WD, [x, -1, z + e], [x, yd + .9, z + e], .05, 4, WOODD); for (let y = -.6; y < yd; y += .4) rod(WD, [x, y, z - .3], [x, y, z + .3], .035, 4, WOODD); }
+      if (!FAR) for (const z of [p.z0 + .7, p.z0 + 6, p.z0 + 12.5, p.z1 - 3]) for (const s of [-1, 1]) { const x = p.x + s * (hw - .45); cyl(IR, x, yd, z, .17, .13, .42, 8, IRON); cyl(IR, x, yd + .42, z, .2, .2, .07, 8, IRON); }
       // cargo along the west side: crates in stacks, barrels, sacks, a coil of rope
       for (let z = p.z0 + 2; z < p.z1 - 3; z += 4.5) { const t = r(), x = p.x - hw + .75;
         if (t < .35) { crate(x, yd, z, 1, r() * .3); crate(x, yd, z + .8, 1, r() * .3); crate(x, yd + .7, z + .4, .9, r()); }
         else if (t < .65) { for (let i = 0; i < 3; i++) barrel(x + (i % 2) * .1, yd, z + i * .66, .9); barrel(x, yd + .78, z + .33, .85, true); }
         else { sacks(x + .1, yd, z + .3); box(CL, x, yd + .22, z + 1.6, .7, .44, .7, [.72, .62, .42], r()); } }
-      cyl(WD, p.x + .4, yd + .05, p.z0 + 4, .45, .45, .18, 10, ROPE); disc(DK, p.x + .4, yd + .24, p.z0 + 4, .2, 8, [.3, .24, .16]); }
+      if (!FAR) cyl(WD, p.x + .4, yd + .05, p.z0 + 4, .45, .45, .18, 10, ROPE); if (!FAR) disc(DK, p.x + .4, yd + .24, p.z0 + 4, .2, 8, [.3, .24, .16]); }
     // boats moored alongside the piers, their painters made fast to a bollard; a sloop's longboat with a stubby mast
     { const Bs = [[PIERS[0].x + PIERS[0].w / 2 + 1.5, PIERS[0].z0 + 9, 0, 6.5, true, [.25, .38, .5]], [PIERS[0].x - PIERS[0].w / 2 - 1.4, PIERS[0].z0 + 19, Math.PI, 5.5, false, [.55, .22, .16]],
         [PIERS[1].x - PIERS[1].w / 2 - 1.9, PIERS[1].z0 + 6, .06, 5, false, [.3, .42, .3]], [PIERS[1].x + PIERS[1].w / 2 + 1.5, PIERS[1].z0 + 14, Math.PI - .05, 7, true, [.6, .5, .26]], [-7.2, SEAWALL.z - 7, .12, 5, false, [.5, .3, .2]], [.8, SEAWALL.z - 8, Math.PI + .1, 6, true, [.22, .3, .44]]];
@@ -727,11 +758,11 @@ export function townData(M) {
     for (let z = QUAY.z0; z <= QUAY.z1; z += 3) for (const s of [-1, 1]) cyl(WD, QUAY.x + s * (QUAY.w / 2 - .2), -3.5, z, .22, .19, 4.6, 6, WOODD, true);
     for (const s of [-1, 0, 1]) box(WD, QUAY.x + s * (QUAY.w / 2 - .2), .95, (QUAY.z0 + QUAY.z1) / 2, .25, .3, QUAY.z1 - QUAY.z0 + 2, WOODD, 0, 2);
     for (let z = QUAY.z0 - 1; z < QUAY.z1 + 1; z += .32) plank(QUAY.x + (r() - .5) * .04, 1.25 + (r() - .5) * .02, z + .15, QUAY.w, .28, tint(WOOD, .85, .3), (r() - .5) * .02);
-    box(WD, QUAY.x, 1.18, (QUAY.z0 + QUAY.z1) / 2, QUAY.w, .1, QUAY.z1 - QUAY.z0 + 2, WOODD, 0, 2, 'tb');
+    box(WD, QUAY.x, 1.18 + (FAR ? .05 : 0), (QUAY.z0 + QUAY.z1) / 2, QUAY.w, .1, QUAY.z1 - QUAY.z0 + 2, FAR ? WOOD.map(v => v * .85) : WOODD, 0, 2, FAR ? 'b' : 'tb');
     // the old stone quay (the one the men use): bollards and rope rails along its sides
-    for (let z = QUAY.z0 + 1; z <= QUAY.z1 - 1; z += 4) for (const s of [-1, 1]) { const x = QUAY.x + s * (QUAY.w / 2 - .15); rod(WD, [x, 1.28, z], [x, 2.3, z], .08, 5, WOODD);
+    if (!FAR) for (let z = QUAY.z0 + 1; z <= QUAY.z1 - 1; z += 4) for (const s of [-1, 1]) { const x = QUAY.x + s * (QUAY.w / 2 - .15); rod(WD, [x, 1.28, z], [x, 2.3, z], .08, 5, WOODD);
       if (z + 4 <= QUAY.z1 - 1) rope(WD, [x, 2.2, z], [x, 2.2, z + 4], .22, .06, [.66, .55, .38], 5); }
-    for (const z of [QUAY.z0 + .8, QUAY.z0 + 10]) for (const s of [-1, 1]) cyl(IR, QUAY.x + s * (QUAY.w / 2 - .5), 1.28, z, .17, .14, .45, 8, IRON);
+    if (!FAR) for (const z of [QUAY.z0 + .8, QUAY.z0 + 10]) for (const s of [-1, 1]) cyl(IR, QUAY.x + s * (QUAY.w / 2 - .5), 1.28, z, .17, .14, .45, 8, IRON);
     // the waterfront heaped with cargo (kept to the edges, where the men don't walk)
     for (let k = 0; k < 7; k++) { const x = SW.x0 + 10 + k * 9 + r() * 3; if (Math.abs(x - QUAY.x) < 6 || PIERS.some(p => Math.abs(x - p.x) < 4)) continue; const z = SW.z + 3.5 + r() * 1.5, y = hAt(x, z);
       if (BUILDINGS.some(b => Math.abs(x - b.x) < b.w / 2 + 2 && Math.abs(z - b.z) < b.d / 2 + 2)) continue;
@@ -756,11 +787,11 @@ export function townData(M) {
       for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const a = base + i * (m + 1) + j, b = a + m + 1; CB.i.push(a, b, a + 1, a + 1, b, b + 1); }
       // a gutter of laid flags down the middle, and kerb stones where the paving gives onto open ground
       for (let i = 0; i < n; i++) { const s0 = i / n * L, s1 = (i + 1) / n * L, P = (s, o) => { const x = A.x + ux * s + nx * o, z = A.z + uz * s + nz * o; return [x, Math.max(.2, hAt(x, z) + lift + .012), z]; };
-        quad(ST, P(s0, .32), P(s0, -.32), P(s1, -.32), P(s1, .32), [.82, .78, .72].map(v => v * tone(A.x + ux * s0, A.z + uz * s0)), 3);
+        if (!FAR) quad(ST, P(s0, .32), P(s0, -.32), P(s1, -.32), P(s1, .32), [.82, .78, .72].map(v => v * tone(A.x + ux * s0, A.z + uz * s0)), 3);
         for (const e of [-1, 1]) { const sm = (s0 + s1) / 2, x = A.x + ux * sm + nx * e * (W / 2 - .15), z = A.z + uz * sm + nz * e * (W / 2 - .15); if (inB(x, z, .3)) continue;
           if (STREETS.some(T => T !== S && onStreet(T, x, z, .3))) continue;   // no kerb across another street
           { const y = hAt(x, z) + lift + .05, kc = tint(STONE2, .9, .15), P3 = (s, o, yy) => [A.x + ux * s + nx * (e * (W / 2 - .15) + o), yy, A.z + uz * s + nz * (e * (W / 2 - .15) + o)];   // a kerb: its top and its outer face
-            qn(ST, P3(s0 + .03, -.15, y), P3(s1 - .03, -.15, y), P3(s1 - .03, .15, y), P3(s0 + .03, .15, y), kc, up3, 3); qn(ST, P3(s0 + .03, e * .15, y), P3(s1 - .03, e * .15, y), P3(s1 - .03, e * .15, y - .25), P3(s0 + .03, e * .15, y - .25), kc.map(v => v * .85), [nx * e, 0, nz * e], 3); } } }
+            if (!FAR) qn(ST, P3(s0 + .03, -.15, y), P3(s1 - .03, -.15, y), P3(s1 - .03, .15, y), P3(s0 + .03, .15, y), kc, up3, 3); if (!FAR) qn(ST, P3(s0 + .03, e * .15, y), P3(s1 - .03, e * .15, y), P3(s1 - .03, e * .15, y - .25), P3(s0 + .03, e * .15, y - .25), kc.map(v => v * .85), [nx * e, 0, nz * e], 3); } } }
       // lanterns where the paving is open, and stalls and carts along the edges of the main streets
       if (S.main) for (let s = 6; s < L; s += 14) for (const e of [-1, 1]) { const x = A.x + ux * s + nx * e * (S.w / 2 + .6), z = A.z + uz * s + nz * e * (S.w / 2 + .6); if (!inB(x, z, .8) && coastD(x, z) > 3) lampPost(x, z); }
       if (S.main) for (let s = 10; s < L - 6; s += 9) { const e = r() < .5 ? -1 : 1, x = A.x + ux * s + nx * e * (S.w / 2 - .9), z = A.z + uz * s + nz * e * (S.w / 2 - .9); if (inB(x, z, 2.2) || coastD(x, z) < 4) continue;
@@ -832,6 +863,7 @@ export function townData(M) {
       for (const s2 of [-e + .3, e - .3]) { const yy = deck(s2 < 0 ? 0 : 1); for (let k = 0; k < 3; k++) rod(WD, at(s2, -hw - .5, yy - .35 - k * .34), at(s2, hw + .5, yy - .35 - k * .34), .17, 6, WOODD.map(v => v * (.9 + k * .08)));
         for (const o of [-hw - .2, hw + .2]) rod(WD, at(s2 - .6, o, yy - 1.2), at(s2 + .6, o, yy - 1.2), .16, 6, WOODD); } } }
 
+  if (FAR) { barrel = mute(barrel); crate = mute(crate); sacks = mute(sacks); cart = mute(cart); stall = mute(stall); sign = mute(sign); awning = mute(awning); shotPile = mute(shotPile); plank = mute(plank); }
   for (const b of BUILDINGS) { if (b.kind === 'fort') fort(b); else if (b.kind === 'church') church(b); else if (b.kind === 'row') rowHouses(b); else house(b); }
   waterfront(); streets(); for (const bd of BRIDGES) bridge(bd);
 
@@ -843,5 +875,5 @@ export function townData(M) {
   // The live forts carry mutable capture and gun state. Never clone those objects.
   for (const post of posts) post.fort = FORTS.indexOf(post.fort);
   for (const flag of flags) flag.f = FORTS.indexOf(flag.f);
-  return { batches, posts, flags, towers, patios };
+  return FAR ? { batches, posts, flags, towers, patios, far: true } : { batches, posts, flags, towers, patios };
 }

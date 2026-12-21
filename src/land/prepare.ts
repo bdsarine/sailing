@@ -1,5 +1,6 @@
 import { raidGrid } from './kit/grid';
 import { adoptFields } from './nav';
+import { terrainFields } from './terrain';
 
 import type { townData } from './kit/townData';
 type Prepared = { grid: ReturnType<typeof raidGrid>; town: ReturnType<typeof townData> };
@@ -25,7 +26,9 @@ export function prepareRaid(n: number) {
       ready = { grid: data.grid, town: data.town };
     };
     worker.onmessageerror = worker.onerror = () => { if (pending === worker) stop(); };
-    worker.postMessage(n);
+    // the map's ground fields, already built on this thread: copies, handed over, so the worker needn't build its own
+    const f = terrainFields(), fields = { HG: f.HG.slice(), DG: f.DG.slice(), KG: f.KG.slice() };
+    worker.postMessage({ subdivisions: n, fields }, [fields.HG.buffer, fields.DG.buffer, fields.KG.buffer]);
   } catch { stop(); }
 }
 

@@ -62,11 +62,11 @@ export const BROAD = [
   { name: 'emergent', H: 17, R: 6.5, Ry: 1.8, cy: 15, tr: .5, fork: .72, nc: 15, cr: 1.8, limbs: 5, flat: 1 }, // silk-cotton
   { name: 'small', H: 4.6, R: 2.1, Ry: 1.6, cy: 3.1, tr: .14, fork: .4, nc: 7, cr: 1.15, limbs: 3 },       // citrus, guava
 ];
-function broadleaf(S, lod, seed) {
-  const r = rng(seed), bark = new G(), leaf = new G();
+function broadleaf(S, lod, seed, crown = 1) {   // crown: the far level's clusters scaled by this (fewer, bigger cards)
+  const r = rng(seed), bark = new G(), leaf = new G(), NC = lod === 2 && crown !== 1 ? Math.max(4, Math.round(S.nc * crown)) : S.nc, cgrow = lod === 2 ? Math.pow(crown, -.35) : 1;
   const C = new V3((r() - .5) * .6, S.cy, (r() - .5) * .6), F = new V3(C.x * .5, S.cy * S.fork, C.z * .5);
   // the clusters: round the crown's shell, more on top, one at the crown's head
-  const cl = []; for (let i = 0; i < S.nc; i++) { const az = i / S.nc * 6.283 + r() * .6, el = -.35 + r() * 1.35 - (S.flat ? .25 : 0), k = .6 + r() * .4;
+  const cl = []; for (let i = 0; i < NC; i++) { const az = i / NC * 6.283 + r() * .6, el = -.35 + r() * 1.35 - (S.flat ? .25 : 0), k = .6 + r() * .4;
     cl.push(new V3(C.x + Math.cos(az) * Math.cos(el) * S.R * k, C.y + Math.sin(el) * S.Ry * k, C.z + Math.sin(az) * Math.cos(el) * S.R * k)); }
   cl.push(new V3(C.x + (r() - .5), C.y + S.Ry * .75, C.z + (r() - .5)));
   // trunk: a slight bend; flared at the foot
@@ -90,7 +90,7 @@ function broadleaf(S, lod, seed) {
     for (let k = 0; k < per; k++) { let n;
       if (lod === 2) n = out.scale(.55).add(new V3(0, 1, 0)).add(sph(r).scale(.25));
       else n = out.add(sph(r).scale(1.15)).add(new V3(0, .35, 0));
-      n.normalize(); const sz = S.cr * (lod === 2 ? 2.7 : lod === 1 ? 2.35 : 2) * (.85 + r() * .3);
+      n.normalize(); const sz = S.cr * (lod === 2 ? 2.7 * cgrow : lod === 1 ? 2.35 : 2) * (.85 + r() * .3);
       const pos = cc.add(n.scale(S.cr * (lod ? .15 : .3))).add(sph(r).scale(S.cr * .25));
       const upv = out.add(new V3(0, .6, 0)).add(sph(r).scale(.6));
       card(leaf, pos, n, upv, sz, sz, inner || lod === 2 ? 'B' : 'A', bc, .72, shade, (r() - .5) * .12); } });
@@ -157,7 +157,10 @@ function tuft(seed) {   // grass and sedge, three crossed cards
   return { leaf };
 }
 
-/** The materials (shared by every plant) and every plant's meshes, disabled until view.ts places copies of them. */
+/** The materials (shared by every plant) and every plant's meshes, disabled until view.ts places copies of them.
+ *  Optional (for the port island, game/isle/plants.ts): o.levels, the levels to build ([0, 1, 2]: the others come as
+ *  { bark: null, leaf: null }); o.kinds, the kinds to build (the others left empty); o.crown, the far broadleaf crowns'
+ *  cluster count scaled (fewer, bigger leaf cards). */
 export function treeKit(scene, o: any = {}) {
   const ft = new B.Texture('./textures/land/' + (o.low ? 'foliage_lo' : 'foliage') + '.webp', scene, false, true, B.Texture.TRILINEAR_SAMPLINGMODE);
   ft.hasAlpha = true; ft.anisotropicFilteringLevel = 4;
@@ -171,13 +174,15 @@ export function treeKit(scene, o: any = {}) {
   // one wind for trunk and leaves alike, or the leaves would leave their branches
   for (const m of [leafM, barkM, palmM]) addSway(m, { bend: .2, flutter: .01, freq: 5 });
   addSway(grassM, { bend: .03, flutter: .03, freq: 7 });
+  const LV = o.levels || [0, 1, 2], KD = o.kinds || ['broad', 'palm', 'under', 'bush', 'mangrove', 'tuft'], NIL = { bark: null, leaf: null };
+  const lvs = (n, f) => Array.from({ length: n }, (_, l) => LV.includes(l) ? f(l) : NIL);
   const mk = (name, g, bm) => ({ bark: g.bark ? g.bark.mesh(name + 'B', scene, bm) : null, leaf: g.leaf.mesh(name + 'L', scene, g === null ? null : leafM) });
   const K = { broad: [], palm: [], under: [], bush: [], mangrove: [], tuft: [], mats: { leafM, barkM, palmM, grassM } };
-  BROAD.forEach((S, v) => K.broad.push([0, 1, 2].map(l => mk('tree' + S.name + l, broadleaf(S, l, 17 + v * 31), barkM))));
-  for (let v = 0; v < 3; v++) K.palm.push([0, 1, 2].map(l => mk('palm' + v + '_' + l, palm(l, 5 + v * 13), palmM)));
-  for (let v = 0; v < 2; v++) K.under.push([0, 1].map(l => mk('under' + v + '_' + l, under(l, 3 + v * 7))));
-  for (let v = 0; v < 2; v++) K.bush.push([0, 1].map(l => mk('bush' + v + '_' + l, bush(l, 9 + v * 11))));
-  K.mangrove.push([0, 1].map(l => mk('mangrove' + l, mangrove(l, 21), barkM)));
-  { const t = tuft(4); const m = t.leaf.mesh('tuft', scene, grassM); K.tuft.push([{ leaf: m, bark: null }]); }
+  if (KD.includes('broad')) BROAD.forEach((S, v) => K.broad.push(lvs(3, l => mk('tree' + S.name + l, broadleaf(S, l, 17 + v * 31, o.crown ?? 1), barkM))));
+  if (KD.includes('palm')) for (let v = 0; v < 3; v++) K.palm.push(lvs(3, l => mk('palm' + v + '_' + l, palm(l, 5 + v * 13), palmM)));
+  if (KD.includes('under')) for (let v = 0; v < 2; v++) K.under.push(lvs(2, l => mk('under' + v + '_' + l, under(l, 3 + v * 7))));
+  if (KD.includes('bush')) for (let v = 0; v < 2; v++) K.bush.push(lvs(2, l => mk('bush' + v + '_' + l, bush(l, 9 + v * 11))));
+  if (KD.includes('mangrove')) K.mangrove.push(lvs(2, l => mk('mangrove' + l, mangrove(l, 21), barkM)));
+  if (KD.includes('tuft')) { const t = tuft(4); const m = t.leaf.mesh('tuft', scene, grassM); K.tuft.push([{ leaf: m, bark: null }]); }
   return K;
 }

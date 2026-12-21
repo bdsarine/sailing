@@ -1,0 +1,14 @@
+// @ts-nocheck
+// The port island's ground: one heightfield over the whole island (land/kit/island.ts islandGrid) wearing the raid's
+// photo-scanned splat material (land/kit/ground.ts).
+import { scene } from '../core';
+import { Q } from '../../render/quality';
+import { islandGrid } from '../../land/kit/island';
+import { buildGround } from '../../land/kit/ground';
+
+/** The island ground's grid size for the quality level (the raid's own ground is finer: it is seen from a few metres). */
+export const groundN = () => [200, 300, 360][Q.level] || 300;
+export function drawGround(ctx) {
+  const { mesh } = buildGround(scene, { prepared: ctx.prepared?.grid || islandGrid(groundN()), lite: Q.level === 0 });
+  return { meshes: [mesh] };
+}

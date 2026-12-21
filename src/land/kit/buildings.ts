@@ -2,8 +2,9 @@
 import { toMesh } from './mesh';
 import { townData } from './townData';
 
-export function buildTown(scene, M, mats, prepared = null) {
-  const { batches, posts, flags, towers, patios } = prepared || townData(M);
+/** opt.far: the town as a ship sees it (townData's far version); prepared data must have been made with the same opt. */
+export function buildTown(scene, M, mats, prepared = null, opt = undefined) {
+  const { batches, posts, flags, towers, patios } = prepared || townData(M, opt);
   const { PL, TL, WD, ST, RB, CB, TH, IR, DK, GL, CL } = batches;
   for (const post of posts) post.fort = M.FORTS[post.fort];
   for (const flag of flags) flag.f = M.FORTS[flag.f];
