@@ -109,7 +109,8 @@ export function step(dt) {
   stepSquads(dt); stepBoats(dt);   // the player's squads, then everyone's avoidance and steps (squad.ts); the boats (boats.ts)
   moveFolk(dt); shipStep(dt); forts(dt);
   // nobody left ashore: the raid is over
-  if (!W.units.some(u => u.team === 0 && fighting(u) && !u.onShip)) sailAway();
+  // (a raid from the sea starts with everyone aboard: it is not over until somebody has been ashore)
+  if ((!W.fromSea || W.landed) && !W.units.some(u => u.team === 0 && fighting(u) && !u.onShip)) sailAway();
 }
 
 function centre(u) { let x = 0, z = 0, n = 0;
@@ -419,7 +420,7 @@ export const CREWS = [['Black Ned\u2019s boat', 'Black Ned\u2019s men', 'Gunner 
   ['Old Sam\u2019s boat', 'Old Sam\u2019s men', 'Whistling Dick\u2019s men', 'crew'], ['The jolly boat', 'Diego\u2019s men', 'One-eyed Will\u2019s men', 'crew']];
 export function setupRaid() {
   W.ship = { x: -585, z: -350, hdg: Math.PI / 2, spd: 0, goal: null, target: null, ammo: 'round', load: [1, 1], balls: [], why: '', fired: 0, hull: 100, sunk: false };
-  Object.assign(W, { t: 0, events: [], pending: [], spawns: [], piles: [], folk: [], alarm: false, alarmT: 0, why: '', banked: 0, result: null, soldiersAt: 0, str: 1 });
+  Object.assign(W, { t: 0, events: [], pending: [], spawns: [], piles: [], folk: [], alarm: false, alarmT: 0, why: '', banked: 0, result: null, soldiersAt: 0, str: 1, fromSea: false, landed: false });   // fromSea: the raid began aboard (boats.ts startAboard); landed: a boat has put men ashore
   W.units = []; uid = 0; W.buildings = BUILDINGS; setupSkiffs();
   for (const b of BUILDINGS) { b.taken = !b.loot; b.prog = 0; }
   for (const f of FORTS) { f.load = 1; f.breach = 0; f.silenced = false; }
