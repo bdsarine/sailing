@@ -4,6 +4,7 @@
 // start({ sea: { port, ship, cls, crew, onReturn } }) opens it from a sea battle (game/port.ts): the sloop stands in to her anchorage
 // off the cove with the landing party on deck and the boats towing astern (boats.ts startAboard), the camera comes in
 // from the sea over her, and leaving the raid hands its result back to the battle (onReturn) instead of the chart.
+import { advanceFrame } from '../sim/frame';
 import { engine } from '../game/core';
 import { mode, setMode } from '../game/game';
 import * as SIM from './sim';
@@ -35,10 +36,10 @@ export function start(o = {}) {
     scene.onBeforeRenderObservable.add(() => {
       if (!active) return;   // left: the town may still be drawn behind the fade back to sea, but nothing steps or updates
       const real = Math.min(.05, engine.getDeltaTime() / 1000), dt = ui.paused() ? 0 : real * ui.speed();
-      // the simulation in steps of at most 1/20 s
+      if (document.hidden) return;
       const metrics = import.meta.env.DEV && window.__bench, started = metrics && performance.now();
-      let left = dt; while (left > 1e-4) { const h = Math.min(.05, left); step(h); left -= h; }
-      if (metrics) metrics.step(started, dt);
+      const elapsed = advanceFrame(ui.paused() ? 0 : engine.getDeltaTime() * .001 * ui.speed(), step);
+      if (metrics) metrics.step(started, elapsed);
       sync(dt); frame(real); if (intro) introCam(V.cam, real); W.events.length = 0; });
     engine.runRenderLoop(() => { if (mode === 'land') scene.render(); }); }
 }

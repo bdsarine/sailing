@@ -82,7 +82,9 @@ function friendInLine(S, T) { const dT = dist2(S, T), bT = Math.atan2(T.x - S.x,
     const off = Math.abs(wrap(Math.atan2(f.x - S.x, f.z - S.z) - bT)); return off < Math.PI / 2 && Math.sin(off) * d < 18; }); }
 export function thinkAI(dt) { for (const S of SHIPS) if (S !== P || window.__autoP) thinkShip(S, dt); } // __autoP: dev tests let a captain sail your ship
 function thinkShip(S, dt) {
-  if ((S.think -= dt) > 0 || S.gone) return; S.think = .4 + Math.random() * .05;
+  if (S.gone || (S.think -= dt) > 0) return;
+  // Carry the fractional overrun so low refresh rates do not slow the captain.
+  S.think = Math.max(-.05, S.think) + .4 + Math.random() * .05;
   if (S.struck || S.sinking || (board && S === E)) { S.steer = 0; return; }
   const T = pickTarget(S); S.tgt = T;
   // a ship you sent somewhere (command.ts) sails there and lies there, firing at whatever comes under her guns

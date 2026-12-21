@@ -267,7 +267,7 @@ export function setTarget(s) { if (s && s.team === 1) E = s; }
 export const fighting = s => !s.gone && !s.sinking && !s.struck;
 export const foesOf = s => SHIPS.filter(o => o.team !== s.team);
 export const friendsOf = s => SHIPS.filter(o => o.team === s.team && o !== s);
-export function sailShip(s, dt) {
+export function sailShip(s, dt, visualDt = dt) {
   if (s.gone) return;
   const C = s.C;
   const rel = wrap(wf - s.hdg), off = Math.abs(rel) / D2R, lee = rel > 0 ? -1 : 1, w = WINDS[windIdx];
@@ -299,6 +299,46 @@ export function sailShip(s, dt) {
   s.root.computeWorldMatrix(true); s.root.getWorldMatrix().invertToRef(s.inv);
   // sails
   const irons = off < C.irons, flut = (irons ? .35 : off < C.irons + 6 ? .12 : 0) + .08 * W.gust * W.gale, ragged = (100 - s.rig) / 100 * .25;
+  if (visualDt !== null) updateRig(s, visualDt, C, off, lee, w, irons, flut, ragged);
+  const onDeck = s === P && view === 1; // gunner's view: sails and swinging spars hidden for a clear line of sight
+  if (s.rig < 30 && !s.yardFall && !s.sinking) { s.yardFall = .001; say(s === P ? 'Our topsail yard comes crashing down!' : s === E ? 'Her topsail yard comes crashing down!' : `${s.Name}'s topsail yard comes down.`, s.team === 0); }
+  if (s.yardFall && !s.yardGone) { s.yardFall += dt; const d = Math.min(1, s.yardFall / 1.5);
+    s.topPivot.position.y = -d * d * 18; s.topPivot.rotation.z = d * .9 * (s.o.x > 0 ? 1 : -1); if (s.yardFall > 1.7) s.yardGone = true; }
+  s.mainPivot.setEnabled(!onDeck); s.topPivot.setEnabled(!onDeck && !s.yardGone); if (onDeck) { s.jib?.mesh.setEnabled(false); if (s.stay) s.stay.mesh.setEnabled(false); }
+  // a battered ship smokes: from below 70% hull, faint puffs of the painted powder smoke rise off her deck (not the old
+  // flat dots), more the worse she is hurt and heavily as she sinks; born soft (past the gun-muzzle billow) and thin,
+  // so they gather into a pale haze trailing downwind rather than separate blobs
+  s.dmg.emitRate = 0;
+  if (!s.gone) { s.smokeAcc = (s.smokeAcc || 0) + dt * (Math.max(0, 70 - s.hull) * .03 + (s.sinking ? 2 : 0));
+    while (s.smokeAcc >= 1) { s.smokeAcc -= 1; const z = C.Z0 + (.15 + Math.random() * .7) * (C.Z1 - C.Z0);
+      const at = V3.TransformCoordinates(new V3(rnd(C.halfW(C.sAt(z)) * .5), C.deckAt(z) + .5, z), s.root.getWorldMatrix());
+      burst(smoke, at, 1, () => new V3(rnd(.4), .8 + Math.random() * 1.2, rnd(.4)), .1 + Math.random() * .12 + (s.sinking ? .08 : 0), .03 + Math.random() * .03); } }
+  // colours: struck = hauled down
+  s.flagY += ((s.struck ? -20 : 0) - s.flagY) * Math.min(1, dt * .5);
+  const fl = V3.TransformNormal(windTo, s.inv).normalize().scale(3.2), fy = C.flagY + s.flagY, fz = s.flagZ ?? C.MAST_Z, f0 = new V3(0, fy, fz), fly = f0.add(new V3(fl.x, 0, fl.z));
+  if (visualDt !== null) s.flag.set(f0, fly, new V3(0, fy + 2.2, fz), fly.add(new V3(0, 2.2, 0)), new V3(fl.z, 0, -fl.x).normalize(), 0, .55 * w.f, t * 1.7 + s.o.x);
+  // guns run out when loaded, run in when firing. The Spanish captains (s.runAt, ai.ts) keep theirs run in until they
+  // mean to fire, then run them out over RUN_OUT seconds: the muzzles coming out are your warning of a broadside
+  for (const g of s.guns) { const i = g.side < 0 ? 0 : 1, L = s.load[i];
+    const out = s.runAt ? (L >= 1 && s.runAt[i] ? Math.min(1, (t - s.runAt[i]) / RUN_OUT) : 0) : L >= 1 ? 1 : Math.min(1, L * 3);
+    g.mesh.position.x = g.side * ((g.base ?? g.bx) - .9 * (1 - out)); }
+  // wake and spray
+  const wm = s.root.getWorldMatrix();
+  s.wakeEm.copyFrom(V3.TransformCoordinates(new V3(0, .2, C.Z0 - .4), wm)); s.wake.emitRate = s.sinking ? 0 : kn * 6; // churn under the counter; the trail itself is a ribbon on the sea (wakes.ts)
+  s.wake.direction1 = fwd.scale(-.3).add(side.scale(1.3)); s.wake.direction2 = fwd.scale(-.3).subtract(side.scale(1.3));
+  s.bowEm.copyFrom(V3.TransformCoordinates(new V3(0, .3, C.Z1 - .8), wm));
+  s.spray.emitRate = s.sinking ? 0 : Math.max(0, kn - 4) * 5; // a little steady spray; slamming into a crest throws the real sheets (wakes.ts)
+  s.spray.gravity.set(windTo.x * w.ms * .6 * W.gale, -9, windTo.z * w.ms * .6 * W.gale); // in a gale the spray is blown off downwind
+  s.spray.direction1 = side.scale(1.2).add(new V3(0, 1.4, 0)).add(fwd.scale(.6)); s.spray.direction2 = side.scale(-1.2).add(new V3(0, 1.4, 0)).add(fwd.scale(.6));
+  // flooding: holes let water in, the pumps fight it
+  const inflow = s.holes * .32, pumps = (s.sinking ? 0 : 1) * .55 * Math.min(1, s.crew / (s.crew0 * .5));
+  s.flood = Math.max(0, s.flood + (inflow - Math.min(inflow * .9, pumps)) * dt);
+  if (!s.sinking && (s.flood >= 100 || s.hull <= 0)) { s.sinking = .01; s.struck = true; }
+  if (s.sinking) { s.sinking += dt; if (s.sinking > 26) { s.gone = true; s.root.setEnabled(false); s.wake.stop(); s.spray.stop(); } }
+}
+
+// Mesh updates are shared by all the physics steps for a single rendered frame.
+function updateRig(s, dt, C, off, lee, w, irons, flut, ragged) {
   // the main boom swings off to 80 degrees running; the schooner's long main boom only to 65, or it passes between her
   // lee main shrouds (in practice it brought up against them)
   const boom = Math.max(4, Math.min(C.rig === 'schooner' ? 65 : 80, (off - 38) * .62)) * D2R;
@@ -340,41 +380,6 @@ export function sailShip(s, dt) {
     s.bill[2] += ((Math.sign(V3.Dot(V3.TransformNormal(jn, s.root.getWorldMatrix()), windTo)) || 1) - s.bill[2]) * Math.min(1, dt * 2);
     if (h2 > .03) s.jib.set(tack, clew, head, head, jn.scale(s.bill[2]), press * h2, flut * .8 + ragged, t + 2);
   }
-  const onDeck = s === P && view === 1; // gunner's view: sails and swinging spars hidden for a clear line of sight
-  if (s.rig < 30 && !s.yardFall && !s.sinking) { s.yardFall = .001; say(s === P ? 'Our topsail yard comes crashing down!' : s === E ? 'Her topsail yard comes crashing down!' : `${s.Name}'s topsail yard comes down.`, s.team === 0); }
-  if (s.yardFall && !s.yardGone) { s.yardFall += dt; const d = Math.min(1, s.yardFall / 1.5);
-    s.topPivot.position.y = -d * d * 18; s.topPivot.rotation.z = d * .9 * (s.o.x > 0 ? 1 : -1); if (s.yardFall > 1.7) s.yardGone = true; }
-  s.mainPivot.setEnabled(!onDeck); s.topPivot.setEnabled(!onDeck && !s.yardGone); if (onDeck) { s.jib?.mesh.setEnabled(false); if (s.stay) s.stay.mesh.setEnabled(false); }
-  // a battered ship smokes: from below 70% hull, faint puffs of the painted powder smoke rise off her deck (not the old
-  // flat dots), more the worse she is hurt and heavily as she sinks; born soft (past the gun-muzzle billow) and thin,
-  // so they gather into a pale haze trailing downwind rather than separate blobs
-  s.dmg.emitRate = 0;
-  if (!s.gone) { s.smokeAcc = (s.smokeAcc || 0) + dt * (Math.max(0, 70 - s.hull) * .03 + (s.sinking ? 2 : 0));
-    while (s.smokeAcc >= 1) { s.smokeAcc -= 1; const z = C.Z0 + (.15 + Math.random() * .7) * (C.Z1 - C.Z0);
-      const at = V3.TransformCoordinates(new V3(rnd(C.halfW(C.sAt(z)) * .5), C.deckAt(z) + .5, z), s.root.getWorldMatrix());
-      burst(smoke, at, 1, () => new V3(rnd(.4), .8 + Math.random() * 1.2, rnd(.4)), .1 + Math.random() * .12 + (s.sinking ? .08 : 0), .03 + Math.random() * .03); } }
-  // colours: struck = hauled down
-  s.flagY += ((s.struck ? -20 : 0) - s.flagY) * Math.min(1, dt * .5);
-  const fl = V3.TransformNormal(windTo, s.inv).normalize().scale(3.2), fy = C.flagY + s.flagY, fz = s.flagZ ?? C.MAST_Z, f0 = new V3(0, fy, fz), fly = f0.add(new V3(fl.x, 0, fl.z));
-  s.flag.set(f0, fly, new V3(0, fy + 2.2, fz), fly.add(new V3(0, 2.2, 0)), new V3(fl.z, 0, -fl.x).normalize(), 0, .55 * w.f, t * 1.7 + s.o.x);
-  // guns run out when loaded, run in when firing. The Spanish captains (s.runAt, ai.ts) keep theirs run in until they
-  // mean to fire, then run them out over RUN_OUT seconds: the muzzles coming out are your warning of a broadside
-  for (const g of s.guns) { const i = g.side < 0 ? 0 : 1, L = s.load[i];
-    const out = s.runAt ? (L >= 1 && s.runAt[i] ? Math.min(1, (t - s.runAt[i]) / RUN_OUT) : 0) : L >= 1 ? 1 : Math.min(1, L * 3);
-    g.mesh.position.x = g.side * ((g.base ?? g.bx) - .9 * (1 - out)); }
-  // wake and spray
-  const wm = s.root.getWorldMatrix();
-  s.wakeEm.copyFrom(V3.TransformCoordinates(new V3(0, .2, C.Z0 - .4), wm)); s.wake.emitRate = s.sinking ? 0 : kn * 6; // churn under the counter; the trail itself is a ribbon on the sea (wakes.ts)
-  s.wake.direction1 = fwd.scale(-.3).add(side.scale(1.3)); s.wake.direction2 = fwd.scale(-.3).subtract(side.scale(1.3));
-  s.bowEm.copyFrom(V3.TransformCoordinates(new V3(0, .3, C.Z1 - .8), wm));
-  s.spray.emitRate = s.sinking ? 0 : Math.max(0, kn - 4) * 5; // a little steady spray; slamming into a crest throws the real sheets (wakes.ts)
-  s.spray.gravity.set(windTo.x * w.ms * .6 * W.gale, -9, windTo.z * w.ms * .6 * W.gale); // in a gale the spray is blown off downwind
-  s.spray.direction1 = side.scale(1.2).add(new V3(0, 1.4, 0)).add(fwd.scale(.6)); s.spray.direction2 = side.scale(-1.2).add(new V3(0, 1.4, 0)).add(fwd.scale(.6));
-  // flooding: holes let water in, the pumps fight it
-  const inflow = s.holes * .32, pumps = (s.sinking ? 0 : 1) * .55 * Math.min(1, s.crew / (s.crew0 * .5));
-  s.flood = Math.max(0, s.flood + (inflow - Math.min(inflow * .9, pumps)) * dt);
-  if (!s.sinking && (s.flood >= 100 || s.hull <= 0)) { s.sinking = .01; s.struck = true; }
-  if (s.sinking) { s.sinking += dt; if (s.sinking > 26) { s.gone = true; s.root.setEnabled(false); s.wake.stop(); s.spray.stop(); } }
 }
 
 /* ================= collisions: hulls as capsules along the keel, pushed apart; a hard ram hurts both ================= */
