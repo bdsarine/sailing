@@ -21,6 +21,22 @@ const BASE = () => (typeof window !== 'undefined' && window.LAND_TEX_BASE) || '.
 const f = v => (Number.isInteger(v) ? v + '.' : String(v));
 
 /* ---------- textures: colour + height and normal, each a 2D array of the seven layers ---------- */
+// Prime the HTTP image cache on approach. Decode at most two images at a time,
+// leave GPU allocations to the actual land scene, and let direct starts take over.
+let primed = false;
+export function primeGround() {
+  if (primed || TEX || typeof Image === 'undefined') return;
+  primed = true;
+  const names = ['macro', ...LAYERS.flatMap(l => [l.name, l.name + '_h'])];
+  function next() {
+    if (TEX || !names.length) return;
+    const image = new Image();
+    image.fetchPriority = 'low';
+    image.onload = image.onerror = next;
+    image.src = BASE() + 'ground_' + names.shift() + '.webp';
+  }
+  next(); next();
+}
 let TEX = null;   // Promise<{ alb, nrm, macro }>
 async function pixels(url, size) {
   const im = new Image(); im.src = url; await im.decode();
@@ -163,7 +179,9 @@ export function buildGround(scene, o) {
   const plug = new GroundSplat(mat); plug.lite = !!o.lite; mat.groundSplat = plug; ground.material = mat;
   // until the layers arrive: a plain earthy green, not white
   mat.diffuseColor = new C3(.42, .44, .28);
-  loadTextures(scene).then(t => { if (!t) return; mat.diffuseColor = new C3(1, 1, 1); plug.setTextures(t); });
+  loadTextures(scene).then(t => { if (!t) return; mat.diffuseColor = new C3(1, 1, 1); plug.setTextures(t);
+    if (!ground.isDisposed()) mat.forceCompilationAsync(ground).catch(() => {});
+  });
   ground.receiveShadows = true; ground.isPickable = false;
   return { mesh: ground, mat, plugin: plug }; }
 

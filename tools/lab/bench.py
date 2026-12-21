@@ -50,6 +50,7 @@ def handoff(page, cycle):
     page.wait_for_function("""() => __game.mode === 'land' && window.__land?.W.fromSea &&
       __land.W.t > 0 && document.getElementById('seafade')?.style.opacity === '0'""")
     ready = page.evaluate("""() => ({
+      grid: performance.getEntriesByType("mark").find(m => m.name.startsWith("raid:grid:"))?.name,
       entryMs: performance.now()-entry, ship:__land.SIM.SHIP.kind,
       men:__land.W.units.filter(u=>!u.team && u.onShip).reduce((n,u)=>n+u.n,0)
     })""")

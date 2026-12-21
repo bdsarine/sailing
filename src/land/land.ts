@@ -11,6 +11,7 @@ import * as SIM from './sim';
 import { W, step, setupRaid, sailAway, LANDING } from './sim';
 import { startAboard } from './boats';
 import { setRaidShip, landingSquads, RS } from './vessel';
+import { waitForRaid } from './ready';
 import { navWarm } from './nav';
 import { initView } from './view';
 import { resetWatch } from '../render/quality';
@@ -18,6 +19,7 @@ import { mount, unmount, frame, ui } from './ui';
 
 let looping = false, opts = {}, intro = null;
 export function start(o = {}) {
+  cancelReady();
   opts = o || {}; const sea = opts.sea || null;
   // her class first (the view loads her model): the battle's own ship from the sea, the sloop from the chart
   setRaidShip(sea && sea.cls || 'sloop');
@@ -28,9 +30,7 @@ export function start(o = {}) {
   mount({ exit, again: () => start(opts), sea });
   intro = sea ? { t: 0 } : null;
   // tell the battle once the town is on screen (its first frames can take a moment while shaders compile), so it can lift its curtain
-  if (sea && sea.onReady) { let n = 0, done = false; const fire = () => { if (!done) { done = true; sea.onReady(); } };
-    scene.executeWhenReady(() => { const ob = scene.onAfterRenderObservable.add(() => { if (++n >= 3) { scene.onAfterRenderObservable.remove(ob); fire(); } }); });
-    setTimeout(fire, 12000); }
+  cancelReady = sea?.onReady ? waitForRaid(scene, sea.onReady) : () => {};
   if (!looping) { looping = true;
     scene.onBeforeRenderObservable.add(() => {
       const real = Math.min(.05, engine.getDeltaTime() / 1000), dt = ui.paused() ? 0 : real * ui.speed();
@@ -57,7 +57,9 @@ function introCam(cam, dt) {
 function exit() {
   const sea = opts.sea; intro = null;
   if (sea && !W.result) sailAway();   // leaving from the sea: whoever is at the boats comes off, anyone else is left
+  cancelReady();
   document.body.classList.remove('on-land'); unmount();
   if (sea) { const r = W.result; opts = {}; if (sea.onReturn) sea.onReturn(r); return; }
   setMode('chart');
 }
+let cancelReady = () => {};
