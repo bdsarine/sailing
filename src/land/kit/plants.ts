@@ -60,7 +60,7 @@ export function islandPlants(o: any = {}) {
       if (Math.hypot(x - MAP.PLAZA.x, z - MAP.PLAZA.z) < MAP.PLAZA.r + 2 + pad || MAP.streetD(x, z) < 3 + pad) return false; }
     for (const b of MAP.BRIDGES) if (Math.hypot(x - b.x, z - b.z) < b.len / 2 + 12) return false;
     if (x > rx0 - 30 && x < rx1 + 30 && z > rz0 - 30 && z < rz1 + 30) { const rq = MAP.riverAt(x, z); if (rq.d < rq.hw + 1.5 + pad) return false; }
-    if (d < 30 && MAP.cliffNear(x, z).d < 7 + pad) return false;
+    if (d < 30 && ISLE.cliffNear(x, z).d < 7 + pad) return false;
     return true; }
   const slope = (x, z) => Math.hypot(hAt(x + 3, z) - hAt(x - 3, z), hAt(x, z + 3) - hAt(x, z - 3)) / 6;
   const edge = (x, z, k, e = 12) => kindAt(x + e, z) !== k || kindAt(x - e, z) !== k || kindAt(x, z + e) !== k || kindAt(x, z - e) !== k;

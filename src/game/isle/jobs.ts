@@ -8,6 +8,8 @@ import * as MAP from '../../land/terrain';
 import { bakeData, islandGrid } from '../../land/kit/island';
 import { townData } from '../../land/kit/townData';
 import { islandPlants } from '../../land/kit/plants';
+import { prepCoast } from './coastOpts';
+import { rockSpots } from './rockSpots';
 
 export const JOBS = {
   /** the back country's baked ground (kit/island.ts), first, for the page's own lookups (port.ts ground()); copies, since
@@ -19,7 +21,8 @@ export const JOBS = {
   town: o => townData(MAP, o.town),
   /** plants.ts: every plant's matrix and tint, by cell */
   plants: o => islandPlants(o.plants),
-  // still worked out on the main thread, because their modules import game/core (Babylon's scene, the DOM), which can't
-  // load in a worker: once coast.ts's COAST_OPTS and prepCoast, and rocks.ts's rockSpots, move to modules free of it
-  // (kit/coast.ts's coastData and coastPixels with them), add:   coast: () => prepCoast(),   rocks: () => rockSpots(),
+  /** coast.ts: the rock faces, shallows, sand, surf and river as arrays, and the coast textures' pixels */
+  coast: () => prepCoast(),
+  /** rocks.ts: where the boulders go */
+  rocks: () => rockSpots(),
 };

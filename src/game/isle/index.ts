@@ -39,7 +39,10 @@ const RAW = typeof location !== 'undefined' && /[?&]isleraw\b/.test(location.sea
 const FAR = { isleTroops: 650, kTownIron: 700, kTownRubble: 700, kTownCobbles: 900 };
 let tuned = [];
 function tune(meshes) {
-  for (const m of meshes) { m.receiveShadows = false; for (const c of m.getChildMeshes ? m.getChildMeshes(false) : []) c.receiveShadows = false; }
+  // no shadows on her (only the ships cast, and none reaches her); and two lights at most, the sun and the sky: the night
+  // battle's gun lamp is a third light, and a few of the kit's shaders (leaves, rocks) fail to link with it under WebGL
+  const lit = m => { m.receiveShadows = false; if (m.material) m.material.maxSimultaneousLights = 2; };
+  for (const m of meshes) { lit(m); for (const c of m.getChildMeshes ? m.getChildMeshes(false) : []) lit(c); }
   if (!tuned.length) Q.onChange(() => farCull(tuned));
   tuned = meshes; farCull(meshes);
 }

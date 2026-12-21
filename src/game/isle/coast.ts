@@ -7,17 +7,20 @@
 // size, the drawn limestone at a quarter: the photo-scanned rock covers it once loaded), which no one can tell from a deck.
 // Its cliffs are bolder (deeper buttresses and bays, leaning back more), to read as rock, not a wall, from far off.
 import { scene } from '../core';
+import { GLOW } from '../../render/palette';
 import { ISLE } from '../../land/kit/island';
-import { buildCoast, coastData, coastPixels } from '../../land/kit/coast';
-
-/** The island's coast options (kit/coast.ts coastData and coastPixels). */
-export const COAST_OPTS = { colStep: 2.4, caveStep: 1.1, cragStep: 1.8, rowScale: 2, relief: 2.2, bays: 3, lean: .035, topBack: 10, shoreStep: 3.5, shallowStep: 6, texN: 128, stoneTexN: 64,
-  bounds: { x0: ISLE.BOX.x0 + 20, x1: ISLE.BOX.x1 - 20, z0: ISLE.BOX.z0 + 20, z1: ISLE.BOX.z1 - 20 } };
-/** What a worker can work out ahead (plain arrays): ctx.prepared.coast = prepCoast() (needs ISLE's ground, as the ground's grid does). */
-export const prepCoast = () => ({ data: coastData(ISLE, COAST_OPTS), pixels: coastPixels(COAST_OPTS) });
+import { buildCoast } from '../../land/kit/coast';
+import { COAST_OPTS } from './coastOpts';
+export { COAST_OPTS, prepCoast } from './coastOpts';
 
 export function drawCoast(ctx) {
   const P = ctx.prepared?.coast;
   const coast = buildCoast(scene, ISLE, ctx.KM, { ...COAST_OPTS, prepared: P?.data, pixels: P?.pixels, frame: ctx.root });
-  return { meshes: coast.meshes, update: t => coast.update(t), coast, ms: coast.ms };
+  // the white water is drawn self-lit (emissive), so it would blaze at dusk and at night: it takes the battle's light
+  // (light.ts sets GLOW for the time of day, as it does for the ships' wakes)
+  const lit = coast.meshes.filter(m => m.material && /kWave|kSwash|kCliffFoam/.test(m.name)).map(m => ({ m: m.material, e: m.material.emissiveColor.clone(), d: m.material.diffuseColor.clone() }));
+  let last = '';
+  const update = t => { coast.update(t); const k = GLOW.r + ',' + GLOW.g + ',' + GLOW.b; if (k === last) return; last = k;
+    for (const { m, e, d } of lit) { m.emissiveColor.set(e.r * GLOW.r, e.g * GLOW.g, e.b * GLOW.b); m.diffuseColor.set(d.r * GLOW.r, d.g * GLOW.g, d.b * GLOW.b); } };
+  return { meshes: coast.meshes, update, coast, ms: coast.ms };
 }
