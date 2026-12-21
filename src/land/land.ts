@@ -34,7 +34,9 @@ export function start(o = {}) {
     scene.onBeforeRenderObservable.add(() => {
       const real = Math.min(.05, engine.getDeltaTime() / 1000), dt = ui.paused() ? 0 : real * ui.speed();
       // the simulation in steps of at most 1/20 s
+      const metrics = import.meta.env.DEV && window.__bench, started = metrics && performance.now();
       let left = dt; while (left > 1e-4) { const h = Math.min(.05, left); step(h); left -= h; }
+      if (metrics) metrics.step(started, dt);
       sync(dt); frame(real); if (intro) introCam(V.cam, real); W.events.length = 0; watchFrame(engine.getDeltaTime(), real); });
     engine.runRenderLoop(() => { if (mode === 'land') scene.render(); }); }
 }

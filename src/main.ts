@@ -1,5 +1,7 @@
 // @ts-nocheck
 // Entry point: per-frame loop, adaptive quality and start-up.
+import { benchmark, resetSeed } from './render/benchmark';
+import { instrument } from './render/metrics';
 import { RESERVE, bench, P3, P4, E3, E4, E5, E6 } from './game/ship';
 import { fleet, benchReserves } from './game/game';
 import { shadowLOD } from './game/lighting';
@@ -45,15 +47,21 @@ let ema = 16, quality = 0, slow = 0, fast = 0, warm = 0;   // quality: extra ren
 const applyQuality = () => engine.setHardwareScalingLevel((Q.cur.scale + quality) / DPR);
 applyQuality(); Q.onChange(() => { quality = 0; applyQuality(); $('gfxb').textContent = 'Graphics: ' + Q.name; });
 $('gfxb').textContent = 'Graphics: ' + Q.name; $('gfxb').addEventListener('click', () => Q.set((Q.level + 2) % 3));
-perfHud(engine);
+const currentScene = () => mode === 'land' ? window.__land.V.scene : scene;
+perfHud(engine, currentScene);
+const metrics = import.meta.env.DEV && benchmark ? instrument(engine, currentScene) : null;
+if (metrics) window.__bench = metrics;
 let frameErrs = 0;
 scene.onAfterRenderObservable.add(() => { if (mode === 'battle') try { updateTags(); } catch (e) { if (frameErrs++ < 3) window.__err('Tags', e); } });
 scene.onBeforeRenderObservable.add(() => { try { frame(); } catch (e) { if (frameErrs++ < 3) window.__err('Frame', e); } });
 function frame() {
   const now = performance.now(), dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now;
   if (paused || mode !== 'battle') return;
+  const started = metrics && performance.now();
   tick(dt);
+  metrics?.step(started, dt);
   if ((hud += dt) > .12) { hud = 0; const rel = wrap(wf - P.hdg); updateHud(Math.abs(rel) / D2R, rel > 0 ? -1 : 1); }
+  if (Q.locked) return;
   ema = ema * .95 + engine.getDeltaTime() * .05; watchFrame(engine.getDeltaTime(), dt);
   if ((warm += dt) > 4) { slow = ema > 28 ? slow + dt : 0; fast = ema < 14 ? fast + dt : 0;
     if (slow > 3 && quality < .75) { quality += .25; applyQuality(); slow = 0; }
@@ -89,11 +97,12 @@ useSloopModel(SHIPS).finally(() => { setupLighting(SHIPS); scene.executeWhenRead
   const land = () => startLand();
   portHooks({ land: o => startLand(o) });
   chartHooks({ battle: campaignBattle, skirmish: restart, land, ship: P.C.kind }); $('landb').addEventListener('click', land);
+  resetSeed();
   if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else if (location.hash === '#land') land(); else setMode('chart'); }); });
 // the captains' debug overlay, only when asked for (?aidebug): their plans, goal points and your gun arcs
 if (/[?&]aidebug\b/.test(location.search)) import('./game/aidebug').then(m => m.start());
 // dev-only handle for poking at the scene from the console or test scripts
-if (import.meta.env.DEV) Object.assign(window, { __game: { B, scene, engine, cam, gunCam, camTarget, P, P2, E1, E2, P3, P4, E3, E4, E5, E6, SHIPS, fire, startBoard, sendWave, ZONES, get board() { return board; }, boardTest, restart, get view() { return view; }, setView, setTarget, hitShip, ammoBlast, shots, get E() { return E; },
+if (import.meta.env.DEV) Object.assign(window, { __game: { B, Q, resetSeed, get mode() { return mode; }, get ended() { return ended; }, tick, BATTLE_TIME: () => t, scene, engine, cam, gunCam, camTarget, P, P2, E1, E2, P3, P4, E3, E4, E5, E6, SHIPS, fire, startBoard, sendWave, ZONES, get board() { return board; }, boardTest, restart, get view() { return view; }, setView, setTarget, hitShip, ammoBlast, shots, get E() { return E; },
 W, setStorm, get weather() { return import('./game/weather'); }, get windfx() { return import('./game/windfx'); }, get lightning() { return import('./game/lightning'); }, get rain() { return import('./game/rain'); },
   get fx() { return import('./game/fx'); },
   get world() { return import('./game/world'); },
