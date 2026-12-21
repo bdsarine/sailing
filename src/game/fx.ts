@@ -1,5 +1,6 @@
 // @ts-nocheck
 // Particle effects (smoke, flashes, splashes, splinters, trails) and synthesised sound.
+import { Emissions } from '../render/emissions';
 import { GLOW } from '../render/palette';
 import { paintSmoke } from './smokePaint';
 import * as BABYLON from '../babylon';
@@ -20,17 +21,33 @@ export function stream(name, cap, emitter) { const ps = new B.ParticleSystem(nam
   ps.blendMode = B.ParticleSystem.BLENDMODE_STANDARD; ps.color1 = new B.Color4(1, 1, 1, .32); ps.color2 = new B.Color4(.9, .95, 1, .2);
   ps.colorDead = new B.Color4(1, 1, 1, 0); ps.start(); return ps; }
 // burst systems: positions and directions come from a queue, so one system serves every gun and every splash
+const bursts = new Set();
+export function clearBursts() { for (const q of bursts) q.clear(); }
 export function fx(name, cap, o) { const ps = new B.ParticleSystem(name, cap, scene); ps.particleTexture = dot; ps.emitter = V3.Zero();
-  ps.emitRate = 0; ps.manualEmitCount = 0; ps.q = [];
-  ps.startPositionFunction = (wm, pos, p) => { const it = ps.q.shift(); if (!it) { pos.set(0, -500, 0); return; } pos.copyFrom(it.p); p._qd = it.d; p._a = it.a ?? 1; p._age0 = it.age0 || 0; p._s = it.s; p.direction.copyFrom(it.d); };
+  ps.emitRate = 0; ps.q = new Emissions(ps, () => ({ p: V3.Zero() }));
+  bursts.add(ps.q);
+  ps.onDisposeObservable.add(() => bursts.delete(ps.q));
+  ps.startPositionFunction = (wm, pos, p) => { const it = ps.q.take(); if (!it) { pos.set(0, -500, 0); return; } pos.copyFrom(it.p); p._qd = it.d; p._a = it.a ?? 1; p._age0 = it.age0 || 0; p._s = it.s; p.direction.copyFrom(it.d); };
   ps.startDirectionFunction = (wm, dir, p) => { if (p._qd) dir.copyFrom(p._qd); };
   Object.assign(ps, o); ps.start(); return ps; }
 export const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
 /** Emit n particles at pos (each a little jittered) going dirFn(i). a: their opacity (smoke and dust only), so a
  *  billow can be built from many faint puffs that merge instead of a few dense ones. age0: a fraction of its life the
  *  puff is born at (smoke and dust only): past the crisp, dense young billow of a gun's muzzle, already soft. */
-export function burst(ps, pos, n, dirFn, a = 1, age0 = 0) { for (let i = 0; i < n; i++) ps.q.push({ p: pos.add(new V3(rnd(ps.jit || 0), rnd(ps.jit || 0) * .5, rnd(ps.jit || 0))), d: dirFn(i), a: typeof a === 'function' ? a(i) : a, age0 });
-  ps.manualEmitCount = Math.max(0, ps.manualEmitCount) + n; }
+export function burst(ps, pos, n, dirFn, a = 1, age0 = 0) {
+  const jitter = ps.jit || 0;
+  let last;
+  for (let i = 0; i < n; i++) {
+    const slot = ps.q.reserve();
+    // Preserve the random stream used by combat even if an effect is saturated.
+    const x = pos.x + rnd(jitter), y = pos.y + rnd(jitter)*.5, z = pos.z + rnd(jitter);
+    const direction = dirFn(i), opacity = typeof a === 'function' ? a(i) : a;
+    if (!slot) continue;
+    slot.p.set(x, y, z); slot.d = direction; slot.a = opacity; slot.age0 = age0; slot.s = undefined;
+    last = slot;
+  }
+  return last;
+}
 /** night.ts sets glow(position) -> how brightly the gun flashes light a puff there now (0 when nothing is firing in the
  *  dark), and active() -> whether any flash is lighting smoke this frame. */
 export const smokeHook = { glow: null, active: () => false };

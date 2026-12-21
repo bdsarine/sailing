@@ -47,8 +47,9 @@ export function gunFlash(mz, out, lb = 6) {
   const k = Math.min(1.5, .8 + lb / 45);
   FL.push({ x: mz.x + out.x * 2.5, y: mz.y + .6, z: mz.z + out.z * 2.5, t: 0, k, fl: .85 + .3 * Math.random(), s: k });
   const cam = scene.activeCamera, d = cam ? V3.Distance(cam.globalPosition, mz) : 100;
-  burst(glare, mz.add(out.scale(1.6)), 1, () => out.scale(3));
-  glare.q[glare.q.length - 1].s = Math.max(1.8, d * .022) * (.8 + .4 * Math.random());
+  const puff = burst(glare, mz.add(out.scale(1.6)), 1, () => out.scale(3));
+  const size = Math.max(1.8, d * .022) * (.8 + .4 * Math.random());
+  if (puff) puff.s = size;
 }
 
 /** How brightly the flashes light a puff of smoke at p now (for fx.ts). */
