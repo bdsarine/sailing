@@ -14,8 +14,9 @@ import { pointName, sunDir } from './world';
 import { mode, setMode, campaignFight } from './game';
 import { camp, save } from '../campaign/state';
 import { resetWakes } from './wakes';
-import { ISLE } from '../land/kit/island';
-import { drawIsland } from './isle';
+import { ISLE, baked } from '../land/kit/island';
+import { drawIslandSliced } from './isle';
+import { whenIsle, ISLE_PREP } from './isle/prepare';
 
 /** Within this many metres of the harbour mouth, the raid begins. */
 export const RAID_RANGE = 420;
@@ -57,7 +58,7 @@ function setFrame(hx, hz, fx, fz) {
 export function placePort(enemyBrg, ph) {
   PORT.raided = false; PORT.warned = 0; PORT.lock = null; PORT.on = true;
   const near = /[?&]port\b/.test(location.search);
-  const clear = s => islandD(s.o.x, s.o.z) < -160;
+  const clear = s => seaD(s.o.x, s.o.z) < -160;
   for (let k = 0; k < 40; k++) {
     let brg, D;
     if (near) { brg = ph; D = 720; }
@@ -70,17 +71,49 @@ export function placePort(enemyBrg, ph) {
     if (SHIPS.every(clear)) break; }
   build();
 }
+/** islandD, but while the back country's ground is still being baked in the worker (isle/prepare.ts), the distance to
+ *  the island's shoreline itself (ISLE.RING) rather than baking it here: near enough for placing a battle round her. */
+function seaD(x, z) {
+  if (baked() || globalThis.__HEADLESS) return islandD(x, z);   // (the lab bakes it here, as it always did)
+  const q = toMap(x, z), R = ISLE.RING; let d = 1e9, inside = false;
+  for (let i = 0, j = R.length - 1; i < R.length; j = i++) { const a = R[j], b = R[i], dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+    d = Math.min(d, Math.hypot(q.x - a.x - dx * t, q.z - a.z - dz * t)); if ((a.z > q.z) !== (b.z > q.z) && q.x < (b.x - a.x) * (q.z - a.z) / (b.z - a.z) + a.x) inside = !inside; }
+  return inside ? d : -d; }
 /** No port (the boarding test). */
-export function hidePort() { PORT.on = false; if (PORT.root) PORT.root.setEnabled(false); if (tag) tag.hidden = true; }
+export function hidePort() { PORT.on = false; if (node) node.setEnabled(false); if (tag) tag.hidden = true; }
 
 /* ---------- drawing it ---------- */
-// Built once, in the map's own frame under one node, the first time a battle has a port; each battle after that only
-// moves and turns the node.
-let isle = null;
+// Built once, in the map's own frame under one node, the first time a battle has a port (the page's first battle is placed
+// as it loads): the heavy data is worked out in a worker (isle/prepare.ts) and the meshes made from it one part at a time
+// with frames drawn between, the node kept switched off until the last part is made and its shaders are compiled, so the
+// island comes up whole on the horizon a few seconds later (1.2 km off and more, in the haze). Each battle after that
+// only moves and turns the node. PORT.root is set once the island is there. The headless lab (globalThis.__HEADLESS)
+// draws nothing: it needs only the island's ground (ISLE), for ground() below.
+let isle = null, node = null, asked = false;
 function build() {
-  if (!PORT.root) PORT.root = new B.TransformNode('port', scene);
-  const root = PORT.root; root.setEnabled(true);
-  if (!isle) { isle = drawIsland(root); PORT.buildMs = isle.ms; PORT.buildMsBy = isle.msBy; }
+  if (!node) node = new B.TransformNode('port', scene);
+  place();
+  if (asked || globalThis.__HEADLESS) return;
+  asked = true; const t0 = performance.now();
+  whenIsle(pre => drawIslandSliced(node, pre, I => {
+    isle = I; PORT.buildMs = I.ms; PORT.buildMsBy = I.msBy;
+    PORT.prep = { ...ISLE_PREP, jobs: { ...ISLE_PREP.jobs }, readyMs: 0, worker: !!pre };
+    compile(I.meshes, () => { PORT.root = node; PORT.prep.readyMs = Math.round(performance.now() - t0); place(); }); }));
+}
+/** Compile every material the island draws with before it shows (so its first frame doesn't stall on them); done() when
+ *  they are ready, or after a few seconds whatever happens. */
+function compile(meshes, done) {
+  let left = 1, fired = false; const end = () => { if (!fired && --left <= 0) { fired = true; done(); } };
+  const seen = new Set();
+  for (const m of meshes) { const mt = m.material; if (!mt || !mt.forceCompilationAsync) continue; const k = mt.uniqueId + (m.hasThinInstances ? 'i' : '');
+    if (seen.has(k)) continue; seen.add(k); left++;
+    mt.forceCompilationAsync(m, { useInstances: !!m.hasThinInstances }).then(end, end); }
+  setTimeout(() => { left = 0; end(); }, 6000);
+  end();
+}
+/** Put the node where this battle's port is (and show it, once the island is built). */
+function place() {
+  const root = node; root.setEnabled(PORT.on && !!PORT.root);
   root.position.set(TX, 0, TZ); root.rotation.set(0, TH, 0);
   root.computeWorldMatrix(true);
   // (children hung under other children too: anything a part parents to its own meshes)

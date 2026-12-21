@@ -226,6 +226,11 @@ function build() {
 }
 export let ERODE_MS = 0;
 const NO_ERODE = typeof location !== 'undefined' && /[?&]noerode/.test(location.search);
+/** The ground grid's fields as built here (heights, shore distance, kinds), to hand to a worker: a worker sets
+ *  globalThis.__terrainFields to them before it imports this module, which then takes them instead of building its own. */
+export function terrainFields() { if (!HG) build(); return { HG, DG, KG }; }
+function adoptTerrain(f) { if (f && f.HG && f.HG.length === GNX * GNZ && f.DG.length === GNX * GNZ && f.KG.length === GNX * GNZ) { HG = f.HG; DG = f.DG; KG = f.KG; } }
+adoptTerrain(globalThis.__terrainFields);
 function sample(A, x, z) { const fx = Math.max(0, Math.min(GNX - 1.001, (x - GX0) / G)), fz = Math.max(0, Math.min(GNZ - 1.001, (z - GZ0) / G));
   const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * GNX + i;
   return (A[k] * (1 - u) + A[k + 1] * u) * (1 - v) + (A[k + GNX] * (1 - u) + A[k + GNX + 1] * u) * v; }

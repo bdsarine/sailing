@@ -38,6 +38,9 @@ const MAP_PRESETS = {
   west: [-500, 20, -250, -1.0, 1.3, 700],
   back: [-20, 20, 300, 3.14, 1.3, 1500],
   top: [-20, 0, 100, 0, .5, 2200],
+  east: [400, 20, 150, 1.45, 1.3, 1000],
+  nehead: [690, 15, -420, .75, 1.32, 450],
+  southpt: [-150, 12, 790, 3.0, 1.33, 480],
 };
 app.commandLine.appendSwitch('ozone-platform', 'headless');
 app.commandLine.appendSwitch('use-angle', 'swiftshader');
@@ -53,16 +56,16 @@ app.whenReady().then(async () => {
   await win.loadURL(URL);
   const t0 = Date.now();
   while (Date.now() - t0 < WAIT) { await new Promise(r => setTimeout(r, 1000));
-    const ok = await win.webContents.executeJavaScript('!!(window.__game && window.__game.mode === "battle" && window.__game.port && window.__game.port.PORT.on)').catch(() => false);
-    if (ok) break; }
-  const light = opt.light ? JSON.stringify(opt.light) : 'null';
+    const ok = await win.webContents.executeJavaScript('!!(window.__game && window.__game.mode === "battle" && window.__game.port && window.__game.port.PORT.on && window.__game.port.PORT.root)').catch(() => false);
+    if (ok) { await new Promise(r => setTimeout(r, 4000)); break; } }
+  const light = JSON.stringify(opt.light || 'day');
   const info = await win.webContents.executeJavaScript(`(async ()=>{ const G = window.__game, PM = G.port, P = PM.PORT;
     if (!${!!opt.ui}) document.body.querySelectorAll('*').forEach(e => { if (e.tagName !== 'CANVAS' && !e.querySelector('canvas')) e.style.visibility = 'hidden'; });
     P.raided = true;   // no raid while we look
     for (const s of G.SHIPS) { s.spd = 0; }
     G.setView(3);
     const c = G.cam; c.inertia = 0; c.panningInertia = 0;
-    if (${light}) { const L = await import('/src/game/light.ts'); if (L.setLight) L.setLight(${light}); }
+    { const L = await import('/src/game/light.ts'); L.setLight(${light}); }
     window.__shot = null;
     // force the camera just before each render, after the battle's own camera logic
     G.scene.onBeforeCameraRenderObservable.add(() => { const v = window.__shot; if (!v) return; G.camTarget.position.set(v[0], v[1], v[2]); G.camTarget.computeWorldMatrix(true); c.target.copyFromFloats(v[0], v[1], v[2]); if (G.scene.activeCamera !== c) G.setView(3); c.alpha = v[3]; c.beta = v[4]; c.radius = v[5]; });
@@ -74,7 +77,10 @@ app.whenReady().then(async () => {
   const views = (args[1] && args[1] !== 'all') ? args[1].split(',').map(v => [v, SET[v]]).filter(v => v[1]) : Object.entries(SET);
   const { fx, fz } = info, rx = fz, rz = -fx;   // r: to the right of f
   let first = true;
+  if (views.length) views.unshift(['_warm', views[0][1]]);   // (the first frames after the page settles can still show the battle's own camera)
+  const getInfo = () => win.webContents.executeJavaScript(`(()=>{ const PM = window.__game.port, P = PM.PORT, m = PM.fromMap ? [PM.fromMap(0, 0), PM.fromMap(1, 0), PM.fromMap(0, 1)] : null; return { x: P.x, z: P.z, hx: P.hx, hz: P.hz, fx: P.fx, fz: P.fz, m }; })()`);
   for (const [name, V] of views) {
+    Object.assign(info, await getInfo()); const { fx, fz } = info, rx = fz, rz = -fx;
     let tx, tz, y, alpha, beta, rad;
     if (SET === MAP_PRESETS) { const [mx, my, mz, brg, bb, rr] = V, [o, ex, ez] = info.m, w = (a, b) => [o.x + (ex.x - o.x) * a + (ez.x - o.x) * b, o.z + (ex.z - o.z) * a + (ez.z - o.z) * b];
       [tx, tz] = w(mx, mz); y = my; const d = w(Math.sin(brg), -Math.cos(brg)); alpha = Math.atan2(d[1] - o.z, d[0] - o.x); beta = bb; rad = rr; }
@@ -85,7 +91,7 @@ app.whenReady().then(async () => {
     await win.webContents.executeJavaScript(`new Promise(r => { const s = window.__game.scene; let n = 0; const o = s.onAfterRenderObservable.add(() => { if (++n >= ${(+(opt.frames || 4)) + (first ? 8 : 0)}) { s.onAfterRenderObservable.remove(o); r(1); } }); })`);
     if (opt.dbg) await win.webContents.executeJavaScript(`window.P0 = () => { const G = window.__game, R = G.port.PORT.root, g = R.getChildMeshes()[0]; g.computeWorldMatrix(true); const b = g.getBoundingInfo().boundingBox; return { rp: R.position, rr: R.rotation.y, n: R.getChildMeshes().length, gname: g.name, c: b.centerWorld, mc: G.port.fromMap(-20, 0), frozen: g.isWorldMatrixFrozen, par: g.parent && g.parent.name }; }; 1`);
     if (opt.dbg) console.log('dbg', name, await win.webContents.executeJavaScript(`JSON.stringify((()=>{ const G = window.__game, c = G.scene.activeCamera, PM = G.port; return { cam: c.name, pos: c.position, tgt: G.camTarget.position, h: PM.islandH ? PM.islandH(${tx}, ${tz}) : null, root: P0(),  want: [${tx}, ${tz}] }; })())`));
-    first = false;
+    first = false; if (name === '_warm') continue;
     const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(OUT, name + '.png'), img.toPNG()); console.log('shot', name);
   }
   if (opt.perf) {
