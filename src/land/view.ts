@@ -466,6 +466,12 @@ function create() {
       const out = []; for (const list of groups.values()) { let mm = null; try { mm = list.length > 1 ? B.Mesh.MergeMeshes(list, true, true) : null; } catch (e) { mm = null; }
         if (mm) { mm.parent = shipNode; mm.isPickable = false; out.push(mm); } else for (const m of list) { m.setParent(shipNode); out.push(m); } }
       shipParts.length = 0; shipParts.push(...out); for (const m of shipParts) sg.addShadowCaster(m, false); }
+    // Warm each distinct hull material while the transition still covers the town.
+    const warmed = new Set();
+    for (const m of shipParts) if (m.material && !warmed.has(m.material)) {
+      warmed.add(m.material);
+      m.material.forceCompilationAsync(m).catch(() => {});
+    }
     console.log(`raid ship: ${SHIP.kind} (${SHIP.model}.glb), ${Math.round(tris)} triangles in ${shipParts.length} meshes; deck ${deckReady ? 'measured' : 'from her lines'}`);
     for (const n of c.transformNodes) n.dispose(); root.dispose(false, true);   // (her parts are merged and on shipNode now)
     shipNode.position.copyFrom(keepP); shipNode.rotation.copyFrom(keepR);
