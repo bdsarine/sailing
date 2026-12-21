@@ -16,6 +16,7 @@ import { buildTown } from './kit/buildings';
 import { scatterRocks } from './kit/rocks';
 import { buildGround } from './kit/ground';
 import { addSway, setSwayTime, setSwayWind } from './kit/sway';
+import { treeKit } from './kit/trees';
 import { W, live, SHIP, SWING } from './sim';
 import { loadMen } from './men';
 import { Anim, gaitTable } from './anim';
@@ -191,112 +192,58 @@ function create() {
     for (const cv of coast.caves) for (let k = 0; k < 5; k++) { const t = (q() - .5) * cv.w * 1.6, o = 3 + q() * 6, sc = .7 + q() * 2.2;   // tumbled blocks at the sea caves' mouths
       spots.push({ x: cv.x - cv.nz * t + cv.nx * o, y: -1 + q() * .7, z: cv.z + cv.nx * t + cv.nz * o, s: sc, sy: sc * (.5 + q() * .5), tilt: .6 }); }
     const RK = scatterRocks(scene, 'kRocks', spots, { kinds: 6, col: [.72, .68, .58], tex: KM.textures.rock }); RK.meshes.forEach(m => { m.receiveShadows = true; }); var ROCKS = RK.meshes; }
-  /* ---------- rocks, scrub, palms, jungle, mangrove ---------- */
-  // a clump of foliage: lumpy lobes (smooth icosahedra, 20 triangles each) jittered, their normals bent toward the whole
-  // clump's round so it shades as one soft mass, darker underneath and inside (vertex colour; the instance colour tints it)
-  const clump = (name, lobes, cy = 0) => { const parts = lobes.map(([x, y, z, rr]) => { const b = B.MeshBuilder.CreateIcoSphere('lc', { radius: rr, subdivisions: 1, flat: false }, scene); b.position.set(x, y, z); b.bakeCurrentTransformIntoVertices(); return b; });
-    const m = B.Mesh.MergeMeshes(parts, true, true); m.name = name; const P = m.getVerticesData(B.VertexBuffer.PositionKind), N = m.getVerticesData(B.VertexBuffer.NormalKind), C = new Float32Array(P.length / 3 * 4);
-    let y0 = 1e9, y1 = -1e9; for (let i = 1; i < P.length; i += 3) { y0 = Math.min(y0, P[i]); y1 = Math.max(y1, P[i]); }
-    for (let i = 0, k = 0; i < P.length; i += 3, k += 4) { const j = Math.sin(P[i] * 12.9 + P[i + 1] * 7.3 + P[i + 2] * 9.7) * .5 + .5, d = (j - .5) * .16;
-      P[i] += N[i] * d; P[i + 1] += N[i + 1] * d; P[i + 2] += N[i + 2] * d;
-      const rx = P[i], ry = P[i + 1] - cy, rz = P[i + 2], rl = Math.hypot(rx, ry, rz) || 1, nx = N[i] * .45 + rx / rl * .55, ny = N[i + 1] * .45 + ry / rl * .55, nz = N[i + 2] * .45 + rz / rl * .55, nl = Math.hypot(nx, ny, nz) || 1;
-      N[i] = nx / nl; N[i + 1] = ny / nl; N[i + 2] = nz / nl;
-      const t = (P[i + 1] - y0) / (y1 - y0 || 1), ao = .5 + .55 * t * t * (3 - 2 * t) + .12 * (rl - .6), sun = .03 * j;
-      C[k] = ao + sun * 1.4; C[k + 1] = ao + sun; C[k + 2] = ao * .9; C[k + 3] = 1; }
-    m.setVerticesData(B.VertexBuffer.PositionKind, P); m.setVerticesData(B.VertexBuffer.NormalKind, N); m.setVerticesData(B.VertexBuffer.ColorKind, C); m.isPickable = false; return m; };
-  const bush = clump('lbush', [[.12, .1, .06, .74], [-.38, -.06, -.2, .62]]);   // 40 triangles (thousands of these: keep them light)
-  const bm = new B.StandardMaterial('lbushM', scene); bm.specularColor = new C3(0, 0, 0); bush.material = bm;
-  const crown = clump('lcrown', [[0, .22, 0, .66], [.5, 0, .22, .54], [-.48, .02, .16, .54], [.04, -.04, -.52, .56]], -.2);   // 80 triangles, as many as the old single blob
-  const cm = new B.StandardMaterial('lcrownM', scene); cm.specularColor = new C3(0, 0, 0); crown.material = cm; addSway(cm, { bend: .12, flutter: .014, freq: 4.5, base: 6 }); addSway(bm, { bend: .03, flutter: .02, freq: 6, base: 1.5 });
-  const crownFar = clump('lcrownF', [[0, .08, 0, .82]], -.2); crownFar.material = cm;   // one lobe (20 triangles) past 220 m
-  const stem = B.MeshBuilder.CreateCylinder('lstem', { height: 1, diameterTop: .45, diameterBottom: .9, tessellation: 5 }, scene); stem.position.y = .5; stem.bakeCurrentTransformIntoVertices();
-  const sm2 = new B.StandardMaterial('lstemM', scene); sm2.diffuseColor = new C3(.075, .07, .068); sm2.specularColor = new C3(0, 0, 0); stem.material = sm2;
+  /* ---------- the plants (kit/trees.ts): jungle trees, palms, fruit trees, undergrowth, scrub, mangrove, grass ---------- */
   const rock = B.MeshBuilder.CreateIcoSphere('lrock', { radius: 1, subdivisions: 1, flat: true }, scene);
   const rm = new B.StandardMaterial('lrockM', scene); rm.diffuseColor = new C3(.55, .52, .46); rm.specularColor = new C3(.05, .05, .05); rock.material = rm;
   const clearOf = (x, z, pad) => !BUILDINGS.some(b => Math.abs(x - b.x) < b.w / 2 + pad + (b.kind === 'fort' ? 8 : 0) && Math.abs(z - b.z) < b.d / 2 + pad + (b.kind === 'fort' ? 8 : 0))
     && !COVER.some(c => Math.hypot(x - c.x, z - c.z) < c.r + 2) && Math.hypot(x - LOOKOUT.x, z - LOOKOUT.z) > 14 && Math.hypot(x - COVE.x, z - COVE.z - 18) > 28 && Math.hypot(x - PLAZA.x, z - PLAZA.z) > PLAZA.r + 2
     && !BRIDGES.some(b => Math.hypot(x - b.x, z - b.z) < b.len / 2 + 12) && (rq => rq.d > rq.hw + 1.5)(riverAt(x, z));   // nothing growing on the bridges or in the river
-  const Q = (s, sy, x, y, z, ry = r() * 6) => B.Matrix.Compose(new V3(s, sy, s), B.Quaternion.FromEulerAngles(0, ry, 0), new V3(x, y, z));
   const rx0 = BOUNDS.x0 - 120, rxw = BOUNDS.x1 - BOUNDS.x0 + 240, rz0 = BOUNDS.z0 - 120, rzw = BOUNDS.z1 - BOUNDS.z0 + 240;
-  { const bl = [], bc = [], rl = [], cl = [], cc = [], tl = [];
+  { const rl = [];   // boulders heaped in the cover spots
     for (const cv of COVER) { const n = Math.round(cv.r * cv.r * .09);
       for (let i = 0; i < n; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * cv.r, x = cv.x + Math.cos(a) * d, z = cv.z + Math.sin(a) * d, y = hAt(x, z), s = .6 + r() * 1.6;
         rl.push(B.Matrix.Compose(new V3(s * (1 + r()), s * (.5 + r() * .5), s * (1 + r())), B.Quaternion.FromEulerAngles(0, r() * 6, 0), new V3(x, y - .2 * s, z))); } }
-    // the jungle: a broken canopy of broadleaf crowns on short trunks, thick undergrowth beneath, darker in the hollows
-    for (let i = 0; i < 8000 && cl.length < 2800; i++) { const x = rx0 + r() * rxw, z = rz0 + r() * rzw; if (kindAt(x, z) !== 3 || !clearOf(x, z, 3)) continue;
-      // most are round-headed trees; one in six an emergent with a wide flat umbrella on a tall thin bole
-      const tall = r() < .14, y = hAt(x, z), s = tall ? 5.2 + r() * 2 : 3.2 + r() * 2.6, ht = tall ? 9 + r() * 4 : 3 + r() * 4, tw = tall ? 1 : .8 + r() * .35;
-      tl.push(B.Matrix.Compose(new V3(tw, ht, tw), B.Quaternion.Identity(), new V3(x, y - .3, z)));
-      cl.push(B.Matrix.Compose(new V3(s, s * (tall ? .38 + r() * .12 : .6 + r() * .3), s * (.85 + r() * .3)), B.Quaternion.FromEulerAngles(0, r() * 6, 0), new V3(x, y + ht + s * (tall ? .05 : .2), z)));
-      // greens of several trees: deep, olive, yellowish, blue-dark; a few pale
-      const g = .75 + r() * .4, P5 = [[.15, .29, .1], [.2, .3, .09], [.24, .34, .1], [.11, .25, .12], [.17, .32, .14], [.28, .36, .16]][Math.floor(r() * 6)];
-      cc.push([P5[0] * g, P5[1] * g, P5[2] * g, 1]); }
-    for (let i = 0; i < 8000 && bl.length < 3000; i++) { const x = rx0 + r() * rxw, z = rz0 + r() * rzw, k = kindAt(x, z); if ((k !== 3 && !(k === 2 && r() < .08)) || !clearOf(x, z, 2)) continue;
-      const s = 1 + r() * 1.8; bl.push(Q(s, s * (.6 + r() * .5), x, hAt(x, z) + .3 * s, z)); const g = .7 + r() * .5; bc.push([.17 * g, .28 * g, .12 * g, 1]); }
-    // mangrove: low, dense, dark thickets standing in the shallows of the lagoon
-    for (let i = 0; i < 6000 && bl.length < 3300; i++) { const x = rx0 + r() * rxw, z = rz0 + r() * rzw; if (kindAt(x, z) !== 4) continue;
-      const s = 1.6 + r() * 1.6; bl.push(Q(s, s * .55, x, Math.max(hAt(x, z), -.2) + s * .5, z)); const g = .7 + r() * .4; bc.push([.12 * g, .2 * g, .1 * g, 1]); }
-    lodSet([{ m: bush, to: 1e9 }], bl, bc, { far: 320 }); instances(rock, rl); lodSet([{ m: crown, to: 220 }, { m: crownFar, to: 1e9 }], cl, cc, { cast: true }); lodSet([{ m: stem, to: 1e9 }], tl, null, { far: 450 }); }
-  const palm = (() => { const parts = [];
-    const trunk = B.MeshBuilder.CreateCylinder('pt', { height: 9, diameterTop: .28, diameterBottom: .5, tessellation: 7 }, scene); trunk.position.y = 4.5; trunk.bakeCurrentTransformIntoVertices(); parts.push(paint(trunk, [.45, .37, .27]));
-    for (let i = 0; i < 9; i++) { const f = B.MeshBuilder.CreateBox('pf', { width: .9, height: .05, depth: 4.4 }, scene);
-      f.setPivotPoint(new V3(0, 0, -2.2)); f.position.set(0, 9, 2.2); f.rotation.set(.4 + (i % 3) * .18, i / 9 * 6.283, 0); f.bakeCurrentTransformIntoVertices(); parts.push(paint(f, [.26, .38, .16])); }
-    return solid('lpalm', parts, 0); })();
-  { const pl = [];   // coconut palms along the beaches, and a few about the open ground and the town's edge
-    for (let i = 0; i < 9000 && pl.length < 700; i++) { const x = rx0 + r() * rxw, z = rz0 + r() * rzw, k = kindAt(x, z), d = coastD(x, z);
-      if (!(k === 1 && d > 4 && r() < .55 || k === 2 && r() < .05 || k === 5 && r() < .015) || !clearOf(x, z, 4)) continue;
-      const s = .8 + r() * .45; pl.push(B.Matrix.Compose(new V3(s, s, s), B.Quaternion.FromEulerAngles((r() - .5) * .35, r() * 6, (r() - .5) * .35), new V3(x, hAt(x, z) - .2, z))); }
-    instances(palm, pl); }
-  /* ---------- the modelled plants (Quaternius nature pack): palms, broadleaf trees at the jungle's edge, ferns, mangrove,
-     mossy rocks. The block crowns above fill the jungle's depths, where nobody looks closely. ---------- */
-  // the pack's vertex colours are linear: lift the leaves to display values and shade them by height (darker low and
-  // inside, sunlit yellow-green at the tips); bark and palm trunks go grey-brown, not the orange the warm sun made of them
-  function recolour(m, col) { const P = m.getVerticesData(B.VertexBuffer.PositionKind); let ym = 0; for (let i = 1; i < P.length; i += 3) ym = Math.max(ym, P[i]);
-    const palmy = /palm/.test(m.name), treey = /tree/.test(m.name), rocky = /rock/.test(m.name), ferny = /fern|bush/.test(m.name);
-    for (let i = 0, v = 0; i < col.length; i += 4, v += 3) { const r0 = Math.pow(col[i], 1 / 2.2), g0 = Math.pow(col[i + 1], 1 / 2.2), b0 = Math.pow(col[i + 2], 1 / 2.2), t = P[v + 1] / (ym || 1);
-      if (rocky) { col[i] = r0; col[i + 1] = g0; col[i + 2] = b0; continue; }
-      if (g0 > r0 * 1.15) { const ph = Math.sin(P[v] * 1.9 + P[v + 2] * 2.3 + P[v + 1] * 1.3) * .5 + .5, sh = (treey || palmy ? .72 + .42 * t : .8 + .3 * t) * (.9 + .2 * ph), y = ph * .06;
-        col[i] = (r0 + y) * sh; col[i + 1] = (g0 + y * .6) * sh; col[i + 2] = b0 * sh * .9; }
-      else if (ferny) { const l = (r0 + g0 + b0) / 3; col[i] = l * .78; col[i + 1] = l * .92; col[i + 2] = l * .42; }   // the brown fern: a dry olive
-      else { const l = (r0 + g0 + b0) / 3, k = palmy ? .92 : .62, gr = palmy ? .45 : .6; // bark: toward grey, then darker
-        col[i] = (r0 + (l - r0) * gr) * k; col[i + 1] = (g0 + (l - g0) * gr) * k; col[i + 2] = (b0 + (l - b0) * gr) * k * 1.05; } }
-    m.setVerticesData(B.VertexBuffer.ColorKind, col); }
-  const edge = (x, z, k, d = 9) => [[d, 0], [-d, 0], [0, d], [0, -d]].some(([a, b]) => kindAt(x + a, z + b) !== k);
-  assetUrl('PLANTS', './models/plants.glb').then(u => B.LoadAssetContainerAsync(u, scene, { pluginExtension: '.glb' })).then(c => {
-    c.addAllToScene(); const pm = new B.StandardMaterial('plantM', scene); pm.specularColor = new C3(.03, .03, .03); pm.backFaceCulling = false; addSway(pm, { bend: .22, flutter: .012, freq: 6 });
-    const pr = new B.StandardMaterial('plantRockM', scene); pr.specularColor = new C3(.03, .03, .03);
-    // (each plant comes with _lod1 and _lod2: simpler copies for the distance; tools/map/plants_lod.mjs)
-    const M = {}; for (const m of c.meshes) { if (!m.getTotalVertices()) continue; m.setParent(null); m.bakeCurrentTransformIntoVertices();
-      const col = m.getVerticesData(B.VertexBuffer.ColorKind); if (col) recolour(m, col);
-      m.material = /rock/.test(m.name) ? pr : pm; m.isPickable = false; M[m.name] = m; }
-    let s2 = 99; const q = () => (s2 = (s2 * 16807) % 2147483647) / 2147483647; const L = {}, LC = {};
-    // each plant a little different in hue and shade (the instance colour multiplies the vertex colours)
-    const tint = name => { const g = .86 + q() * .26, w = (q() - .5) * .14; return /rock/.test(name) ? [g, g, g * .97, 1] : [g * (1 + w), g * (1 + w * .3), g * (1 - w * .6), 1]; };
-    const add = (name, x, z, sc, tilt = 0) => { (L[name] ||= []).push(B.Matrix.Compose(new V3(sc, sc, sc), B.Quaternion.FromEulerAngles((q() - .5) * tilt, q() * 6.283, (q() - .5) * tilt), new V3(x, hAt(x, z) - .15, z))); (LC[name] ||= []).push(tint(name)); };
+    instances(rock, rl); }
+  const TK = treeKit(scene, { low: QL.level === 0 }), PLANT_CASTERS = [];
+  { let s2 = 99; const q = () => (s2 = (s2 * 16807) % 2147483647) / 2147483647;
+    const edge = (x, z, k, d = 9) => [[d, 0], [-d, 0], [0, d], [0, -d]].some(([a, b]) => kindAt(x + a, z + b) !== k);
+    // a set per plant variant: its copies' placements and tints
+    const sets = new Map(), S = (lv) => { if (!sets.has(lv)) sets.set(lv, { L: [], C: [] }); return sets.get(lv); };
+    // greens of several species: deep, olive, yellowish, blue-dark; the instance colour multiplies the leaf texture
+    const GREENS = [[.9, 1, .88], [1.02, 1, .76], [1.12, 1.05, .7], [.82, .94, .95], [.95, 1.02, .82], [1.18, 1.04, .66], [.86, .9, .8]];
+    const tint = (k = 1) => { const g = (.72 + q() * .3) * k, P = GREENS[Math.floor(q() * GREENS.length)]; return [P[0] * g, P[1] * g, P[2] * g, 1]; };
+    const put = (lv, x, z, sc, sy = sc, tilt = 0, col = tint(), dy = -.15) => { const st = S(lv);
+      st.L.push(B.Matrix.Compose(new V3(sc, sy, sc), B.Quaternion.FromEulerAngles((q() - .5) * tilt, q() * 6.283, (q() - .5) * tilt), new V3(x, hAt(x, z) + dy, z))); st.C.push(col); };
     // a palm leans out over the sand toward the water (down the slope of the distance to the shore), more near the edge
-    const addPalm = (name, x, z, sc, d) => { const gx = coastD(x + 3, z) - coastD(x - 3, z), gz = coastD(x, z + 3) - coastD(x, z - 3), gl = Math.hypot(gx, gz) || 1;
+    const putPalm = (lv, x, z, sc, d) => { const gx = coastD(x + 3, z) - coastD(x - 3, z), gz = coastD(x, z + 3) - coastD(x, z - 3), gl = Math.hypot(gx, gz) || 1;
       let lx = -gx / gl, lz = -gz / gl; const near = Math.max(0, 1 - d / 40), wob = (q() - .5) * 1.1, c = Math.cos(wob), sn = Math.sin(wob); [lx, lz] = [lx * c - lz * sn, lx * sn + lz * c];
-      const th = near > 0 ? .08 + near * (.16 + q() * .2) : q() * .12;
-      (L[name] ||= []).push(B.Matrix.Scaling(sc, sc, sc).multiply(B.Matrix.RotationY(q() * 6.283)).multiply(B.Matrix.RotationAxis(new V3(lz, 0, -lx), th)).multiply(B.Matrix.Translation(x, hAt(x, z) - .15, z)));
-      (LC[name] ||= []).push(tint(name)); };
-    let n = { palm: 0, tree: 0, fern: 0, man: 0, rock: 0, yard: 0 };
-    for (let i = 0; i < 60000; i++) { const x = rx0 + q() * rxw, z = rz0 + q() * rzw, k = kindAt(x, z);
+      const th = near > 0 ? .06 + near * (.12 + q() * .16) : q() * .1, st = S(lv);
+      // the trunk's own curve bends toward +x: turn it to lean the same way as the tilt
+      st.L.push(B.Matrix.Scaling(sc, sc, sc).multiply(B.Matrix.RotationY(-Math.atan2(lz, lx))).multiply(B.Matrix.RotationAxis(new V3(lz, 0, -lx), th)).multiply(B.Matrix.Translation(x, hAt(x, z) - .15, z)));
+      st.C.push(tint(1.02)); };
+    const n = { palm: 0, tree: 0, under: 0, bush: 0, man: 0, yard: 0, tuft: 0 };
+    for (let i = 0; i < 90000; i++) { const x = rx0 + q() * rxw, z = rz0 + q() * rzw, k = kindAt(x, z);
       if (k === 0) continue; const d = coastD(x, z);
-      // fruit trees in the yards and gardens behind the houses (mango, tamarind, citrus: small broadleaf trees)
-      if (k === 5 && n.yard < 120 && q() < .14 && MAP.streetD(x, z) > 4 && clearOf(x, z, 2.5)) { add('tree' + (1 + Math.floor(q() * 4)), x, z, .36 + q() * .22); n.yard++; continue; }
-      if ((k === 1 && d > 5 && q() < .35 || k === 2 && q() < .03 || k === 5 && q() < .01) && n.palm < 520 && clearOf(x, z, 4)) { addPalm('palm' + (1 + Math.floor(q() * 3)), x, z, .55 + q() * .3, d); n.palm++; continue; }
-      if (k === 3 && n.tree < 460 && (edge(x, z, 3) ? q() < .5 : q() < .04) && clearOf(x, z, 4)) { add('tree' + (1 + Math.floor(q() * 4)), x, z, .7 + q() * .6); n.tree++; continue; }
-      if ((k === 3 && edge(x, z, 3, 14) || k === 2 && q() < .15 && !edge(x, z, 2, 20)) && n.fern < 1800 && clearOf(x, z, 2)) { add(q() < .6 ? 'fern' + (1 + Math.floor(q() * 3)) : 'bush' + (1 + Math.floor(q() * 2)), x, z, .7 + q() * .7); n.fern++; continue; }
-      if (k === 4 && n.man < 300) { add('mangrove', x, z, .7 + q() * .5); n.man++; continue; }
-      if (hAt(x, z) > 14 && k !== 6 && q() < .05 && n.rock < 220 && clearOf(x, z, 3)) { add('rock' + (1 + Math.floor(q() * 3)), x, z, .7 + q() * 1.2, .6); n.rock++; } }
-    for (const cv of COVER) for (let i = 0; i < 8; i++) { const a = q() * 6.283, rr = Math.sqrt(q()) * cv.r; add('rock' + (1 + Math.floor(q() * 3)), cv.x + Math.cos(a) * rr, cv.z + Math.sin(a) * rr, .8 + q() * 1.4, .6); }
-    for (const name in M) { if (/_lod\d$/.test(name)) continue; const m = M[name], l1 = M[name + '_lod1'], l2 = M[name + '_lod2'];
-      if (!L[name]) { for (const x of [m, l1, l2]) if (x) x.setEnabled(false); continue; }
-      const small = /fern|bush/.test(name), cast = !/fern|bush|mangrove|rock/.test(name);
-      lodSet([{ m, to: small ? 30 : 60 }, { m: l1, to: small ? 90 : 200 }, { m: l2, to: 1e9 }], L[name], LC[name], { far: small ? 230 : /rock/.test(name) ? 420 : 0, cast });
-      for (const x of [m, l1, l2]) if (x) x.receiveShadows = true; if (cast) { sg.addShadowCaster(m, false); if (l1) sg.addShadowCaster(l1, false); } }
-    palm.setEnabled(false);
-  }).catch(e => console.warn('Plants not loaded for the raid:', e));
+      // fruit trees in the yards and gardens behind the houses (mango, tamarind, citrus)
+      if (k === 5 && n.yard < 130 && q() < .14 && MAP.streetD(x, z) > 4 && clearOf(x, z, 2.5)) { put(TK.broad[q() < .6 ? 3 : 0], x, z, .8 + q() * .35); n.yard++; continue; }
+      if ((k === 1 && d > 5 && q() < .35 || k === 2 && q() < .03 || k === 5 && q() < .01) && n.palm < 560 && clearOf(x, z, 4)) { putPalm(TK.palm[Math.floor(q() * 3)], x, z, .75 + q() * .4, d); n.palm++; continue; }
+      // the jungle: a broken canopy of round-headed and spreading trees, one in seven an emergent silk-cotton above it
+      if (k === 3 && n.tree < 3300 && (edge(x, z, 3) ? q() < .6 : q() < .5) && clearOf(x, z, 3)) { const e = q(), v = e < .14 ? 2 : e < .45 ? 1 : 0, sc = (v === 2 ? .8 : .85) + q() * .4;
+        put(TK.broad[v], x, z, sc, sc * (.88 + q() * .25), .06); n.tree++; continue; }
+      if ((k === 3 && edge(x, z, 3, 14) && q() < .5 || k === 2 && q() < .1 && !edge(x, z, 2, 20)) && n.under < 2200 && clearOf(x, z, 2)) { put(TK.under[Math.floor(q() * 2)], x, z, .7 + q() * .7); n.under++; continue; }
+      if ((k === 3 && q() < .5 || k === 2 && q() < .05) && n.bush < 3400 && clearOf(x, z, 2)) { const sc = .9 + q() * 1.1; put(TK.bush[Math.floor(q() * 2)], x, z, sc, sc * (.7 + q() * .4), 0, tint(.9), -.1); n.bush++; continue; }
+      if (k === 4 && n.man < 650) { const sc = .75 + q() * .5; put(TK.mangrove[0], x, z, sc, sc, 0, tint(.85), Math.max(hAt(x, z), -.4) - hAt(x, z) - .1); n.man++; continue; }
+      // grass and sedge on the open ground and the back of the beaches
+      if ((k === 2 || k === 1 && d > 9) && n.tuft < 12000 && q() < .7 && MAP.streetD(x, z) > 2 && clearOf(x, z, .5)) { const sc = .7 + q() * .8; put(TK.tuft[0], x, z, sc, sc * (.7 + q() * .6), .2, [1, 1, 1, 1], -.04); n.tuft++; } }
+    const DIST = { broad: [45, 150], palm: [50, 170], under: [30], bush: [30], mangrove: [45], tuft: [] }, FAR = { under: 230, bush: 300, tuft: 120 };
+    const ONLY = (/[?&]plantkinds=([a-z,]+)/.exec(location.search) || [])[1];   // (a test switch: only these kinds)
+    for (const kind of ['broad', 'palm', 'under', 'bush', 'mangrove', 'tuft']) for (const lv of TK[kind]) { const st = ONLY && !ONLY.split(',').includes(kind) ? null : sets.get(lv);
+      for (const part of ['leaf', 'bark']) { const ms = lv.map(L => L[part]); if (!ms[0]) continue;
+        if (!st) { ms.forEach(m => m && m.setEnabled(false)); continue; }
+        const cast = kind === 'broad' || kind === 'palm' || kind === 'mangrove';
+        lodSet(ms.map((m, i) => ({ m, to: DIST[kind][i] ?? 1e9 })), st.L, part === 'leaf' ? st.C : null, { far: FAR[kind] || 0, cast });
+        ms.forEach((m, i) => { if (!m) return; m.receiveShadows = kind !== 'tuft'; if (cast && (i < 2 || part === 'leaf')) PLANT_CASTERS.push(m); }); } }
+    if (/[?&]plants\b/.test(location.search)) console.log('plants', JSON.stringify(n)); }
   /* ---------- the ship's boats ----------
      A hull with pointed bow (+z) and square stern, two thwarts; the oars are separate meshes: lying shipped along the
      thwarts, or out at the rowlocks sweeping with the stroke. Drawn from W.skiffs (boats.ts) once it has entries;
@@ -505,7 +452,14 @@ function create() {
   /* ---------- shadows ---------- */
   const sg = new B.CascadedShadowGenerator(QL.cur.shadow, sun);
   Object.assign(sg, { numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .006, normalBias: .03, darkness: .3 });
-  for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, palm, boat, shipped, oarMesh, ball, crown, ...TOWN.casters, ...ROCKS, ...(coast.cliffs ? [coast.cliffs] : [])]) sg.addShadowCaster(m, false);
+  for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, boat, shipped, oarMesh, ball, ...PLANT_CASTERS, ...TOWN.casters, ...ROCKS, ...(coast.cliffs ? [coast.cliffs] : [])]) sg.addShadowCaster(m, false);
+  /* compile every plant's shaders (and their shadow casters') now, while the raid loads, rather than the first time a level
+     comes into view: the leaves' alpha-cut shaders are slow to build and would hitch the frame. A level that has no copies
+     yet is given one for the compile (it stays switched off), as an empty one would compile without its tint colours. */
+  { const ms = scene.meshes.filter(m => /^(tree|palm|under|bush|mangrove|tuft)/.test(m.name) && m.material && m.hasThinInstances);
+    for (const m of ms) if (!m.isEnabled() && !m.thinInstanceCount) m.thinInstanceCount = 1;
+    Promise.all(ms.map(m => m.material.forceCompilationAsync(m, { useInstances: true }).catch(() => {})))
+      .then(() => lodUpdate(true)).catch(() => {}); }
 
   /* ---------- the people: real figures once they have loaded (the block men stand in until then) ---------- */
   let FIG = null, GT = null;

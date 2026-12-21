@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Package the vite artifact build (/tmp/artdist) into the artifact folder (default /home/claude/art).
-Ship models load with the page; the crew and plants are fetched only when the land raid opens."""
+Ship models load with the page; the crew is fetched only when the land raid opens."""
 import base64, glob, os, shutil, sys
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = sys.argv[1] if len(sys.argv) > 1 else '/home/claude/art'
 SHIPS = ['sloop', 'brigantine', 'manofwar', 'schooner', 'frigate', 'seventyfour']   # needed for every battle
-LAZY = ['men', 'plants']                                                             # land raid only
+LAZY = ['men']                                                                       # land raid only (the plants are built in code: src/land/kit/trees.ts)
 os.makedirs(OUT + '/models', exist_ok=True); os.makedirs(OUT + '/assets', exist_ok=True)
 # each model twice: <name>.js compressed (meshopt geometry and animation, WebP textures; decoded by src/render/meshopt.ts)
 # and <name>.raw.js as it is, for a browser where WebAssembly is not allowed (the decoder needs it)

@@ -82,3 +82,8 @@ smooth on the target Mac every stage.
 - Greybox first: bay and town layout judged from the raid camera and playtested before textures.
 - Round 1 (PR #51) reused as raw material (ground textures, plant generator, triangle savings); not merged.
 - Optional, needs the user to allow the domains: CC0 scans from polyhaven.com / ambientcg.com.
+- Plants (Stage 6): built in code (src/land/kit/trees.ts) from one alpha-cut atlas painted from photographed leaves
+  (ambientCG LeafSet009, Bark007, Bark004; tools/map/foliage_atlas.py). Broadleaf trees in four kinds (round, spreading,
+  emergent silk-cotton, small fruit tree) as bark tubes carrying leaf-spray cards with normals bent out of the crown;
+  coconut palms with curved trunks and V-folded arching fronds; undergrowth fans, bushes, mangrove on prop roots, grass.
+  Three detail levels each; shaders compiled while the raid loads. The Quaternius low-poly pack (plants.glb) is gone.
