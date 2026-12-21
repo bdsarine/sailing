@@ -7,7 +7,7 @@ from playwright.async_api import async_playwright
 argv = sys.argv[1:]; args = [a for a in argv if not a.startswith('--')]
 opt = dict((a[2:].split('=', 1) + ['1'])[:2] for a in argv if a.startswith('--'))
 OUT = os.path.abspath(args[0] if args else 'shots'); W, H = int(opt.get('w', 1280)), int(opt.get('h', 720))
-WAIT = float(opt.get('wait', 60)); URL = opt.get('url', 'http://127.0.0.1:5199/?webgl' + ('' if 'full' in opt else '&nossao') + '#land')
+WAIT = float(opt.get('wait', 60)); URL = opt.get('url', 'http://127.0.0.1:5199/?webgl&freecam' + ('' if 'full' in opt else '&nossao') + '#land')   # freecam: the review views go lower than the player's camera may
 # The six review cameras (ART_DIRECTION.md) come first: every stage is judged from them, with --full lighting.
 # [target x, y, z, alpha, beta, radius]; alpha is the side the camera stands on (-1.57 = north, 1.57 = south), beta from straight down.
 REVIEW = {
