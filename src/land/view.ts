@@ -27,6 +27,12 @@ import { onQuay } from './nav';
 const assetUrl = (name, file) => Promise.resolve(window[name + '_LOAD'] ? window[name + '_LOAD']() : window[name + '_URL'] || file);
 
 export const V: any = {};
+/** The player's camera in the raid: it turns all the way round, but only tilts a little, from nearly overhead
+ *  (betaMin, from straight down) to about 30 degrees below the horizon (betaMax), and never comes in closer than rMin.
+ *  So it never nears the ground and never looks out toward the horizon, and the town in view stays about what it was.
+ *  ?freecam gives back the old wide range (down to street level), for the map review shots (tools/map/shoot). */
+export const FREE_CAM = typeof location !== 'undefined' && /[?&]freecam\b/.test(location.search);
+export const RAID_CAM = FREE_CAM ? { betaMin: .25, betaMax: 1.4, rMin: 7, rMax: 560 } : { betaMin: .6, betaMax: 1.05, rMin: 60, rMax: 480 };
 export function initView() { if (!V.scene) Object.assign(V, create()); return V; }
 
 function create() {
@@ -43,7 +49,7 @@ function create() {
 
   /* ---------- camera ---------- */
   const cam = new B.ArcRotateCamera('lcam', -Math.PI / 2, 1.05, 150, new V3(0, 4, 70), scene);
-  Object.assign(cam, { minZ: .5, maxZ: 7000, fov: .8, lowerRadiusLimit: 7, upperRadiusLimit: 560, lowerBetaLimit: .25, upperBetaLimit: 1.4 });
+  Object.assign(cam, { minZ: .5, maxZ: 7000, fov: .8, lowerRadiusLimit: RAID_CAM.rMin, upperRadiusLimit: RAID_CAM.rMax, lowerBetaLimit: RAID_CAM.betaMin, upperBetaLimit: RAID_CAM.betaMax });
   const pipe = new B.DefaultRenderingPipeline('lpp', true, scene, [cam]);
   pipe.samples = 4; pipe.bloomEnabled = true; pipe.bloomThreshold = .9; pipe.bloomWeight = .2;
   pipe.imageProcessing.toneMappingEnabled = true; pipe.imageProcessing.toneMappingType = B.ImageProcessingConfiguration.TONEMAPPING_ACES;
