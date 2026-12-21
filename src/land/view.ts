@@ -14,6 +14,7 @@ import { kitMaterials } from './kit/materials';
 import { buildCoast } from './kit/coast';
 import { buildTown } from './kit/buildings';
 import { scatterRocks } from './kit/rocks';
+import { takeGrid } from './prepare';
 import { buildGround } from './kit/ground';
 import { addSway, setSwayTime, setSwayWind } from './kit/sway';
 import { treeKit } from './kit/trees';
@@ -101,16 +102,7 @@ function create() {
 
   /* ---------- the land ---------- */
   const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
-  const GX = (BOUNDS.x0 + BOUNDS.x1) / 2, GZ = (BOUNDS.z0 + BOUNDS.z1) / 2, GW = BOUNDS.x1 - BOUNDS.x0 + 320, GH = BOUNDS.z1 - BOUNDS.z0 + 320;
-  // the ground: a heightfield wearing seven painted layers blended by the terrain (kit/ground.ts)
-  // the grid's rows and columns are drawn in closer where the play is (the town, the landing, the bay's mouth) and spread
-  // out over the far hills: a 1:1 map from the even grid, so the mesh keeps its shape and needs no seams
-  const warp = (c0, w, bands) => { const N = 2048, cdf = new Float32Array(N + 1); for (let i = 0; i < N; i++) { const v = c0 - w / 2 + (i + .5) / N * w;
-      cdf[i + 1] = cdf[i] + 1 + bands.reduce((s, [a, b, k]) => s + k * smooth(a - 40, a, v) * (1 - smooth(b, b + 40, v)), 0); }
-    return u => { const t = (u / w + .5) * cdf[N]; let lo = 0, hi = N; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cdf[m] <= t) lo = m; else hi = m; }
-      return c0 - w / 2 + (lo + (t - cdf[lo]) / Math.max(1e-6, cdf[lo + 1] - cdf[lo])) / N * w; }; };
-  const WX = warp(GX, GW, [[-140, 140, 1.8], [-620, -480, 1.2], [-260, 260, .5]]), WZ = warp(GZ, GH, [[-130, 110, 1.8], [-320, -230, 1.2], [-540, -420, .6]]);
-  const { mesh: ground } = buildGround(scene, { x: GX, z: GZ, w: GW, h: GH, subdivisions: QL.cur.ground, warp: [WX, WZ], lite: QL.level === 0 });
+  const { mesh: ground } = buildGround(scene, { prepared: takeGrid(QL.cur.ground), lite: QL.level === 0 });
   /* ---------- the coast: cliffs, caves, crags, shallows, surf, swash, the river (kit/coast.ts) ---------- */
   const KM = kitMaterials(scene);
   const coast = buildCoast(scene, MAP, KM);
