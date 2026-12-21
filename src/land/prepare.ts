@@ -1,7 +1,9 @@
 import { raidGrid } from './kit/grid';
 import { adoptFields } from './nav';
 
-let pending: Worker | null = null, ready: ReturnType<typeof raidGrid> | null = null;
+import type { townData } from './kit/townData';
+type Prepared = { grid: ReturnType<typeof raidGrid>; town: ReturnType<typeof townData> };
+let pending: Worker | null = null, ready: Prepared | null = null;
 let requested = 0, finished = false;
 function stop() {
   pending?.terminate();
@@ -20,7 +22,7 @@ export function prepareRaid(n: number) {
       if (pending !== worker) return;
       stop();
       adoptFields(data.fields, data.ms);
-      ready = data.grid;
+      ready = { grid: data.grid, town: data.town };
     };
     worker.onmessageerror = worker.onerror = () => { if (pending === worker) stop(); };
     worker.postMessage(n);
@@ -32,5 +34,5 @@ export function takeGrid(n: number) {
   finished = true;
   stop();
   performance.mark('raid:grid:' + (result ? 'worker' : 'sync'));
-  return result || raidGrid(n);
+  return result || { grid: raidGrid(n), town: null };
 }
