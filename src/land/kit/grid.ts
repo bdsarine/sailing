@@ -66,15 +66,15 @@ export function grid(o) {
   const p = new Float32Array(nv * 3), nm = new Float32Array(p.length);
   const indices = new Uint32Array(n * n * 6);
   const A = new Float32Array(nv * 4), Bw = new Float32Array(nv * 4), uv = new Float32Array(nv * 2);
-  const W = o.warp || [u => u + o.x, u => u + o.z];
+  const W = o.warp || [u => u + o.x, u => u + o.z], H = o.hAt || hAt, SP = o.splatAt || splatAt;   // (another map's: kit/island.ts)
   let v = 0, k = 0;
   for (let r = 0; r <= n; r++) {
     const z = W[1]((n - r) * o.h / n - o.h / 2);
     for (let c = 0; c <= n; c++, v++) {
       const x = W[0](c * o.w / n - o.w / 2);
-      p[v * 3] = x; p[v * 3 + 1] = hAt(x, z); p[v * 3 + 2] = z;
+      p[v * 3] = x; p[v * 3 + 1] = H(x, z); p[v * 3 + 2] = z;
       uv[v * 2] = (x - o.x) / o.w + .5; uv[v * 2 + 1] = (z - o.z) / o.h + .5;
-      const weights = splatAt(x, z);
+      const weights = SP(x, z);
       for (let i = 0; i < 4; i++) { A[v * 4 + i] = weights[i]; Bw[v * 4 + i] = weights[i + 4]; }
       if (r < n && c < n) {
         indices[k++] = v + n + 2; indices[k++] = v + 1; indices[k++] = v;
