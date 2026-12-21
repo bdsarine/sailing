@@ -8,6 +8,7 @@
 import { B, V3 } from '../game/core';
 import '../render/meshopt';
 import { cloth, finishFigure } from './finish';
+import { palette, flushLook } from './palette';
 import { settleKnees } from './knees';
 
 /** The looks in men.glb (one mesh each), as men.json lists them once loaded. */
@@ -104,15 +105,38 @@ export async function loadMen(scene, url, max = 260) {
     const m = meta.clips?.[g.name] || {};
     clips[g.name] = { name: g.name, start: total, n, len: (n - 1) / FPS, loop: m.loop ?? true, fwd: m.fwd || 0, left: m.left || 0, hit: m.hit, moveF: m.moveF || 0,
       root: m.root || null, g, fps }; total += n; }
-  const data = new Float32Array(per * total);
-  root.computeWorldMatrix(true);
-  for (const name in clips) { const k = clips[name], g = k.g; g.start(false, 1, g.from, g.to); g.pause();
-    for (let i = 0; i < k.n; i++) { g.goToFrame(Math.min(g.to, g.from + i * k.fps / FPS));
-      for (const tn of c.transformNodes) tn.computeWorldMatrix(true);
-      skel.prepare(true); const mats = skel.getTransformMatrices(anyMesh);
-      data.set(mats.subarray(0, Math.min(per, mats.length)), (k.start + i) * per); }
-    g.stop(); delete k.g; }
-  settleKnees(anyMesh, data, per, clips);
+  const layout = JSON.stringify([skel.bones.map(b => b.name),
+    groups.map(g => [g.name, g.from, g.to, clips[g.name].n, clips[g.name].fps])]);
+  // A yielded bake must never draw the unposed source figures.
+  const visible = c.meshes.map(m => m.isVisible);
+  for (const m of c.meshes) m.isVisible = false;
+  const data = await palette(url, layout, async () => {
+    const rows = new Float32Array(per * total);
+    root.computeWorldMatrix(true);
+    let deadline = performance.now() + 6;
+    for (const k of Object.values(clips)) {
+      const g = k.g;
+      g.start(false, 1, g.from, g.to);
+      g.pause();
+      try {
+        for (let i = 0; i < k.n; i++) {
+          g.goToFrame(Math.min(g.to, g.from + i * k.fps / FPS));
+          for (const tn of c.transformNodes) tn.computeWorldMatrix(true);
+          skel.prepare(true);
+          const mats = skel.getTransformMatrices(anyMesh);
+          rows.set(mats.subarray(0, per), (k.start + i) * per);
+          if (performance.now() >= deadline) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+            deadline = performance.now() + 6;
+          }
+        }
+      } finally { g.stop(); }
+    }
+    settleKnees(anyMesh, rows, per, clips);
+    return rows;
+  }).catch(error => { c.dispose(); throw error; });
+  for (const k of Object.values(clips)) delete k.g;
+  c.meshes.forEach((m, i) => { m.isVisible = visible[i]; });
   const tex = B.RawTexture.CreateRGBATexture(data, (nb + 1) * 4, total, scene, false, false, B.Texture.NEAREST_SAMPLINGMODE, B.Constants.TEXTURETYPE_FLOAT);
   const mgr = new B.BakedVertexAnimationManager(scene); mgr.texture = tex; mgr.time = 0;
   // the figures: stay where the loader put them (their world matrix turns glTF's right hand into Babylon's left);
@@ -155,12 +179,17 @@ export async function loadMen(scene, url, max = 260) {
     cr.S[cr.n * 4] = fr; cr.S[cr.n * 4 + 1] = fr; cr.S[cr.n * 4 + 2] = 0; cr.S[cr.n * 4 + 3] = 0; cr.n++; }
   /** Put a man posed by an animator's output: two clip positions and the weight of the second; v his build (see build()). */
   function putPose(cr, x, y, z, yaw, pitch, P, lod = 0, v = null, frame = null) {
-    if (!place(cr, x, y, z, yaw, pitch, v, frame)) return; let a = row(P.a, P.ta, P.la), b = row(P.b, P.tb, P.lb), w = P.w;
-    if (lod) { a = Math.round(w > .5 ? b : a); b = a; w = 0; }   // far away: one baked frame, no mixing
+    if (!place(cr, x, y, z, yaw, pitch, v, frame)) return;
+    let a, b, w;
+    if (lod) {
+      a = b = Math.round(P.w > .5 ? row(P.b, P.tb, P.lb) : row(P.a, P.ta, P.la));
+      w = 0;
+    } else {
+      a = row(P.a, P.ta, P.la); b = row(P.b, P.tb, P.lb); w = P.w;
+    }
     cr.S[cr.n * 4] = a; cr.S[cr.n * 4 + 1] = b; cr.S[cr.n * 4 + 2] = w; cr.S[cr.n * 4 + 3] = 0; cr.n++; }
   // a mesh with no thin instances would be drawn once as itself, at the origin: hide a look nobody wears this frame
-  function flush() { for (const name in crowds) { const cr = crowds[name]; cr.mesh.setEnabled(cr.n > 0); cr.mesh.thinInstanceCount = cr.n;
-    cr.mesh.thinInstanceBufferUpdated('matrix'); cr.mesh.thinInstanceBufferUpdated('bakedVertexAnimationSettingsInstanced'); cr.n = 0; } }
+  function flush() { for (const name in crowds) flushLook(crowds[name]); }
   /** For tests: where each foot's heel and ball are in the world for a pose (as the shader would put them).
    *  Returns [heelL, ballL, heelR, ballR] as [x, y, z]. */
   const feet = (() => { const m = anyMesh, P = m.getVerticesData(B.VertexBuffer.PositionKind), I = m.getVerticesData(B.VertexBuffer.MatricesIndicesKind),
