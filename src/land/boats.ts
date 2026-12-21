@@ -28,6 +28,8 @@ import { hAt, coastD, BOUNDS, pushAshore, inside } from './terrain';
 import { pathFor } from './nav';
 import { orderGroupMove, formUp } from './squad';
 import { V } from './view';
+import { RS } from './vessel';
+import { cliffHere, kindAt, COAST, SEAWALL } from './terrain';
 
 /* ---------- the boat ---------- */
 const LEN = 6.6, BEAM = 1.9, SEAT_H = .5, FLOOR_H = .18;
@@ -191,14 +193,30 @@ export function orderBoardShip(skiff) {
 const SLOTS = [{ side: 1, lz: 4.2 }, { side: -1, lz: 4.2 }, { side: 1, lz: -4 }, { side: -1, lz: -4 }];
 const slotFree = i => !W.skiffs.some(o => o.slot === i && (o.phase === 'man' || o.phase === 'manned'));
 const freeSlot = () => { for (let i = 0; i < SLOTS.length; i++) if (slotFree(i)) return i; return -1; };
-/** The raid begins at sea (land.ts start with sea): the sloop stands in from the offing toward her anchorage off the
- *  cove (where setupRaid put her) with every squad on her deck, and the boats towing astern in a line. */
+/** Water deep enough for her whole hull, with a metre under her keel to spare, all along the line from a to b (her
+ *  middle, and her sides out to her breadth and her ends along it). */
+function shipLine(ax, az, bx, bz, spare = 1) {
+  const L = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / L, uz = (bz - az) / L, lim = RS.draught - spare, hw = RS.BEAM, half = RS.L * .5;
+  for (let d = -half; d <= L + half; d += 4) { const x = ax + ux * d, z = az + uz * d;
+    if (hAt(x, z) > lim || hAt(x + uz * hw, z - ux * hw) > lim || hAt(x - uz * hw, z + ux * hw) > lim) return false; }
+  return true;
+}
+/** The raid begins at sea (land.ts start with sea): her own ship comes in from the offing north of the bay mouth, under
+ *  way, heading in for deep water inside the mouth, every squad on her deck and the boats towing astern in a line. From
+ *  there the player sails her where he likes (ui: right-click the water) and anchors her (H, or where she stops). */
 export function startAboard() {
   const S = W.ship; W.fromSea = true; W.landed = false;
-  // she comes to anchor where the raid has always had her, off the cove (sim.ts setupRaid), from farther out
-  const ax = S.x, az = S.z, dx = ax - LANDING.x, dz = az - LANDING.z, L = Math.hypot(dx, dz) || 1;
-  let k = 110; while (k > 20 && hAt(ax + dx / L * k, az + dz / L * k) > -4) k -= 10;   // in from the offing, in deep water all the way
-  S.x = ax + dx / L * k; S.z = az + dz / L * k; S.hdg = Math.atan2(-dx, -dz); S.spd = 2.2; S.goal = { x: ax, z: az };
+  // the line in through the mouth that keeps deep water under her all the way (the castle's channel, x near 0), the
+  // nearest to the middle of the channel; a 74 needs more water than a sloop
+  let best = null;
+  for (let spare = 1; spare >= 0 && !best; spare -= .5)
+    for (const gx of [-10, 0, -20, 10, -30, 20, -40, 30, -50, 40, -60, 50, -70, 60, -80]) { if (best) break;
+      for (const gz of [-380, -360, -400, -340, -420, -320]) { if (best) break;
+        for (const ox of [0, 10, -10, 20, -20, 30, -30, 40, -40]) { const sx = gx + ox, sz = -700;
+          if (shipLine(sx, sz, gx, gz, spare)) { best = { sx, sz, gx, gz }; break; } } } }
+  if (!best) best = { sx: -10, sz: -700, gx: -10, gz: -560 };   // (not for this bay: open water off the mouth)
+  S.x = best.sx; S.z = best.sz; S.hdg = Math.atan2(best.gx - best.sx, best.gz - best.sz); S.spd = Math.min(2.2, RS.speed * .7);
+  S.goal = { x: best.gx, z: best.gz }; S.target = null; S.why = '';
   for (const p of DECK) p.man = null;
   let i = 0;
   for (const u of W.units) { if (u.team !== 0) continue;
@@ -237,8 +255,47 @@ export function orderLandFromShip(units, x, z) {
   const boats = orderManBoats(deck, null, null);
   // along the shore at the point: the boats side by side, eight or nine metres apart
   const e = 3, gx = coastD(x + e, z) - coastD(x - e, z), gz = coastD(x, z + e) - coastD(x, z - e), gl = Math.hypot(gx, gz) || 1, tx = -gz / gl, tz = gx / gl;
-  boats.forEach((sk, i) => { const o = (i - (boats.length - 1) / 2) * 10; sk.after = { x: x + tx * o, z: z + tz * o }; });
+  boats.forEach((sk, i) => { const o = (i - (boats.length - 1) / 2) * 10; sk.after = { x: x + tx * o, z: z + tz * o, x0: x, z0: z }; });
+  // the first landing of a raid from the sea makes that beach the landing: where the crews regroup, bank their plunder
+  // and are taken off again (sim.ts LANDING; it starts at the cove)
+  if (boats.length && W.fromSea && !W.landed && hAt(x, z) >= DRAFT - .2) { const p = landingUp(x, z); LANDING.x = p.x; LANDING.z = p.z; }
   return boats;
+}
+/** A place about ten metres up the beach from where boats run ashore at (x, z): out of the wash, clear of houses. */
+function landingUp(x, z) {
+  for (let k = 0; k < 80; k++) { const d = coastD(x, z); if (Math.abs(d) < .4) break; const g = slopeDir(x, z), s = clamp(-d, -1.5, 1.5); x += g.x * s; z += g.z * s; }
+  const P2 = { x, z };
+  for (let k = 0; k < 10; k++) { const g = slopeDir(P2.x, P2.z), nx = P2.x + g.x, nz = P2.z + g.z;
+    if (inside(nx, nz, 1) || cliffHere(nx, nz) >= 1 || hAt(nx, nz) > 6) break; P2.x = nx; P2.z = nz; }
+  pushAshore(P2, 4);
+  for (let k = 0; k < 10 && hAt(P2.x, P2.z) < .3; k++) { const g = slopeDir(P2.x, P2.z); P2.x += g.x; P2.z += g.z; }
+  return P2;
+}
+/* ---------- beaches a boat can land on ---------- */
+let BEACHES = null;
+/** Points along the coast (every ~6 m) where boats can run ashore and men walk up from the water: sand, no cliff, no
+ *  wall or house, and the land behind it high and dry. Made once, the first time it is asked for. */
+function beaches() {
+  BEACHES = [];
+  for (let i = 0; i + 1 < COAST.length; i++) { const a = COAST[i], b = COAST[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.round(L / 6));
+    for (let k = 0; k < n; k++) { let x = a.x + (b.x - a.x) * k / n, z = a.z + (b.z - a.z) * k / n;
+      // onto the shore the ground really has there: a metre up from the water's edge
+      for (let j = 0; j < 60; j++) { const d = coastD(x, z); if (Math.abs(d - 1) < .35) break; const g = slopeDir(x, z), s = clamp(1 - d, -2, 2); x += g.x * s; z += g.z * s; }
+      if (Math.abs(coastD(x, z) - 1) > .8) continue;
+      const g = slopeDir(x, z), ux = x + g.x * 6, uz = z + g.z * 6, wx = x - g.x * 8, wz = z - g.z * 8;
+      if (kindAt(x, z) !== 1 && kindAt(x + g.x * 2, z + g.z * 2) !== 1) continue;   // sand
+      if (cliffHere(x, z) >= 1 || cliffHere(ux, uz) >= 1) continue;                  // no cliff over it
+      if (inside(x, z, 2) || inside(ux, uz, 1)) continue;                            // nor a wall, a fort or a house
+      if (x > SEAWALL.x0 - 8 && x < SEAWALL.x1 + 8 && Math.abs(z - SEAWALL.z) < 30) continue;   // nor under the town's sea wall and quays
+      if (hAt(ux, uz) < .3 || hAt(ux, uz) > 5 || hAt(wx, wz) > -.6) continue;        // dry land behind, water a boat floats in before it
+      BEACHES.push({ x, z }); } }
+  return BEACHES;
+}
+/** The nearest beach to (x, z) where the boats can land (a point just up from the water's edge), or null. */
+export function nearestBeach(x, z) {
+  const B = BEACHES || beaches(); let best = null, bd = 1e18;
+  for (const p of B) { const d = (p.x - x) ** 2 + (p.z - z) ** 2; if (d < bd) { bd = d; best = p; } }
+  return best ? { x: best.x, z: best.z } : null;
 }
 /** A boat hauled up to her place alongside, and held there by her painter while her men come down into her; manned,
  *  she lies there until she is ordered away (or goes at once, if she was given a place to row to). */
@@ -254,7 +311,8 @@ function manStep(sk, dt) {
   if (sk.phase === 'man') { let n = 0, wait = 0; for (const st of sk.seats) if (st.man && st.man.alive) { n++; if (st.man.bPhase !== 'sit') wait++; }
     if (!n) { sk.phase = 'idle'; sk.tow = true; sk.slot = -1; return; }   // nobody coming after all: back in tow
     if (!wait) { sk.phase = 'manned'; W.events.push({ kind: 'manned', skiff: sk });
-      if (sk.after) { const a = sk.after; sk.after = null; sk.phase = 'manned'; orderSkiffMove(sk, a.x, a.z); } } }
+      if (sk.after) { const a = sk.after; sk.after = null; sk.phase = 'manned';
+        if (!orderSkiffMove(sk, a.x, a.z) && a.x0 !== undefined) orderSkiffMove(sk, a.x0, a.z0); } } }   // her stretch of shore will not do: the beach itself
 }
 const slotFree2 = sk => !W.skiffs.some(o => o !== sk && o.slot === sk.slot && (o.phase === 'man' || o.phase === 'manned'));
 /** A man who was going down into a boat that left without him: back to a place on her deck. */

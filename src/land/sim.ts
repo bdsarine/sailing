@@ -448,6 +448,8 @@ export function setupRaid(o: any = {}) {
 export const SHIP = RS;   // her class's guns, reload, speed, turning and draught (vessel.ts: the battle's ship, or the sloop)
 const deep = (x, z) => hAt(x, z) < SHIP.draught;
 /** Deep enough for her whole length: her middle, and her bow and stern on this heading. */
+/** The least water under her (metres, deeper = larger) at her middle, bow and stern. */
+const hullDepth = (x, z, h) => { const k = RS.L * .42, sx = Math.sin(h) * k, sz = Math.cos(h) * k; return -Math.max(hAt(x, z), hAt(x + sx, z + sz), hAt(x - sx, z - sz)); };
 const hullDeep = (x, z, h) => { const k = RS.L * .42, sx = Math.sin(h) * k, sz = Math.cos(h) * k; return deep(x, z) && deep(x + sx, z + sz) && deep(x - sx, z - sz); };
 const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.2832 * v); };
 export function orderSail(x, z) { const S = W.ship; S.target = null; S.why = '';
@@ -474,13 +476,25 @@ function shipStep(dt) {
       const rel = wrapA(brg - S.hdg), side = rel > 0 ? 1 : 0; wantHdg = brg - (side ? 1 : -1) * Math.PI / 2;
       if (Math.abs(wrapA(wantHdg - S.hdg)) < .12 && S.load[side] >= 1) broadside(side, tp, d); } }
   else if (S.goal) { const d = Math.hypot(S.goal.x - S.x, S.goal.z - S.z); wantHdg = Math.atan2(S.goal.x - S.x, S.goal.z - S.z); want = d > 8 ? SHIP.speed : 0; if (d < 8) S.goal = null; }
-  if (wantHdg != null) { const err = wrapA(wantHdg - S.hdg); const tr = RS.turn * (S.spd > 1 ? 1 : .6); S.hdg += clamp(err, -dt * tr, dt * tr); if (Math.abs(err) > 1.2) want = Math.min(want, 1.2); }
+  // a big ship turns hard on the spot (way off her) rather than swinging her ends across a shoal; she never turns her
+  // bow or stern onto shallower ground than it lies on now
+  if (wantHdg != null) { const err = wrapA(wantHdg - S.hdg), tr = RS.turn * (S.spd > 1 ? 1 : .6), h1 = S.hdg + clamp(err, -dt * tr, dt * tr);
+    if (hullDeep(S.x, S.z, h1) || hullDepth(S.x, S.z, h1) >= hullDepth(S.x, S.z, S.hdg) - 1e-3) S.hdg = h1;
+    const sharp = Math.abs(err); if (sharp > .5) want = Math.min(want, RS.L > 22 ? .35 : .9); if (sharp > 1.2) want = Math.min(want, RS.L > 22 ? .2 : .6); }
   S.spd += clamp(want - S.spd, -dt * .5, dt * .3);
   const nx = S.x + Math.sin(S.hdg) * S.spd * dt, nz = S.z + Math.cos(S.hdg) * S.spd * dt;
-  if (hullDeep(nx, nz, S.hdg)) { S.x = nx; S.z = nz; } else { if (S.spd > .5) S.why = 'shoal'; S.spd = 0; if (S.goal) S.goal = null; }
+  // a move into deep water, or (touching ground) one that is no shallower under her than where she lies: she works off;
+  // held fast for 8 s with nowhere better to go, she gives up the order
+  if (hullDeep(nx, nz, S.hdg) || hullDepth(nx, nz, S.hdg) >= hullDepth(S.x, S.z, S.hdg) - 1e-3) { S.x = nx; S.z = nz; S.stuckT = 0; }
+  else { if (S.spd > .5) S.why = 'shoal'; S.spd = 0; S.stuckT = (S.stuckT || 0) + dt; if (S.goal && S.stuckT > 8) { S.goal = null; S.stuckT = 0; } }
   // shot in flight
   for (let i = S.balls.length - 1; i >= 0; i--) { const b = S.balls[i]; if (b.atShip) continue; b.t += dt; if (b.t >= b.tf) { S.balls.splice(i, 1); land(b); } }
 }
+/** Does a ball coming down at (x, z) strike her? The sloop as always (within 8 m of her middle); a bigger ship within her
+ *  own outline, a metre or so to spare (her side and the boats alongside). */
+function onHull(S, x, z) { if (RS.kind === 'sloop') return Math.hypot(S.x - x, S.z - z) < 8;
+  const dx = x - S.x, dz = z - S.z, c = Math.cos(S.hdg), s = Math.sin(S.hdg), lx = dx * c - dz * s, lz = dx * s + dz * c;
+  return lz > RS.Z0 - 1.5 && lz < RS.Z1 + 1.5 && Math.abs(lx) < RS.halfW(lz) + 1.5; }
 function broadside(side, tp, d) {
   const S = W.ship, sg = side ? 1 : -1, fx = Math.sin(S.hdg), fz = Math.cos(S.hdg), rx = fz, rz = -fx, grape = S.ammo === 'grape';
   S.load[side] = 0; S.fired++; if (!W.alarm) raiseAlarm('guns');
@@ -496,7 +510,7 @@ function broadside(side, tp, d) {
 function land(b) {
   const x = b.x1, z = b.z1;
   if (b.atShip) { const S = W.ship; // a fort's shot at the sloop: a hit if it falls within her length
-    if (!S.sunk && Math.hypot(S.x - x, S.z - z) < Math.max(8, RS.L * .5)) { S.hull = Math.max(0, S.hull - (2.5 + Math.random() * 2) / RS.tough); W.events.push({ kind: 'shiphit', x, z, from: b.from });
+    if (!S.sunk && onHull(S, x, z)) { S.hull = Math.max(0, S.hull - (2.5 + Math.random() * 2) / RS.tough); W.events.push({ kind: 'shiphit', x, z, from: b.from });
       if (S.hull <= 0) { S.sunk = true; W.events.push({ kind: 'sunk' }); } }
     else W.events.push({ kind: 'splash', x, z, grape: false });
     return; }
