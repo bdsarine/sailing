@@ -13,7 +13,7 @@ import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
 import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals } from './world';
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
-import { dot, stream, fx, rnd, burst, smoke, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
+import { clearBursts, dot, stream, fx, rnd, burst, smoke, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
 import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
 import { boardGap } from './ship';
 import { gunLay, rollOf, ballMat, ballBase, trail, shots, pool, hurtFlash, gauss, fire, discharge, segBox, killShot, hitShip, stepShots, noteSplash, report, watchRoll } from './gunnery';
@@ -73,7 +73,7 @@ export function announce() { const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom
  *  two sloops is no fight). Campaign fights keep their own numbers. */
 export const greatFight = () => P.C.rig === 'ship' && !fleet && !campaignFight;
 export function benchReserves() { RESERVE.forEach(s => bench(s, (!fleet || campaignFight) && !(s === E3 && greatFight()))); }
-function resetAll() { clearDebris(); setMode('battle'); P2.root.setEnabled(true); resetWakes(); for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
+function resetAll() { clearBursts(); clearDebris(); setMode('battle'); P2.root.setEnabled(true); resetWakes(); for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
   endBoard(); randomizeWorld(); SHIPS.forEach(resetShip); benchReserves(); setTarget(E1); seen.clear(); resetCommands(); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = ''; }
 // testing: skip the approach and start lashed alongside, ready to board
 export function boardTest() {

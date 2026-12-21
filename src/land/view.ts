@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { Emissions } from '../render/emissions';
 // The raid's picture: its own Babylon scene with the cove, the town at dawn, the sea, palms, jungle and scrub, every man
 // as a thin instance, the townsfolk running, crew colours, musket smoke, the church bell, and the selection marks.
 // Reads the simulation (W) and never changes it. Everything is made on first use (initView), so the naval game starts
@@ -344,7 +345,15 @@ function create() {
 
   /* ---------- musket smoke, flashes, the bell ---------- */
   const smokeTex = new B.Texture('./textures/smoke.png', scene, false, true); smokeTex.hasAlpha = true;
-  const queue = [];
+  function emissions(ps) {
+    ps.q = new Emissions(ps, () => ({}));
+    return ps.q;
+  }
+  function emit(ps, x, y, z, dx = 0, dz = 0, water = false) {
+    const slot = ps.q.reserve();
+    if (!slot) return;
+    slot.x = x; slot.y = y; slot.z = z; slot.dx = dx; slot.dz = dz; slot.water = water;
+  }
   const smoke = (() => { const ps = new B.ParticleSystem('lsmoke', 5000, scene); ps.particleTexture = smokeTex;
     Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 8, endSpriteCellID: 15, spriteCellChangeSpeed: 0, spriteRandomStartCell: true,
       updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD, minLifeTime: 6, maxLifeTime: 12, minSize: .6, maxSize: 1.1, emitRate: 0, minEmitPower: 1, maxEmitPower: 1,
@@ -352,13 +361,13 @@ function create() {
     ps.addSizeGradient(0, .5); ps.addSizeGradient(.08, 2.2); ps.addSizeGradient(.4, 5); ps.addSizeGradient(1, 8);
     ps.addColorGradient(0, new B.Color4(1, 1, 1, .75)); ps.addColorGradient(.15, new B.Color4(.97, .96, .94, .38)); ps.addColorGradient(.6, new B.Color4(.95, .95, .95, .12)); ps.addColorGradient(1, new B.Color4(.95, .95, .95, 0));
     ps.addLimitVelocityGradient(0, 8); ps.addLimitVelocityGradient(.15, 1); ps.addLimitVelocityGradient(1, .6); ps.limitVelocityDamping = .9;
-    ps.emitter = V3.Zero(); ps.startPositionFunction = (wm, pos, p) => { const q = queue.shift() || { x: 0, y: -50, z: 0, dx: 0, dz: 0 }; pos.set(q.x + rnd(.3), q.y + rnd(.2), q.z + rnd(.3)); p._q = q; };
+    ps.emitter = V3.Zero(); const queue = emissions(ps); ps.startPositionFunction = (wm, pos, p) => { const q = queue.take() || { x: 0, y: -50, z: 0, dx: 0, dz: 0 }; pos.set(q.x + rnd(.3), q.y + rnd(.2), q.z + rnd(.3)); p._q = q; };
     ps.startDirectionFunction = (wm, dir, p) => { const q = p._q || { dx: 0, dz: 1 }; dir.set(q.dx * (3 + Math.random() * 4) + windTo.x * .6 + rnd(.6), .3 + Math.random() * .5, q.dz * (3 + Math.random() * 4) + windTo.z * .6 + rnd(.6)); };
     ps.start(); return ps; })();
   const flash = (() => { const ps = new B.ParticleSystem('lflash', 800, scene); ps.particleTexture = smokeTex;
     Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 3, spriteRandomStartCell: true, spriteCellChangeSpeed: 0,
       updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_ADD, minLifeTime: .06, maxLifeTime: .12, minSize: .5, maxSize: .9, emitRate: 0, color1: new B.Color4(1, .75, .35, 1), color2: new B.Color4(1, .6, .25, 1), colorDead: new B.Color4(1, .4, .1, 0), minEmitPower: 0, maxEmitPower: 0 });
-    ps.emitter = V3.Zero(); const fq = []; ps.fq = fq; ps.startPositionFunction = (wm, pos) => { const q = fq.shift() || { x: 0, y: -50, z: 0 }; pos.set(q.x, q.y, q.z); }; ps.start(); return ps; })();
+    ps.emitter = V3.Zero(); const fq = emissions(ps); ps.startPositionFunction = (wm, pos) => { const q = fq.take() || { x: 0, y: -50, z: 0 }; pos.set(q.x, q.y, q.z); }; ps.start(); return ps; })();
   const ear = (x, z) => V3.Distance(new V3(x, hAt(x, z), z), cam.position);
   function musket(x, z) { if (!actx || !soundOn || !noise) return; const d = ear(x, z), at = actx.currentTime + d / 343, vol = .35 * Math.min(1, 80 / (d + 50));
     const src = actx.createBufferSource(); src.buffer = noise; const f = actx.createBiquadFilter(), g = actx.createGain();
@@ -486,18 +495,18 @@ function create() {
     Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 7, spriteCellChangeSpeed: 0, spriteRandomStartCell: true,
       updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD, minLifeTime: 1.5, maxLifeTime: 3.5, minSize: .8, maxSize: 2, emitRate: 0, minEmitPower: 1, maxEmitPower: 1, gravity: new V3(0, -3, 0) });
     ps.addSizeGradient(0, .8); ps.addSizeGradient(1, 4); ps.addColorGradient(0, new B.Color4(.62, .52, .38, .85)); ps.addColorGradient(1, new B.Color4(.7, .62, .5, 0));
-    ps.emitter = V3.Zero(); const q = []; ps.q = q;
-    ps.startPositionFunction = (wm, pos, p) => { const e = q.shift() || { x: 0, y: -50, z: 0 }; pos.set(e.x + rnd(.6), e.y, e.z + rnd(.6)); p._e = e; };
+    ps.emitter = V3.Zero(); const q = emissions(ps);
+    ps.startPositionFunction = (wm, pos, p) => { const e = q.take() || { x: 0, y: -50, z: 0 }; pos.set(e.x + rnd(.6), e.y, e.z + rnd(.6)); p._e = e; };
     ps.startDirectionFunction = (wm, dir, p) => { const e = p._e || {}; dir.set(rnd(2.5), 3 + Math.random() * (e.water ? 9 : 5), rnd(2.5)); };
     ps.colorDead = new B.Color4(.7, .65, .55, 0); ps.start(); return ps; })();
-  const spray = (() => { const ps = dust.clone('lspray'); ps.q = []; ps.particleTexture = smokeTex; ps.removeColorGradient(0); ps.removeColorGradient(1);
+  const spray = (() => { const ps = dust.clone('lspray'); emissions(ps); ps.particleTexture = smokeTex; ps.removeColorGradient(0); ps.removeColorGradient(1);
     ps.addColorGradient(0, new B.Color4(.95, .97, 1, .9)); ps.addColorGradient(1, new B.Color4(.9, .95, 1, 0));
-    const q = ps.q; ps.startPositionFunction = (wm, pos, p) => { const e = q.shift() || { x: 0, y: -50, z: 0 }; pos.set(e.x + rnd(.5), e.y, e.z + rnd(.5)); }; ps.startDirectionFunction = (wm, dir) => dir.set(rnd(1.2), 5 + Math.random() * 7, rnd(1.2)); ps.start(); return ps; })();
+    const q = ps.q; ps.startPositionFunction = (wm, pos, p) => { const e = q.take() || { x: 0, y: -50, z: 0 }; pos.set(e.x + rnd(.5), e.y, e.z + rnd(.5)); }; ps.startDirectionFunction = (wm, dir) => dir.set(rnd(1.2), 5 + Math.random() * 7, rnd(1.2)); ps.start(); return ps; })();
   const sparks = (() => { const ps = new B.ParticleSystem('lspark', 600, scene); ps.particleTexture = smokeTex;
     Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 3, spriteRandomStartCell: true, spriteCellChangeSpeed: 0,
       updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_ADD, minLifeTime: .12, maxLifeTime: .32, minSize: .05, maxSize: .16, emitRate: 0, minEmitPower: 2, maxEmitPower: 5,
       color1: new B.Color4(1, .95, .7, 1), color2: new B.Color4(1, .75, .35, 1), colorDead: new B.Color4(1, .4, .1, 0), gravity: new V3(0, -9.8, 0) });
-    ps.emitter = V3.Zero(); ps.q = []; ps.startPositionFunction = (wm, pos) => { const e = ps.q.shift() || { x: 0, y: -50, z: 0 }; pos.set(e.x, e.y, e.z); };
+    ps.emitter = V3.Zero(); emissions(ps); ps.startPositionFunction = (wm, pos) => { const e = ps.q.take() || { x: 0, y: -50, z: 0 }; pos.set(e.x, e.y, e.z); };
     ps.startDirectionFunction = (wm, dir) => dir.set(rnd(1), Math.random() * .9, rnd(1)); ps.start(); return ps; })();
   let clangN = 0;
   /** Steel on steel: a bright, inharmonic ring that dies fast; a cut is a duller knock. */
@@ -508,7 +517,9 @@ function create() {
       o.connect(g); g.connect(actx.destination); o.start(at); o.stop(at + dec + .05); }
     if (noise) { const src = actx.createBufferSource(); src.buffer = noise; const f = actx.createBiquadFilter(), g = actx.createGain(); f.type = cut ? 'lowpass' : 'highpass'; f.frequency.value = cut ? 900 : 3500;
       g.gain.setValueAtTime(vol * (cut ? 1.4 : .6), at); g.gain.exponentialRampToValueAtTime(.001, at + (cut ? .12 : .05)); src.connect(f); f.connect(g); g.connect(actx.destination); src.start(at, Math.random()); src.stop(at + .15); } }
-  function puff(ps, x, y, z, n, extra = {}) { for (let i = 0; i < n; i++) ps.q.push({ x, y, z, ...extra }); ps.manualEmitCount = Math.max(0, ps.manualEmitCount) + n; }
+  function puff(ps, x, y, z, n, extra) {
+    for (let i = 0; i < n; i++) emit(ps, x, y, z, 0, 0, !!extra?.water);
+  }
   function boom(x, z, k, far = 1) { if (!actx || !soundOn || !noise) return; const d = ear(x, z), at = actx.currentTime + d / 343 + k, vol = .9 * far * Math.min(1, 160 / (d + 80));
     const src = actx.createBufferSource(); src.buffer = noise; const f = actx.createBiquadFilter(), g = actx.createGain();
     f.type = 'lowpass'; f.frequency.value = 420; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + .02); g.gain.exponentialRampToValueAtTime(.001, at + 1.6);
@@ -724,7 +735,7 @@ function create() {
   function build() { loadShip();
     for (const f of flags) f.dispose(); flags = []; for (const c of chests.values()) c.dispose(); chests.clear();
     for (const F of [MEN, BLADES, FOLK]) { F.n = 0; F.coat.thinInstanceCount = F.kit.thinInstanceCount = 0; if (F.arm) F.arm.thinInstanceCount = F.blade.thinInstanceCount = 0; }
-    queue.length = 0; flash.fq.length = 0; bellT = -1;
+    for (const ps of [smoke, flash, dust, spray, sparks]) ps.q.clear(); bellT = -1;
   }
   function dress(F, m, pal) { if (F.n >= F.max) return; const c = pal[(m.i * 7 + (m.unit ? m.unit.id * 3 : 0)) % pal.length], j = .88 + Math.random() * .24;
     F.Cb.set([c[0] * j, c[1] * j, c[2] * j, 1], F.n * 4); m.k = F.n++; m.phase = Math.random() * 6; F.dirty = true; }
@@ -792,8 +803,9 @@ function create() {
     clangN = 0;
     for (const e of W.events) {
       if (e.kind === 'shot') { const m = e.m, fx = Math.sin(m.yaw), fz = Math.cos(m.yaw), y = hAt(m.x, m.z) + 1.45;
-        flash.fq.push({ x: m.x + fx * .9, y, z: m.z + fz * .9 }); flash.manualEmitCount = Math.max(0, flash.manualEmitCount) + 1;
-        queue.push({ x: m.x + fx * .9, y, z: m.z + fz * .9, dx: fx, dz: fz }, { x: m.x + fx * 1.2, y, z: m.z + fz * 1.2, dx: fx, dz: fz }); smoke.manualEmitCount = Math.max(0, smoke.manualEmitCount) + 2;
+        emit(flash, m.x + fx * .9, y, m.z + fz * .9);
+        emit(smoke, m.x + fx * .9, y, m.z + fz * .9, fx, fz);
+        emit(smoke, m.x + fx * 1.2, y, m.z + fz * 1.2, fx, fz);
         if (Math.random() < .5) musket(m.x, m.z); }
       if (e.kind === 'alarm') bellT = 0;
       if (e.kind === 'parry' || e.kind === 'cut') { const a = e.m, b = e.by, x = (a.x + b.x) / 2, z = (a.z + b.z) / 2, y = hAt(x, z) + 1.35 + Math.random() * .3;
@@ -807,13 +819,13 @@ function create() {
       ball.thinInstanceCount = n; ball.thinInstanceBufferUpdated('matrix'); }
     for (const e of W.events) {
       if (e.kind === 'broadside') e.muzzles.forEach((mz, g) => { const y = GUN_Y[g] ?? 1.9;
-        for (let k = 0; k < 6; k++) queue.push({ x: mz.x + e.rx * k * .5, y: y + Math.random() * .6, z: mz.z + e.rz * k * .5, dx: e.rx * 1.6, dz: e.rz * 1.6 });
-        smoke.manualEmitCount = Math.max(0, smoke.manualEmitCount) + 6; flash.fq.push({ x: mz.x, y, z: mz.z }); flash.manualEmitCount = Math.max(0, flash.manualEmitCount) + 1; boom(mz.x, mz.z, g * .18); });
+        for (let k = 0; k < 6; k++) emit(smoke, mz.x + e.rx * k * .5, y + Math.random() * .6, mz.z + e.rz * k * .5, e.rx * 1.6, e.rz * 1.6);
+        emit(flash, mz.x, y, mz.z); boom(mz.x, mz.z, g * .18); });
       if (e.kind === 'impact') { puff(dust, e.x, hAt(e.x, e.z) + (e.wall ? 2.5 : .3), e.z, e.grape ? 2 : e.wall ? 10 : 7); if (!e.grape) boom(e.x, e.z, 0, .35); }
       if (e.kind === 'splash') puff(spray, e.x, 0, e.z, e.grape ? 2 : 8);
       if (e.kind === 'fortfire') { const y = hAt(e.f.x, e.f.z) + e.f.h + .4; e.muzzles.forEach((mz, g) => {
-        for (let k = 0; k < 6; k++) queue.push({ x: mz.x + e.rx * k * .5, y: y + Math.random() * .6, z: mz.z + e.rz * k * .5, dx: e.rx * 1.6, dz: e.rz * 1.6 });
-        smoke.manualEmitCount = Math.max(0, smoke.manualEmitCount) + 6; flash.fq.push({ x: mz.x, y, z: mz.z }); flash.manualEmitCount = Math.max(0, flash.manualEmitCount) + 1; boom(mz.x, mz.z, g * .3, .8); }); }
+        for (let k = 0; k < 6; k++) emit(smoke, mz.x + e.rx * k * .5, y + Math.random() * .6, mz.z + e.rz * k * .5, e.rx * 1.6, e.rz * 1.6);
+        emit(flash, mz.x, y, mz.z); boom(mz.x, mz.z, g * .3, .8); }); }
       if (e.kind === 'shiphit') { puff(dust, e.x, HIT_Y + 1, e.z, 6); puff(spray, e.x + rnd(3), 0, e.z + rnd(3), 3); boom(e.x, e.z, 0, .5); }
       if (e.kind === 'sunk') puff(spray, S.x, 0, S.z, 30);
     }
