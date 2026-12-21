@@ -22,7 +22,8 @@ function img(scene, name, scale, level) { const base = './textures/land/town_' +
   n.level = level; return [c, n]; }
 
 export function kitMaterials(scene) {
-  const mk = (name, t, spec = .04, power = 16) => { const m = new B.StandardMaterial(name, scene); if (t) { m.diffuseTexture = t[0] || t; if (t[1] && !useGPU) m.bumpTexture = t[1]; }   // (no relief map under WebGPU: with vertex colour, uvs and shadows it passes the limit on what a vertex can hand the fragment shader, and the device is lost when such a building comes into view) m.specularColor = new C3(spec, spec, spec); m.specularPower = power;
+  const mk = (name, t, spec = .04, power = 16) => { const m = new B.StandardMaterial(name, scene); if (t) { m.diffuseTexture = t[0] || t; if (t[1] && !useGPU) m.bumpTexture = t[1]; }   // (no relief map under WebGPU: with vertex colour, uvs and shadows it passes the limit on what a vertex can hand the fragment shader, and the device is lost when such a building comes into view)
+    m.specularColor = new C3(spec, spec, spec); m.specularPower = power;
     m.backFaceCulling = false; m.twoSidedLighting = false; return m; };
   // lime plaster: house walls carry uvs u = metres / 6 and v = 0 at the ground .. 1 at the eaves (damp foot, streaked top);
   // other plaster is put in the texture's clean middle band (buildings.ts midUV)

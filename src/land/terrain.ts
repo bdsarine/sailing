@@ -97,7 +97,7 @@ export const STREETS = [{ main: true, pts: [{ x: 17, z: -54 }, { x: 17, z: 94 }]
 export function streetD(x, z) { let d = 1e9; for (const S of STREETS) { const [a, b] = S.pts, dx = Math.max(Math.min(a.x, b.x) - x, 0, x - Math.max(a.x, b.x)), dz = Math.max(Math.min(a.z, b.z) - z, 0, z - Math.max(a.z, b.z));
   d = Math.min(d, Math.hypot(dx, dz) - S.w / 2); } return d; }
 /** Wooden piers off the waterfront (to look at: the men use the stone quay, QUAY) and the stone quay wall along the shore. */
-export const PIERS = [{ x: 8, z0: -82, z1: -53, w: 3.6 }, { x: 24, z0: -76, z1: -54, w: 3 }];
+export const PIERS = [{ x: 8, z0: -82, z1: -53, w: 3.6 }, { x: 18.5, z0: -80, z1: -53, w: 3 }];
 /** The quay wall along the whole town front (kit/buildings.ts walks each stretch out to the water's edge from z), leaving
  out the battery's front (gaps: [x0, x1] where it stops). */
 export const SEAWALL = { x0: -112, x1: 122, z: -54, gaps: [[26, 52]] };
@@ -305,7 +305,10 @@ add({ name: 'Batería de San Jerónimo', kind: 'fort', x: 38, z: -50, w: 20, d: 
         const q = rect(a, a + Lt, D), units = w.map(v => [Lt * v / sw, r() < .72 ? 6 + r() * 1.3 : 4.3 + r() * .6]);
         add({ name: 'Casas', kind: 'row', x: (q[0] + q[2]) / 2, z: (q[1] + q[3]) / 2, w: q[2] - q[0], d: q[3] - q[1], h: Math.max(...units.map(u => u[1])), door: side, loot: 0, search: 0, what: '', units, main: onMain(fx + nx * 4, fz + nz * 4) }); } } } }
 BUILDINGS.forEach((b, i) => { b.id = i; const o = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] }[b.door];
-  b.dx = o[0]; b.dz = o[1]; b.doorX = b.x + o[0] * (b.w / 2 + 3); b.doorZ = b.z + o[1] * (b.d / 2 + 3); });
+  b.dx = o[0]; b.dz = o[1]; b.doorX = b.x + o[0] * (b.w / 2 + 3); b.doorZ = b.z + o[1] * (b.d / 2 + 3);
+  // For simulation without the town renderer. The built map supplies the exact sill.
+  b.entrance = { x: b.doorX - b.dx*3, z: b.doorZ - b.dz*3, nx: b.dx, nz: b.dz };
+});
 export const FORTS = BUILDINGS.filter(b => b.kind === 'fort');
 /* more wharves along the town front: each from the quay wall straight out to about 3 m of water (to look at, like PIERS above) */
 for (const [x, w] of [[-92, 3.2], [-62, 3.6], [72, 3.4], [104, 3]]) { let z = -40; while (coastD(x, z) > 0 && z > -140) z -= .5; const z1 = z + 1.4; let z0 = z1 - 18;

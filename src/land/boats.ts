@@ -524,6 +524,7 @@ function loadStep(sk, dt) {
     if (!m.alive || m.aboard || m.unit.state === 'rout') { m.bWait = null; sk.wait[i] = sk.wait[sk.wait.length - 1]; sk.wait.length--; continue; }
     if (!canLoad(sk)) { m.bWait = null; sk.wait[i] = sk.wait[sk.wait.length - 1]; sk.wait.length--; continue; }
     const d = Math.hypot(m.x - sk.x, m.z - sk.z);
+    if (m.passage) continue;
     if (d < 9 || W.t - m.bWaitT > 6) { sk.wait[i] = sk.wait[sk.wait.length - 1]; sk.wait.length--; m.bWait = null; take(m, sk, 'queue'); m.bQ = sk.queue.length; sk.queue.push(m); } }
   if (!sk.queue.length || W.t < sk.nextT) return;
   if (!canLoad(sk) && sk.phase !== 'idle') return;

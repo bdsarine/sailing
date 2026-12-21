@@ -45,11 +45,16 @@ function rockFace(T, cols, caves, o) {
     for (let j = 0; j <= R + 2; j++) {
       let y, off, cap = j > R, saw = 0, inCave = 0, rim = 0;
       if (!cap) { y = c.y0 + (c.y1 - c.y0) * j / R;
-        saw = fract(y / bed + .4 * vn(c.s * .015, 7));   // beds dip gently along the face
+        saw = fract(y / bed + .4 * vn(c.s * .015, 7) + .45 * vn(c.s * .09, y * .08));   // beds dip gently along the face
         // big buttresses and bays, beds that jut out and step back (an upward-facing ledge at the top of each), small bumps
         off = (o.relief || 1) * 1.3 * (vn(c.s * .045, y * .05) - .5) * 2 + (o.bays ? o.bays * (vn(c.s * .012 + 5.3, 1.7 + y * .004) - .5) * 2 : 0) + .55 * saw + .35 * (vn(c.s * .4, y * .3) - .5) + (o.crag ? 1.2 * (vn(c.s * .18, y * .12) - .5) : 0);
         if (!o.crag && y > -.6 && y < 1.6) off -= 1.1 * Math.sin(Math.PI * (y + .6) / 2.2);   // the wave-cut notch
         off -= y * (o.crag ? .03 : o.lean ?? .015);                                                     // leaning back a little as it rises
+        if (!o.crag) {
+          const crack = vn(c.s*.19, y*.058);
+          off += (crack-.45)*1.48;
+          off += .46 * Math.sin(y*.32+c.s*.1) * vn(c.s*.1, y*.15);
+        }
         if (j === R) off = -.5;
         for (const cv of caves) off += (cv.out || 0) * (1 - smooth(.7, 1.8, Math.abs((c.s - cv.s) / (cv.w / 2))));   // the headland a cave is cut into stands out from the face
         for (const cv of caves) { const ds = (c.s - cv.s) / (cv.w / 2); if (Math.abs(ds) > 1.5) continue; const ya = cv.floor + cv.h * Math.pow(Math.max(0, 1 - ds * ds), .4);
@@ -60,7 +65,7 @@ function rockFace(T, cols, caves, o) {
       if (!o.crag) off -= (1 - endK) * 5;
       T.p.push(c.x + c.nx * off, y, c.z + c.nz * off); T.u.push(c.s / 8, y / 8);
       // colour: beds of pale, grey and ochre limestone; soft grey water streaks; green on the ledges; the dark wet foot
-      const bedId = Math.floor(y / bed + .4 * vn(c.s * .015, 7)), t1 = n3(bedId * .73, 3.1, 1), t2 = vn(c.s * .03 + 9, y * .05);
+      const bedId = Math.floor(y / bed + .4 * vn(c.s * .015, 7) + .45 * vn(c.s * .09, y * .08)), t1 = n3(bedId * .73, 3.1, 1), t2 = vn(c.s * .03 + 9, y * .05);
       let col = mix(o.pal[0], t1 > .55 ? o.pal[1] : o.pal[2], Math.min(1, Math.abs(t1 - .55) * 1.6 * .7 + t2 * .2));
       col = mix(col, o.pal[vn(c.s * .013, y * .02 + 5) > .5 ? 1 : 2], smooth(.25, .5, Math.abs(vn(c.s * .013, y * .02 + 5) - .5)) * .8);   // big patches, grey or gold
       const streak = vn(c.s * .22, y * .03);   // long vertical streaks where water runs down: a gentle grey, never a black blot

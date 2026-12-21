@@ -23,7 +23,7 @@ export function buildCoast(scene, M, mats, o = {}) {
   // the faces wear the ground's photo-scanned limestone three ways (kit/ground.ts rockSurface); the drawn beds stand in until it loads
   lap('stoneTex');
   const rockM = new B.StandardMaterial('kCliffM', scene); rockM.diffuseTexture = stoneT; rockM.bumpTexture = stoneN; rockM.bumpTexture.level = .8;
-  rockSurface(rockM, { scale: 4.2, normal: .8 }).ready = () => { rockM.diffuseTexture = null; rockM.bumpTexture = null; };
+  rockSurface(rockM, { scale: 5.8, normal: .52, mix: .67, strata: true }).ready = () => { rockM.diffuseTexture = null; rockM.bumpTexture = null; };
   rockM.specularColor = new C3(.05, .05, .045); rockM.specularPower = 20; rockM.backFaceCulling = false;
   lap('rockMat');
   const cliffs = toMesh(D.RF, 'kCliffs', scene, rockM); if (cliffs) { cliffs.receiveShadows = true; meshes.push(cliffs); }

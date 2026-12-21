@@ -31,7 +31,15 @@ export function townData(M, opt = {}) {
   // far: which lights burn at night (a steady pick by place, not the random sequence)
   const hash2 = (x, z) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
   const WARM = [[1, .8, .5], [1, .7, .38], [.95, .62, .3], [1, .86, .6]], warm = (x, z, k = 1) => WARM[Math.floor(hash2(z, x) * 4)].map(v => v * k);
-  const posts = [], flags = [], towers = {};
+  const posts = [], flags = [], towers = {}, entrances = [];
+  // Carry the exact skew, setback and sill from the generated facade to the raid.
+  function entrance(b, x, z, nx, nz, y, w, h) {
+    if (FAR || !b?.loot) return false;
+    x += nx * .16; z += nz * .16;
+    entrances.push({ id: b.id, x, z, nx, nz, y, w, h });
+    box(DK, x, y + h/2, z, w, h, .025, [.022,.017,.015], Math.atan2(nx,nz));
+    return true;
+  }
   const groundMin = (x, z, w, d, ry = 0) => { const f = rot(x, z, ry); let m = 1e9; for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) { const p = f(a * w / 2, 0, c * d / 2); m = Math.min(m, hAt(p[0], p[2])); } return m; };
 
   // the gable ends under a gableRoof (same arguments), in plaster rather than in the roof's tile texture
@@ -50,12 +58,14 @@ export function townData(M, opt = {}) {
       if (kind !== 'tall') for (const e of [-1, 1]) box(WD, wx + tx * e * (W / 2 + .24) + nx * .05, y + H / 2, wz + tz * e * (W / 2 + .24) + nz * .05, .44, H + .05, .05, shut, ry); // shutters
       if (kind === 'barred') for (let b = -1; b <= 1; b++) rod(IR, [wx + tx * b * .26 + nx * .1, y, wz + tz * b * .26 + nz * .1], [wx + tx * b * .26 + nx * .1, y + H, wz + tz * b * .26 + nz * .1], .025, 4, IRON);
     } }
-  function door(x, z, nx, nz, y, W, H, wood = WOODD, stone = true) { const ry = Math.atan2(nx, nz);
-    box(DK, x + nx * .03, y + H / 2, z + nz * .03, W + .1, H, .06, DARK, ry); box(WD, x + nx * .08, y + H / 2 - .05, z + nz * .08, W, H - .1, .06, wood, ry);
+  function door(x, z, nx, nz, y, W, H, wood = WOODD, stone = true, building = null) { const ry = Math.atan2(nx, nz);
+    box(DK, x + nx * .03, y + H / 2, z + nz * .03, W + .1, H, .06, DARK, ry);
+    if (!entrance(building,x,z,nx,nz,y,W,H)) box(WD, x + nx * .08, y + H / 2 - .05, z + nz * .08, W, H - .1, .06, wood, ry);
     if (stone) { const tx = -nz, tz = nx; for (const e of [-1, 1]) box(ST, x + tx * e * (W / 2 + .14) + nx * .06, y + H / 2, z + tz * e * (W / 2 + .14) + nz * .06, .28, H, .16, STONE, ry);
       box(ST, x + nx * .06, y + H + .14, z + nz * .06, W + .56, .28, .18, STONE, ry); } }
   // a wooden balcony along a wall at floor height y: slab, brackets, balusters, rail; roofed (a lean-to of tile) if `roofed`
   function balcony(x, z, nx, nz, L, y, roofed, col = WOOD) { const ry = Math.atan2(nx, nz), tx = -nz, tz = nx, D = 1.1;
+    windowBox(x,y+.93,z,nx,nz,L,D+.11);
     box(WD, x + nx * D / 2, y, z + nz * D / 2, L, .14, D, col, ry, 2, '');
     if (FAR) { box(WD, x + nx * (D - .06), y + .55, z + nz * (D - .06), L + .1, .9, .1, col.map(v => v * .8), ry, 1, 'b');
       if (roofed) { const f = rot(x, z, ry), a = L / 2 + .2; for (const o of [-L / 2 + .1, L / 2 - .1]) box(WD, x + tx * o + nx * (D - .05), y + 1.15, z + tz * o + nz * (D - .05), .14, 2.3, .14, col, ry, 1, 'b');
@@ -75,18 +85,48 @@ export function townData(M, opt = {}) {
   function plank(x, y, z, w, d, col, ry) { const f = rot(x, z, ry); quad(WD, f(-w / 2, y, -d / 2), f(w / 2, y, -d / 2), f(w / 2, y, d / 2), f(-w / 2, y, d / 2), col, 2); const k = WD.n.length - 12; if (WD.n[k + 1] < 0) for (let i = k; i < WD.n.length; i++) WD.n[i] = -WD.n[i]; }
   function crate(x, y, z, s = 1, ry = 0) { box(WD, x, y + .35 * s, z, .7 * s, .7 * s, .7 * s, tint([.62, .48, .3], .85, .25), ry, .7, ''); }
   function sacks(x, y, z) { for (let k = 0; k < 3; k++) box(CL, x + (k - 1) * .5, y + .18, z + (r() - .5) * .2, .45, .36, .7, [.78, .7, .52], r() * .4); box(CL, x, y + .5, z, .45, .3, .7, [.74, .66, .5], .2); }
-  function cart(x, z, ry) { const y = hAt(x, z), f = rot(x, z, ry), P = (a, b, c) => f(a, b, c);
+  function cart(x, z, ry) { fixtures.push({ x, z, radius: 2.2 }); const y = hAt(x, z), f = rot(x, z, ry), P = (a, b, c) => f(a, b, c);
     box(WD, x, y + 1, z, 1.5, .12, 2.4, WOOD, ry, 2, ''); for (const e of [-1, 1]) box(WD, ...P(e * .72, y + 1.25, 0), .08, .4, 2.4, WOOD, ry, 1, '');
     for (const e of [-1, 1]) { const c = P(e * .85, y + .62, -.2); const W2 = rot(c[0], c[2], ry + Math.PI / 2); for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; rod(WD, c, [c[0] + Math.cos(ry) * 0 + Math.sin(ry) * Math.cos(a) * .6, y + .62 + Math.sin(a) * .6, c[2] + Math.cos(ry) * Math.cos(a) * .6], .03, 3, WOODD); }
       const ring = []; for (let k = 0; k <= 12; k++) { const a = k / 12 * Math.PI * 2; ring.push([c[0] + Math.sin(ry) * Math.cos(a) * .62, y + .62 + Math.sin(a) * .62, c[2] + Math.cos(ry) * Math.cos(a) * .62]); }
       for (let k = 0; k < 12; k++) rod(WD, ring[k], ring[k + 1], .05, 4, WOODD); }
     rod(WD, P(-.4, y + .95, 1.2), P(-.5, y + .3, 3.2), .05, 4, WOOD); rod(WD, P(.4, y + .95, 1.2), P(.5, y + .3, 3.2), .05, 4, WOOD);
     if (r() < .7) { crate(...P(-.3, y + 1.06, -.5), .9, ry); barrel(...P(.35, y + 1.06, .5), .8); } }
-  function stall(x, z, ry, cloth) { const y = hAt(x, z), f = rot(x, z, ry);
-    for (const [a, c] of [[-1.3, -.9], [1.3, -.9], [-1.3, .9], [1.3, .9]]) { const p = f(a, y, c); rod(WD, p, [p[0], y + (c < 0 ? 2.5 : 2.1), p[2]], .05, 4, WOOD); }
-    box(WD, x, y + .85, z, 2.6, .08, 1.4, WOOD, ry, 2, ''); quad(CL, f(-1.45, y + 2.05, 1.1), f(1.45, y + 2.05, 1.1), f(1.45, y + 2.55, -1.05), f(-1.45, y + 2.55, -1.05), cloth);
-    for (let k = 0; k < 6; k++) { const p = f(-1 + k * .4, y + .95, (r() - .5) * .6); box(CL, p[0], p[1], p[2], .3, .18, .3, pick([[.85, .55, .2], [.7, .2, .15], [.5, .62, .25], [.88, .8, .4]]), r()); } }
-  function lampPost(x, z) { const y = hAt(x, z); if (FAR) { if (hash2(x, z) < .4) box(GL, x, y + 3.3, z, .45, .55, .45, warm(x, z)); return; }
+  function stall(x, z, ry, cloth) {
+    fixtures.push({ x, z, radius: 2 });
+    const y = hAt(x,z), f = rot(x,z,ry);
+    // High back rail, sagging stitched panels, scalloped canvas and a low counter.
+    for (const c of [-.94,.94]) {
+      const h = y + (c < 0 ? 2.8 : 2.27);
+      for (const a of [-1.39,1.39]) rod(WD,f(a,y-.15,c),f(a,h+.08,c),.062,5,WOOD);
+      rod(WD,f(-1.6,h,c),f(1.6,h,c),.055,5,WOODD);
+    }
+    const P = (u,v) => f(u,y + 2.84 - .65*v - .13*Math.sin(v*Math.PI) - .062*(1 - (u/1.65)**2),v*2.55 - 1.2);
+    for (let j = 0; j < 9; j++) {
+      const a = -1.65 + 3.3*j/9, b = a+3.3/9;
+      const dye = j%2 ? [.98,.88,.69] : cloth;
+      for (let k = 0; k < 3; k++) qn(CL,P(a,k/3),P(b,k/3),P(b,(k+1)/3),P(a,(k+1)/3),dye,up3);
+      const A = P(a,1), B = P(b,1), end = p => [p[0],p[1]-.2,p[2]];
+      qn(CL,A,B,end(B),end(A),dye,[Math.sin(ry),0,Math.cos(ry)]);
+      tri(CL,end(A),end(B),f((a+b)/2,(A[1]+B[1])/2-.31,1.35),dye);
+    }
+    box(WD,x,y+.85,z,2.86,.13,1.64,WOOD,ry,2,'');
+    for (const c of [-.68,.68]) {
+      box(WD,...f(0,y+.52,c),2.62,.64,.09,WOOD,ry,2,'');
+      for (const a of [-1.16,1.16]) box(WD,...f(a,y+.42,c),.13,.9,.14,WOODD,ry);
+    }
+    const goods = [[1,.55,.15],[.86,.24,.13],[.57,.73,.2],[.99,.79,.32]];
+    for (let j = 0; j < 6; j++) {
+      const u = (j%3-1)*.87, v = j < 3 ? -.38 : .38;
+      const fruit = goods[Math.floor(r()*goods.length)], size = .105 + r()*.028, turn = r();
+      box(WD,...f(u,y+.97,v),.83,.13,.7,WOODD,ry);
+      for (let k = 0; k < 7; k++) {
+        const a = k*Math.PI/3 + turn, d = k ? .227 : 0;
+        ball(CL,...f(u+Math.cos(a)*d,y+(k ? 1.12 : 1.24),v+Math.sin(a)*d),size,fruit,5,3);
+      }
+    }
+  }
+  function lampPost(x, z) { fixtures.push({ x,z,radius:.7 }); const y = hAt(x, z); if (FAR) { if (hash2(x, z) < .4) box(GL, x, y + 3.3, z, .45, .55, .45, warm(x, z)); return; }
     cyl(IR, x, y, z, .09, .06, 3, 6, IRON); box(IR, x, y + 3.05, z, .34, .06, .34, IRON); box(GL, x, y + 3.3, z, .24, .4, .24, [1, .85, .55]); pyramid(IR, x, y + 3.5, z, .4, .25, IRON); }
   // a painted sign hanging from an iron bracket, square to the wall at (x, z), facing out along (nx, nz)
   function sign(x, y, z, nx, nz, col) { const ry = Math.atan2(nx, nz) + Math.PI / 2;
@@ -101,6 +141,7 @@ export function townData(M, opt = {}) {
   // a timber gallery on carved posts along a wall (the tavern balconies of the waterfront): posts at the street's edge carry a
   // beam and a balcony at floor height yf, balusters, upper posts and a tiled lean-to roof at yt; L long, d deep
   function gallery(x, z, nx, nz, L, y0, yf, yt, d = 1.8, col = WOOD) { const tx = -nz, tz = nx, ry = Math.atan2(nx, nz), P = (o, out, yy) => [x + tx * o + nx * out, yy, z + tz * o + nz * out];
+    windowBox(x,yf+.88,z,nx,nz,L,d+.03);
     const n = Math.max(1, Math.round(L / 2.6));
     for (let k = 0; k <= n; k++) { const o = -L / 2 + .15 + (L - .3) * k / n, b = P(o, d - .15, 0);
       box(WD, b[0], y0 + .12, b[2], .34, .24, .34, WOODD, ry, 1, '');                                           // the post's foot
@@ -124,7 +165,7 @@ export function townData(M, opt = {}) {
     box(WD, ...P(0, d - .15, yt - .08), L, .2, .2, WOODD, ry, 1, '');
     quad(TL, P(-L / 2 - .2, d + .3, yt), P(L / 2 + .2, d + .3, yt), P(L / 2 + .2, -.05, yt + .6), P(-L / 2 - .2, -.05, yt + .6), tint(TILE, .92, .14), 1.2); }
   // a palm (a curved trunk of rings, a crown of drooping fronds) or a round-headed patio tree; static, in the town's own batches
-  function palm(x, z, s = 1) { const y = hAt(x, z), lean = r() * Math.PI * 2, lx = Math.cos(lean), lz = Math.sin(lean), H = (6 + r() * 3) * s; let p = [x, y - .2, z];
+  function farPalm(x, z, s = 1) { const y = hAt(x, z), lean = r() * Math.PI * 2, lx = Math.cos(lean), lz = Math.sin(lean), H = (6 + r() * 3) * s; let p = [x, y - .2, z];
     for (let k = 1; k <= 6; k++) { const t = k / 6, q = [x + lx * t * t * 1.4 * s, y + H * t, z + lz * t * t * 1.4 * s]; rod(WD, p, q, (.24 - t * .08) * s, 6, [.5, .43, .34].map(v => v * (k & 1 ? 1 : .88))); p = q; }
     const top = p, G = [[.3, .46, .18], [.36, .52, .2], [.26, .4, .16]];
     for (let k = 0; k < 9; k++) { const a = k / 9 * Math.PI * 2 + r() * .4, ca = Math.cos(a), sa = Math.sin(a), L = (2.6 + r() * .9) * s, droop = .5 + r() * .5, col = G[k % 3];
@@ -134,7 +175,7 @@ export function townData(M, opt = {}) {
         quad(CL, [A[0], A[1] + .05, A[2]], [Bq[0], Bq[1] + .05, Bq[2]], [Bq[0] + sa * w1, Bq[1] - .06, Bq[2] - ca * w1], [A[0] + sa * w0, A[1] - .06, A[2] - ca * w0], col.map(v => v * 1.12)); } }
     cyl(CL, top[0], top[1] - .5 * s, top[2], .3 * s, .2 * s, .5 * s, 6, [.42, .36, .2]); }
   // a shade tree in a courtyard (a mango or a tamarind): a forked trunk, a crown of lumpy clumps, darker underneath
-  function patioTree(x, z, s = 1) { const y = hAt(x, z), H = (2.4 + r()) * s, top = [x + (r() - .5) * .4, y + H, z + (r() - .5) * .4];
+  function farPatioTree(x, z, s = 1) { const y = hAt(x, z), H = (2.4 + r()) * s, top = [x + (r() - .5) * .4, y + H, z + (r() - .5) * .4];
     rod(WD, [x, y - .2, z], top, .17 * s, 5, [.4, .33, .25]);
     const G = [[.2, .3, .12], [.25, .34, .14], [.18, .27, .11], [.27, .33, .16]];
     for (let k = 0; k < 7; k++) { const a = k / 6 * Math.PI * 2 + r() * .8, rr = k ? (1 + r() * .5) * s : 0, cx = top[0] + Math.cos(a) * rr, cz = top[2] + Math.sin(a) * rr, cy = top[1] + (k ? .3 + r() * .6 : 1.3) * s, R = (k ? 1 + r() * .5 : 1.5) * s;
@@ -142,6 +183,67 @@ export function townData(M, opt = {}) {
       const k0 = CL.p.length / 3; ball(CL, cx, cy, cz, R, G[k % 4], FAR ? 5 : 6, FAR ? 3 : 4);
       for (let i = k0; i < CL.p.length / 3; i++) { const nx = CL.n[i * 3], ny = CL.n[i * 3 + 1], nz = CL.n[i * 3 + 2], f = 1 + .22 * Math.sin(nx * 5.3 + nz * 2.1 + k) * Math.cos(ny * 4.7 - nz * 3.3), sq = ny < 0 ? .7 : 1;
         CL.p[i * 3] = cx + nx * R * f; CL.p[i * 3 + 1] = cy + ny * R * f * sq * .8; CL.p[i * 3 + 2] = cz + nz * R * f; const sh = .72 + .38 * (ny * .5 + .5); CL.c[i * 4] *= sh; CL.c[i * 4 + 1] *= sh; CL.c[i * 4 + 2] *= sh; } } }
+  // Send the gardeners' positions through the worker with the houses. Use the same
+  // wind, alpha-cut foliage and distance levels as the surrounding jungle.
+  const plants = [], fixtures = [];
+  function plant(x, z, s, kind, rolls) {
+    if (FAR) {
+      const save = seed;
+      if (kind === 'palm' || kind === 'plaza') farPalm(x,z,s);
+      else farPatioTree(x,z,s);
+      seed = save;
+    } else plants.push({ x, z, s, kind });
+    // Preserve the old sequence for the next building, including its roof and doors.
+    for (let i = 0; i < rolls; i++) r();
+  }
+  const palm = (x, z, s) => plant(x, z, s, 'palm', 29);
+  const patioTree = (x, z, s) => plant(x, z, s, 'fruit', 28);
+  // Garden detail uses its own stream so adding a flower doesn't move houses.
+  let gardenSeed = 831;
+  const sprout = () => (gardenSeed = gardenSeed * 16807 % 2147483647) / 2147483647;
+  const flowers = [[.95,.32,.17], [.91,.19,.28], [1,.68,.17], [.95,.86,.67]];
+  // Trailing leaves in front of a rail or spilling over the stone rim of a bed.
+  function trail(x, y, z, nx, nz, length, color) {
+    const point = (a,h,d) => [x - nz*a + nx*d,y + h,z + nx*a + nz*d];
+    const steps = Math.ceil(length / .13);
+    for (let j = 0; j < steps; j++) {
+      const t = j / steps, h = -length*t, a = .08 * Math.sin(7*t), d = .1*t;
+      const side = j % 2 ? -1 : 1, w = (.26 + .1*sprout())*(1 - .55*t);
+      const mid = point(a,h,d), tip = point(a + side*w,h - w*.67,d + w*.42);
+      const green = [.29,.47,.15].map(c => c*(.76 + sprout()*.42));
+      tri(CL,mid,point(a + side*w*.58,h + .05,d + .07),tip,green);
+      tri(CL,mid,tip,point(a + side*w*.25,h - .21,d + .09),green.map(c => c*.82));
+      if (j < 3 || sprout() < .18) {
+        const f = point(a + side*w*.55,h + .03,d + .15);
+        ball(CL,...f,.075 + sprout()*.05,color,4,2);
+      }
+    }
+  }
+  function windowBox(x, y, z, nx, nz, width, depth) {
+    if (width < 1.3 || sprout() < .25) return;
+    const L = Math.min(width - .23,3.4), ry = Math.atan2(nx,nz);
+    const cx = x + nx*depth, cz = z + nz*depth;
+    box(WD,cx,y,cz,L,.27,.38,[.69,.44,.27],ry,1,'');
+    box(WD,cx,y+.12,cz,L+.06,.07,.44,[.93,.74,.47],ry,1,'');
+    const color = flowers[Math.floor(sprout()*flowers.length)], n = Math.ceil(L/.55);
+    for (let i = 0; i < n; i++) {
+      const a = ((i+.5)/n - .5)*L, px = cx-nz*a, pz = cz+nx*a;
+      plants.push({ kind: 'window', x: px, z: pz, height: y+.14 });
+      trail(px + nx*.24,y+.26,pz + nz*.24,nx,nz,.46 + sprout()*.72,color);
+    }
+  }
+  function bed(x,z,s,kind,color) {
+    const ground = hAt(x,z);
+    cyl(ST,x,ground-.15,z,1.57,1.5,.66,16,STONE2);
+    cyl(ST,x,ground+.48,z,1.64,1.64,.15,16,STONE);
+    cyl(WD,x,ground+.63,z,1.4,1.4,.025,16,WOODD);
+    for (let j = 0; j < 13; j++) {
+      const a = j * Math.PI * 2 / 13, nx = Math.cos(a), nz = Math.sin(a);
+      trail(x + nx*1.48,ground+.88,z + nz*1.48,nx,nz,.35 + sprout()*.42,color);
+    }
+    plant(x,z,s,kind,kind === 'plaza' ? 29 : 0);
+  }
+
   // a ship's boat moored or drawn up: a lofted hull of planks, thwarts, now and then a stubby mast
   function boat(x, y, z, ang, len = 6, mast = false, paint = [.25, .38, .5]) { const W = len * .26, Dp = len * .11, ux = Math.sin(ang), uz = Math.cos(ang), vx = uz, vz = -ux, N = 8, st = [];
     for (let i = 0; i <= N; i++) { const t = i / N, hw = W / 2 * Math.pow(Math.sin(Math.PI * Math.min(.98, .06 + t * .94)), .55) * (t > .5 ? 1 : .92 + t * .16), s = (t - .5) * len, sh = .25 * (2 * t - 1) ** 2;
@@ -185,9 +287,24 @@ export function townData(M, opt = {}) {
   // / 6 round the walls and v from 0 at the ground to 1 at the eaves (the texture's damp foot and its streaks under the eaves);
   // vertex colour fades the wall a little toward the top (sun) and darkens it at the foot
   function shell(T, Q, y0, yg, y1, col, skip = '', uk = 6) { const cx = (Q[0][0] + Q[1][0] + Q[2][0] + Q[3][0]) / 4, cz = (Q[0][1] + Q[1][1] + Q[2][1] + Q[3][1]) / 4;
-    const Hv = y1 - yg, v0 = (y0 - yg) / Hv, lo = col.map(v => v * .94), hi = col.map(v => Math.min(1, v * 1.04)); let u = r() * 6;
-    for (let i = 0; i < 4; i++) { const A = Q[i], Bq = Q[(i + 1) % 4], L = Math.hypot(Bq[0] - A[0], Bq[1] - A[1]);
-      if (!skip.includes(i)) qx(T, [A[0], y0, A[1]], [Bq[0], y0, Bq[1]], [Bq[0], y1, Bq[1]], [A[0], y1, A[1]], [[u / uk, v0], [(u + L) / uk, v0], [(u + L) / uk, 1], [u / uk, 1]], [lo, lo, hi, hi], [(A[0] + Bq[0]) / 2 - cx, 0, (A[1] + Bq[1]) / 2 - cz]);
+    const Hv = y1 - yg, lo = col.map(v => v*.76);
+    const lit = col.map(v => Math.min(1,v*1.03)), eaves = col.map(v => v*.72);
+    let u = r()*6;
+    for (let i = 0; i < 4; i++) {
+      const A = Q[i], Bq = Q[(i + 1) % 4], L = Math.hypot(Bq[0] - A[0], Bq[1] - A[1]);
+      // Keep the plaster UVs continuous across the shaded foot and the eaves.
+      if (!skip.includes(i)) {
+        const out = [(A[0]+Bq[0])/2-cx,0,(A[1]+Bq[1])/2-cz];
+        const band = (bottom,top,c0,c1) => {
+          const va = (bottom-yg)/Hv, vb = (top-yg)/Hv;
+          qx(T,[A[0],bottom,A[1]],[Bq[0],bottom,Bq[1]],[Bq[0],top,Bq[1]],[A[0],top,A[1]],
+            [[u/uk,va],[(u+L)/uk,va],[(u+L)/uk,vb],[u/uk,vb]],[c0,c0,c1,c1],out);
+        };
+        const lower = y0+Math.min(1.65,(y1-y0)*.38), upper = y1-Math.min(.78,(y1-y0)*.25);
+        band(y0,lower,lo,col);
+        band(lower,upper,col,lit);
+        band(upper,y1,lit,eaves);
+      }
       u += L; } }
 
   // a roof over the plan front (s0, f0)-(s1, f1), back at t = tb, eaves at ye. o: { roof: gable | hip | shed (low at the
@@ -197,7 +314,7 @@ export function townData(M, opt = {}) {
     const L = s1 - s0, p = o.pitch, ov = o.over, sag = o.sag || 0, kind = o.roof, ts = 1.2, tc = o.tile, GT = o.gT || PL;
     const fAt = s => f0 + (f1 - f0) * (s - s0) / L, dn = [0, -1, 0], up = [0, 1, 0];
     const tcol = k => jit(tc.map(v => v * k), .06), eav = tc.map(v => v * .55), soff = [.36, .28, .2];
-    const slope = (A, Bq, C, D, uA, uB, len) => qx(TL, A, Bq, C, D, [[uA / ts, 0], [uB / ts, 0], [uB / ts, len / ts], [uA / ts, len / ts]], [tcol(.9), tcol(.9), tcol(1.04), tcol(1.04)], up);
+    const slope = (A, Bq, C, D, uA, uB, len, ridgeA = uA, ridgeB = uB) => qx(TL, A, Bq, C, D, [[uA / ts, 0], [uB / ts, 0], [ridgeB / ts, len / ts], [ridgeA / ts, len / ts]], [tcol(.9), tcol(.9), tcol(1.04), tcol(1.04)], up);
     const lip = (A, Bq) => qn(TL, A, Bq, [Bq[0], Bq[1] - .13, Bq[2]], [A[0], A[1] - .13, A[2]], eav, [(A[0] + Bq[0]) / 2 - c0[0], 0, (A[2] + Bq[2]) / 2 - c0[2]], ts);   // the tiles' ends along the eaves
     const sof = (A, Bq, C, D) => qn(WD, A, Bq, C, D, soff, dn, 2);
     const ridge = (A, Bq, rr = .12) => rod(TL, A, Bq, rr, 4, tc.map(v => v * .9), ts);
@@ -221,7 +338,10 @@ export function townData(M, opt = {}) {
         R.push(W(rs, (fAt(rs) + tb) / 2, yr - sr * Math.sin(Math.PI * a))); FW.push(W(sw, fAt(sw), ye)); BW.push(W(sw, tb, ye)); }
       const len = Math.hypot(half + ov, half * p + ov * p);
       for (let i = 0; i < N; i++) { const ua = i / N * (L + 2 * ov), ub = (i + 1) / N * (L + 2 * ov);
-        slope(FE[i], FE[i + 1], R[i + 1], R[i], ua, ub, len); slope(BE[i + 1], BE[i], R[i], R[i + 1], ub + 5, ua + 5, len);
+        // Keep the courses parallel as the hip narrows toward its ridge.
+        const ra = ov + rl + i / N * (L - 2 * rl), rb = ra + (L - 2 * rl) / N;
+        slope(FE[i], FE[i + 1], R[i + 1], R[i], ua, ub, len, ra, rb);
+        slope(BE[i + 1], BE[i], R[i], R[i + 1], ub + 5, ua + 5, len, rb + 5, ra + 5);
         sof(FE[i], FE[i + 1], FW[i + 1], FW[i]); sof(BE[i + 1], BE[i], BW[i], BW[i + 1]); lip(FE[i], FE[i + 1]); lip(BE[i + 1], BE[i]); if (rl < L / 2 - .1) ridge(R[i], R[i + 1]); }
       for (const [e0, e1, rr, w0, w1, k] of [[BE[0], FE[0], R[0], BW[0], FW[0], 0], [FE[N], BE[N], R[N], FW[N], BW[N], 1]]) { const wd = tb - fm + 2 * ov, lh = Math.hypot(rl + ov, half * p + ov * p);
         tx3(TL, e0, e1, rr, [[0, 0], [wd / ts, 0], [wd / 2 / ts, lh / ts]], tcol(.97), up); sof(e0, e1, w1, w0); lip(e0, e1); ridge(rr, e0, .1); ridge(rr, e1, .1); }
@@ -286,7 +406,7 @@ export function townData(M, opt = {}) {
       for (const e of [-1, 1]) rod(WD, P(e * (hw + .15), -.06, d + .2), P(e * (hw + .15), Hd + .05, d + .2), .022, 3, col);
       qn(TL, P(-hw - .32, Hd + .2, out + .2), P(hw + .32, Hd + .2, out + .2), P(hw + .32, Hd + .62, d), P(-hw - .32, Hd + .62, d), tint(TILE, .9, .12), up3, 1.2); }
     if (door) { const lc = o.leaf || WOODD, open = r() < .25;
-      for (const e of Wd > 1.3 ? [-1, 1] : [0]) { if (open && e > 0) continue; box(WD, ...P(e * Wd / 4, Hd / 2, .06), Wd > 1.3 ? Wd / 2 - .03 : Wd - .04, Hd - .03, .07, lc, ry, 1, 'b'); }
+      if (!entrance(o.building,x,z,nx,nz,y,Wd,Hd)) for (const e of Wd > 1.3 ? [-1, 1] : [0]) { if (open && e > 0) continue; box(WD, ...P(e * Wd / 4, Hd / 2, .06), Wd > 1.3 ? Wd / 2 - .03 : Wd - .04, Hd - .03, .07, lc, ry, 1, 'b'); }
       // the threshold, and steps down to the street where the ground falls away
       const g = hAt(x + nx * (d + .5), z + nz * (d + .5)), drop = y - g; box(ST, ...P(0, -.07, d + .14), Wd + .4, .16, .42, STONE2, ry, 3, 'b');
       for (let k = 1; k <= Math.min(4, Math.floor(drop / .16)); k++) { const top = y - k * .17; box(ST, ...P(0, (top + g - .15) / 2 - y, d + .1 + k * .3), Wd + .4 + k * .12, top - g + .15, .32, STONE2, ry, 3, 'b'); } }
@@ -324,7 +444,7 @@ export function townData(M, opt = {}) {
     const shop = o.main && r() < .7, grand = o.grand, yf = yg + (arc ? 4.1 : grand ? 4.5 : Math.max(3, h * .5)), pts = [];
     for (let k = 0; k < nw; k++) pts.push(k === di ? null : slot(k));
     const dS = o.doorAt != null ? o.doorAt : slot(di), dW = grand ? 2 : shop ? 1.7 : 1.25 + r() * .25, dH = grand ? 3 : 2.3 + r() * .3;
-    { const [x, z] = FP(dS); opening(x, z, nx, nz, yg + .02, dW, dH, { kind: 'door', wall, stone: grand || r() < .45, leaf: [WOODD, WOOD, [.36, .26, .2], shut.map(v => v * .8)][id & 3] }); }
+    { const [x, z] = FP(dS); opening(x, z, nx, nz, yg + .02, dW, dH, { kind: 'door', building: o.building, wall, stone: grand || r() < .45, leaf: [WOODD, WOOD, [.36, .26, .2], shut.map(v => v * .8)][id & 3] }); }
     const rejas = !shop && r() < .45, rc = r() < .5 ? WOOD : [.3, .26, .22];
     for (const s of pts) if (s != null && Math.abs(s - dS) > dW / 2 + .9) { const [x, z] = FP(s), m = r();
       opening(x, z, nx, nz, yg + (rejas ? .9 : 1), .9 + r() * .15, rejas ? 1.7 : 1.45, { kind: 'win', wall, shut: rejas ? null : shut, mode: m < .5 ? 'open' : m < .75 ? 'closed' : 'half', bars: !rejas && !shop, reja: rejas ? rc : null }); }
@@ -393,19 +513,19 @@ export function townData(M, opt = {}) {
     const tw = (r() - .5) * .035, c = Math.cos(tw), s = Math.sin(tw), NX = nx * c - nz * s, NZ = nx * s + nz * c, UX = -NZ, UZ = NX;
     const L = Lf - .5, D = Dp - .5, W = frame(b.x + NX * D / 2 - UX * L / 2, b.z + NZ * D / 2 - UZ * L / 2, UX, UZ, NX, NZ);
     if (hut) { const wall = [.62, .5, .34], h = b.h; box(RB, b.x, y0 + (h + .45) / 2, b.z, b.w - .6, h + .45, b.d - .6, wall, tw * 3, 2.5); hipRoof(TH, b.x, yg + h, b.z, b.w - .6, b.d - .6, 3 + r() * .6, .7, jit(THATCH, .1), tw * 3, 1.5);
-      door(b.x + nx * (b.w / 2 - .3), b.z + nz * (b.d / 2 - .3), nx, nz, yg, 1, 1.8, WOODD, false); return; }
+      door(b.x + nx * (b.w / 2 - .3), b.z + nz * (b.d / 2 - .3), nx, nz, yg, 1.22, 2.15, WOODD, false, b); return; }
     if (ware) { const wall = [.95, .92, .86], ye = yg + b.h, tile = jit([1, .94, .88], .08), k = RB.p.length / 3;
       shell(RB, [W(0, 0, 0), W(L, 0, 0), W(L, D, 0), W(0, D, 0)].map(q => [q[0], q[2]]), y0, yg, ye, wall);
       for (let i = k; i < RB.p.length / 3; i++) { RB.u[i * 2] *= 2.4; RB.u[i * 2 + 1] *= b.h / 2.5; }   // rubble in metres
       roof(W, 0, L, 0, 0, D, ye, { roof: 'gable', pitch: .45, over: .55, sag: .12, tile, wall, vl: .4, vr: .4, gT: RB });
-      for (const e of [0, 1]) for (let q = .2; q < .85; q += .3) { const p2 = W(L * q, e ? D : 0, 0); opening(p2[0], p2[2], e ? -NX : NX, e ? -NZ : NZ, yg + (q > .4 && q < .6 && !e ? .02 : 2.4), q > .4 && q < .6 && !e ? 3.2 : .9, q > .4 && q < .6 && !e ? 3.2 : .9, q > .4 && q < .6 && !e ? { kind: 'door', wall: [.8, .76, .7], stone: true, leaf: WOODD } : { kind: 'win', wall: [.8, .76, .7], stone: true, bars: true }); }
+      for (const e of [0, 1]) for (let q = .2; q < .85; q += .3) { const p2 = W(L * q, e ? D : 0, 0); opening(p2[0], p2[2], e ? -NX : NX, e ? -NZ : NZ, yg + (q > .4 && q < .6 && !e ? .02 : 2.4), q > .4 && q < .6 && !e ? 3.2 : .9, q > .4 && q < .6 && !e ? 3.2 : .9, q > .4 && q < .6 && !e ? { kind: 'door', building: b, wall: [.8, .76, .7], stone: true, leaf: WOODD } : { kind: 'win', wall: [.8, .76, .7], stone: true, bars: true }); }
       const hb = W(L / 2, -1.4, ye - .4), hb0 = W(L / 2, 0, ye - .4); rod(WD, hb0, hb, .1, 5, WOODD);   // hoist beam
       for (const q of [.12, .88]) { const p2 = W(L * q, D + .4, 0); batter(RB, p2[0], y0, p2[2], .8, b.h * .8 + .45, .9, .2, wall, along(UX, UZ), 2.5); }   // buttresses
       return; }
     const grand = gov || cust, h = b.h + (grand ? .4 : 0), wall = gov ? [.97, .93, .84] : cust ? [.93, .86, .7] : null;
     // the main range along the street; behind it a lower wing down one side, and a walled yard in the corner
     const deep = grand ? D : Math.min(D, 5.6 + r() * 1.2), wl = r() < .5;
-    townHouse(W, 0, L, deep, yg, h, { id: b.id, main: onMain(b.x + nx * (Dp / 2 + 4), b.z + nz * (Dp / 2 + 4)) && !grand, grand, doorAt: L / 2, endL: true, endR: true, wall, roof: grand ? 'hip' : tav ? 'gable' : undefined });
+    townHouse(W, 0, L, deep, yg, h, { id: b.id, main: onMain(b.x + nx * (Dp / 2 + 4), b.z + nz * (Dp / 2 + 4)) && !grand, grand, building: b, doorAt: L / 2, endL: true, endR: true, wall, roof: grand ? 'hip' : tav ? 'gable' : undefined });
     if (!grand && D - deep > 2.2) { const ww = Math.min(L * .45, 4.2), sa = wl ? 0 : L - ww, sb = wl ? ww : L;
       const W2 = wl ? (s2, t2, y) => W(ww - t2, deep + s2, y) : (s2, t2, y) => W(L - ww + t2, deep + s2, y);   // the wing faces the yard, its back on the house's side
       townHouse(W2, 0, D - deep, ww, yg, 3 + r() * .6, { id: b.id + 3, roof: 'shed', endL: false, endR: true, wall: (wall || WALLS[(b.id * 5) % WALLS.length]).map(v => v * .96) });
@@ -461,7 +581,7 @@ export function townData(M, opt = {}) {
       for (const e of [-1, 1]) { const p = P(e * across * .3, 0, tz + .05); box(ST, p[0], y0 + h + .9, p[2], 1.4, 1.8, .4, STONE, ry, 3); cyl(ST, p[0], y0 + h + 1.8, p[2], .35, .1, .7, 6, STONE); }  // scroll pinnacles
       for (const e of [-1, -.33, .33, 1]) { const p = P(e * (across / 2 - .3), 0, tz + .12); box(ST, p[0], y0 + h / 2, p[2], .5, h, .3, STONE, ry, 3); } // pilasters
       const cr = P(0, 0, tz + .3); rod(IR, [cr[0], y0 + Fh + .1, cr[2]], [cr[0], y0 + Fh + 2, cr[2]], .07, 4, IRON); rod(IR, P(-.5, y0 + Fh + 1.45, tz + .3), P(.5, y0 + Fh + 1.45, tz + .3), .06, 4, IRON);
-      door(fr[0], fr[2], fx, fz, y0 + .4, 2.4, 3.6); arch(ST, fr[0] + fx * .12, y0 + 4.05, fr[2] + fz * .12, 1.2, .4, STONE, ry, 7, DARK, .2);
+      door(fr[0], fr[2], fx, fz, y0 + .4, 2.4, 3.6, WOODD, true, b); arch(ST, fr[0] + fx * .12, y0 + 4.05, fr[2] + fz * .12, 1.2, .4, STONE, ry, 7, DARK, .2);
       { const ring = []; for (let k = 0; k <= 14; k++) { const a = k / 14 * Math.PI * 2; ring.push(P(Math.cos(a) * .9, y0 + h + 1.2 + Math.sin(a) * .9, tz + .14)); }
         for (let k = 0; k < 14; k++) { tri(DK, P(0, y0 + h + 1.2, tz + .1), ring[k], ring[k + 1], DARK); rod(ST, ring[k], ring[k + 1], .12, 4, STONE); } }
       for (const e of [-1, 1]) { const n = P(e * across * .3, 0, tz + .1); box(DK, n[0], y0 + 3.2, n[2], .7, 1.6, .06, [.18, .16, .14], ry); arch(ST, n[0], y0 + 4, n[2], .36, .2, STONE, ry, 5);
@@ -517,7 +637,11 @@ export function townData(M, opt = {}) {
   function ball(T, x, y, z, rr, col, n = 6, m = 4) { const k0 = T.p.length / 3;
     for (let j = 0; j <= m; j++) { const v = j / m * Math.PI, sy = Math.cos(v), sr = Math.sin(v);
       for (let i = 0; i <= n; i++) { const u = i / n * Math.PI * 2, nx = Math.cos(u) * sr, nz = Math.sin(u) * sr; T.p.push(x + nx * rr, y + sy * rr, z + nz * rr); T.n.push(nx, sy, nz); T.c.push(col[0], col[1], col[2], 1); T.u.push(u * rr, v * rr); } }
-    for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const a = k0 + j * (n + 1) + i, b = a + n + 1; T.i.push(a, b, a + 1, a + 1, b, b + 1); } }
+    for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const a = k0 + j * (n + 1) + i, b = a + n + 1; // Only one triangle per sector at either pole.
+      if (j > 0) T.i.push(a, b, a + 1);
+      if (j < m - 1) T.i.push(a + 1, b, b + 1);
+    }
+  }
   // round shot stacked in a square pyramid (3 x 3, 2 x 2, 1) at (x, y, z)
   function shotPile(x, y, z, ry, rr = .11) { const F = rot(x, z, ry);
     for (let l = 0; l < 3; l++) { const n = 3 - l; for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) { const p = F((i - (n - 1) / 2) * rr * 2, 0, (k - (n - 1) / 2) * rr * 2); ball(IR, p[0], y + rr + l * rr * 1.41, p[2], rr, IRON, 6, 3); } } }
@@ -555,7 +679,12 @@ export function townData(M, opt = {}) {
     // to the ground wherever it falls away (down a cliff to the rocks, into the water at a sea bastion)
     let yc = -1e9; for (let i = 0; i <= 6; i++) for (let k = 0; k <= 6; k++) { const x = f.x + (i / 6 - .5) * Math.max(2, (a - T) * 2), z = f.z + (k / 6 - .5) * Math.max(2, (e - T) * 2); if (!sea(x, z)) yc = Math.max(yc, hAt(x, z)); }
     if (yc < -1e8) yc = hAt(f.x, f.z);
-    const y0 = yc - .2, h = f.h + 1.2;
+    // The shallow coastal battery has a continuous gun deck. Its entrance
+    // stands on the bank, several metres above the seaward foundations.
+    const battery = e <= T;
+    let ramp;
+    const gateGround = hAt(f.x + f.dx * (a + 1), f.z + f.dz * (e + 1));
+    const y0 = Math.max(yc, gateGround + .12) - .2, h = f.h + 1.2;
     // the trace: a square with an arrowhead bastion at each corner (flanks square to the curtains, faces to a point)
     const C = [[-a, -e], [a, -e], [a, e], [-a, e]], outline = [];
     for (let i = 0; i < 4; i++) { const c = C[i], p = C[(i + 3) % 4], n = C[(i + 1) % 4];
@@ -566,24 +695,58 @@ export function townData(M, opt = {}) {
     // which way is outward on this trace? make the list run so that the outward normal of an edge is (dz, -dx)
     { let A = 0; for (let i = 0; i < outline.length; i++) { const p = outline[i], q = outline[(i + 1) % outline.length]; A += p[0] * q[1] - q[0] * p[1]; } if (A < 0) outline.reverse(); }
     const W = (x, z) => [f.x + x, f.z + z], O = outline.map(([x, z]) => W(x, z)), NO = O.length, top = y0 + h, walk = top - 1.25, bat = .12, TH = 1.4, floor = y0 + .25;
-    const inner = O.map(([x, z]) => { const dx = x - f.x, dz = z - f.z, k = Math.min((a - T) / Math.max(1e-3, Math.abs(dx)), (e - T) / Math.max(1e-3, Math.abs(dz))); return [f.x + dx * k, f.z + dz * k]; });
     const out = i => { const p = O[i], q = O[(i + 1) % NO], dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz); return [dz / L, -dx / L, L]; };
+    // Intersect adjacent offset lines. Sharing the mitre at each vertex keeps
+    // both the sloping scarp and the inside of the parapet closed at corners.
+    const corners = O.map((_, i) => {
+      const [ax, az] = out((i + NO - 1) % NO), [bx, bz] = out(i);
+      const k = 1 / (1 + ax * bx + az * bz);
+      return [(ax + bx) * k, (az + bz) * k];
+    });
     const gate = (i) => { const [nx, nz] = out(i); return Math.abs(nx - f.dx) < .2 && Math.abs(nz - f.dz) < .2 && out(i)[2] > a; };
-    const CHEEK = [.5, .47, .42], TERRE = [.76, .7, .6], guns = [];
+    const CHEEK = [.5, .47, .42], TERRE = [.85, .82, .75], guns = [], crews = [];
     for (let i = 0; i < NO; i++) { const p = O[i], q = O[(i + 1) % NO], [nx, nz, L] = out(i), ux = (q[0] - p[0]) / L, uz = (q[1] - p[1]) / L;
       const at = (s, o) => [p[0] + ux * s - nx * o, p[1] + uz * s - nz * o];
+      const joint = (j, o) => [O[j][0] - corners[j][0] * o, O[j][1] - corners[j][1] * o];
+      const next = (i + 1) % NO;
+      const edge = (s, o) => {
+        const A = joint(i, o), B = joint(next, o);
+        return [A[0] + (B[0] - A[0]) * s / L, A[1] + (B[1] - A[1]) * s / L];
+      };
       // the battered scarp up to the cordon, in lengths of about 3 m, each going down to the lowest ground under it
       const ns = Math.max(1, Math.ceil(L / 3));
-      for (let k = 0; k < ns; k++) { const sA = k / ns * L, sB = (k + 1) / ns * L, A = at(sA, 0), Bq = at(sB, 0);
-        const g = Math.min(...[sA, (sA + sB) / 2, sB].map(s => { const c = at(s, -1.2); return hAt(c[0], c[1]); })), foot = Math.max(-3.5, Math.min(y0, g - .7)), off = (walk - foot) * bat;
-        const yb = Math.min(walk - 1, Math.max(foot, g) + 1.1), ob = (walk - yb) * bat;   // a darker, damp band where the wall meets the ground
-        quad(ST, [A[0] + nx * off, foot, A[1] + nz * off], [Bq[0] + nx * off, foot, Bq[1] + nz * off], [Bq[0] + nx * ob, yb, Bq[1] + nz * ob], [A[0] + nx * ob, yb, A[1] + nz * ob], [.62, .6, .52], 3);
-        quad(ST, [A[0] + nx * ob, yb, A[1] + nz * ob], [Bq[0] + nx * ob, yb, Bq[1] + nz * ob], [Bq[0], walk, Bq[1]], [A[0], walk, A[1]], STONE, 3); }
-      rod(ST, [p[0] + nx * .15, walk, p[1] + nz * .15], [q[0] + nx * .15, walk, q[1] + nz * .15], .26, 5, STONE.map(v => v * 1.05));   // the cordon
+      const basePoint = (s, y) => {
+        // Stop widening below the foundation. Otherwise a 25 m drop
+        // makes a triangular fin of masonry poke out of the cliff face.
+        const [x, z] = edge(s, Math.max(-1.1, (y - walk) * bat));
+        return [x, y, z];
+      };
+      const levels = Array.from({ length: ns + 1 }, (_, k) => {
+        const s = k * L / ns;
+        const g = Math.min(...[0, -.6, -1.2].map(o => hAt(...edge(s, o))));
+        return { s, bottom: Math.max(-4, Math.min(y0, g - 1.6)), tide: Math.min(walk - 1, Math.max(-2, g) + 1.1) };
+      });
+      for (let k = 0; k < ns; k++) {
+        const a = levels[k], b = levels[k + 1];
+        const strip = (loA, loB, hiA, hiB, col) => {
+          const A = basePoint(a.s, loA), B = basePoint(b.s, loB), C = basePoint(b.s, hiB), D = basePoint(a.s, hiA);
+          quad(ST, A, B, C, D, col, 3);
+          // Align courses along the whole face even where the foot drops away.
+          for (const [j, pt] of [A,B,C,D].entries()) {
+            const u = ST.u.length - 8 + j * 2;
+            ST.u[u] = ((pt[0] - p[0]) * ux + (pt[2] - p[1]) * uz) / 3;
+            ST.u[u + 1] = (walk - pt[1]) / 3;
+          }
+        };
+        strip(a.bottom,b.bottom,a.tide,b.tide,[.65,.65,.54]);
+        strip(a.tide,b.tide,walk,walk,STONE);
+      }
+      const cordon = j => { const [x,z] = joint(j,-.15); return [x,walk,z]; };
+      rod(ST, cordon(i), cordon(next), .26, 6, STONE.map(v => v * 1.05));
       // splayed embrasures on the seaward faces (narrow inside, wide outside, dark cheeks so they read from afar), a gun in each
       const mx = (p[0] + q[0]) / 2, mz = (p[1] + q[1]) / 2, seaward = sea(mx + nx * 40, mz + nz * 40) || sea(mx + nx * 80, mz + nz * 80), gaps = [];
-      if (seaward && !gate(i) && L > 5) { const n = Math.max(1, Math.floor((L - 2) / 6)); for (let k = 0; k < n; k++) gaps.push(((k + .5) / n) * L); }
-      const seg = (so1, so2, si1, si2) => { if (so2 - so1 < .1 && si2 - si1 < .1) return; const Ao = at(so1, 0), Bo = at(so2, 0), Ai = at(si1, TH), Bi = at(si2, TH);
+      if (seaward && (!battery || nz < -.7) && !gate(i) && L > 5) { const n = battery ? 1 : Math.max(1, Math.floor((L - 2) / 6)); for (let k = 0; k < n; k++) gaps.push(((k + .5) / n) * L); }
+      const seg = (so1, so2, si1, si2) => { if (so2 - so1 < .1 && si2 - si1 < .1) return; const Ao = at(so1, 0), Bo = at(so2, 0), Ai = si1 === 0 ? joint(i, TH) : at(si1, TH), Bi = si2 === L ? joint(next, TH) : at(si2, TH);
         quad(ST, [Ao[0], walk, Ao[1]], [Bo[0], walk, Bo[1]], [Bo[0], top, Bo[1]], [Ao[0], top, Ao[1]], STONE2, 3);
         quad(ST, [Ao[0], top, Ao[1]], [Bo[0], top, Bo[1]], [Bi[0], top - .15, Bi[1]], [Ai[0], top - .15, Ai[1]], STONE, 3);
         quad(ST, [Bi[0], walk - .05, Bi[1]], [Ai[0], walk - .05, Ai[1]], [Ai[0], top - .15, Ai[1]], [Bi[0], top - .15, Bi[1]], STONE2, 3); };
@@ -597,14 +760,32 @@ export function townData(M, opt = {}) {
         quad(ST, [Ri[0], walk - .05, Ri[1]], [Li[0], walk - .05, Li[1]], [Li[0], ys, Li[1]], [Ri[0], ys, Ri[1]], STONE2, 3);
         guns.push({ x: p[0] + ux * g - nx * 2.25, z: p[1] + uz * g - nz * 2.25, nx, nz, ux, uz }); }
       seg(so, L, si, L);
-      // the terreplein, from the parapet in to the courtyard: plain beaten earth and stone
-      const ip = inner[i], iq = inner[(i + 1) % NO], P0 = at(0, TH), Q0 = at(L, TH); quad(PL, [P0[0], walk, P0[1]], [Q0[0], walk, Q0[1]], [iq[0], walk, iq[1]], [ip[0], walk, ip[1]], TERRE, 3);
+      // Fan each bastion into its own corner of the rectangular deck. Radial
+      // projection into the courtyard folds over at the re-entrant angles.
+      if (i % 5 !== 4) {
+        const [cx, cz] = C[Math.floor(i / 5)];
+        tri(ST, [p[0],walk,p[1]], [q[0],walk,q[1]], [f.x + cx,walk,f.z + cz], TERRE, 3);
+      }
       // a gun platform of planks under each gun
       for (const g of gaps) { const c = at(g, TH + 1.15); box(WD, c[0], walk + .05, c[1], 2.4, .1, 2.6, WOOD.map(v => v * .9), Math.atan2(nx, nz), 2, ''); }
     }
+    const deck = (x0,z0,x1,z1) => {
+      const point = (x,z) => [f.x + x,walk,f.z + z];
+      quad(ST, point(x0,z0), point(x1,z0), point(x1,z1), point(x0,z1), TERRE, 3);
+    };
+    if (battery) {
+      deck(-a,-e,a,e);
+      // A hatch and coaming over the magazine in the lower storey.
+      box(WD, f.x, walk + .08, f.z + 1.6, 2.6,.16,1.8,WOODD,0,2);
+      for (const side of [-1,1]) box(IR, f.x + side * .94, walk + .18, f.z + 1.6, .09,.04,1.8,IRON);
+    } else {
+      deck(-a,-e,a,T-e);
+      deck(-a,e-T,a,e);
+      deck(-a,T-e,T-a,e-T);
+      deck(a-T,T-e,a,e-T);
     // the courtyard (plaza de armas), flagged, and its inner walls with vaulted casemate doors
     const ci = [[-a + T, -e + T], [a - T, -e + T], [a - T, e - T], [-a + T, e - T]].map(([x, z]) => [f.x + x, f.z + z]);
-    quad(ST, [ci[3][0], floor, ci[3][1]], [ci[2][0], floor, ci[2][1]], [ci[1][0], floor, ci[1][1]], [ci[0][0], floor, ci[0][1]], [.7, .66, .58], 2);
+    qn(ST, [ci[3][0], floor, ci[3][1]], [ci[2][0], floor, ci[2][1]], [ci[1][0], floor, ci[1][1]], [ci[0][0], floor, ci[0][1]], [.78, .74, .66], up3, 2);
     for (let i = 0; i < 4; i++) { const p = ci[i], q = ci[(i + 1) % 4]; quad(ST, [q[0], y0, q[1]], [p[0], y0, p[1]], [p[0], walk, p[1]], [q[0], walk, q[1]], STONE2, 3);
       rod(ST, [p[0], walk + .02, p[1]], [q[0], walk + .02, q[1]], .12, 4, STONE);   // a coping along the top
       const L = Math.hypot(q[0] - p[0], q[1] - p[1]), ux = (q[0] - p[0]) / L, uz = (q[1] - p[1]) / L, nx = -uz, nz = ux; // nx points into the courtyard
@@ -618,6 +799,7 @@ export function townData(M, opt = {}) {
       quad(ST, [w0[0], floor, w0[1]], [w1[0], floor, w1[1]], [w1[0], walk + .8, w1[1]], [w0[0], floor + .8, w0[1]], STONE, 3);
       quad(ST, [w1[0] - sx * .3, floor, w1[1] - sz * .3], [w0[0] - sx * .3, floor, w0[1] - sz * .3], [w0[0] - sx * .3, floor + .8, w0[1] - sz * .3], [w1[0] - sx * .3, walk + .8, w1[1] - sz * .3], STONE, 3);
       quad(ST, [w0[0], floor + .8, w0[1]], [w1[0], walk + .8, w1[1]], [w1[0] - sx * .3, walk + .8, w1[1] - sz * .3], [w0[0] - sx * .3, floor + .8, w0[1] - sz * .3], STONE.map(v => v * 1.05), 3); }
+    }
     // sentry boxes (garitas) on the bastion points: a corbelled cone, the round box with a slit, a dome and finial
     for (let i = 0; i < NO; i++) { if (i % 5 !== 2) continue; const [x, z] = O[i], dx = x - f.x, dz = z - f.z, L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L, gx = x - ux * .35, gz = z - uz * .35;
       cyl(ST, gx, top - 1.5, gz, .2, .9, 1.3, 12, STONE2, false); rod(ST, [gx, top - .25, gz], [gx, top - .05, gz], .98, 12, STONE);
@@ -635,19 +817,33 @@ export function townData(M, opt = {}) {
       for (const s of [-1, 1]) for (const ww of [2.35, 3.0]) { const c = Fp(s * ww, fo + .08); box(ST, c[0], y0 + 2.75, c[1], .45, 5.5, .16, STONE.map(v => v * 1.08), ry, 3); }   // pilasters
       { const c = Fp(0, fo + .16); box(ST, c[0], y0 + 5.75, c[1], 7, .5, .3, STONE.map(v => v * 1.1), ry, 3); }                                        // entablature
       { const c = Fp(0, fo + .02); box(DK, c[0], y0 + 1.6, c[1], 2.6, 3.2, .06, DARK, ry); }                                                         // the opening
-      { const c = Fp(0, fo + .05); for (const s of [-1, 1]) { const d = Fp(s * .62, fo + .05); box(WD, d[0], y0 + 1.55, d[1], 1.2, 3.1, .08, WOODD, ry); for (const yy of [.7, 1.6, 2.5]) { const b = Fp(s * .62, fo + .1); box(IR, b[0], y0 + yy, b[1], 1.05, .08, .03, IRON, ry); } }
+      { const c = Fp(0, fo + .05);
+        entrance(f, ...Fp(0, fo), nx, nz, floor, 2.5, 3.2 - (floor-y0));
         box(DK, c[0], y0 + 3.6, c[1], 2.4, .8, .07, DARK, ry); }
       for (const s of [-1, 1]) { const c = Fp(s * 1.42, fo + .12); box(ST, c[0], y0 + 1.6, c[1], .3, 3.2, .3, STONE.map(v => v * 1.1), ry, 3); }   // jambs
       if (FAR) for (const s of [-1, 1]) { const c = Fp(s * 2.7, fo + .5); box(GL, c[0], y0 + 3.6, c[1], .5, .65, .5, warm(c[0], c[1]), ry); }   // lanterns at the gate
       arch(ST, ...(() => { const c = Fp(0, fo + .2); return [c[0], y0 + 3.2, c[1]]; })(), 1.3, .3, STONE.map(v => v * 1.12), ry, 7);
-      { const c = Fp(0, fo + .1); box(ST, c[0], y0 + 7, c[1], 2.6, 2, .3, [.9, .86, .76], ry, 3); const d = Fp(0, fo + .27); box(CL, d[0], y0 + 7, d[1], 1.1, 1.3, .05, [.75, .15, .12], ry); const e2 = Fp(0, fo + .29); box(CL, e2[0], y0 + 7.15, e2[1], .5, .45, .05, [.9, .75, .25], ry); }
+      { const cy = top + (battery ? 1.5 : -.05), c = Fp(0, fo + .1); box(ST, c[0], cy, c[1], 2.2, 1.64, .3, [.9, .86, .76], ry, 3); const d = Fp(0, fo + .27); box(CL, d[0], cy, d[1], 1.1, 1.3, .05, [.75, .15, .12], ry); const e2 = Fp(0, fo + .29); box(CL, e2[0], cy + .15, e2[1], .5, .45, .05, [.9, .75, .25], ry); }
+      // Give the pediment a back and a sloping stone cap, visible from the walk.
+      { const rear = Fp(0, fo - th), base = top + 1.3;
+        const back = (d, y) => [rear[0] + tx*d,y,rear[1] + tz*d];
+        tri(ST,back(3.5,base),back(-3.5,base),back(0,base+1.4),STONE2,3);
+        for (const d of [-3.5,3.5]) {
+          const side = Fp(d,fo+.1), mid = Fp(0,fo+.1);
+          qn(ST,back(d,base),[side[0],base,side[1]],[mid[0],base+1.4,mid[1]],back(0,base+1.4),STONE,up3,3);
+        }
+      }
       { const L0 = Fp(-3.5, fo + .1), R0 = Fp(3.5, fo + .1), A0 = Fp(0, fo + .1); tri(ST, [L0[0], top + 1.3, L0[1]], [R0[0], top + 1.3, R0[1]], [A0[0], top + 2.7, A0[1]], STONE.map(v => v * 1.1), 3);
         for (const s of [-1, 1]) { const b = Fp(s * 3.3, fo - .1); cyl(ST, b[0], top + 1.3, b[1], .2, .2, .35, 6, STONE); ball(ST, b[0], top + 1.9, b[1], .26, STONE, 6, 4); } }
       // the ramp from the threshold down (or up) to the ground outside, with low side walls
-      { const gy = hAt(...Fp(0, fo + 7)), Lr = Math.max(4, Math.abs(gy - floor) * 4 + 2), S = Fp(0, fo), E = Fp(0, fo + Lr), yE = hAt(E[0], E[1]) - .05;
-        quad(ST, [S[0] - tx * 1.7, floor, S[1] - tz * 1.7], [S[0] + tx * 1.7, floor, S[1] + tz * 1.7], [E[0] + tx * 1.7, yE, E[1] + tz * 1.7], [E[0] - tx * 1.7, yE, E[1] - tz * 1.7], [.66, .62, .55], 2);
+      { const gy = hAt(...Fp(0, fo + 7)), Lr = Math.min(11, Math.max(4, Math.abs(gy - floor) * 3 + 2)), S = Fp(0, fo), E = Fp(0, fo + Lr), yE = hAt(E[0], E[1]) + .04;
+        ramp = { x: S[0], z: S[1], nx, nz, length: Lr, start: floor, end: yE };
+        qn(ST, [S[0] - tx * 1.7, floor, S[1] - tz * 1.7], [S[0] + tx * 1.7, floor, S[1] + tz * 1.7], [E[0] + tx * 1.7, yE, E[1] + tz * 1.7], [E[0] - tx * 1.7, yE, E[1] - tz * 1.7], [.8, .76, .67], up3, 2);
         for (const s of [-1, 1]) { const a0 = [S[0] + tx * s * 1.9, S[1] + tz * s * 1.9], a1 = [E[0] + tx * s * 1.9, E[1] + tz * s * 1.9], lo = Math.min(floor, yE, ...[0, .25, .5, .75, 1].map(t => hAt(a0[0] + (a1[0] - a0[0]) * t, a0[1] + (a1[1] - a0[1]) * t))) - .6;
-          batter(ST, (a0[0] + a1[0]) / 2, lo, (a0[1] + a1[1]) / 2, .5, Math.max(floor, yE) + .7 - lo, Lr, .06, STONE2, ry, 3); }
+          const wall = (pt, d, y) => [pt[0] + tx * d, y, pt[1] + tz * d];
+          for (const d of [-.25,.25]) qn(ST,wall(a0,d,lo),wall(a1,d,lo),wall(a1,d,yE+.42),wall(a0,d,floor+.65),STONE2,[tx*d,0,tz*d],3);
+          qn(ST,wall(a0,-.25,floor+.65),wall(a0,.25,floor+.65),wall(a1,.25,yE+.42),wall(a1,-.25,yE+.42),STONE,up3,3);
+          qn(ST,wall(a1,-.25,lo),wall(a1,.25,lo),wall(a1,.25,yE+.42),wall(a1,-.25,yE+.42),STONE2,[nx,0,nz],3); }
         for (const s of [-1, 1]) { const gp = Fp(s * 1.15, fo + 1.1); posts.push({ x: gp[0], y: floor + (yE - floor) * 1.1 / Lr, z: gp[1], yaw: ry, role: 'guard', fort: f }); } } }
     // the guns: a carriage (cheeks, axletrees, trucks) on its platform, a tapered barrel run out through the
     // embrasure with its muzzle beyond the wall, shot piled by it, a rammer, a gunner or two at each
@@ -659,10 +855,12 @@ export function townData(M, opt = {}) {
       else { rod(IR, F(0, y + .8, -.95), F(0, y + .82, 0), .23, 8, IRON); rod(IR, F(0, y + .82, 0), F(0, y + .84, 2.3), .18, 8, IRON);          // reinforce and chase
       rod(IR, F(0, y + .84, 2.3), F(0, y + .85, 2.62), .23, 8, IRON); rod(IR, F(0, y + .82, -.05), F(0, y + .82, .08), .26, 8, IRON);     // the muzzle swell, a ring
       { const cb = F(0, y + .8, -1.1); ball(IR, cb[0], cb[1], cb[2], .1, IRON, 6, 3); } { const tn = F(0, y + .74, .2); rod(IR, [tn[0] - Math.cos(ry) * .4, tn[1], tn[2] + Math.sin(ry) * .4], [tn[0] + Math.cos(ry) * .4, tn[1], tn[2] - Math.sin(ry) * .4], .07, 5, IRON); }
-      { const sp = F(1.25, 0, -.9); shotPile(sp[0], y, sp[2], ry); }
+      { const sp = F(1.74, 0, -.9); shotPile(sp[0], walk, sp[2], ry); }
       { const r0 = F(-1.05, y, -.2), r1 = F(-1.05, y + 2.3, .55); rod(WD, r0, r1, .035, 4, WOOD); const hd = F(-1.05, y + 2.32, .56); cyl(WD, hd[0], hd[1] - .15, hd[2], .1, .1, .3, 6, WOODD); } }
-      posts.push({ x: F(-.95, 0, -1.4)[0], y, z: F(-.95, 0, -1.4)[2], yaw: ry - .3, role: 'gunner', fort: f });
-      if (r() < .7) posts.push({ x: F(1, 0, -1.7)[0], y, z: F(1, 0, -1.7)[2], yaw: ry + .5, role: 'gunner', fort: f }); }
+      crews.push({ F, ry, pair: r() < .7 });
+    }
+    // Preserve the two former battery crew rolls for later procedural blocks.
+    if (battery) { r(); r(); }
     // inside: barracks along one side, the powder magazine, a cistern, the flag on the seaward bastion
     { const w2 = (a - T) * 2 - 3, d2 = 4.2;
       const ccx = f.x + (Math.abs(f.dz) ? 0 : -(a - T - d2 / 2 - .4)), ccz = f.z + (Math.abs(f.dz) ? -(e - T - d2 / 2 - .4) * f.dz : 0);
@@ -676,10 +874,28 @@ export function townData(M, opt = {}) {
         cyl(ST, cw[0], floor, cw[1], .95, .95, .85, 12, STONE, false); cyl(DK, cw[0], floor + .84, cw[1], .75, .75, .02, 10, DARK); rod(ST, [cw[0], floor + .85, cw[1]], [cw[0], floor + .95, cw[1]], .98, 12, STONE.map(v => v * 1.05));
         for (const s of [-1, 1]) rod(WD, [cw[0] + s * .8, floor + .9, cw[1]], [cw[0] + s * .8, floor + 2.4, cw[1]], .06, 4, WOODD); rod(WD, [cw[0] - .9, floor + 2.35, cw[1]], [cw[0] + .9, floor + 2.35, cw[1]], .07, 5, WOODD); } }
     let best = 0, bi = 0; for (let i = 2; i < NO; i += 5) { const [x, z] = O[i], k = (sea(x + (x - f.x) * 2, z + (z - f.z) * 2) ? 1 : 0) + (coastD(x, z) < 20 ? .5 : 0); if (k > best) { best = k; bi = i; } }
-    { const [x, z] = O[bi], dx = x - f.x, dz = z - f.z, L = Math.hypot(dx, dz); flags.push({ f, x: x - dx / L * 3, y: walk, z: z - dz / L * 3 });
+    { const [x, z] = O[bi], dx = x - f.x, dz = z - f.z, L = Math.hypot(dx, dz); flags.push({ f, x: x - dx / L * 4.3, y: walk, z: z - dz / L * 4.3 });
       // the officer of the watch by the flag, his telescope on the sea; another in the courtyard
-      posts.push({ x: x - dx / L * 4.6 + dz / L * 1.2, y: walk, z: z - dz / L * 4.6 - dx / L * 1.2, yaw: Math.atan2(dx, dz), role: 'officer', fort: f });
+      posts.push({ x: x - dx / L * 6.4 + dz / L * .6, y: walk, z: z - dz / L * 6.4 - dx / L * .6, yaw: Math.atan2(dx, dz), role: 'officer', fort: f });
       if (a - T > 3 && e - T > 3) posts.push({ x: f.x + f.dx * (a - T) * .55, y: floor, z: f.z + f.dz * (e - T) * .55, yaw: Math.atan2(-f.dx, -f.dz), role: 'officer', fort: f }); }
+    // Carriages on adjacent faces of a bastion converge. Place the crew only
+    // after both guns, the sentries and the flag have claimed their space.
+    const occupied = [...posts.filter(p => p.fort === f), flags[flags.length - 1]];
+    for (const {F, ry, pair} of crews) {
+      let count = 0;
+      for (const [side, back] of [[-1.02,1.52],[.96,1.74],[0,2.04],[-1.5,1.83],[.46,2.12]]) {
+        const [x,,z] = F(side,0,-back);
+        if (occupied.some(p => Math.hypot(p.x-x,p.z-z) < 1.08)) continue;
+        if (guns.some(g => {
+          const dx = x-g.x, dz = z-g.z;
+          return Math.abs(dx*g.nz-dz*g.nx) < .89 && dx*g.nx+dz*g.nz > -1.45 && dx*g.nx+dz*g.nz < 2.65;
+        })) continue;
+        const gunner = { x, y: walk, z, yaw: ry + Math.sign(side)*.4, role: 'gunner', fort: f };
+        posts.push(gunner);
+        occupied.push(gunner);
+        if (++count === (pair ? 2 : 1)) break;
+      }
+    }
     // the biggest fort keeps a round watch tower out on the rocky point nearest it
     if (f.w * f.d >= Math.max(...FORTS.map(o => o.w * o.d)) && M.COAST) { let tip = null, bs = -1;
       for (let i = 1; i < M.COAST.length - 1; i++) { const c = M.COAST[i], d = Math.hypot(c.x - f.x, c.z - f.z); if (d > 120) continue; const A = M.COAST[i - 1], Bq = M.COAST[i + 1], mxx = (A.x + Bq.x) / 2, mzz = (A.z + Bq.z) / 2, jut = Math.hypot(c.x - mxx, c.z - mzz);
@@ -687,7 +903,7 @@ export function townData(M, opt = {}) {
       if (tip) { const dx = f.x - tip.x, dz = f.z - tip.z, L = Math.hypot(dx, dz), R = 3.2; let tx = tip.x, tz = tip.z;
         for (let s = 6; s < L * .6; s += 1.5) { tx = tip.x + dx / L * s; tz = tip.z + dz / L * s; let ok = true; for (let k = 0; k < 8; k++) { const xx = tx + Math.cos(k * .785) * (R + 1.5), zz = tz + Math.sin(k * .785) * (R + 1.5); if (coastD(xx, zz) < 2 || hAt(xx, zz) < yc * .6) { ok = false; break; } } if (ok) break; }
         watchTower(tx, tz, R, 16, hAt(tx, tz), posts, f); } }
-    towers[f.id] = { x: f.x, z: f.z, guns, walk };
+    towers[f.id] = { x: f.x, z: f.z, guns, walk, ramp };
   }
 
   /* ---------- the waterfront: the stone quay wall with steps, the piers, the old quay's rails ---------- */
@@ -696,7 +912,7 @@ export function townData(M, opt = {}) {
     // one continuous wall along a smoothed line of the shore (each stretch between gaps): a battered face of ashlar from the
     // sea floor to the coping, the coping a band of cut stone along the top, a bollard every 12 m
     const shoreZ = x => { let z = SW.z; while (coastD(x, z) > 0 && z > SW.z - 60) z -= .5; return z + .6; };
-    const spans = []; { let cur = null; for (let x = SW.x0; x <= SW.x1 + .01; x += 2) { const gap = (SW.gaps || []).some(([a, b]) => x > a - 1 && x < b + 1);
+    const coping = [], spans = []; { let cur = null; for (let x = SW.x0; x <= SW.x1 + .01; x += 2) { const gap = (SW.gaps || []).some(([a, b]) => x > a - 1 && x < b + 1);
       if (gap) { if (cur) spans.push(cur); cur = null; continue; } (cur ||= []).push({ x, z: shoreZ(x) }); } if (cur) spans.push(cur); }
     for (const P0 of spans) { if (P0.length < 3) continue;
       const P = P0.map((p, i) => { let sz = 0, n = 0; for (let j = Math.max(0, i - 5); j <= Math.min(P0.length - 1, i + 5); j++) { sz += P0[j].z; n++; } return { x: p.x, z: sz / n }; });   // smoothed over ±10 m
@@ -707,11 +923,20 @@ export function townData(M, opt = {}) {
         qn(ST, at(a, out, yb), at(c, out, yb), at(c, 0, y1), at(a, 0, y1), tone, [a.nx, .3, a.nz], 3);                          // the battered face
         qn(ST, at(a, .12, y1), at(c, .12, y1), at(c, .12, y1 + .3), at(a, .12, y1 + .3), STONE, [a.nx, 0, a.nz], 3);           // the coping's front
         qn(ST, at(a, .12, y1 + .3), at(c, .12, y1 + .3), at(c, -cw, y1 + .3), at(a, -cw, y1 + .3), STONE, [0, 1, 0], 3); }     // and its top
+      coping.push(...P);
       const e0 = P[0], e1 = P[P.length - 1];   // the ends, returned into the bank
       for (const [p, sd] of [[e0, -1], [e1, 1]]) { const tx = -p.nz * sd, tz = p.nx * sd; qn(ST, at(p, out, yb), at(p, -cw, yb), at(p, -cw, y1 + .3), at(p, 0, y1 + .3), STONE, [tx, 0, tz], 3); }
       if (!FAR) for (let i = 3; i < P.length - 1; i += 6) { const p = P[i]; if (Math.abs(p.x - QUAY.x) > 6 && !PIERS.some(q => Math.abs(p.x - q.x) < 3)) cyl(IR, p.x - p.nx * .5, y1 + .3, p.z - p.nz * .5, .18, .14, .5, 8, IRON); } }
-    // steps down to the water, beside the piers
-    for (const sx of [-4, 3, -84, -55, 64, 96]) for (let k = 0; k < 6; k++) { let z = SW.z; while (coastD(sx, z) > 0 && z > SW.z - 60) z -= .5; box(ST, sx, y1 - k * .3, z - .6 - k * .45, 2.2, .3, .5, STONE2, 0, 3); }
+    // The steps share the smoothed coping line, with masonry down to the seabed.
+    for (const sx of [-4, 2, -84, -54, 64, 96]) {
+      const edge = coping.find(p => p.x === sx);
+      if (!edge) continue;
+      const ry = Math.atan2(edge.nx, edge.nz);
+      for (let k = 0; k < 6; k++) {
+        const d = .12 + k * .46, top = y1 + .17 - k * .29;
+        box(ST, edge.x + edge.nx * d, (top - 2) / 2, edge.z + edge.nz * d, 2.2, top + 2, .5, STONE2, ry, 3);
+      }
+    }
     // wooden piers: bents of heavy piles with a cap beam and cross bracing, stringers, planking, thick rope rails on posts,
     // bollards, a ladder, cargo stacked along one side; boats moored alongside
     const ROPE = [.66, .55, .38];
@@ -772,6 +997,58 @@ export function townData(M, opt = {}) {
   /* ---------- cobbled streets and the plaza, with lanterns, stalls and carts ---------- */
   const inB = (x, z, pad) => BUILDINGS.some(b => Math.abs(x - b.x) < b.w / 2 + pad + (b.kind === 'fort' ? 8 : 0) && Math.abs(z - b.z) < b.d / 2 + pad + (b.kind === 'fort' ? 8 : 0));
   const patios = [], onStreet = (S, x, z, pad) => { const [a, c] = S.pts, h = (S.w + 2.4) / 2 + pad; return x > Math.min(a.x, c.x) - h && x < Math.max(a.x, c.x) + h && z > Math.min(a.z, c.z) - h && z < Math.max(a.z, c.z) + h; };
+  // A carved stone fountain, stepped plinth and two open bowls. Keep the lips
+  // hollow so the water remains visible when looking down from the raid camera.
+  function fountain(x, y, z) {
+    const water = [.31,.50,.48], rim = [1,.95,.83], moss = [.54,.6,.48];
+    const at = (a, r, h) => [x + Math.cos(a)*r,y+h,z+Math.sin(a)*r];
+    const ring = (radius, width, h, depth, col, n = 24) => {
+      for (let k = 0; k < n; k++) {
+        const a = k*2*Math.PI/n, b = (k+1)*2*Math.PI/n;
+        const ia = at(a,radius-width,h), ib = at(b,radius-width,h);
+        const oa = at(a,radius,h), ob = at(b,radius,h);
+        quad(ST,ia,oa,ob,ib,col,2);
+        quad(ST,at(a,radius,h-depth),at(b,radius,h-depth),ob,oa,col,2);
+        quad(ST,at(b,radius-width,h-depth),at(a,radius-width,h-depth),ia,ib,STONE2,2);
+      }
+    };
+    cyl(ST,x,y-.1,z,2.92,2.92,.4,24,STONE2);
+    cyl(ST,x,y+.3,z,2.68,2.61,.24,24,STONE);
+    cyl(ST,x,y+.54,z,2.44,2.4,.35,24,moss,false);
+    ring(2.53,.36,1,.2,rim);
+    // Deeper colour at the central pier and under the rim, pale patches
+    // where the streams strike. Reflected arcs are animated in drawRipples.
+    const bands = [[.5,.58],[1.25,.95],[1.84,1.14],[2.31,.54]];
+    const lake = (j,k) => at(k*Math.PI/24,bands[j][0],.87);
+    const tone = (j,k) => water.map(v => v*bands[j][1]*(1+.08*Math.sin(k*1.93+j*3.1)));
+    for (let j = 1; j < bands.length; j++) for (let k = 0; k < 48; k++) {
+      qx(CL,lake(j-1,k),lake(j,k),lake(j,k+1),lake(j-1,k+1),[[0,0],[1,0],[1,1],[0,1]],
+        [tone(j-1,k),tone(j,k),tone(j,k+1),tone(j-1,k+1)],up3);
+    }
+    cyl(ST,x,y+.83,z,.73,.61,.31,12,moss);
+    cyl(ST,x,y+1.14,z,.47,.28,1.04,12,STONE);
+    cyl(ST,x,y+2.18,z,.42,1.18,.48,16,STONE2,false);
+    ring(1.22,.16,2.8,.18,rim,16);
+    disc(CL,x,y+2.72,z,1.13,16,water);
+    cyl(ST,x,y+2.7,z,.26,.15,.65,10,STONE);
+    cyl(ST,x,y+3.35,z,.2,.58,.26,12,STONE2);
+    ring(.61,.1,3.72,.12,rim,12);
+    disc(CL,x,y+3.68,z,.56,12,water);
+    ball(ST,x,y+3.77,z,.17,rim,8,5);
+    for (let k = 0; k < 8; k++) {
+      const a = k*Math.PI/4;
+      const stream = (r0,h0,r1,h1,thick) => {
+        const pos = t => at(a,r0 + (r1-r0)*t,h0 - (h0-h1)*t*t);
+        for (let j = 0; j < 5; j++) rod(CL,pos(j/5),pos((j+1)/5),thick,5,[.64,.84,.79]);
+        ball(CL,...pos(1),thick*2.1,[.79,.89,.81],6,3);
+      };
+      if (k%2 === 0) stream(.59,3.7,.92,2.7,.022);
+      const lip = at(a,1.2,2.71);
+      ball(ST,...lip,.145,STONE,6,4);
+      stream(1.31,2.72,1.84,.85,.036);
+    }
+  }
+
   function streets() {
     // the setts' tone drifts over the town (vertex colour: warm sandy grey-brown), dustier where the paving meets bare ground
     const tone = (x, z) => .93 + .07 * Math.sin(x * .37 + z * .21) * Math.cos(z * .29 - x * .13) + .04 * Math.sin(x * 1.9 + z * 2.7) * Math.sin(z * 1.3 - x * .7);
@@ -802,14 +1079,26 @@ export function townData(M, opt = {}) {
         CB.p.push(x, hAt(x, z) + .1, z); CB.n.push(0, 1, 0); CB.c.push(.84 * t, .75 * t, .62 * t, 1); CB.u.push(x, z); }
       for (let j = 0; j < rings; j++) for (let i = 0; i < n; i++) { const a = base + j * (n + 1) + i, b = a + n + 1; CB.i.push(a, a + 1, b, a + 1, b + 1, b); }
       const band = (r0, r1, a0, a1, k) => { for (let i = 0; i < k; i++) { const p = t => [PLAZA.x + Math.cos(t), 0, PLAZA.z + Math.sin(t)], b0 = a0 + (a1 - a0) * i / k, b1 = a0 + (a1 - a0) * (i + 1) / k;
-        const Q = [[r0, b0], [r1, b0], [r1, b1], [r0, b1]].map(([rr, t]) => { const x = PLAZA.x + Math.cos(t) * rr, z = PLAZA.z + Math.sin(t) * rr; return [x, hAt(x, z) + .115, z]; }); quad(ST, Q[0], Q[1], Q[2], Q[3], [.9, .86, .8], 3); } };
-      band(3.4, 4.1, 0, Math.PI * 2, 24); band(R - 1.6, R - 1, 0, Math.PI * 2, 48);
-      for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + Math.PI / 8; { const P2 = (rr, da) => { const x = PLAZA.x + Math.cos(a + da / rr) * rr, z = PLAZA.z + Math.sin(a + da / rr) * rr; return [x, hAt(x, z) + .115, z]; };
-        quad(ST, P2(4.1, -.25), P2(R - 1.6, -.25), P2(R - 1.6, .25), P2(4.1, .25), [.9, .86, .8], 3); } }
-      cyl(ST, PLAZA.x, y, PLAZA.z, 2.4, 2.4, .7, 16, STONE); cyl(ST, PLAZA.x, y + .7, PLAZA.z, 2.5, 2.5, .15, 16, STONE2); disc(DK, PLAZA.x, y + .62, PLAZA.z, 2.2, 16, [.16, .32, .36]);
-      cyl(ST, PLAZA.x, y + .6, PLAZA.z, .35, .3, 1.8, 8, STONE); cyl(ST, PLAZA.x, y + 2.3, PLAZA.z, .2, 1.1, .4, 10, STONE2); cyl(ST, PLAZA.x, y + 2.7, PLAZA.z, .25, .1, .9, 8, STONE);
+        const Q = [[r0, b0], [r1, b0], [r1, b1], [r0, b1]].map(([rr, t]) => { const x = PLAZA.x + Math.cos(t) * rr, z = PLAZA.z + Math.sin(t) * rr; return [x, hAt(x, z) + .145, z]; }); quad(ST, Q[0], Q[1], Q[2], Q[3], i % 2 ? [.94, .91, .79] : [.63,.56,.45], 3); } };
+      band(3.45, 4.1, 0, Math.PI * 2, 32); band(R - 1.6, R - 1, 0, Math.PI * 2, 48);
+      for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + Math.PI / 8; { const P2 = (rr, da) => { const x = PLAZA.x + Math.cos(a + da / rr) * rr, z = PLAZA.z + Math.sin(a + da / rr) * rr; return [x, hAt(x, z) + .145, z]; };
+        // Inlaid points of a compass rose, one light and one dark half.
+        const tip = P2(k % 2 ? 7.15 : 9.6, 0), root = P2(4.12, 0);
+        tri(ST, P2(4.12,-.75), tip, root, [1,.98,.88], 3);
+        tri(ST, root, tip, P2(4.12,.75), [.55,.49,.4], 3); } }
+      fountain(PLAZA.x,y,PLAZA.z);
       for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + .3, x = PLAZA.x + Math.cos(a) * (PLAZA.r - 2), z = PLAZA.z + Math.sin(a) * (PLAZA.r - 2); if (k % 2) stall(x, z, -a + Math.PI / 2, pick(CLOTH)); else { box(WD, x, y + .45, z, 2, .1, .5, WOOD, -a + Math.PI / 2, 2, ''); for (const s of [-.8, .8]) box(WD, x + Math.sin(a) * s, y + .22, z - Math.cos(a) * s, .12, .44, .4, WOODD, -a + Math.PI / 2); } }
-      for (let k = 0; k < 4; k++) { const a = k / 4 * Math.PI * 2 + Math.PI / 4, x = PLAZA.x + Math.cos(a) * 8.5, z = PLAZA.z + Math.sin(a) * 8.5; cyl(ST, x, y - .1, z, .75, .7, .5, 10, STONE2); palm(x, z, .9); } }
+      for (let k = 0; k < 4; k++) {
+        const a = k / 4 * Math.PI * 2 + Math.PI / 4;
+        bed(PLAZA.x + Math.cos(a)*8.5, PLAZA.z + Math.sin(a)*8.5, [1.04,.87,1.13,.93][k], 'plaza', flowers[k]);
+      }
+      // Shade at the perimeter of the square. Keep the church axis open.
+      for (const [x,z,s] of [[-11,1.8,1.05],[-8.8,10.5,1.18],[9.5,10.3,.94],[-10,-10.3,.97],[10.6,-1.9,1.1]]) {
+        const px = PLAZA.x+x, pz = PLAZA.z+z;
+        if (!fixtures.some(p => Math.hypot(p.x-px,p.z-pz) < p.radius+1.6))
+          bed(px,pz,s,'shade',flowers[Math.floor(4*sprout())]);
+      }
+    }
     // the courtyards behind the rows: a palm or a shade tree, now and then a well (their places are returned as `patios`)
     for (let bj = -1; bj <= 1; bj++) for (let bi = -2; bi <= 2; bi++) { if (!bi && !bj) continue; const cx = bi * 34, cz = bj * 34;
       for (const [ox, oz] of [[0, 0], [3.5, -3], [-3.5, 3.2]]) { const x = cx + ox + (r() - .5) * 2, z = cz + oz + (r() - .5) * 2; if (inB(x, z, 2) || (ox && r() < .45)) continue;
@@ -875,5 +1164,5 @@ export function townData(M, opt = {}) {
   // The live forts carry mutable capture and gun state. Never clone those objects.
   for (const post of posts) post.fort = FORTS.indexOf(post.fort);
   for (const flag of flags) flag.f = FORTS.indexOf(flag.f);
-  return FAR ? { batches, posts, flags, towers, patios, far: true } : { batches, posts, flags, towers, patios };
+  return FAR ? { batches, posts, flags, towers, patios, far: true } : { batches, posts, flags, towers, patios, plants, fixtures, entrances };
 }

@@ -198,7 +198,7 @@ let down = null, keys = {}, touches = new Map(), pinch = null;
 function unitAt(px, py) {
   for (const u of W.units) { const b = u.ban; if (!b || !live(u) || b.style.display === 'none') continue; const r = b.getBoundingClientRect(); if (px >= r.left && px <= r.right && py >= r.top && py <= r.bottom) return u; }
   let best = null, bd = 16 * 16;
-  for (const u of W.units) { if (!live(u)) continue; for (const m of u.men) { if (!m.alive || m.aboard || m.ride) continue; const s = V.toScreen(m.x, (m.y ?? hAt(m.x, m.z)) + 1, m.z); if (!s) continue;
+  for (const u of W.units) { if (!live(u)) continue; for (const m of u.men) { if (!m.alive || m.indoors || m.aboard || m.ride) continue; const s = V.toScreen(m.x, (m.y ?? hAt(m.x, m.z)) + 1, m.z); if (!s) continue;
     const d = (s.x - px) ** 2 + (s.y - py) ** 2; if (d < bd) { bd = d; best = u; } } }
   return best; }
 /** The skiff under a screen point: by the ground point, or within 22 px of its middle on screen. */
@@ -430,7 +430,7 @@ const active = () => !!root && root.childElementCount > 0 && document.body.class
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function boxSelect(x0, y0, x1, y1, add) { const [a, b] = [Math.min(x0, x1), Math.max(x0, x1)], [c, d] = [Math.min(y0, y1), Math.max(y0, y1)];
   const inBox = (x, y, z) => { const s = V.toScreen(x, y, z); return s && s.x >= a && s.x <= b && s.y >= c && s.y <= d; };
-  const got = W.units.filter(u => !u.team && fighting(u) && u.men.some(m => m.alive && !m.aboard && inBox(m.x, (m.y ?? hAt(m.x, m.z)) + 1, m.z)));
+  const got = W.units.filter(u => !u.team && fighting(u) && u.men.some(m => m.alive && !m.indoors && !m.aboard && inBox(m.x, (m.y ?? hAt(m.x, m.z)) + 1, m.z)));
   const sks = got.length ? [] : (W.skiffs || []).filter(s => inBox(s.x, .6, s.z));   // squads first; the boats only when the box holds no men
   if (add) { sel = [...new Set([...sel, ...got])]; skSel = [...new Set([...skSel, ...sks])]; }
   else if (got.length || sks.length) { sel = got; skSel = sks; shipSel = false; }
