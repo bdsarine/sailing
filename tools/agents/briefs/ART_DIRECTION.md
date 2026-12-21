@@ -35,7 +35,9 @@ grid, low-poly blob trees, flat light).
 | Shallows to deep | #6FC3C0 to #1E4E6E | sand visible under shallows |
 
 ## Scale
-- Streets: main 6-8 m, side 3-5 m, alleys 1.5-2.5 m; follow the slope down to the water, gently curving.
+- Streets: main 6-8 m, side 3-5 m, alleys 1.5-2.5 m. The core is a right-angled grid round the plaza (the 1573 Spanish
+  town-planning ordinances; Stage 3 keeps it): cobbled core, dirt lanes in the newer blocks at its edge, which are only partly
+  built up (garden plots, yards, fruit trees), then huts along the lanes, road and trail. The town rises ~8 m from the water.
   Anywhere squads go: at least 3 m.
 - Plaza ~40 x 50 m: church, governor's house opposite, arcades on a third side.
 - Lots 6-10 m frontage, 12-25 m deep, back courtyard or wall.

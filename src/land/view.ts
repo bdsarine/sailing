@@ -266,9 +266,11 @@ function create() {
       const th = near > 0 ? .08 + near * (.16 + q() * .2) : q() * .12;
       (L[name] ||= []).push(B.Matrix.Scaling(sc, sc, sc).multiply(B.Matrix.RotationY(q() * 6.283)).multiply(B.Matrix.RotationAxis(new V3(lz, 0, -lx), th)).multiply(B.Matrix.Translation(x, hAt(x, z) - .15, z)));
       (LC[name] ||= []).push(tint(name)); };
-    let n = { palm: 0, tree: 0, fern: 0, man: 0, rock: 0 };
+    let n = { palm: 0, tree: 0, fern: 0, man: 0, rock: 0, yard: 0 };
     for (let i = 0; i < 60000; i++) { const x = rx0 + q() * rxw, z = rz0 + q() * rzw, k = kindAt(x, z);
       if (k === 0) continue; const d = coastD(x, z);
+      // fruit trees in the yards and gardens behind the houses (mango, tamarind, citrus: small broadleaf trees)
+      if (k === 5 && n.yard < 120 && q() < .14 && MAP.streetD(x, z) > 4 && clearOf(x, z, 2.5)) { add('tree' + (1 + Math.floor(q() * 4)), x, z, .36 + q() * .22); n.yard++; continue; }
       if ((k === 1 && d > 5 && q() < .35 || k === 2 && q() < .03 || k === 5 && q() < .01) && n.palm < 520 && clearOf(x, z, 4)) { addPalm('palm' + (1 + Math.floor(q() * 3)), x, z, .55 + q() * .3, d); n.palm++; continue; }
       if (k === 3 && n.tree < 460 && (edge(x, z, 3) ? q() < .5 : q() < .04) && clearOf(x, z, 4)) { add('tree' + (1 + Math.floor(q() * 4)), x, z, .7 + q() * .6); n.tree++; continue; }
       if ((k === 3 && edge(x, z, 3, 14) || k === 2 && q() < .15 && !edge(x, z, 2, 20)) && n.fern < 1800 && clearOf(x, z, 2)) { add(q() < .6 ? 'fern' + (1 + Math.floor(q() * 3)) : 'bush' + (1 + Math.floor(q() * 2)), x, z, .7 + q() * .7); n.fern++; continue; }

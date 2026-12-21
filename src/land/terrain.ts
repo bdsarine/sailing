@@ -53,7 +53,7 @@ export const REEF = [{ x: -106, z: -498, rx: 50, rz: 15 }, { x: 58, z: -522, rx:
 const MANGROVE = [{ x: 206, z: -128, rx: 40, rz: 26 }, { x: 176, z: -110, rx: 26, rz: 16 }];
 /** Where the castle, the east fort and the waterfront battery stand (the erosion keeps clear of them; BUILDINGS below). */
 const FORTS0 = [{ x: -226, z: -462 }, { x: 170, z: -512 }, { x: 38, z: -50 }];
-export const TOWN = { x0: -100, x1: 100, z0: -55, z1: 70 };
+export const TOWN = { x0: -128, x1: 128, z0: -55, z1: 98 };
 
 /* ---------- coast features: cliffs, sea caves, crags, the river and its bridges (map data for kit/coast.ts) ----------
  A cliff runs along the shore between two coast indices (fractions allowed: 2.5 is half way from COAST[2] to COAST[3]);
@@ -83,9 +83,19 @@ export const LANE = [{ x: 86, z: 17 }, { x: 140, z: 18 }, { x: 190, z: 17 }, { x
 /** Bridges: a stone arch where the cart track crosses the river. */
 export const BRIDGES = [{ kind: 'stone', x: 189.5, z: 17, ang: Math.PI / 2, len: 26, w: 5.5 }];
 /** The main street (Calle Real) from the waterfront to the edge of town, and the town's other cobbled streets. */
-export const STREETS = [{ main: true, pts: [{ x: 17, z: -54 }, { x: 17, z: 60 }], w: 8 }, { pts: [{ x: -17, z: -46 }, { x: -17, z: 60 }], w: 7 },
+// The grid (the 1573 ordinances: a plaza, streets at right angles) at a 34 m pitch: cobbled in the old core, dirt lanes
+// through the newer blocks at its edges (dirt: true, no paving drawn).
+export const STREETS = [{ main: true, pts: [{ x: 17, z: -54 }, { x: 17, z: 94 }], w: 8 }, { pts: [{ x: -17, z: -46 }, { x: -17, z: 60 }], w: 7 },
   { pts: [{ x: -51, z: -46 }, { x: -51, z: 52 }], w: 7 }, { pts: [{ x: 51, z: -46 }, { x: 51, z: 52 }], w: 7 }, { pts: [{ x: -84, z: -17 }, { x: 84, z: -17 }], w: 7 },
-  { pts: [{ x: -84, z: 17 }, { x: 84, z: 17 }], w: 7 }, { pts: [{ x: -80, z: 51 }, { x: 80, z: 51 }], w: 7 }, { main: true, pts: [{ x: -44, z: -51 }, { x: 28, z: -51 }], w: 6 }];
+  { pts: [{ x: -84, z: 17 }, { x: 84, z: 17 }], w: 7 }, { pts: [{ x: -80, z: 51 }, { x: 80, z: 51 }], w: 7 }, { main: true, pts: [{ x: -44, z: -51 }, { x: 28, z: -51 }], w: 6 },
+  { dirt: true, pts: [{ x: -17, z: 60 }, { x: -17, z: 90 }], w: 5 }, { dirt: true, pts: [{ x: 51, z: 52 }, { x: 51, z: 88 }], w: 5 },
+  { dirt: true, pts: [{ x: -51, z: 52 }, { x: -51, z: 82 }], w: 5 }, { dirt: true, pts: [{ x: -85, z: -30 }, { x: -85, z: 70 }], w: 5 },
+  { dirt: true, pts: [{ x: 85, z: -40 }, { x: 85, z: 76 }], w: 5 }, { dirt: true, pts: [{ x: -118, z: 17 }, { x: -84, z: 17 }], w: 5 },
+  { dirt: true, pts: [{ x: 84, z: 17 }, { x: 118, z: 17 }], w: 5 }, { dirt: true, pts: [{ x: -76, z: 85 }, { x: 80, z: 85 }], w: 5 },
+  { dirt: true, pts: [{ x: 84, z: -17 }, { x: 116, z: -17 }], w: 5 }];
+/** Distance to the nearest street's edge (negative on it). */
+export function streetD(x, z) { let d = 1e9; for (const S of STREETS) { const [a, b] = S.pts, dx = Math.max(Math.min(a.x, b.x) - x, 0, x - Math.max(a.x, b.x)), dz = Math.max(Math.min(a.z, b.z) - z, 0, z - Math.max(a.z, b.z));
+  d = Math.min(d, Math.hypot(dx, dz) - S.w / 2); } return d; }
 /** Wooden piers off the waterfront (to look at: the men use the stone quay, QUAY) and the stone quay wall along the shore. */
 export const PIERS = [{ x: 8, z0: -82, z1: -53, w: 3.6 }, { x: 24, z0: -76, z1: -54, w: 3 }];
 export const SEAWALL = { x0: -48, x1: 30, z: -54 };
@@ -130,7 +140,7 @@ function natural(x, z) { const d = coastExact(x, z); if (d < 0) return 0;
   let h = Math.min(d * .06, 1.6) + smooth(15, 70, d) * (1.2 + vn(x * .02, z * .02) * 3 + vn(x * .07 + 5, z * .07) * 1.2);
   for (const H of HILLS) { const e = ell(x, z, H); h += H.h * 1.35 * Math.exp(-1.9 * e) * smooth(5, 40, d); }
   h += Math.max(0, z - 120) * .04 * smooth(20, 80, d) + ridges(x, z) * 58 * smooth(40, 190, d) * (1 - townW(x, z, 110));
-  const tw = townW(x, z) * smooth(3, 14, d); return h + (2 + Math.max(0, z + 50) * .012 - h) * tw; }
+  const tw = townW(x, z) * smooth(3, 14, d); return h + (2 + Math.max(0, z + 50) * .045 - h) * tw; }
 function riverBed() { const q = riverQ(0, 0), n = Math.ceil(q.L / 4) + 1; RB = new Float32Array(n); let acc = 0, i = 0; const P = RIVER.pts;
   for (let k = 0; k < n; k++) { const s = k * 4; while (i < P.length - 2 && acc + Math.hypot(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z) < s) { acc += Math.hypot(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z); i++; }
     const a = P[i], b = P[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z), t = Math.min(1, (s - acc) / L), x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
@@ -176,7 +186,7 @@ function build() {
       for (const H of HILLS) { const e = ell(x, z, H); h += H.h * 1.35 * Math.exp(-1.9 * e) * smooth(5, 40, d) * (1 + .25 * Math.abs(vn(x * .045 + H.x, z * .045) * 2 - 1) * Math.exp(-e)); }
       h += Math.max(0, z - 120) * .04 * smooth(20, 80, d);
       h += ridges(x, z) * 58 * smooth(40, 190, d) * (1 - townW(x, z, 110));
-      const tw = townW(x, z) * smooth(3, 14, d); h += (2 + Math.max(0, z + 50) * .012 - h) * tw;
+      const tw = townW(x, z) * smooth(3, 14, d); h += (2 + Math.max(0, z + 50) * .045 - h) * tw;
       const tr = trackD(x, z); if (tr < 8) h -= (1 - tr / 8) * .4;
       // crags: a rock face stands up out of the hillside, with a shelf of ground on top
       for (const g of CRAGS) { const dx = x - g.x, dz = z - g.z, along = dx * Math.cos(g.ang) - dz * Math.sin(g.ang), back = -(dx * Math.sin(g.ang) + dz * Math.cos(g.ang));
@@ -244,16 +254,18 @@ add({ name: 'Cabildo', kind: 'house', x: -P, z: 0, w: 16, d: 14, h: 7, door: 'e'
 add({ name: 'Real Aduana', kind: 'customs', x: -8, z: -50, w: 18, d: 9, h: 6, door: 's', loot: 2500, search: 45, what: 'the customs chest' });
 add({ name: 'Almacén de cacao', kind: 'warehouse', x: -2 * P, z: -P - 2, w: 24, d: 11, h: 6, door: 's', loot: 1500, search: 38, what: 'sacks of cacao' });
 add({ name: 'Almacén de cueros', kind: 'warehouse', x: 2 * P, z: -P - 2, w: 24, d: 11, h: 6, door: 's', loot: 1200, search: 38, what: 'bales of hides' });
+add({ name: 'Convento de San Francisco', kind: 'church', x: -2 * P, z: P + 2, w: 13, d: 22, h: 8, door: 'e', loot: 1600, search: 45, what: 'the friars’ silver' });
 add({ name: 'La Taberna', kind: 'house', x: 0, z: P - 4, w: 12, d: 10, h: 5, door: 'n', loot: 350, search: 16, what: 'the tavern’s takings' });
 { let seed = 3; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let bj = -1; bj <= 1; bj++) for (let bi = -2; bi <= 2; bi++) { if (!bi && !bj) continue; // the plaza
-    const cx = bi * P, cz = bj * P;
+  for (let bj = -1; bj <= 2; bj++) for (let bi = -3; bi <= 3; bi++) { if (!bi && !bj) continue; // the plaza
+    const cx = bi * P, cz = bj * P, outer = Math.abs(bi) === 3 || bj === 2;
     for (const [ox, oz] of [[-7, -7], [7, -7], [-7, 7], [7, 7]]) { const x = cx + ox, z = cz + oz, s = r();
-      if (BUILDINGS.some(b => Math.abs(b.x - x) < b.w / 2 + 6 && Math.abs(b.z - z) < b.d / 2 + 6) || coastD(x, z) < 10 || s < .22) continue;
+      if (BUILDINGS.some(b => Math.abs(b.x - x) < b.w / 2 + 6 && Math.abs(b.z - z) < b.d / 2 + 6) || coastD(x, z) < 10 || s < (outer ? .55 : .22)) continue;
       add({ name: 'Casa', kind: 'house', x, z, w: 9, d: 10, h: 4.5, door: s < .6 ? (oz > 0 ? 's' : 'n') : (ox > 0 ? 'e' : 'w'), loot: [0, 120, 220, 300, 450, 160, 90][Math.floor(r() * 7)], search: 16, what: 'what the household had' }); } }
   // thatched huts at the edge of town, along the road and the trail
-  for (const [x, z] of [[-86, 30], [-88, 52], [-70, 66], [-30, 66], [30, 64], [62, 60], [88, 40], [90, 12], [-92, -6], [24, 84], [-14, 84]])
-    add({ name: 'Bohío', kind: 'hut', x, z, w: 6, d: 6, h: 2.6, door: z > 50 ? 'n' : x > 0 ? 'w' : 'e', loot: [0, 40, 80, 20][Math.floor(r() * 4)], search: 8, what: 'a few coins' }); }
+  // (the old town's edge has filled in: the huts stand out beyond the newer blocks, along the lanes, the road and the trail)
+  for (const [x, z] of [[-122, 34], [-126, 58], [-108, 92], [-62, 104], [-30, 106], [40, 106], [70, 100], [124, 70], [128, 40], [122, -6], [-126, -4], [-140, 12], [6, 118], [30, 124], [-112, -28]])
+    add({ name: 'Bohío', kind: 'hut', x, z, w: 6, d: 6, h: 2.6, door: z > 90 ? 'n' : x > 0 ? 'w' : 'e', loot: [0, 40, 80, 20][Math.floor(r() * 4)], search: 8, what: 'a few coins' }); }
 /* ---------- the forts: guns facing the water, a gate on the land side ---------- */
 add({ name: 'Castillo de San Felipe', kind: 'fort', x: FORTS0[0].x, z: FORTS0[0].z, w: 24, d: 24, h: 6, door: 's', loot: 500, search: 35, what: 'the castle’s pay chest', guns: 4, range: 320, garrison: 12 });
 add({ name: 'Fuerte Santiago', kind: 'fort', x: FORTS0[1].x, z: FORTS0[1].z, w: 22, d: 22, h: 5.5, door: 's', loot: 300, search: 30, what: 'the fort’s pay chest', guns: 4, range: 300, garrison: 12 });
@@ -271,8 +283,10 @@ add({ name: 'Batería de San Jerónimo', kind: 'fort', x: 38, z: -50, w: 20, d: 
     const lx0 = o[0] ? Math.min(fx, fx + o[0] * reach) : b.x - hw, lx1 = o[0] ? Math.max(fx, fx + o[0] * reach) : b.x + hw, lz0 = o[1] ? Math.min(fz, fz + o[1] * reach) : b.z - hw, lz1 = o[1] ? Math.max(fz, fz + o[1] * reach) : b.z + hw;
     return x1 > lx0 && x0 < lx1 && z1 > lz0 && z0 < lz1; });
   const dry = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x0, z1], [x1, z1]].every(([x, z]) => coastD(x, z) > 5);
-  for (let bj = -1; bj <= 1; bj++) for (let bi = -2; bi <= 2; bi++) { if (!bi && !bj) continue; const cx = bi * P, cz = bj * P;
-    for (const [side, nx, nz] of [['n', 0, -1], ['s', 0, 1], ['e', 1, 0], ['w', -1, 0]]) { const ew = !!nx, fx = cx + nx * F, fz = cz + nz * F, S = .2, N = Math.round(2 * F / S);
+  // the old core (|bi| <= 2, bj <= 1) is built up all round; the newer blocks at its edge only along a side or two, the rest
+  // still garden plots and yards (solares), so the town frays into the country instead of stopping at a line
+  for (let bj = -1; bj <= 2; bj++) for (let bi = -3; bi <= 3; bi++) { if (!bi && !bj) continue; const cx = bi * P, cz = bj * P, outer = Math.abs(bi) === 3 || bj === 2;
+    for (const [side, nx, nz] of [['n', 0, -1], ['s', 0, 1], ['e', 1, 0], ['w', -1, 0]]) { if (outer && (r() < .55 || (Math.abs(bi) === 3 && Math.sign(nx) === Math.sign(bi)) || (bj === 2 && nz > 0))) continue; const ew = !!nx, fx = cx + nx * F, fz = cz + nz * F, S = .2, N = Math.round(2 * F / S);
       const rect = (a, b, D) => { const ix = fx - nx * D, iz = fz - nz * D; return ew ? [Math.min(fx, ix), cz + a, Math.max(fx, ix), cz + b] : [cx + a, Math.min(fz, iz), cx + b, Math.max(fz, iz)]; };
       const md = []; for (let k = 0; k < N; k++) { const a = -F + k * S; md.push([6.5, 5, 4].find(D => { const q = rect(a, a + S, D); return !hit(...q) && dry(...q); }) || 0); }
       for (let k = 0; k < N;) { if (!md[k]) { k++; continue; } let e = k, D = 9; while (e < N && md[e]) D = Math.min(D, md[e++]); const a = -F + k * S, Lt = (e - k) * S; k = e;

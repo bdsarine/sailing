@@ -527,7 +527,8 @@ export function buildTown(scene, M, mats) {
     // the setts' tone drifts over the town (vertex colour: warm sandy grey-brown), dustier where the paving meets bare ground
     const tone = (x, z) => .93 + .07 * Math.sin(x * .37 + z * .21) * Math.cos(z * .29 - x * .13) + .04 * Math.sin(x * 1.9 + z * 2.7) * Math.sin(z * 1.3 - x * .7);
     const SETT = [.82, .72, .58], DUST = [.7, .6, .46];
-    STREETS.forEach(S => { const A = S.pts[0], Bq = S.pts[1], L = Math.hypot(Bq.x - A.x, Bq.z - A.z), ux = (Bq.x - A.x) / L, uz = (Bq.z - A.z) / L, nx = -uz, nz = ux;
+    STREETS.forEach(S => { if (S.dirt) return;   // (the lanes at the town's edge are trodden earth: kit/ground.ts)
+      const A = S.pts[0], Bq = S.pts[1], L = Math.hypot(Bq.x - A.x, Bq.z - A.z), ux = (Bq.x - A.x) / L, uz = (Bq.z - A.z) / L, nx = -uz, nz = ux;
       const W = S.w + 2.4, n = Math.ceil(L / 1.5), m = 8, base = CB.p.length / 3, lift = Math.abs(ux) > .5 ? .085 : .065;   // cross streets ride a little higher: no fighting where they meet
       for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { const s = i / n * L, edge = Math.abs(j / m - .5) * 2, side = j === 0 || j === m;
         let o = (j / m - .5) * W, x = A.x + ux * s + nx * o, z = A.z + uz * s + nz * o; const open = side && !inB(x, z, .2);
