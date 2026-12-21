@@ -8,7 +8,7 @@ import { actx, noise, soundOn } from '../game/fx';
 import { OceanGPU } from '../render/oceanGPU';
 import { PAL_UNIFORMS, DAY_PAL, applyPal } from '../render/palette';
 import * as MAP from './terrain';
-import { Q as QL } from '../render/quality';
+import { Q as QL, bindShadows } from '../render/quality';
 import { hAt, coastD, kindAt, COVER, vn, smooth, BUILDINGS, FORTS, PLAZA, QUAY, COVE, LOOKOUT, BOUNDS, COAST, CLIFFS, RIVER, BRIDGES, riverAt, bridgeDeck } from './terrain';
 import { kitMaterials } from './kit/materials';
 import { buildCoast } from './kit/coast';
@@ -58,8 +58,7 @@ function create() {
         Object.assign(ao, { radius: 1.6, totalStrength: 1.1, base: .12, samples: 12, maxZ: 260, minZAspect: .3, expensiveBlur: false }); }
       else if (on) PM.attachCamerasToRenderPipeline('lssao', cam); else if (ao) PM.detachCamerasFromRenderPipeline('lssao', cam); } catch (e) { console.warn('No ambient occlusion:', e); } };
   if (!/nossao/.test(location.search)) aoOn(QL.cur.ssao);
-  const DPR = Math.min(devicePixelRatio || 1, 2); engine.setHardwareScalingLevel(QL.cur.scale / DPR);
-  { const off = QL.onChange(c => { if (!/nossao/.test(location.search)) aoOn(c.ssao); engine.setHardwareScalingLevel(c.scale / DPR); lodUpdate(true); }); scene.onDisposeObservable.add(off); }
+  { const off = QL.onChange(c => { if (!/nossao/.test(location.search)) aoOn(c.ssao); lodUpdate(true); }); scene.onDisposeObservable.add(off); }
 
   /* ---------- sky and sea ---------- */
   const sky = B.MeshBuilder.CreateSphere('lsky', { diameter: 5000, segments: 24, sideOrientation: B.Mesh.BACKSIDE }, scene);
@@ -519,6 +518,7 @@ function create() {
   /* ---------- shadows ---------- */
   const sg = new B.CascadedShadowGenerator(QL.cur.shadow, sun);
   Object.assign(sg, { numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .006, normalBias: .03, darkness: .3 });
+  bindShadows(scene, sg);
   for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, boat, shipped, oarMesh, ball, ...PLANT_CASTERS, ...TOWN.casters, ...ROCKS, ...(coast.cliffs ? [coast.cliffs] : [])]) sg.addShadowCaster(m, false);
   /* compile every plant's shaders (and their shadow casters') now, while the raid loads, rather than the first time a level
      comes into view: the leaves' alpha-cut shaders are slow to build and would hitch the frame. A level that has no copies

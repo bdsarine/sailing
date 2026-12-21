@@ -3,7 +3,7 @@
 // The sky dome is rendered once into a cube map that PBR materials (hulls, spars, sails) use for
 // ambient light and reflections, so the ships take the same colours as the sky and sea around them.
 // A cascaded shadow map from the sun lets sails shade the deck and hulls shade themselves.
-import { Q } from '../render/quality';
+import { Q, bindShadows } from '../render/quality';
 import { B, V3, C3, scene } from './core';
 import { sky } from './world';
 import { hemi, sun, cam, gunCam } from './camera';
@@ -28,6 +28,7 @@ export function setupLighting(ships) {
   const sg = new B.CascadedShadowGenerator(Q.cur.shadow, sun);
   Object.assign(sg, { numCascades: Q.cur.cascades, lambda: .85, shadowMaxZ: 600, stabilizeCascades: true, autoCalcDepthBounds: false,
     usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_MEDIUM, bias: .004, normalBias: .02, darkness: .25 });
+  bindShadows(scene, sg);
   sg.cascadeBlendPercentage = .1; shadows = sg;
   for (const s of ships) for (const m of s.root.getChildMeshes(false)) addShadow(m);
   shipList = ships;

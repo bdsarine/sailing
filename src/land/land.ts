@@ -12,7 +12,7 @@ import { startAboard } from './boats';
 import { setRaidShip, landingSquads, RS } from './vessel';
 import { navWarm } from './nav';
 import { initView } from './view';
-import { watchFrame, resetWatch } from '../render/quality';
+import { resetWatch } from '../render/quality';
 import { mount, unmount, frame, ui } from './ui';
 
 let looping = false, opts = {}, intro = null;
@@ -37,7 +37,7 @@ export function start(o = {}) {
       const metrics = import.meta.env.DEV && window.__bench, started = metrics && performance.now();
       let left = dt; while (left > 1e-4) { const h = Math.min(.05, left); step(h); left -= h; }
       if (metrics) metrics.step(started, dt);
-      sync(dt); frame(real); if (intro) introCam(V.cam, real); W.events.length = 0; watchFrame(engine.getDeltaTime(), real); });
+      sync(dt); frame(real); if (intro) introCam(V.cam, real); W.events.length = 0; });
     engine.runRenderLoop(() => { if (mode === 'land') scene.render(); }); }
 }
 /** From the sea: the camera starts out over the water behind the sloop, looking in at the land, and comes in to frame her
