@@ -3,6 +3,6 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   mode: 'development',
   define: { 'import.meta.env.DEV': 'true' },
-  build: { ssr: 'src/main.ts', outDir: 'tools/lab/dist', emptyOutDir: true, target: 'es2022', minify: false },
+  build: { ssr: 'tools/lab/main.ts', outDir: 'tools/lab/dist', emptyOutDir: true, target: 'es2022', minify: false },
   ssr: { noExternal: true },
 });

@@ -1,0 +1,10 @@
+// Node-only entry. Keep regression helpers out of the browser game.
+import '../../src/main';
+export * as boarding from '../../src/game/boarding';
+export * as ships from '../../src/game/ship';
+export * as game from '../../src/game/game';
+export { advanceWorld } from '../../src/game/world';
+export { CLASSES } from '../../src/game/hulls';
+export * as sim from '../../src/land/sim';
+export * as boats from '../../src/land/boats';
+export * as vessel from '../../src/land/vessel';

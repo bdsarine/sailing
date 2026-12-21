@@ -403,13 +403,17 @@ export function sailAway() {
   if (W.result) return;
   const ours = W.units.filter(u => u.team === 0); let left = 0, leftLoot = 0;
   for (const u of ours) { const at = atBoats(u);
-    if (at) { W.banked += u.loot; u.loot = 0; } else if (live(u)) { leftLoot += u.loot; for (const m of u.men) if (m.alive) { m.left = true; left++; } } }   // count the living, not u.n (a man killed this step would count twice)
+    if (at) { W.banked += u.loot; u.loot = 0; } else if (live(u)) { leftLoot += u.loot; for (const m of u.men) if (ashore(m)) { m.left = true; left++; } } }   // count the living, not u.n (a man killed this step would count twice)
   const dead = ours.reduce((a, u) => a + u.men.filter(m => !m.alive).length, 0), men0 = ours.reduce((a, u) => a + u.n0, 0);
   W.result = { banked: W.banked, dead, left, leftLoot, men: men0 - dead - left, men0, alarm: W.alarm, t: W.t, looted: BUILDINGS.filter(b => b.taken && b.loot).length };
   W.events.push({ kind: 'end', result: W.result });
 }
+// A squad loses its onShip flag before it gains its boat flag. Follow individual
+// hands during that interval. A man still in the beach queue has no assigned seat.
+export const ashore = m => m.alive && !m.aboard && !m.onShip && !(m.ride && m.seat >= 0);
 /** Crews near the boats (for the sail-away button). */
-export const atBoats = u => u.home || (live(u) && Math.hypot(u.cx - LANDING.x, u.cz - LANDING.z) < 32);
+export const atBoats = u => u.home || (live(u) && (Math.hypot(u.cx - LANDING.x, u.cz - LANDING.z) < 32 ||
+  (u.men.some(m => m.alive) && !u.men.some(ashore))));
 
 /* ---------- setting up ---------- */
 /** Squads of five per boat: 1 lands 30 men, 2 lands 60. Raise it to bring the mates' squads back. */

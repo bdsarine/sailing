@@ -77,9 +77,10 @@ export function homeOnP(hand) { const PC = P.C, z = hand ? PC.Z0 * .55 - Math.ra
 export const zoneMid = zi => zi === DECK ? new V3(board.bs * boardGap(), 2, board.oz) : new V3(0, 2, (ZONES[zi].z0 + ZONES[zi].z1) / 2);
 export const reserveCount = () => board.men.filter(m => m.team === 0 && m.zone === DECK && !m.hand && (m.st === 'fight' || m.st === 'walk')).length;
 /** Men a number of figures stands for (the HUD speaks in men). */
-const menOf = n => n * (board?.per || 1);
+const strength = men => men.reduce((total, m) => total + m.hands, 0);
+const ready = m => !m.team && m.zone === DECK && !m.hand && m.st === 'fight';
 export function spawnMan(team, zi, pos) { const m = MAN[team].createInstance('man'); m.parent = E.root; m.position.copyFrom(pos);
-  const man = { m, team, zone: zi, st: 'fight', home: pos.clone(), ph: Math.random() * 6.28, t0: t, via: 'side' }; board.men.push(man); return man; }
+  const man = { m, team, hands: board.per, zone: zi, st: 'fight', home: pos.clone(), ph: Math.random() * 6.28, t0: t, via: 'side' }; board.men.push(man); return man; }
 /** byThem: the Spaniard has run aboard us and thrown her grapnels; her men come over at once. */
 export function startBoard(byThem = false) {
   // board whichever Spaniard is alongside, not only the one you were shooting at
@@ -89,17 +90,22 @@ export function startBoard(byThem = false) {
   if (E.struck) { say('Your men swarm aboard and take possession of the prize.'); E.struck = true; return; }
   const lp = V3.TransformCoordinates(new V3(P.x, 0, P.z), E.inv), bs = lp.x >= 0 ? 1 : -1;
   ZONES.splice(0, 3, ...zonesFor(E.C));
-  const per = Math.max(1, Math.ceil((E.crew + P.crew) / MAX_FIGURES)), ozMax = Math.max(2, Math.abs(E.C.L - P.C.L) / 2 * .5);
+  let per = Math.max(1, Math.ceil((E.crew + P.crew) / MAX_FIGURES));
+  while (Math.ceil(P.crew / per) + Math.ceil(E.crew / per) > MAX_FIGURES) per++;
+  const ozMax = Math.max(2, Math.abs(E.C.L - P.C.L) / 2 * .5);
   board = { phase: 'grapple', t0: t, bs, oz: Math.max(-ozMax, Math.min(ozMax, lp.z)), sel: 1, zones: [0, 1, 2, 3].map(i => ({ ctrl: i === 3 ? 1 : 0, taken: false, barr: null, shock: 0, eshock: 0 })),
-    men: [], waveCd: 0, ctrCd: byThem ? 3.5 : 14, byThem, swivCd: 0, waves: 0, tick: 0, eStart: E.crew, pStart: P.crew, won: false, lines: null, per };
+    men: [], waveCd: 0, ctrCd: byThem ? 3.5 : 14, byThem, swivCd: 0, waves: 0, tick: 0, eStart: E.crew, pStart: P.crew, lines: null, per };
   prepareBoarders();
   P.sail = 0; E.sail = 0; P.armed = [null, null]; E.steer = 0;
   // defenders: a third forward, the rest split between waist and the quarterdeck with their captain
-  const n = Math.round(E.crew / per), split = [Math.round(n * .28), Math.round(n * .34)]; split.push(n - split[0] - split[1]);
+  const n = Math.ceil(E.crew / per), split = [Math.round(n * .28), Math.round(n * .34)]; split.push(n - split[0] - split[1]);
   board.eStartF = n;
   split.forEach((c, zi) => { for (let i = 0; i < c; i++) spawnMan(1, zi, homeIn(zi)); });
-  const np = Math.round(P.crew / per);
+  // The last figure on either side can represent fewer hands than the others.
+  if (n) board.men[n - 1].hands = E.crew - (n - 1) * per;
+  const np = Math.ceil(P.crew / per);
   for (let i = 0; i < np; i++) { const hand = i < HANDS_AT_SAILS, m = spawnMan(0, DECK, homeOnP(hand)); m.hand = hand; } // our people, waiting on our own deck
+  if (np) board.men[n + np - 1].hands = P.crew - (np - 1) * per;
   // close-quarters barricades, across her deck where the forecastle and quarterdeck look down into the waist
   for (const zi of [0, 2]) { const z = ZONES[zi].barrZ, w = deckHW(E.C, z) * 1.9;
     const b = B.MeshBuilder.CreateBox('barr', { width: w, height: .95, depth: .28 }, scene); b.material = barMat; b.parent = E.root; b.position.set(0, deckAt(z) + .47, z);
@@ -120,7 +126,7 @@ export function endBoard(why) { if (!board) return;
   board = null; $('gunp').hidden = false; $('boardp').hidden = true; }
 export function killIn(team, zi, n) { const list = board.men.filter(m => m.team === team && m.zone === zi && m.st === 'fight');
   let k = 0; for (; k < n && list.length; k++) { const m = list.splice(Math.floor(Math.random() * list.length), 1)[0]; m.st = 'dead'; m.t0 = t; m.fall = Math.random() < .5 ? 1 : -1;
-    if (team === 0) P.crew = Math.max(0, P.crew - board.per); else E.crew = Math.max(0, E.crew - board.per); }
+    if (team === 0) P.crew = Math.max(0, P.crew - m.hands); else E.crew = Math.max(0, E.crew - m.hands); }
   return k; }
 export const count = (team, zi, st = 'fight') => board.men.reduce((c, m) => c + (m.team === team && m.zone === zi && m.st === st ? 1 : 0), 0);
 export const pois = x => { let n = Math.floor(x); if (Math.random() < x - n) n++; return n; };
@@ -128,30 +134,41 @@ export function sendWave() { if (board && board.phase === 'grapple') { say('Stil
   if (!board || board.phase !== 'fight') return;
   if (board.waveCd > 0) return;
   if (count(1, DECK) || count(1, DECK, 'cross')) { say('Clear our own deck first!', true); return; }
-  const pool = board.men.filter(m => m.team === 0 && m.zone === DECK && !m.hand && m.st === 'fight');
+  const pool = board.men.filter(ready);
   if (!pool.length) { say('No men left to send.'); return; }
   if (!(board.sel >= 0 && board.sel <= 2)) board.sel = 1;   // a wave can only go to one of her three decks
   const n = Math.min(WAVE, pool.length), zi = board.sel, bs = board.bs; board.waveCd = WAVE_CD; board.waves++;
-  pool.sort(() => Math.random() - .5).slice(0, n).forEach((man, i) => { man.zone = zi; man.st = 'cross'; man.from = man.m.position.clone();
+  const wave = pool.sort(() => Math.random() - .5).slice(0, n);
+  wave.forEach((man, i) => { man.zone = zi; man.st = 'cross'; man.from = man.m.position.clone();
     man.home = homeIn(zi, bs * (1 + Math.random() * 1.3)); man.t0 = t + i * .12; man.via = zi === 1 ? 'side' : 'climb'; });
   const ord = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh'][board.waves - 1] || 'Another';
-  say(`${ord} wave boards at the ${ZONES[zi].name}!` + (board.per > 1 ? ` (${menOf(n)} men)` : ''));
+  say(`${ord} wave boards at the ${ZONES[zi].name}!` + (board.per > 1 ? ` (${strength(wave)} men)` : ''));
   board.zones[zi].volleyAt = t + CROSS; board.zones[zi].volleyN = n;
 }
 export function swivel() { if (board && board.phase === 'grapple') { say('Still hauling her alongside.'); return; }
   if (!board || board.phase !== 'fight' || board.swivCd > 0) return; board.swivCd = SWIVEL_CD; if (!(board.sel >= 0 && board.sel <= 2)) board.sel = 1;
   const zi = board.sel, Z = ZONES[zi], local = new V3(0, deckAt((Z.z0 + Z.z1) / 2) + .8, (Z.z0 + Z.z1) / 2), wp = V3.TransformCoordinates(local, E.root.getWorldMatrix());
-  const k = menOf(killIn(1, zi, 1 + Math.floor(Math.random() * 4))); burst(splinter, wp, 22, () => new V3(rnd(4), 2 + Math.random() * 4, rnd(4)));
+  const before = E.crew; killIn(1, zi, 1 + Math.floor(Math.random() * 4)); const k = before - E.crew; burst(splinter, wp, 22, () => new V3(rnd(4), 2 + Math.random() * 4, rnd(4)));
   burst(smoke, wp, 10, () => new V3(rnd(1), 1 + Math.random(), rnd(1))); sound('boom', wp, .6);
   say(k ? `Swivel guns sweep the ${Z.name}: ${k} down.` : `Swivel guns rake the ${Z.name}.`); }
-export function cutLoose() { if (!board) return;
+// Deaths already debit the ship. Surrender recovers every surviving boarder,
+// including those still crossing. Only a voluntary retreat leaves hands behind.
+function capture() {
+  E.struck = true;
+  say(`The Spaniards throw down their arms! ${E.crew} prisoners taken.`);
+  endBoard();
+  P.sail = 2;
+}
+export function cutLoose() { if (!board || board.lost) return;
+  if (E.struck && !E.sinking) { capture(); return; }
   if (count(1, DECK) || count(1, DECK, 'cross')) { say('Spaniards on our deck! Clear them before we cut loose.', true); return; }
-  const left = board.men.filter(m => m.team === 0 && m.zone < DECK && m.st !== 'dead').length;
-  if (left) { P.crew = Math.max(0, P.crew - menOf(left)); E.crew += Math.floor(menOf(left) * .5); }
-  say(left ? `Cut the grapnels! ${menOf(left)} of our men are left aboard her.` : 'Cut the grapnels! Bear away.', !!left); endBoard(); P.sail = 2; }
+  const left = Math.min(P.crew, strength(board.men.filter(m => !m.team && m.zone < DECK && m.st !== 'dead')));
+  if (left) { P.crew = Math.max(0, P.crew - left); E.crew += Math.floor(left * .5); }
+  say(left ? `Cut the grapnels! ${left} of our men are left aboard her.` : 'Cut the grapnels! Bear away.', !!left); endBoard(); P.sail = 2; }
 export function stepBoard(dt) {
   if (!board) return;
   if (E.sinking || P.sinking || E.gone) { endBoard(); return; }
+  if (E.struck && !board.lost) { capture(); return; } // a morale surrender or outside fire
   if (board.phase === 'grapple' && t - board.t0 > 3.5) { board.phase = 'fight'; say('Lashed alongside. Choose where to board, then send the first wave.'); }
   board.waveCd = Math.max(0, board.waveCd - dt); board.swivCd = Math.max(0, board.swivCd - dt);
   // Movement timers are independent of the number drawn.
@@ -166,9 +183,9 @@ export function stepBoard(dt) {
   drawBoarders(board, P, E, board.bs * boardGap(), t, dt, CROSS, DECK, deckHW, ZONES);
   if (board.phase !== 'fight') return;
   // pistol volley as each wave lands
-  board.zones.forEach((Z, zi) => { if (Z.volleyAt && t >= Z.volleyAt) { const k = killIn(1, zi, pois(Z.volleyN * .14 * (.6 + Math.random() * .8)));
+  board.zones.forEach((Z, zi) => { if (Z.volleyAt && t >= Z.volleyAt) { const before = E.crew; killIn(1, zi, pois(Z.volleyN * .14 * (.6 + Math.random() * .8))); const k = before - E.crew;
     Z.volleyAt = 0; Z.shock = t + 3; const c = ZONES[zi], wp = V3.TransformCoordinates(new V3(0, deckAt((c.z0 + c.z1) / 2) + 1.2, (c.z0 + c.z1) / 2), E.root.getWorldMatrix());
-    burst(smoke, wp, 14, () => new V3(rnd(2), .8 + Math.random(), rnd(2))); sound('crack', wp, .7); if (k) say(`A pistol volley drops ${menOf(k)} at the ${c.name}.`); } });
+    burst(smoke, wp, 14, () => new V3(rnd(2), .8 + Math.random(), rnd(2))); sound('crack', wp, .7); if (k) say(`A pistol volley drops ${k} at the ${c.name}.`); } });
   if ((board.tick += dt) < .5) return; board.tick = 0;
   const pMor = .75 + .25 * Math.min(1, P.crew / P.crew0), eMor = .6 + .4 * Math.min(1, E.crew / Math.max(1, board.eStart));
   board.zones.forEach((Z, zi) => {
@@ -208,13 +225,14 @@ export function stepBoard(dt) {
     const rush = board.byThem && !board.rushed; // her first rush, when she ran aboard us
     if (idle.length >= 6 && (rush || idle.length > guard * .7)) { board.rushed = true;
       const n = Math.min(rush ? 18 : 12, Math.floor(idle.length * .6));
-      idle.sort(() => Math.random() - .5).slice(0, n).forEach((m, i) => { m.zone = DECK; m.st = 'cross'; m.from = m.m.position.clone(); m.home = homeOnP(false); m.t0 = t + i * .12; });
+      const rushers = idle.sort(() => Math.random() - .5).slice(0, n);
+      rushers.forEach((m, i) => { m.zone = DECK; m.st = 'cross'; m.from = m.m.position.clone(); m.home = homeOnP(false); m.t0 = t + i * .12; });
       board.zones[DECK].eshock = t + CROSS + 3; board.zones[DECK].wasHit = true; board.ctrCd = 18;
-      say(`They're boarding us! ${menOf(n)} Spaniards coming over the rail. Repel boarders!`, true);
+      say(`They're boarding us! ${strength(rushers)} Spaniards coming over the rail. Repel boarders!`, true);
     } else board.ctrCd = 3; }
   if (count(1, DECK) && !count(0, DECK)) { board.lost = true; board.phase = 'over'; P.struck = true; say('They have carried our deck. We are taken!', true); return; }
   if (board.zones[DECK].wasHit && !count(1, DECK) && !count(1, DECK, 'cross')) { board.zones[DECK].wasHit = false;
-    say('Boarders repelled! Our deck is clear. Send a wave to carry her (Space), or cut loose (B).'); }
+    say('Boarders repelled! Our deck is clear. Send a wave to carry her (Space), or cut loose (X).'); }
   // a lull: nobody fighting, crossing or moving anywhere. If she ran aboard us and was beaten off, and we have not
   // boarded her back, a beaten captain cuts his grapnels and sheers off rather than wait to be carried; otherwise we
   // are reminded what we can do (it used to sit like this for ever, every man standing still)
@@ -222,11 +240,10 @@ export function stepBoard(dt) {
   board.quiet = busy ? 0 : (board.quiet || 0) + .5;
   if (board.quiet >= 12) { board.quiet = 0;
     if (board.byThem && !board.waves) { say(`${E.Name} cuts her grapnels and sheers off!`, true); E.boardAt = t + 45; E.sail = 2; endBoard(); return; }
-    say('The men wait on your word: send a wave (Space), or cut loose (B).'); }
+    say('The men wait on your word: send a wave (Space), or cut loose (X).'); }
   const defenders = board.men.filter(m => m.team === 1 && m.st !== 'dead').length, ours = board.men.filter(m => m.team === 0 && m.zone < DECK && (m.st === 'fight' || m.st === 'walk' || m.st === 'cross')).length;
   if (board.zones[2].taken || defenders <= Math.max(2, (board.eStartF ?? board.eStart) * .22)) {
-    board.won = true; board.phase = 'over'; E.struck = true; E.crew = Math.min(E.crew, menOf(defenders));
-    say(`The Spaniards throw down their arms! ${menOf(defenders)} prisoners taken.`); return; }
+    capture(); return; }
   if (!ours && reserveCount() < 4 && board.waves && !count(1, DECK)) { say('Our boarders are thrown back! Cut loose!', true); endBoard(); P.sail = 2; }
 }
 export function boardCam(dt) { const dir = new V3(P.x - E.x, 0, P.z - E.z), gap = dir.length(); if (gap < .1) return; dir.normalize();
@@ -246,12 +263,14 @@ export function updateBoardHud() {
   // the boarding prompt appears only when it matters: ready, or close enough to be worth a hint
   bb.hidden = !(r.ok || (near && r.why)); bb.textContent = (r.why || 'Board') + (r.ok ? ' · B' : ''); bb.title = 'Close to 30 m at about her speed, then press B'; bb.disabled = !r.ok; bb.classList.toggle('ready', r.ok);
   if (!board) return;
-  board.zones.forEach((Z, zi) => { const a = count(0, zi) + count(0, zi, 'walk'), d = count(1, zi) + count(1, zi, 'walk'), c = count(0, zi, 'cross');
-    $('zc' + zi).textContent = zi === DECK ? `${menOf(a)} vs ${menOf(d + count(1, zi, 'cross'))}` : Z.taken && !d ? 'taken' : `${menOf(a)}${c ? ' +' + menOf(c) : ''} vs ${menOf(d)}`; pct('zb' + zi, Z.ctrl * 100);
+  const hands = (team, zone, crossing = false) => strength(board.men.filter(m =>
+    m.team === team && m.zone === zone && m.st !== 'dead' && (m.st === 'cross') === crossing));
+  board.zones.forEach((Z, zi) => { const a = hands(0, zi), d = hands(1, zi), c = hands(0, zi, true);
+    $('zc' + zi).textContent = zi === DECK ? `${a} vs ${d + hands(1, zi, true)}` : Z.taken && !d ? 'taken' : `${a}${c ? ' +' + c : ''} vs ${d}`; pct('zb' + zi, Z.ctrl * 100);
     if (zi < DECK) $('zone' + zi).setAttribute('aria-pressed', board.sel === zi); });
-  $('wave').textContent = board.phase === 'grapple' ? 'Hauling alongside…' : board.waveCd > 0 ? `Next wave in ${Math.ceil(board.waveCd)} s` : `Send wave (${menOf(Math.min(WAVE, reserveCount()))}) · Space`;
+  $('wave').textContent = board.phase === 'grapple' ? 'Hauling alongside…' : board.waveCd > 0 ? `Next wave in ${Math.ceil(board.waveCd)} s` : `Send wave (${strength(board.men.filter(ready).slice(0, WAVE))}) · Space`;
   $('wave').disabled = board.phase !== 'fight' || board.waveCd > 0 || !reserveCount();
   $('zone3').classList.toggle('alarm', count(1, DECK) + count(1, DECK, 'cross') > 0);
   $('swiv').textContent = board.swivCd > 0 ? `Swivels ${Math.ceil(board.swivCd)} s` : 'Swivels · Q'; $('swiv').disabled = board.phase !== 'fight' || board.swivCd > 0;
-  $('resv').textContent = `${menOf(reserveCount())} ready to board`;
+  $('resv').textContent = `${strength(board.men.filter(ready))} ready to board`;
 }

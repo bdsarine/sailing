@@ -3,11 +3,11 @@
 // Every battle (but the boarding test) has the port of San José somewhere off to one side, away from the Spaniards:
 // a hilly island with a town round a bay, a castle and a fort on the headlands either side. Stand in toward her harbour:
 // inside RAID_RANGE of it the camera swings in over the town, the screen goes dark and the raid ashore opens with your
-// sloop coming to anchor off the cove, the boats towing astern and the landing party on deck (land/boats.ts
+// ship standing in from the sea, the boats towing astern and the landing party on deck (land/boats.ts
 // startAboard). The battle waits where it was while you raid. When the boats are back (or you give up the raid) you
 // are at sea again, standing out from the harbour, with whatever the raid cost you and brought in.
 import { $, B, V3, C3, D2R, scene, engine } from './core';
-import { P, SHIPS } from './ship';
+import { P, SHIPS, syncShipPose } from './ship';
 import { say } from './hud';
 import { camTarget, cam, view, setView } from './camera';
 import { pointName, sunDir } from './world';
@@ -201,7 +201,7 @@ scene.onAfterRenderObservable.add(() => { if (mode === 'battle') try { placeTag(
 function ground(s) {
   if (s.gone) return; const L = local(s.x, s.z); if (L.r > PORT.R0 + 200) return;
   const R = shoreR(L.th) + 26 + (s.C.BEAM || 3); if (L.r >= R) return;
-  const w = toWorld(L.a / (L.r || 1) * R, L.b / (L.r || 1) * R); s.x = w.x; s.z = w.z; s.spd *= .9;
+  const w = toWorld(L.a / (L.r || 1) * R, L.b / (L.r || 1) * R); s.x = w.x; s.z = w.z; s.spd *= .9; syncShipPose(s);
   if (s === P && performance.now() - (ground.t || 0) > 6000) { ground.t = performance.now(); say('Shoal water under her forefoot! Bear away.', true); }
 }
 
@@ -222,7 +222,7 @@ function lockStep(dt) {
 }
 function enterRaid() {
   if (!hooks.land) { PORT.lock = null; setFade(false); return; }
-  // the raid lands thirty men (land/sim.ts); they are taken from her crew while ashore
+  // The landing party depends on her surviving crew. Only losses are debited on return.
   try { hooks.land({ sea: { port: PORT.name, ship: P.Name, cls: P.C.kind, crew: P.crew, onReturn: backToSea, onReady: () => setFade(false) } }); }
   catch (e) { console.error(e); PORT.lock = null; setMode('battle'); setFade(false); return; }
 }
@@ -233,6 +233,7 @@ function backToSea(r) {
     setMode('battle'); PORT.lock = null; PORT.raided = true;
     // she stands out from the harbour, clear of the shoals, heading for the open sea
     const out = shoreR(0) + RAID_RANGE + 80, w = toWorld(out, 0); P.x = w.x; P.z = w.z; P.hdg = Math.atan2(PORT.fx, PORT.fz); P.spd = Math.min(P.spd || 0, 3);
+    syncShipPose(P);
     const lost = r ? r.dead + r.left : 0; P.crew = Math.max(1, P.crew - lost);
     if (r && campaignFight) { camp.gold = (camp.gold || 0) + r.banked; save(); }
     resetWakes(); setView(wasView === 3 ? 3 : wasView); camTarget.position.set(P.x, 9, P.z);
