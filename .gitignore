@@ -8,3 +8,6 @@ tools/blender/tex/
 __pycache__/
 tools/map/node_modules
 public/models/men_old.glb
+
+tools/lab/browser-dist/
+bench.json

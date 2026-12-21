@@ -1,8 +1,9 @@
+from chrome import launch
 import asyncio
 from playwright.async_api import async_playwright
 async def main():
     async with async_playwright() as p:
-        b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--use-angle=swiftshader'])
+        b = await launch(p)
         pg = await b.new_page(viewport={'width': 1280, 'height': 720}); errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)[:200])); pg.on('console', lambda m: errs.append(m.text[:200]) if m.type == 'error' and '404' not in m.text else None)
         await pg.goto('http://localhost:5173/?webgl&brig#boarding')
@@ -14,9 +15,12 @@ async def main():
             ph = await pg.evaluate("__game.board && __game.board.phase")
             if ph == 'fight': break
         print('phase', ph)
+        initial = await pg.evaluate("__game.board.sel")
         await pg.click('#zone3', force=True); print('sel after clicking Our deck:', await pg.evaluate("__game.board.sel"))
-        await pg.evaluate("__game.sendWave()"); await pg.wait_for_timeout(15000)
+        assert await pg.evaluate("__game.board.sel") == initial
         await pg.click('#zone2', force=True); print('sel after quarterdeck:', await pg.evaluate("__game.board.sel"))
-        await pg.evaluate("__game.sendWave()"); await pg.wait_for_timeout(10000)
+        assert await pg.evaluate("__game.board.sel") == 2
+        await pg.keyboard.press("Space")
+        assert await pg.evaluate("__game.board.waves") == 1
         print('errors:', errs[:5]); await b.close()
 asyncio.run(main())

@@ -304,7 +304,11 @@ function bindInput() {
     if (e.pointerType === 'touch') { const t = touches.get(e.pointerId); touches.delete(e.pointerId); pinch = null;
       if (t && Math.hypot(t.x - t.x0, t.y - t.y0) < 10 && performance.now() - t.t < 400) tap(e.clientX, e.clientY); return; }
     if (!down) return; const d = down; down = null; $('lbox').hidden = true;
-    if (d.b === 'left') { if (d.moved) boxSelect(d.x, d.y, e.clientX, e.clientY, d.shift || e.shiftKey); else leftClick(e.clientX, e.clientY, d.shift || e.shiftKey); }
+    if (d.b === 'left') { if (d.moved) boxSelect(d.x, d.y, e.clientX, e.clientY, d.shift || e.shiftKey); else {
+      const metrics = import.meta.env.DEV && window.__bench, started = metrics && performance.now();
+      leftClick(e.clientX, e.clientY, d.shift || e.shiftKey);
+      if (metrics) metrics.pick(performance.now() - started);
+    } }
     else if (d.b === 'right' && d.orders) {
       const face = d.moved && d.g0 ? dragHeading(d.g0, e.clientX, e.clientY) : null; markLen = dragFace ? dragFace.len : 9; dragFace = null;
       if (face !== null) command(d.x, d.y, d.shift || e.shiftKey, face); else command(e.clientX, e.clientY, d.shift || e.shiftKey); }

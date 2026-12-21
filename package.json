@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lab:build": "vite build -c tools/lab/vite.lab.config.ts --logLevel warn",
-    "lab": "node tools/lab/run.mjs"
+    "lab": "node tools/lab/run.mjs",
+    "bench": "vite build --mode benchmark --outDir tools/lab/browser-dist --logLevel error && python3 tools/lab/bench.py",
+    "bench:cpu": "npm run lab:build && node tools/lab/cpu.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "9.35.0",

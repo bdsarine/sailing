@@ -1,9 +1,10 @@
+from chrome import launch
 import asyncio, sys, collections
 from playwright.async_api import async_playwright
 Q = sys.argv[1] if len(sys.argv) > 1 else 'mow&fleet'
 async def main():
     async with async_playwright() as p:
-        b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--use-angle=swiftshader'])
+        b = await launch(p)
         pg = await b.new_page(viewport={'width': 960, 'height': 540})
         await pg.goto(f'http://localhost:5173/?webgl&{Q}#battle')
         for i in range(80):
