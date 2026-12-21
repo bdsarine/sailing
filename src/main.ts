@@ -32,6 +32,8 @@ import { setupLighting } from './game/lighting';
 import { updateWakes, resetWakes } from './game/wakes';
 import { chartHooks } from './campaign/map';
 import { start as startLand } from './land/land';
+import { stepPort, portHooks } from './game/port';
+import * as PORTM from './game/port';
 import { Q, watchFrame } from './render/quality';
 import { perfHud } from './render/perfhud';
 
@@ -73,6 +75,7 @@ function tick(dt) {
   TP('camera', () => { updateCamera(dt); stepWindFx(dt, SHIPS); seaHear(dt); }); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
   TP('storm', () => { stepRain(dt); stepLightning(dt); stormLight(dt); stepNight(dt); });
   TP('worldvis', () => updateWorldVisuals(seaAt.x, seaAt.z));
+  TP('port', () => stepPort(dt, { ended, board }));   // the port on the horizon: her label, the shoals, and the raid when you stand in (port.ts)
 }
 function fit() { applyQuality(); engine.resize(); const tall = engine.getRenderWidth() < engine.getRenderHeight();
   for (const c of [cam, gunCam]) c.fovMode = tall ? B.Camera.FOVMODE_HORIZONTAL_FIXED : B.Camera.FOVMODE_VERTICAL_FIXED;
@@ -84,6 +87,7 @@ for (const s of SHIPS) sailShip(s, 0);
 engine.runRenderLoop(() => { if (mode !== 'battle') return; try { scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
 useSloopModel(SHIPS).finally(() => { setupLighting(SHIPS); scene.executeWhenReady(() => { load.classList.add('gone'); setTimeout(() => load.remove(), 900);
   const land = () => startLand();
+  portHooks({ land: o => startLand(o) });
   chartHooks({ battle: campaignBattle, skirmish: restart, land, ship: P.C.kind }); $('landb').addEventListener('click', land);
   if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else if (location.hash === '#land') land(); else setMode('chart'); }); });
 // the captains' debug overlay, only when asked for (?aidebug): their plans, goal points and your gun arcs
@@ -95,3 +99,4 @@ W, setStorm, get weather() { return import('./game/weather'); }, get windfx() { 
   get world() { return import('./game/world'); },
   get land() { return Promise.all([import('./land/sim'), import('./land/view').then(m => m.V), import('./land/ui')]); },
   sim(sec) { for (let i = 0; i < sec * 20; i++) tick(.05); } } });
+if (import.meta.env.DEV) window.__game.port = PORTM;
