@@ -361,3 +361,12 @@ class Field {
     const o = out || { x: 0, z: 0 }; o.x = vx / L; o.z = vz / L; return o; }
 }
 const _c = { x: 0, z: 0 };
+
+// Only the immutable field data crosses threads. A* scratch stays local.
+export function navFields() { B(); return { blk, dep, pace, clr }; }
+export function adoptFields(fields, ms) {
+  if (blk) return;
+  ({ blk, dep, pace, clr } = fields);
+  NAV.built = true; NAV.buildMs = ms;
+  // coarseCorridor creates its coarse tables lazily.
+}
