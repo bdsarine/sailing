@@ -17,6 +17,7 @@ import { camp, save } from '../campaign/state';
 import { resetWakes } from './wakes';
 import { ISLE, baked } from '../land/kit/island';
 import { drawIslandSliced } from './isle';
+import { warm } from '../render/warm';
 import { whenIsle, ISLE_PREP } from './isle/prepare';
 
 /** Within this many metres of the harbour mouth, the raid begins. */
@@ -99,7 +100,14 @@ function build() {
   whenIsle(pre => drawIslandSliced(node, pre, I => {
     isle = I; PORT.buildMs = I.ms; PORT.buildMsBy = I.msBy;
     PORT.prep = { ...ISLE_PREP, jobs: { ...ISLE_PREP.jobs }, readyMs: 0, worker: !!pre };
-    compile(I.meshes, () => { PORT.root = node; PORT.prep.readyMs = Math.round(performance.now() - t0); place(); }); }));
+    compile(I.meshes, () => { PORT.root = node; PORT.prep.readyMs = Math.round(performance.now() - t0); place(); warmIsle(I.meshes); }); }));
+}
+/** Get everything of hers ready to draw, her near details too, which used to stall the game as each came into view: a few
+ *  meshes at a time, so it is spread thinly over the first seconds she stands on the horizon. */
+async function warmIsle(meshes) {
+  const all = [...new Set(meshes.flatMap(m => m ? [m, ...m.getChildMeshes(false)] : []))].filter(m => m.material && m.getTotalVertices());
+  while ($('load')) await new Promise(r => setTimeout(r, 300));   // (the loading screen has enough to do without her)
+  for (let i = 0; i < all.length; i += 3) await warm(all.slice(i, i + 3));
 }
 /** Compile every material the island draws with before it shows (so its first frame doesn't stall on them); done() when
  *  they are ready, or after a few seconds whatever happens. */

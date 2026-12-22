@@ -13,6 +13,7 @@ import { stepRain } from './game/rain';
 import { stepLightning } from './game/lightning';
 import { stormLight } from './game/light';
 import { stepNight } from './game/night';
+import { rehearse, rehearsing } from './game/rehearse';
 import { drops, seaHear } from './game/fx';
 import './errors';
 import { AMMO, RELOAD } from './sim/ballistics';
@@ -62,7 +63,7 @@ scene.onAfterRenderObservable.add(() => { if (mode === 'battle') try { updateTag
 scene.onBeforeRenderObservable.add(() => { try { frame(); } catch (e) { if (frameErrs++ < 3) window.__err('Frame', e); } });
 function frame() {
   const now = performance.now(), elapsed = (now - last) / 1000; last = now;
-  if (paused || mode !== 'battle') return;
+  if (paused || mode !== 'battle' || rehearsing) return;
   const started = metrics && performance.now();
   const dt = advanceFrame(elapsed, tick);
   metrics?.step(started, dt);
@@ -104,7 +105,7 @@ windTo.set(-Math.sin(wf), 0, -Math.cos(wf));
 randomizeWorld(); SHIPS.forEach(resetShip); benchReserves();
 for (const s of SHIPS) sailShip(s, 0);
 engine.runRenderLoop(() => { if (mode !== 'battle') return; try { scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
-useSloopModel(SHIPS).finally(() => { setupLighting(SHIPS); scene.executeWhenReady(() => { load.classList.add('gone'); setTimeout(() => load.remove(), 900);
+useSloopModel(SHIPS).finally(() => { setupLighting(SHIPS); scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); load.classList.add('gone'); setTimeout(() => load.remove(), 900);
   const land = () => startLand();
   portHooks({ land: o => startLand(o) });
   chartHooks({ battle: campaignBattle, skirmish: restart, land, ship: P.C.kind }); $('landb').addEventListener('click', land);
