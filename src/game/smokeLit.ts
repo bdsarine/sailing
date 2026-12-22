@@ -20,7 +20,7 @@ import { particlesPixelShaderWGSL } from '@babylonjs/core/ShadersWGSL/particles.
 import { particlesVertexShader } from '@babylonjs/core/Shaders/particles.vertex';
 import { particlesVertexShaderWGSL } from '@babylonjs/core/ShadersWGSL/particles.vertex';
 import { B, scene, engine } from './core';
-import { SMOKE } from '../render/palette';
+import { SMOKE, GLOW } from '../render/palette';
 
 // One source for both languages: written in the part of GLSL that turns into WGSL word for word (see wgsl below).
 const VARY = ['vUVs', 'vSide', 'vLit', 'vLife', 'vAt', 'vHot'], UNI = ['smokeSun', 'smokeSky', 'smokeSea', 'smokeDeep', 'smokeRim', 'smokeK'];
@@ -57,10 +57,10 @@ float thin=1.-s.b;
 float direct=dot(IN_vSide,vec4(d.r,d.g,d.b,s.r))+IN_vLit.x*s.g;
 float around=(d.r+d.g+d.b+s.g)*.25;
 direct=mix(direct,around*(IN_vLit.x+dot(IN_vSide,vec4(1.,1.,1.,1.))),.45*soft);
-direct=direct*(.45+.55*direct);
-float open=(d.b*.6+s.g*.25+(d.r+d.g)*.075)*(.35+.65*IN_vLit.z);
-vec3 col=U_smokeSun.rgb*direct+mix(U_smokeSky.rgb,U_smokeDeep.rgb,(1.-open)*(1.-open))*(.12+open)+U_smokeSea.rgb*s.r;
-col=col+U_smokeRim.rgb*IN_vLit.y*(.55*around*around+(.5+1.5*thin)*thin);
+direct=direct*(.32+.68*direct);
+float open=(d.b*.6+s.g*.25+(d.r+d.g)*.075)*(.35+.65*IN_vLit.z)*(.45+.55*s.b);
+vec3 col=U_smokeSun.rgb*direct+mix(U_smokeSky.rgb,U_smokeDeep.rgb,(1.-open)*(1.-open))*(.12+open)+U_smokeSea.rgb*(s.r*s.b);
+col=col+U_smokeRim.rgb*IN_vLit.y*(.75*around*around+(.4+.8*thin)*thin);
 col=col*(.9+.2*n.b);
 col=col+vec3(1.,.47,.2)*(IN_vHot.y*(.03+.4*around*around*around)*(.8+.4*n.g));
 float deep=(1.-around)*.85+(n.g-.5)*.28+s.b*.25;
@@ -95,14 +95,18 @@ const noise = new B.Texture('./textures/smokeN.png', scene, false, true); noise.
 //   - a very coloured sun (the fire sunset) is drawn halfway to white, as white smoke would show it, never orange paint;
 //   - moonlight is raised, so a bank reads as dim silver against the dark sea and not as a hole in it;
 //   - the lower the sun, the more of the light comes from the sky.
-const LIT = new Float32Array(10);
+const LIT = new Float32Array(11);
 function tint(o, c, g, k, w) { const x = c.x * c.x * g, y = c.y * c.y * g, z = c.z * c.z * g, l = .3 * x + .5 * y + .2 * z; LIT[o] = x + (l - x) * k; LIT[o + 1] = y + (l - y) * k; LIT[o + 2] = z + (l * w - z) * k; }
 function lightNow() {
   const s = SMOKE.sun, a = SMOKE.amb, r = SMOKE.rim, hi = Math.max(s.x, s.y, s.z), lo = Math.min(s.x, s.y, s.z), dim = 1 - Math.min(1, hi), night = dim * dim * dim * dim, up = 1 + 16 * night;
   let k = Math.min(1, Math.max(0, (1 - lo * lo / (hi * hi) - .55) / .35)); k = s.x > s.z ? .55 * k * k * (3 - 2 * k) : 0;   // how much a fiery sun is drawn to white
   const m = k + night, w = k ? .74 : 1;
-  tint(0, s, 1.44 * up * (1 + .35 * k), m, w); tint(3, r, 1.6 * up * (1 + .35 * k), m, w);
-  const g = (up + 14 * night) * (1 + .9 * Math.min(1, Math.max(0, 1 - a.z / .56))); LIT[6] = a.x * a.x * g * (1 - .25 * k); LIT[7] = a.y * a.y * g * (1 + .5 * k); LIT[8] = a.z * a.z * g; LIT[9] = 1 + .5 * dim; }
+  const b = Math.min(1, Math.max(0, (a.z / a.x - 1) / .4)), grey = (1 - b) * (1 - Math.min(1, (1 - lo / hi) / .2)), over = 1 - .55 * grey;   // b: how blue the sky is; grey: an overcast, with no sun to strike
+  tint(0, s, 1.44 * up * over * (1 + .35 * k), m, w); tint(3, r, 1.6 * up * over * (1 + .35 * k), m, w);
+  const g = (up + 14 * night) * (1 + .9 * Math.min(1, Math.max(0, 1 - a.z / .56))); const l = .33 * (a.x * a.x + a.y * a.y + a.z * a.z), e = .8 * night;
+  LIT[6] = (a.x * a.x * (1 - e) + l * e) * g * (1 - .25 * k); LIT[7] = (a.y * a.y * (1 - e) + l * e) * g * (1 + .5 * k); LIT[8] = (a.z * a.z * (1 - e) + l * e) * g;
+  if (grey > 0) for (let i = 0; i < 9; i++) LIT[i] *= 1 + grey * ((i % 3 === 0 ? GLOW.r * 1.42 : (i % 3 === 1 ? GLOW.g : GLOW.b) * 1.33) - 1);   // (under a storm: as dim as the hour)
+  LIT[9] = 1 + .5 * dim; LIT[10] = b; }
 
 /** Put a particle system on the lit shader. o.alpha: how solid a young billow's heart is; o.haze: the same for soft old smoke.
  *  Nothing is left for the first shot to load or compile: once the sheets are in, one empty draw warms everything up. */
@@ -117,7 +121,9 @@ export function litSmoke(ps, o = {}) {
     ef.setTexture('sheetSampler', sheetB); ef.setTexture('noiseSampler', noise);
     lightNow();
     ef.setFloat4('smokeSun', LIT[0] * 1.02, LIT[1], LIT[2] * .95, 0); ef.setFloat4('smokeRim', LIT[3], LIT[4], LIT[5], 0);
-    ef.setFloat4('smokeSky', LIT[6] * .86, LIT[7] * 1.07, LIT[8] * 1.1, 0); ef.setFloat4('smokeDeep', LIT[6] * .5, LIT[7] * .96, LIT[8] * 1.24, 0);
+    const b = LIT[10];
+    ef.setFloat4('smokeSky', LIT[6] * (1 - .14 * b), LIT[7] * (.96 + .06 * b), LIT[8] * (.97 + .1 * b), 0);
+    ef.setFloat4('smokeDeep', LIT[6] * (.7 - .2 * b), LIT[7] * (.7 + .22 * b), LIT[8] * (.76 + .44 * b), 0);
     ef.setFloat4('smokeSea', LIT[6] * .1, LIT[7] * .18, LIT[8] * .21, 0);
     ef.setFloat4('smokeK', performance.now() / 1000 % 3600, o.alpha ?? .96, o.haze ?? .5, LIT[9]); });
   const warm = scene.onAfterParticlesRenderingObservable.add(() => {
