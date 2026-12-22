@@ -98,7 +98,7 @@ export function campaignBattle() {
   campaignFight = true; resetAll();
   Object.assign(P, { crew: camp.crew, crew0: camp.crew, hull: camp.hull, rig: camp.rig });
   if (camp.consort.alive) Object.assign(P2, { crew: camp.consort.crew, crew0: camp.consort.crew, hull: camp.consort.hull, rig: camp.consort.rig });
-  else { P2.gone = true; P2.root.setEnabled(false); P2.wake.stop(); P2.spray.stop(); }
+  else { P2.gone = true; P2.root.setEnabled(false); }
   const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom)) < Math.PI / 2;
   say(`${windSub()}. The Spaniards bear down from the ${pointName(E1.sightedFrom)}, ${up ? 'to windward' : 'to leeward'}.${camp.consort.alive ? ' The Swallow keeps company.' : ''}${weatherSay()}${lightSay()}`);
 }

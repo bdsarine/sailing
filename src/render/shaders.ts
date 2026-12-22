@@ -1,5 +1,6 @@
 // Sky and sea shaders. The sea vertex shader runs the same Gerstner waves as src/sim/waves.ts,
 // so ships float on exactly the swell that is drawn.
+import { LACE_GLSL, HULL_GLSL, FROTH_V_GLSL, frothGLSL } from './hullWater';
 export function registerShaders(B: any): void {
 const SKY_FN = `
 uniform vec3 sunDir; uniform vec3 zen; uniform vec3 hor; uniform vec3 sunC; uniform vec3 disc; uniform vec3 cloud; uniform vec3 cloudLit; uniform vec3 low; uniform vec3 foamC; uniform vec4 look;
@@ -129,37 +130,14 @@ vec3 rainRings(vec2 q, float dist){
 }
 
 ` + SKY_FN + `
-// ships[i]: x, z, heading, speed in m/s (far away when unused). shipK[i]: her length and beam as multiples of the sloop's, and her middle
-// (hulls.ts seaK): every hull is drawn as the sloop's outline, stretched.
-// the sloop's half-beam at a station (same formula as ship.ts halfW), z from -8 (stern) to 9.4 (stem)
-float halfW(float z){ float s=clamp((z+8.)/17.4*2.-1.,-1.,1.); return s>0. ? 3.05*(1.-pow(s,2.1)) : 3.05*(1.-.3*s*s); }
-// where a hull meets the sea: keep the water out of the hull, and paint the foam it throws up
-float hullFoam(vec4 sh, vec4 k, vec2 q, float t, inout float inside){
-  vec2 d=q-sh.xy; float sn=sin(sh.z), cs=cos(sh.z); float lz=d.x*sn+d.y*cs, lx=d.x*cs-d.y*sn, ax=abs(lx);
-  if(k.x>0.){ lz=(lz-k.z)/k.x+.7; ax/=k.y; }
-  if(abs(lz)>260.||ax>90.) return 0.;
-  float w=halfW(lz), spd=clamp(sh.w/4.6,0.,1.2);
-  // (kept well inside the outline: on a great ship the stretched sloop outline overshoots her real stern, and a hole
-  //  cut there let the sky show through as a pale patch under her counter)
-  if(lz>-7.2&&lz<8.9&&ax<w*.88-.12) { inside=1.; return 0.; }
-  // distance to the hull outline (beyond the ends: to the stem or the transom)
-  float zc=clamp(lz,-8.,9.4), dd=lz==zc ? ax-w : length(vec2(max(ax-halfW(zc),0.),lz-zc));
-  float n=noise(q*1.7+vec2(t*.6,-t*.4))*.6+noise(q*4.1-t*.9)*.4;
-  float f=exp(-max(dd,0.)/(.45+.5*spd))*(.25+.75*spd)*(.7+.6*n);
-  f*=1.+1.4*smoothstep(3.,9.4,lz)*spd;                          // the bow piles the water up
-  // bow wave: two arms spreading from the stem at the Kelvin angle (about 19.5 degrees), fading astern
-  float a=9.4-lz;
-  if(a>0.){ float arm=halfW(max(lz,-8.))+a*.354, band=.5+a*.035;
-    f+=exp(-pow((ax-arm)/band,2.))*spd*exp(-a/(7.+12.*spd))*n*n*1.3;
-    f+=exp(-pow((ax-arm*.62)/(band*1.5),2.))*spd*exp(-a/10.)*.35*n; }
-  // churned water close under the stern (the long trail is a separate ribbon on the sea)
-  // (soft, ragged and wandering at its edges: a ruled hard edge read as a straight white band astern)
-  float b=-8.-lz; if(b>0.){ float wd=(1.6+b*.12)*(.8+.5*n), cx=sin(b*.31+t*.35+sh.x*.1)*.35*min(1.,b/5.);
-    f+=(1.-smoothstep(wd*.35,wd,abs(sign(lx)*ax-cx)))*smoothstep(0.,2.5,b)*exp(-b/(5.+7.*spd))*spd*(.25+.95*n*n); }
-  return f;
-}
+// ships[i], shipK[i]: a hull for hullFoam (hullWater.ts), far away when unused
+` + LACE_GLSL + HULL_GLSL + `
 void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
-  vec2 q=vPos.xz; float t=time; vec2 r=vec2(0);
+  vec2 q=vPos.xz; float t=time; vec2 gx=dFdx(q), gy=dFdy(q); float inside=0., hd=0., hf=0.; vec3 lc=vec3(0.);
+  if(hullNear(ships[0],shipK[0],q)||hullNear(ships[1],shipK[1],q)||hullNear(ships[2],shipK[2],q)||hullNear(ships[3],shipK[3],q)){
+    lc=laceAt(q,t,gx,gy); for(int i=0;i<4;i++) hd+=hullFoam(ships[i],shipK[i],q,lc.z,inside);
+    if(inside>.5) discard; // never draw the sea inside a hull
+    hf=laceFoam(lc,hd,dist); } vec2 r=vec2(0);
   r+=vec2(.6,.8)*cos(dot(q,vec2(.6,.8))*2.1-t*3.1);
   r+=vec2(-.7,.7)*cos(dot(q,vec2(-.7,.7))*3.3-t*3.9)*.7;
   r+=vec2(.95,-.3)*cos(dot(q,vec2(.95,-.3))*5.2-t*4.7)*.5;
@@ -186,9 +164,9 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
     vec3 fc=mix(foamC,vec3(dot(foamC,vec3(.3,.5,.2)))*vec3(.96,1.,.99),.5*storm.x)*(1.-.38*storm.x)*(1.-.2*storm.y)*(.8+.3*max(dot(n,vec3(0.,1.,0.)),0.));
     col=mix(col,fc,clamp(fm,0.,1.)*mix(.55,.7,storm.x));
     col=mix(col,fc*.9,sk*.45*storm.x*exp(-dist*.003)); }
-  float inside=0., hf=0.; for(int i=0;i<4;i++) hf+=hullFoam(ships[i],shipK[i],q,t,inside);
-  if(inside>.5) discard; // never draw the sea inside a hull
-  col=mix(col,foamC*(.75+.35*max(dot(n,sunDir),0.)),clamp(hf,0.,1.)*.85);
+  if(hd>0.){ // the froth about a hull, and the milky green of the air driven under it
+    col=mix(col,foamC*vec3(.34,.62,.64),min(hd,1.)*.55);
+    col=mix(col,foamC*(.7+.36*max(dot(n,sunDir),0.))*frothTone(lc)*(1.-.38*storm.x),hf*.95); }
   col=mix(col,vec3(dot(col,vec3(.3,.45,.25)))*1.08+.015,rainK.x*.35); col=mix(col,foamC*.8,rr.z*.45);vec3 fd=normalize(vPos-camPos); fd.y=max(fd.y,0.);
   col+=FLASH*storm.z*flashW(fd)*(.04+.4*clamp(fm+hf,0.,1.));   // the flash on the water and its foam
   if(gunP.w>0.){ vec3 gv=gunP.xyz-vPos; float gd=dot(gv,gv);   // night: a gun's flash lights the sea around her
@@ -198,4 +176,6 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
   if(ef>0.&&eye.z>0.){ vec3 dd=normalize(vPos-camPos); dd.y=min(dd.y,-1e-4); col=mix(col,farSea(dd),ef); }
   float fg=seaHaze(dist,focus);   // haze begins past what the camera is looking at
   gl_FragColor=vec4(mix(col,skyCol(fd),fg),1.); }`;
+B.Effect.ShadersStore.frothVertexShader = FROTH_V_GLSL;
+B.Effect.ShadersStore.frothFragmentShader = frothGLSL(SKY_FN);
 }

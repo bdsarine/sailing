@@ -206,18 +206,12 @@ export function makeShip(o) {
     : [[[0, 23.8, MAST_Z], [0, 3.7, 17.4]], [[0, 18, MAST_Z], [0, 3.2, 13]], [[0, 20, MAST_Z], [-2.9, 1.9, 1.2]], [[0, 20, MAST_Z], [2.9, 1.9, 1.2]],
       [[0, 20, MAST_Z], [-2.9, 1.9, 2.4]], [[0, 20, MAST_Z], [2.9, 1.9, 2.4]], [[0, 23, MAST_Z], [-2.6, 2.3, -3]], [[0, 23, MAST_Z], [2.6, 2.3, -3]]];
   if (RIG.length) { const rig = ropeLook(B.MeshBuilder.CreateLineSystem(o.id + 'rig', { lines: RIG.map(l => l.map(p => new V3(...p))) }, scene), 'standing'); rig.parent = root; }
-  const wakeEm = new V3(), bowEm = new V3();
-  const wake = stream(o.id + 'wake', 2500, wakeEm);
-  Object.assign(wake, { minSize: 1, maxSize: 2.4, minLifeTime: 2, maxLifeTime: 4.5, minEmitPower: .6, maxEmitPower: 1.6, gravity: V3.Zero() });
-  wake.addSizeGradient(0, .5); wake.addSizeGradient(1, 4.5); wake.addColorGradient(0, new B.Color4(1, 1, 1, .3)); wake.addColorGradient(1, new B.Color4(1, 1, 1, 0));
-  const spray = stream(o.id + 'spray', 1500, bowEm);
-  Object.assign(spray, { minSize: .3, maxSize: 1.1, minLifeTime: .5, maxLifeTime: 1.2, minEmitPower: 2, maxEmitPower: 4.5, gravity: new V3(0, -9, 0) });
   const dmgEm = new V3(), dmg = stream(o.id + 'dmg', 1200, dmgEm);
   Object.assign(dmg, { minSize: 3, maxSize: 6, minLifeTime: 5, maxLifeTime: 9, minEmitPower: .8, maxEmitPower: 1.6, emitRate: 0,
     color1: new B.Color4(.13, .12, .11, .7), color2: new B.Color4(.2, .19, .18, .6), colorDead: new B.Color4(.35, .34, .33, 0) });
   dmg.addSizeGradient(0, 2); dmg.addSizeGradient(1, 11);
   if (!ownRig) proc.push(boom, gaff, ...yards);
-  const s = { o, C, root, guns, proc, mainPivot, topPivot, gaff, wake, spray, wakeEm, bowEm, dmg, dmgEm, sm, holesM: [],
+  const s = { o, C, root, guns, proc, mainPivot, topPivot, gaff, dmg, dmgEm, sm, holesM: [],
     main: ownRig ? null : makeSail(o.id + 'ms', mainPivot, sm), jib: ownRig ? null : makeSail(o.id + 'jb', root, sm),
     flag: makeSail(o.id + 'fl', root, fm, 6, true), pending: [], inv: B.Matrix.Identity(), vel: V3.Zero() };
   if (schRig) buildSchoonerRig(s);   // schooner.ts: two gaff masts, fore topsail, staysail and jib
@@ -230,13 +224,13 @@ export function makeShip(o) {
 /** Seconds a Spanish crew takes to run its guns out before a broadside (ai.ts): the player's warning. */
 export const RUN_OUT = 1.5;
 export function resetShip(s) { const o = s.o;
-  Object.assign(s, { x: o.x, z: o.z, hdg: o.hdg * D2R, spd: 3.5, sail: 2, hoist: [1, 1, 1, 1, 1], heel: 0, pitch: 0, roll: 0, y: 0, rudder: 0, steer: 0, bill: [1, 1, 1],
+  Object.assign(s, { x: o.x, z: o.z, hdg: o.hdg * D2R, spd: 3.5, sail: 2, hoist: [1, 1, 1, 1, 1], heel: 0, pitch: 0, roll: 0, y: 0, vy: 0, vp: 0, rudder: 0, steer: 0, bill: [1, 1, 1],
     hull: 100, rig: 100, crew: o.crew, crew0: o.crew, holes: 0, flood: 0, struck: false, sinking: 0, gone: false, flagY: 0,
     load: [1, 1], loaded: ['round', 'round'], ammo: 'round', elev: 1, train: 0, want: o.hdg * D2R, think: 0, pending: [],
     steerF: 1, yardFall: 0, yardGone: false, armed: [null, null], tilt: [0, 0], tiltAvg: [0, 0], tiltRate: [0, 0], tiltInit: false, warnAt: 0, tgt: null, ramAt: 0, first: [true, true], boardAt: 0, runAt: null, intent: '', goal: null, quietT: 0, lastCall: '' });
   s.topPivot.position.y = 0; s.topPivot.rotation.z = 0; s.sm.redraw();
   s.holesM.forEach(m => m.dispose()); s.holesM.length = 0; s.booms = 0; s.boomMax = undefined; s.hitRun = 0; s.boomAt = undefined;
-  s.root.setEnabled(true); s.wake.start(); s.spray.start(); }
+  s.root.setEnabled(true); }
 
 // your ship: ?ship=sloop|brigantine|manofwar in the address (or ?sloop, ?brig, ?mow), else the last choice made with the
 // Ship button in the drawer (localStorage), else the man-of-war (for now, while she is being tried out)
@@ -292,7 +286,7 @@ export const RESERVE = [P3, P4, E3, E4, E5, E6];
 export const enemies = () => SHIPS.filter(s => s.team === 1 && !s.benched);
 export const allies = () => SHIPS.filter(s => s.team === 0 && !s.benched);
 /** Take a ship out of this fight entirely: hidden, silent, ignored. */
-export function bench(s, on) { s.benched = on; if (on) { s.gone = true; s.root.setEnabled(false); s.wake.stop(); s.spray.stop(); } }
+export function bench(s, on) { s.benched = on; if (on) { s.gone = true; s.root.setEnabled(false); } }
 export const KIND_NAME = { sloop: 'sloop', brigantine: 'brigantine', manofwar: 'man-of-war', schooner: 'schooner', frigate: 'frigate', seventyfour: 'seventy-four' };
 Object.assign(P, { name: 'your ' + KIND_NAME[P.C.kind], Name: 'Your ' + KIND_NAME[P.C.kind], team: 0 });
 // your ship's own name on her tag. The man-of-war: a lion at her beakhead, as on most English great ships of the day.
@@ -310,6 +304,9 @@ export function setTarget(s) { if (s && s.team === 1) E = s; }
 export const fighting = s => !s.gone && !s.sinking && !s.struck;
 export const foesOf = s => SHIPS.filter(o => o.team !== s.team);
 export const friendsOf = s => SHIPS.filter(o => o.team === s.team && o !== s);
+/** How deep she sits below the waterline she is drawn with (y = 0 on the hull), m: enough that her pale bottom is mostly
+ *  under water. The great ships' is painted a little higher. */
+const draught = C => C.rig === 'ship' ? .34 : .18;
 export function sailShip(s, dt, visualDt = dt) {
   if (s.gone) return;
   const C = s.C;
@@ -332,11 +329,15 @@ export function sailShip(s, dt, visualDt = dt) {
   const hP = waveHeight(s.x - side.x * sw, s.z - side.z * sw, t), hR = waveHeight(s.x + side.x * sw, s.z + side.z * sw, t);
   const k = Math.min(1, dt * 2.2);
   const settle = s.flood * .018 + (s.sinking ? s.sinking * s.sinking * .02 : 0);
-  s.y += ((hB + hS + hP + hR) / 4 + .12 - settle - s.y) * k;
-  s.pitch += (Math.atan2(hS - hB, zb + zs) * .8 + (s.sinking ? -s.sinking * .012 : 0) - s.pitch) * k;
+  // she has weight: the sea pushes her up and tips her, and she answers late and carries on a little past it (a damped
+  // spring, slower the longer she is), so her bow drives into a crest before it lifts and drops into the trough after
+  // it, instead of sliding over every wave. She floats with the water over the lower half of her wale.
+  const wn = 2.5 * Math.pow(17.4 / C.L, .42), h = Math.min(dt, .05);
+  s.vy += ((hB + hS + hP + hR) / 4 - draught(C) - settle - s.y) * wn * wn * h - s.vy * 1.15 * wn * h; s.y += s.vy * h;
+  s.vp += (Math.atan2(hS - hB, zb + zs) * .85 + (s.sinking ? -s.sinking * .012 : 0) - s.pitch) * wn * wn * 1.2 * h - s.vp * 1.05 * wn * h; s.pitch += s.vp * h;
   const heelT = lee * sf * w.f * rigF * C.heelK * Math.sin(Math.min(off, 120) * D2R) * 6.5 * D2R * (off < C.irons - 2 ? .2 : 1) + s.flood * .004 + (s.sinking ? s.sinking * .02 : 0);
   s.heel += (heelT * (1 + .3 * W.gust) - s.heel) * dt * .8;   // a gust lays her over (the wind's push goes as its speed squared)
-  s.roll += (Math.atan2(hR - hP, sw * 2) * .6 - s.roll) * k;
+  s.roll += (Math.atan2(hP - hR, sw * 2) * .6 - s.roll) * k;   // (as heel: positive puts her starboard side down)
   syncShipPose(s);
   // sails
   const irons = off < C.irons, flut = (irons ? .35 : off < C.irons + 6 ? .12 : 0) + .08 * W.gust * W.gale, ragged = (100 - s.rig) / 100 * .25;
@@ -363,19 +364,11 @@ export function sailShip(s, dt, visualDt = dt) {
   for (const g of s.guns) { const i = g.side < 0 ? 0 : 1, L = s.load[i];
     const out = s.runAt ? (L >= 1 && s.runAt[i] ? Math.min(1, (t - s.runAt[i]) / RUN_OUT) : 0) : L >= 1 ? 1 : Math.min(1, L * 3);
     g.mesh.position.x = g.side * ((g.base ?? g.bx) - .9 * (1 - out)); }
-  // wake and spray
-  const wm = s.root.getWorldMatrix();
-  s.wakeEm.copyFrom(V3.TransformCoordinates(new V3(0, .2, C.Z0 - .4), wm)); s.wake.emitRate = s.sinking ? 0 : kn * 6; // churn under the counter; the trail itself is a ribbon on the sea (wakes.ts)
-  s.wake.direction1 = fwd.scale(-.3).add(side.scale(1.3)); s.wake.direction2 = fwd.scale(-.3).subtract(side.scale(1.3));
-  s.bowEm.copyFrom(V3.TransformCoordinates(new V3(0, .3, C.Z1 - .8), wm));
-  s.spray.emitRate = s.sinking ? 0 : Math.max(0, kn - 4) * 5; // a little steady spray; slamming into a crest throws the real sheets (wakes.ts)
-  s.spray.gravity.set(windTo.x * w.ms * .6 * W.gale, -9, windTo.z * w.ms * .6 * W.gale); // in a gale the spray is blown off downwind
-  s.spray.direction1 = side.scale(1.2).add(new V3(0, 1.4, 0)).add(fwd.scale(.6)); s.spray.direction2 = side.scale(-1.2).add(new V3(0, 1.4, 0)).add(fwd.scale(.6));
   // flooding: holes let water in, the pumps fight it
   const inflow = s.holes * .32, pumps = (s.sinking ? 0 : 1) * .55 * Math.min(1, s.crew / (s.crew0 * .5));
   s.flood = Math.max(0, s.flood + (inflow - Math.min(inflow * .9, pumps)) * dt);
   if (!s.sinking && (s.flood >= 100 || s.hull <= 0)) { s.sinking = .01; s.struck = true; }
-  if (s.sinking) { s.sinking += dt; if (s.sinking > 26) { s.gone = true; s.root.setEnabled(false); s.wake.stop(); s.spray.stop(); } }
+  if (s.sinking) { s.sinking += dt; if (s.sinking > 26) { s.gone = true; s.root.setEnabled(false); } }
 }
 
 // Mesh updates are shared by all the physics steps for a single rendered frame.
