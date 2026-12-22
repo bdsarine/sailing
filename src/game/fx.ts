@@ -3,6 +3,7 @@
 import { Emissions } from '../render/emissions';
 import { GLOW } from '../render/palette';
 import { paintSmoke } from './smokePaint';
+import { gunSmoke, CAP } from './gunSmoke';
 import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
@@ -43,7 +44,7 @@ export function burst(ps, pos, n, dirFn, a = 1, age0 = 0) {
     const x = pos.x + rnd(jitter), y = pos.y + rnd(jitter)*.5, z = pos.z + rnd(jitter);
     const direction = dirFn(i), opacity = typeof a === 'function' ? a(i) : a;
     if (!slot) continue;
-    slot.p.set(x, y, z); slot.d = direction; slot.a = opacity; slot.age0 = age0; slot.s = undefined;
+    slot.p.set(x, y, z); slot.d = direction; slot.a = opacity; slot.age0 = age0; slot.s = undefined; slot.k = 0;
     last = slot;
   }
   return last;
@@ -51,16 +52,10 @@ export function burst(ps, pos, n, dirFn, a = 1, age0 = 0) {
 /** night.ts sets glow(position) -> how brightly the gun flashes light a puff there now (0 when nothing is firing in the
  *  dark), and active() -> whether any flash is lighting smoke this frame. */
 export const smokeHook = { glow: null, active: () => false };
-/* powder smoke: the painted smoke shader (smokePaint.ts). Particles run in real units: m, m/s, s. */
+/* wood dust: the painted smoke shader (smokePaint.ts). Particles run in real units: m, m/s, s. */
 function smokeFx(name, cap, o, paint) { const ps = fx(name, cap, Object.assign({ updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD }, o)); return paintSmoke(ps, paint); }
-// one kind of smoke, start to finish: a puff leaves the muzzle as a dense, crisp billow (a fire glow at its heart for an
-// instant), slows from the blast, and over the next ten seconds or so softens, thins, flattens and spreads into the
-// haze that drifts downwind for most of a minute and wears away (van de Velde's Cannon Shot, both halves of it)
-export const smoke = smokeFx('smoke', 6000, { minSize: 1.6, maxSize: 2.8, minLifeTime: 18, maxLifeTime: 30, jit: .4 },
-  { alpha: .7, thin: .3, paint: .4, edge: .16, haze: .7, fire: .6, fireAge: .007, disperse: [.003, .14], edgeLate: .32, alphaLate: .3 });
-smoke.addSizeGradient(0, 3.8); smoke.addSizeGradient(.01, 9.5); smoke.addSizeGradient(.05, 16); smoke.addSizeGradient(.25, 18); smoke.addSizeGradient(.6, 28); smoke.addSizeGradient(1, 36);
-// how much of a puff is left as it ages (the shader erodes it to this): whole while it is fresh, shredding after
-smoke.vis = a => Math.min(1, a / .002) * (1 - .96 * Math.pow(Math.max(0, (a - .04) / .96), .8));
+// the guns' powder smoke: gunSmoke.ts moves it, smokeLit.ts draws it. burst(smoke, ...) still works, for smaller smokes
+export const smoke = gunSmoke(fx('smoke', CAP, { updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD, jit: .4 }), smokeHook);
 // wood dust and a little smoke from a shot striking the hull: a small, brownish plume that drifts off and is gone in seconds
 export const dust = smokeFx('dust', 1500, { minSize: .5, maxSize: 1, minLifeTime: 3, maxLifeTime: 6, jit: .3 },
   { alpha: .7, thin: .4, paint: .3, edge: .16, haze: .6, disperse: [0, .4], edgeLate: .3, alphaLate: .35, tint: [.95, .84, .7] });
@@ -82,10 +77,10 @@ hitDust.vis = a => Math.min(1, a / .035) * (1 - .97 * Math.pow(a, .7));
     const dt = Math.min(.05, engine.getDeltaTime() / 1000), k = 1 - Math.exp(-dt * .9);
     windTo.scaleToRef(WINDS[windIdx].ms * .8, drift); drift.y = .25;
     // each puff also gets its own small eddy velocity, so the bank tears apart and spreads instead of moving as a block
-    for (const ps of [smoke, dust, hitDust]) for (const p of ps.particles) { if (!p._dv) p._dv = new V3(rnd(1.6), rnd(.35), rnd(1.6));
+    for (const ps of [dust, hitDust]) for (const p of ps.particles) { if (!p._dv) p._dv = new V3(rnd(1.6), rnd(.35), rnd(1.6));
       drift.addToRef(p._dv, want); p.direction.x += (want.x - p.direction.x) * k; p.direction.y += (want.y - p.direction.y) * k; p.direction.z += (want.z - p.direction.z) * k; }
     const lit = smokeHook.active(), glow = smokeHook.glow;
-    for (const ps of [smoke, dust, hitDust]) for (const p of ps.particles) {
+    for (const ps of [dust, hitDust]) for (const p of ps.particles) {
       if (p._age0) { p.age = Math.max(p.age, p._age0 * p.lifeTime); p._age0 = 0; }   // born already past the crisp young billow
       if (p._shape === undefined) { p._shape = Math.floor(Math.random() * 16); p._tw = rnd(Math.PI); p._seed = Math.random(); }
       cp.subtractToRef(p.position, toCam); const near = toCam.length() / p.size; const lz = V3.Dot(sunDir, toCam.normalize());
@@ -100,7 +95,7 @@ hitDust.vis = a => Math.min(1, a / .035) * (1 - .97 * Math.pow(a, .7));
       p.color.set(Math.round((lz * .5 + .5) * 255) + Math.min(.999, sunTurn), Math.round(p._seed * 255) + wl,
         age + (lit ? Math.min(250, Math.round(glow(p.position) * 64)) : 0), ps.vis(age) * seeOut * (p._a ?? 1));
       p.cellIndex = p._shape; p.angle = tw; } }); }
-export const flash = fx('flash', 400, { minSize: 1.6, maxSize: 3, minLifeTime: .06, maxLifeTime: .14, blendMode: B.ParticleSystem.BLENDMODE_ADD,
+export const flash = fx('flash', 400, { updateSpeed: 1 / 60, minSize: .9, maxSize: 1.9, minLifeTime: .06, maxLifeTime: .13, blendMode: B.ParticleSystem.BLENDMODE_ADD,
   color1: new B.Color4(1, .8, .4, 1), color2: new B.Color4(1, .55, .2, 1), colorDead: new B.Color4(1, .3, 0, 0) });
 export const splash = fx('splash', 3000, { minSize: .5, maxSize: 1.4, minLifeTime: .9, maxLifeTime: 1.8, gravity: new V3(0, -9.8, 0), jit: .5,
   color1: new B.Color4(1, 1, 1, .8), color2: new B.Color4(.85, .93, .95, .6), colorDead: new B.Color4(1, 1, 1, 0) });

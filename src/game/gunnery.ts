@@ -11,6 +11,7 @@ import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, 
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
 import { gunFlash } from './night';
+import { gunPuffs, blastPuffs } from './gunSmoke';
 import { dot, stream, fx, rnd, burst, smoke, dust, hitDust, chips, flash, splash, waterSplash, splinter, actx, noise, soundOn, audio, sound, toggleSound, blast } from './fx';
 import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
 import { thinkAI, aiMorale } from './ai';
@@ -104,14 +105,12 @@ export function discharge(s, g, volley) {
     volley.live++;
   }
   const out = V3.TransformNormal(new V3(g.side, 0, 0), wm).normalize();
-  burst(flash, mz.add(out.scale(.8)), 4, () => out.scale(6).add(new V3(rnd(1), rnd(1), rnd(1))));
+  burst(flash, mz.add(out.scale(.6)), 4, i => out.scale(3 + 9 * i).add(new V3(rnd(1), rnd(1), rnd(1))));
   gunFlash(mz, out, g.lb || 6);   // at night: the flash lights the dark (night.ts)
-  const wv = windTo.scale(WINDS[windIdx].ms);
-  // one stream of puffs, blown out of the port at falling speeds so it lies along the line of fire and merges
-  // a great ship's broadside (29 guns) gives fewer puffs per gun: they merge into one bank anyway, and it keeps the
-  // smoke within its particle budget in a fleet action
-  const np = s.guns.length > 32 ? 5 : 7;
-  burst(smoke, mz.add(out.scale(.6)), np, i => out.scale(2 + (i / np) * 13 + Math.random() * 2).add(wv.scale(.3)).add(new V3(rnd(3), rnd(.8) + .2, rnd(3))));
+  // the smoke (gunSmoke.ts) draws its own random numbers; the ones it used to take from combat's stream are still spent, so
+  // every shot after this one flies as it did
+  for (let i = s.guns.length > 32 ? 35 : 49; i > 0; i--) Math.random();
+  gunPuffs(mz, out, g.lb || 6, s.vel, s.guns.length);
   // and every other gun of it is heard: the takes ring for seconds and overlap into one long roll anyway
   if (s.guns.length <= 32 || (volley.sn = (volley.sn || 0) + 1) % 2) sound('boom', mz, g.lb ? Math.min(1.25, .8 + g.lb / 80) : 1);
   if (s === P) kick(view === 1 ? .22 : .12); else kick(.12 * Math.max(0, 1 - V3.Distance(mz, scene.activeCamera.position) / 500));
@@ -213,11 +212,10 @@ export function ammoBlast(s) {
   burst(splinter, hp, 110, () => nrm.scale(2 + Math.random() * 9).add(new V3(rnd(7), 4 + Math.random() * 11, rnd(7))));
   // dust: a faint brown cloud low about her side, many thin puffs overlapping so it has no edges
   burst(dust, hp, 18, () => new V3(rnd(2.2), .2 + Math.random() * .8, rnd(2.2)).add(nrm.scale(.4 + Math.random() * 1.4)), () => .14 + Math.random() * .12, .12);
-  // the smoke: the guns' powder smoke, a soft billow that rises off her deck and leans away on the wind, built of
-  // many faint overlapping puffs (thicker at its root, thinning as it climbs) so it reads as one cloud, not dots
-  const NS = 34;
-  burst(smoke, hp.add(up.scale(.4)), NS, i => up.scale(.3 + (i / NS) * 2.4 + Math.random() * .6).add(new V3(rnd(1.4), 0, rnd(1.4))).add(nrm.scale(.2 + Math.random() * .9)),
-    i => (.32 - .18 * i / NS) * (.75 + Math.random() * .5), .045);
+  // the smoke: the guns' powder smoke, a tall billow that climbs off her deck and leans away on the wind (and its old
+  // share of combat's random numbers: see discharge)
+  for (let i = 34 * 8; i > 0; i--) Math.random();
+  blastPuffs(hp, nrm);
   kick(V3.Distance(hp, scene.activeCamera.globalPosition) < 150 ? .5 : .15);
   s.hull = Math.max(0, s.hull - 3 / (C.tough || 1)); s.crew = Math.max(0, s.crew - Math.round(2 + Math.random() * 5));
 }
