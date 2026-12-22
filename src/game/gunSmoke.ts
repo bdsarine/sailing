@@ -25,15 +25,18 @@ const c01 = x => x < 0 ? 0 : x > 1 ? 1 : x, ease = x => x <= 0 ? 0 : x >= 1 ? 1 
 
 const BILLOW = 0, BANK = 2, WISP = 3;
 export const CAP = 1800;
-/** Pairs of puffs compared a frame for the light within the cloud. */
-const PAIRS = 5000;
+/** Pairs of puffs compared a frame for the light within the cloud: this many, and this many more for each puff alive (so
+ *  one broadside settles in a few frames, a fleet action in half a second). */
+const PAIRS = 600, PAIRS_PER = 2;
+// a table of sines, fine enough for the eddies: they are read a dozen times a puff
+const SINE = new Float32Array(1024).map((_, i) => Math.sin(i / 1024 * 2 * Math.PI)), sn = a => SINE[Math.floor(a * 162.9747) & 1023], cs = a => SINE[(Math.floor(a * 162.9747) + 256) & 1023];
 const F = () => new Float32Array(CAP);
 // by puff: age, life (s); young size (m), how small it starts, how fast it swells, how much more it grows later; the time it
 // takes to appear; the pace of its frames; when it starts and ends going soft; how solid it is; fire; the jet's velocity and
 // drag; the air's velocity it has taken up, and the one it is taking up; rise; turn and tumble; seed; light; and draw order
 const T = F(), LIFE = F(), SZ = F(), SZ0 = F(), SW = F(), GROW = F(), IN = F(), PACE = F(), F0 = F(), S0 = F(), S1 = F(), SOFT0 = F(), VIS = F(), HEAT = F(),
   JX = F(), JY = F(), JZ = F(), DRAG = F(), AX = F(), AY = F(), AZ = F(), WX = F(), WY = F(), WZ = F(), RISE = F(), TURN = F(), SPIN = F(), SEED = F(),
-  SUN = F(), SKY = F(), SUN1 = F(), SKY1 = F(), KEY = F(), PX = F(), PY = F(), PZ = F(), NOW = F(), MASS = F();
+  SUN = F(), SKY = F(), SUN1 = F(), SKY1 = F(), KEY = F(), PX = F(), PY = F(), PZ = F(), NOW = F(), MASS = F(), LEFT = F(), SOFT = F();
 const SEQ = new Uint8Array(CAP), FLIP = new Uint8Array(CAP), SHED = new Uint8Array(CAP), LIT = new Uint8Array(CAP);
 // the puffs by where they are: a table of 28 m squares, each the head of a chain
 const CELL = 28, HEAD = new Int16Array(4096), NEXT = new Int16Array(CAP);
@@ -125,7 +128,7 @@ export function blastPuffs(m, side) {
 function peel() {
   if (!ps) return; scene.activeCamera?.getDirectionToRef(V3.Right(), right);
   for (let n = 0; n < shedN; n++) { const j = n * 5, z = shed[j + 3];
-    const s = puff(WISP, shed[j], shed[j + 1], shed[j + 2], 0, 0, 0, 0, z, span(15, 25)); if (!s) break;
+    const s = puff(WISP, shed[j], shed[j + 1], shed[j + 2], 0, 0, 0, 0, z, span(17, 29)); if (!s) break;
     s.vx = AX[shed[j + 4]]; s.vy = AY[shed[j + 4]] + .3; s.vz = AZ[shed[j + 4]];
     s.sz0 = .7; s.sw = .35; s.grow = .9; s.in = 3; s.pace = 9; s.s0 = 0; s.s1 = 12; s.soft0 = .3; s.vis = .85; s.rise = .75; }
   shedN = 0;
@@ -145,22 +148,23 @@ function step(parts) {
   for (let q = 0; q < n; q++) { const p = parts[q], i = p._i, a0 = T[i] / LIFE[i]; let t = T[i] += dt * (a0 > .35 ? crowd : 1);
     if (t >= LIFE[i]) continue;
     const P = p.position, x = P.x, y = P.y, z = P.z;
-    if ((i + tick) % 3 === 0 || t <= dt) {   // the air here: every third frame is often enough
+    if (((i + tick) & 3) === 0 || t <= dt) {   // the air here: every fourth frame is often enough
       const h = Math.max(0, y), sh = .36 + .62 * h / (h + 9), low = h / (h + 5);
       const u = x - blowX, w = z - blowZ, a = u * .33 + clock * .35, b = w * .33 - clock * .3, e = y * .37 + clock * .25, A = u * .13, C = w * .13 + clock * .1, E = y * .15;
       // two sizes of roll, 20 m and 50 m across, neither of which gathers or thins the smoke (they are free of divergence)
-      WX[i] = wx * sh + eddy * (.85 * (Math.sin(b) + Math.cos(e)) + .8 * (Math.sin(C) + Math.cos(E)));
-      WY[i] = (RISE[i] + eddy * (.6 * (Math.sin(a) + Math.cos(b)) + .35 * (Math.sin(A) + Math.cos(C)))) * low;
-      WZ[i] = wz * sh + eddy * (.85 * (Math.sin(e) + Math.cos(a)) + .8 * (Math.sin(E) + Math.cos(A))); }
+      WX[i] = wx * sh + eddy * (.85 * (sn(b) + cs(e)) + .8 * (sn(C) + cs(E)));
+      WY[i] = (RISE[i] + eddy * (.6 * (sn(a) + cs(b)) + .35 * (sn(A) + cs(C)))) * low;
+      WZ[i] = wz * sh + eddy * (.85 * (sn(e) + cs(a)) + .8 * (sn(E) + cs(A))); }
     AX[i] += (WX[i] - AX[i]) * take; AY[i] += (WY[i] - AY[i]) * take; AZ[i] += (WZ[i] - AZ[i]) * take;
-    const k = Math.exp(-DRAG[i] * dt), g = (1 - k) / DRAG[i];
-    P.x = x + JX[i] * g + AX[i] * dt; P.y = y + JY[i] * g + AY[i] * dt; P.z = z + JZ[i] * g + AZ[i] * dt; JX[i] *= k; JY[i] *= k; JZ[i] *= k;
-    const size = SZ[i] * (1 - (1 - SZ0[i]) * Math.exp(-t * SW[i])) * (1 + GROW[i] * (1 - Math.exp(-t / 9))); NOW[i] = size;
+    P.x = x + AX[i] * dt; P.y = y + AY[i] * dt; P.z = z + AZ[i] * dt;
+    if (t * DRAG[i] < 9) { const k = Math.exp(-DRAG[i] * dt), g = (1 - k) / DRAG[i];   // the jet, until its drag has spent it
+      P.x += JX[i] * g; P.y += JY[i] * g; P.z += JZ[i] * g; JX[i] *= k; JY[i] *= k; JZ[i] *= k; }
+    const sw = t * SW[i], size = SZ[i] * (sw < 7 ? 1 - (1 - SZ0[i]) * Math.exp(-sw) : 1) * (1 + GROW[i] * (1 - Math.exp(-t / 9))); NOW[i] = size;
     const floor = size * (SEQ[i] === BANK ? .2 : .27) + .3; if (P.y < floor) P.y += (floor - P.y) * Math.min(1, dt * 2);
     TURN[i] += SPIN[i] * dt;
     PX[i] = P.x; PY[i] = P.y; PZ[i] = P.z; KEY[i] = (P.x - cp.x) * fwd.x + (P.y - cp.y) * fwd.y + (P.z - cp.z) * fwd.z;
     const a1 = t / LIFE[i], vis = VIS[i] * ease(t / IN[i]) * (1 - ease((a1 - .35) / .65)), soft = SOFT0[i] + (1 - SOFT0[i]) * ease((t - S0[i]) / (S1[i] - S0[i]));
-    p._v = vis; p._f = soft; MASS[i] = vis * (1 - .7 * soft) * (SEQ[i] === WISP ? .4 : 1);
+    LEFT[i] = vis; SOFT[i] = soft; MASS[i] = vis * (1 - .7 * soft) * (SEQ[i] === WISP ? .4 : 1);
     if (SHED[i] && t > S0[i] + 1 && shedN < 64) { SHED[i] = 0; const j = shedN++ * 5;
       shed[j] = P.x + windTo.x * size * .2; shed[j + 1] = P.y + size * .25; shed[j + 2] = P.z + windTo.z * size * .2; shed[j + 3] = size * span(.85, 1.1); shed[j + 4] = i; }
     // keep the living in order at the front (the dead go to the back, and are handed back below)
@@ -177,11 +181,11 @@ function step(parts) {
   for (let q = 0; q < n; q++) { const p = parts[q], i = p._i, t = T[i], size = NOW[i], dx = cp.x - PX[i], dy = cp.y - PY[i], dz = cp.z - PZ[i], d = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-3;
     SUN[i] += (SUN1[i] - SUN[i]) * settle; SKY[i] += (SKY1[i] - SKY[i]) * settle;
     // a puff right around the camera wears thin, so you can see out of your own smoke
-    const vis = p._v * (.25 + .75 * ease((d / size - .3) / .9));
+    const vis = LEFT[i] * (.25 + .75 * ease((d / size - .3) / .9));
     if (vis < .004 || KEY[i] < -size) { p.size = 0; p.color.a = 0; continue; }
     p.size = size;
     o.frame = F0[i] + (15 - F0[i]) * (1 - Math.exp(-t / PACE[i])); o.seq = SEQ[i]; o.flip = FLIP[i]; o.lz = (sunDir.x * dx + sunDir.y * dy + sunDir.z * dz) / d;
-    o.sun = SUN[i]; o.sky = SKY[i]; o.vis = vis; o.soft = p._f; o.heat = HEAT[i] ? HEAT[i] * c01(1 - t / .13) : 0; o.glow = glowing ? glow(p.position) : 0;
+    o.sun = SUN[i]; o.sky = SKY[i]; o.vis = vis; o.soft = SOFT[i]; o.heat = HEAT[i] ? HEAT[i] * c01(1 - t / .13) : 0; o.glow = glowing ? glow(p.position) : 0;
     o.wl = c01(.5 - (PY[i] - .3) / size); o.seed = SEED[i]; o.turn = TURN[i];
     writePuff(p, o); }
 }
@@ -191,7 +195,7 @@ const slot = (x, z) => (Math.floor(x / CELL) & 63) << 6 | Math.floor(z / CELL) &
 function light(parts, n) {
   HEAD.fill(-1);
   for (let q = 0; q < n; q++) { const i = parts[q]._i; if (MASS[i] < .02) continue; const c = slot(PX[i], PZ[i]); NEXT[i] = HEAD[c]; HEAD[c] = i; }
-  let left = PAIRS;
+  let left = PAIRS + PAIRS_PER * n;
   for (let q = 0; q < n && left > 0; q++) { const i = parts[q]._i; if (LIT[i]) continue; left -= shade(i); LIT[i] = 1; SUN[i] = SUN1[i]; SKY[i] = SKY1[i]; }
   for (let c = 0; c < n && left > 0; c++) { if (++cursor >= n) cursor = 0; left -= shade(parts[cursor]._i); }
 }
