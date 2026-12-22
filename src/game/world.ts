@@ -9,7 +9,8 @@ import { $, load, B, V3, C3, D2R, canvas, engine, scene, useGPU } from './core';
 import { setHeightProvider } from '../sim/waves';
 import { OceanGPU } from '../render/oceanGPU';
 import { laceTexture } from '../render/hullWater';
-import { PAL, PAL_UNIFORMS, applyPal } from '../render/palette';
+import { PAL, PAL_UNIFORMS, SKY_UNIFORMS, applySky } from '../render/palette';
+import { SKY, SKY_SAMPLERS, initSky } from '../render/sky';
 import { W, veer, stormWanted } from './weather';
 
 /* ================= world: sun, wind, waves ================= */
@@ -40,19 +41,19 @@ const live = (i, k) => { if (i !== windIdx) return BASE[i][k];
 export const WINDS = BASE.map((b, i) => ({ name: b.name, q: b.q, sub: b.sub, sea: b.sea ?? i, get f() { return live(i, 'f'); }, get ms() { return live(i, 'ms'); } }));
 export let windIdx = 1, waveScale = .8, wf = 65 * D2R;
 export let WIND_FROM = 65 * D2R; // set at random for each battle
-registerShaders(B);
+registerShaders(B); initSky(scene);
 export const sky = B.MeshBuilder.CreateSphere('sky', { diameter: 5000, segments: 24, sideOrientation: B.Mesh.BACKSIDE }, scene);
 sky.infiniteDistance = true;
-export const skyMat = new B.ShaderMaterial('skyM', scene, { vertex: 'sky', fragment: 'sky' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', ...PAL_UNIFORMS] });
+export const skyMat = new B.ShaderMaterial('skyM', scene, { vertex: 'skyB', fragment: 'skyB' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: SKY_SAMPLERS });
 skyMat.backFaceCulling = false; skyMat.disableDepthWrite = true; sky.material = skyMat; sky.applyFog = false;
 export const SEA = 2600, CELLS = 440;
 export const sea = B.MeshBuilder.CreateGround('sea', { width: SEA, height: SEA, subdivisions: CELLS }, scene);
 export const seaMat = new B.ShaderMaterial('seaM', scene, { vertex: 'sea', fragment: 'sea' },
-  { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', "rainK", ...PAL_UNIFORMS], samplers: ['lace'] });
+  { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', "rainK", ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', ...SKY_SAMPLERS] });
 seaMat.setTexture('lace', laceTexture(scene));
 seaMat.backFaceCulling = false; sea.material = seaMat; sea.alwaysSelectAsActiveMesh = true;
 /** WebGPU: the FFT ocean replaces the Gerstner sea (which stays as the WebGL fallback). */
-export const ocean = useGPU ? new OceanGPU(scene, sky, sunDir, PAL) : null;
+export const ocean = useGPU ? new OceanGPU(scene, sky, sunDir, PAL, true) : null;
 if (ocean) { sea.dispose(); seaMat.dispose(); skyMat.dispose(); setHeightProvider((x, z) => ocean.heightAt(x, z)); }
 /** Where each hull is, for the sea shader: [x, z, heading, speed] x 4. */
 export function setSeaShips(a, k) { if (ocean) for (let i = 0; i < 4; i++) ocean.setShip(i, a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3], k[i * 4], k[i * 4 + 1], k[i * 4 + 2], k[i * 4 + 3]);
@@ -97,7 +98,7 @@ export function updateWorldVisuals(px, pz) {
   // pulled far back, the camera would see past the patch of sea: stretch it (coarser cells far off, where nobody can tell)
   const k = Math.max(1, (scene.activeCamera.radius || 0) / 550); sea.scaling.x = sea.scaling.z = k;
   const cell = SEA / CELLS * k; sea.position.x = Math.round(px / cell) * cell; sea.position.z = Math.round(pz / cell) * cell;
-  skyMat.setVector3('sunDir', sunDir); skyMat.setFloat('time', t); applyPal(skyMat); applyPal(seaMat);
+  skyMat.setVector3('sunDir', sunDir); skyMat.setFloat('time', t); for (const m of [skyMat, seaMat]) { applySky(m); m.setTexture('skyAir', SKY.air); m.setTexture('skyCl', SKY.clouds); }
   seaMat.setFloat('time', t); seaMat.setArray4('waves', Array.from(waveVec));
   seaMat.setVector3('camPos', scene.activeCamera.position); seaMat.setFloat('focus', Math.max(0, (scene.activeCamera.radius || 0) - 150)); seaMat.setVector3('sunDir', sunDir); seaMat.setFloat('rough', .7 + .3 * waveScale);
 }

@@ -184,7 +184,7 @@ function materialsFor(s) {
     // the painted textures (textures_mow.py, textures_1760.py) carry their final colour: no tint over them
     if (fin && pbr?.albedoTexture && fin.has(key)) m.albedoColor = key === 'hull_side' ? sideTint() : new C3(1, 1, 1);
     if (s.C.rig === 'ship' && key === 'hull_side') { m.roughness = MOW_SIDE.rough; m.environmentIntensity = MOW_SIDE.env; m.specularIntensity = MOW_SIDE.spec;
-      if (m.albedoTexture) { m.emissiveTexture = m.albedoTexture; m.emissiveColor = new C3(...MOW_SIDE.fill); } }
+      if (m.albedoTexture) { m.emissiveTexture = m.albedoTexture; m.emissiveColor = new C3(...MOW_SIDE.fill); m._fill0 = m.emissiveColor.clone(); } }
     if (look.env !== undefined) m.environmentIntensity = look.env;
     if (look.spec !== undefined) m.specularIntensity = look.spec;
     // a ship may swap a texture for her own dress: the Spaniard's friezes are red (o.tex: { frieze: url })

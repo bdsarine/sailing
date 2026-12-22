@@ -8,7 +8,8 @@ import { WavesGenerator } from './fft/wavesGenerator';
 import { WavesSettings } from './fft/wavesSettings';
 import { ComputeHelper } from './fft/computeHelper';
 import { LACE_WGSL, HULL_WGSL, frothWGSL, laceTexture } from './hullWater';
-import { PAL_UNIFORMS, DAY_PAL, applyPal, isV4 } from './palette';
+import { PAL_UNIFORMS, SKY_UNIFORMS, DAY_PAL, applyPal, applySky, isV4 } from './palette';
+import { SKY, SKY_SAMPLERS, SKY_WGSL, SKY_WGSL_DECL, SKY_DOME_WGSL } from './sky';
 
 const B = BABYLON;
 
@@ -50,7 +51,7 @@ fn fbm(p0: vec2f) -> f32 { var p = p0; var v = 0.; var a = .5; for (var i = 0; i
 fn fbm3(p: vec2f) -> f32 { return .5 * vnoise(p) + .25 * vnoise(p * 2.03) + .125 * vnoise(p * 4.12) + .0625; }
 `;
 /** The froth material's fragment shader (hullWater.ts), with this sea's sky and haze. */
-export const FROTH_WGSL = frothWGSL(PALU, COMMON);
+export const FROTH_WGSL = frothWGSL(PALU, COMMON + SKY_WGSL_DECL + SKY_WGSL);
 
 /* ---------- the storm's clouds (sky only) ---------- */
 // After Backhuysen's and van de Velde's gales: heavy rolling masses of slate with umber and olive in them, darker
@@ -88,6 +89,7 @@ fn stormClouds(d: vec3f, c: vec3f, sd: f32) -> vec3f {
   return o + FLASH * uniforms.storm.z * flashW(d) * (.08 + .5 * cov * (1. - .6 * core) + .25 * sc); }`;
 
 /* ---------- sky ---------- */
+// baked: the battle draws with the pictured skies (sky.ts); without it (the raid) the sky is skyCol's plain one
 const SKY_V = /* wgsl */`
 attribute position: vec3f;
 uniform worldViewProjection: mat4x4f;
@@ -95,22 +97,27 @@ varying vDir: vec3f;
 @vertex fn main(input: VertexInputs) -> FragmentInputs {
   vertexOutputs.vDir = vertexInputs.position;
   vertexOutputs.position = uniforms.worldViewProjection * vec4f(vertexInputs.position, 1.);
+  // the dome is 2.5 km across its radius and land can stand beyond it: draw it at the far plane, whatever the order
+  vertexOutputs.position.z = vertexOutputs.position.w * .99999;
 }`;
-const SKY_F = /* wgsl */`
+const SKY_F = baked => /* wgsl */`
 uniform sunDir: vec3f;
 uniform time: f32;
 ${PALU}
 varying vDir: vec3f;
 ${COMMON}
+${baked ? SKY_WGSL_DECL + SKY_WGSL + SKY_DOME_WGSL : ''}
 ${STORM_CLOUDS}
 @fragment fn main(input: FragmentInputs) -> FragmentOutputs {
-  let d = normalize(input.vDir); var c = skyCol(d, uniforms.sunDir);
-  let s = max(dot(d, uniforms.sunDir), 0.); c += uniforms.disc * smoothstep(.9993, .9997, s);
+  let d = normalize(input.vDir); let s = max(dot(d, uniforms.sunDir), 0.); let px = max(length(dpdx(d)), length(dpdy(d)));
+${baked ? `  var c = vec3f(0.); let S = uniforms.storm.x;
+  if (S < 1.) { c = fairDome(d, uniforms.sunDir, uniforms.time, px); }
+  if (S > 0.) { c = mix(c, skyCol(d, uniforms.sunDir), S); }` : `  var c = skyCol(d, uniforms.sunDir); c += uniforms.disc * smoothstep(.9993, .9997, s);
   if (uniforms.nite.x > 0.) { c += stars(d, uniforms.time) * (1. - uniforms.storm.x) * (1. - smoothstep(.97, .999, s)); }
   if (d.y > .01 && uniforms.storm.x < .999) { let uv = d.xz / (d.y + .12) * 1.4 + vec2f(uniforms.time * .006, uniforms.time * .002);
     let cl = smoothstep(.48, .78, fbm(uv)); let lit = pow(s, 3.);
     let cc = mix(uniforms.cloud, uniforms.cloudLit, lit) * mix(.82, 1.08, fbm(uv * 2. + 3.));
-    c = mix(c, cc, cl * smoothstep(.01, .22, d.y) * .85 * (1. - uniforms.storm.x)); }
+    c = mix(c, cc, cl * smoothstep(.01, .22, d.y) * .85 * (1. - uniforms.storm.x)); }`}
   if (uniforms.storm.x > 0. && d.y > -.05) { c = stormClouds(d, c, s); }
   fragmentOutputs.color = vec4f(c, 1.);
 }`;
@@ -151,7 +158,7 @@ varying vLod: vec4f;
   vertexOutputs.vLod = vec4f(l0, l1, l2, max(d.y - big * .8 + .26, 0.) / 4.7);
   vertexOutputs.position = uniforms.viewProjection * vec4f(wp, 1.);
 }`;
-const SEA_F = /* wgsl */`
+const SEA_F = baked => /* wgsl */`
 uniform camPos: vec3f;
 uniform sunDir: vec3f;
 uniform time: f32;
@@ -172,6 +179,7 @@ var turb2: texture_2d<f32>; var turb2Sampler: sampler;
 varying vWorld: vec3f;
 varying vLod: vec4f;
 ${COMMON}
+${baked ? SKY_WGSL_DECL + SKY_WGSL : ''}
 ${LACE_WGSL}
 ${HULL_WGSL}
 
@@ -221,16 +229,17 @@ fn rainRings(q: vec2f, dist: f32) -> vec3f {
   let L = uniforms.sunDir;
   let H = normalize(-n + L);
   let sss = pow(clamp(dot(v, -H), 0., 1.), 5.) * 30. * .15;
-  let deep = vec3f(.011, .056, .099) * 2.1 * uniforms.look.y;
-  var body = mix(deep, clamp(deep + vec3f(.154, .886, .99) * sss * lod.w * .55 * uniforms.look.y, vec3f(0.), vec3f(1.)), lod.z);
+  ${baked ? 'let deep = uniforms.deepC.rgb; let thru = uniforms.deepC.w;' : 'let deep = vec3f(.011, .056, .099) * 2.1 * uniforms.look.y; let thru = uniforms.look.y;'}
+  var body = mix(deep, clamp(deep + vec3f(.154, .886, .99) * sss * lod.w * .55 * thru, vec3f(0.), vec3f(1.)), lod.z);
   if (uniforms.storm.x > 0.) { let l = dot(body, vec3f(.3, .55, .15)); body = mix(body, vec3f(.8, 1.05, .92) * l * .8 + vec3f(.008, .014, .011), uniforms.storm.x * .9); } // a dark grey-green under the overcast
   // reflection of the sky, Fresnel weighted; the sun's glitter, sharper close to, blurrier far off
   let ndv = max(dot(n, v), 0.); let fres = (.02 + .98 * pow(1. - ndv, 5.)) * (1. - .3 * uniforms.storm.x);
   var rd = reflect(-v, n); rd.y = abs(rd.y);
-  let sky = skyCol(rd, L);
+${baked ? `  rd = normalize(vec3f(rd.x, max(rd.y, .02) + .02, rd.z)); let sky = skyRefl(rd, L, 4.6 + 2. * clamp(dist / 500., 0., 1.));
+  var col = mix(body, sky, fres) + glitter(n, v, L, dist) * (1. - foam);` : `  let sky = skyCol(rd, L);
   let rough = mix(1400., 160., clamp(dist / 900., 0., 1.));
   let sp = max(dot(rd, L), 0.);
-  var col = mix(body, sky, fres) + uniforms.disc * .333 * (pow(sp, rough) * 7. + pow(sp, 60.) * (.12 + .5 * uniforms.look.w)) * (1. - foam);
+  var col = mix(body, sky, fres) + uniforms.disc * .333 * (pow(sp, rough) * 7. + pow(sp, 60.) * (.12 + .5 * uniforms.look.w)) * (1. - foam);`}
   let fl = .6 + .4 * max(dot(n, L), 0.);
   if (uniforms.storm.x > 0.) { // spindrift: foam blown off the crests lies in streaks along the wind
     let w = uniforms.stormB.zw; let wq = vec2f(dot(q, w), dot(q, vec2f(-w.y, w.x)));
@@ -248,7 +257,8 @@ fn rainRings(q: vec2f, dist: f32) -> vec3f {
   if (uniforms.gunP.w > 0.) { let gv = uniforms.gunP.xyz - p; let gd = dot(gv, gv);   // night: a gun's flash lights the sea around her
     col += GUNC * uniforms.gunP.w * (.25 + .75 * max(dot(n, normalize(gv)), 0.)) * (.35 + 1.2 * foam + fres * 1.5) / (1. + gd * .004); }
   let fg = 1. - exp(-pow(max(dist - uniforms.focus, 0.) * .00085 * uniforms.look.x, 1.5));   // haze begins past what the camera is looking at
-  fragmentOutputs.color = vec4f(mix(col, skyCol(fd, L), fg), 1.);
+  ${baked ? 'if (fg > .002) { col = mix(col, skyHaze(fd, L), fg); }' : 'col = mix(col, skyCol(fd, L), fg);'}
+  fragmentOutputs.color = vec4f(col, 1.);
 }`;
 
 /** A disc of rings around the camera: 0.6 m apart close to, growing 4% per ring out to about 8 km. */
@@ -276,9 +286,10 @@ const SIGMA = [.22, .38, .55];
 const HALF = Float32Array.from({ length: 65536 }, (_, i) => B.FromHalfFloat(i));
 
 export class OceanGPU {
-  /** pal: the palette to draw with (palette.ts PAL for the battle, changed in place; a fixed one otherwise). */
-  constructor(scene, sky, sunDir, pal = DAY_PAL) {
-    this.scene = scene; this.sunDir = sunDir; this.pal = pal;
+  /** pal: the palette to draw with (palette.ts PAL for the battle, changed in place; a fixed one otherwise).
+   *  baked: draw with the pictured skies (sky.ts); the raid does not. */
+  constructor(scene, sky, sunDir, pal = DAY_PAL, baked = false) {
+    this.scene = scene; this.sunDir = sunDir; this.pal = pal; this.baked = baked; const more = baked ? SKY_UNIFORMS : [], tex = baked ? SKY_SAMPLERS : [];
     this.settings = new WavesSettings();
     Object.assign(this.settings, { depth: 500, lambda: 1 });
     // 256 x 256 per cascade; ?fft=64 (or 128) for slow machines and software-rendered tests
@@ -286,15 +297,15 @@ export class OceanGPU {
     this.gen = new WavesGenerator(this.N, this.settings, scene, { setTexture() {} }, null);
     this.L = this.gen.lengthScale;
     // the sky
-    const skyMat = new B.ShaderMaterial('skyGPU', scene, { vertexSource: SKY_V, fragmentSource: SKY_F },
-      { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', ...PAL_UNIFORMS], shaderLanguage: B.ShaderLanguage.WGSL });
+    const skyMat = new B.ShaderMaterial('skyGPU', scene, { vertexSource: SKY_V, fragmentSource: SKY_F(baked) },
+      { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', ...PAL_UNIFORMS, ...more], samplers: tex, shaderLanguage: B.ShaderLanguage.WGSL });
     skyMat.backFaceCulling = false; skyMat.disableDepthWrite = true; sky.material = skyMat; this.skyMat = skyMat;
     // the sea
     this.mesh = radialMesh(scene);
-    const mat = new B.ShaderMaterial('seaGPU', scene, { vertexSource: SEA_V, fragmentSource: SEA_F }, {
+    const mat = new B.ShaderMaterial('seaGPU', scene, { vertexSource: SEA_V, fragmentSource: SEA_F(baked) }, {
       attributes: ['position'],
-      uniforms: ['world', 'viewProjection', 'camPos', 'sunDir', 'time', 'L0', 'L1', 'L2', 'lodScale', 'foamBias', 'shoreB', 'ship0', 'ship1', 'ship2', 'ship3', 'shipK0', 'shipK1', 'shipK2', 'shipK3', 'focus', "rainK", ...PAL_UNIFORMS],
-      samplers: ['disp0', 'disp1', 'disp2', 'der0', 'der1', 'der2', 'turb0', 'turb1', 'turb2', 'shore', 'lace'],
+      uniforms: ['world', 'viewProjection', 'camPos', 'sunDir', 'time', 'L0', 'L1', 'L2', 'lodScale', 'foamBias', 'shoreB', 'ship0', 'ship1', 'ship2', 'ship3', 'shipK0', 'shipK1', 'shipK2', 'shipK3', 'focus', "rainK", ...PAL_UNIFORMS, ...more],
+      samplers: ['disp0', 'disp1', 'disp2', 'der0', 'der1', 'der2', 'turb0', 'turb1', 'turb2', 'shore', 'lace', ...tex],
       shaderLanguage: B.ShaderLanguage.WGSL });
     mat.backFaceCulling = false; this.mat = mat; this.mesh.material = mat;
     mat.setTexture('lace', laceTexture(scene));
@@ -355,7 +366,8 @@ export class OceanGPU {
     mat.setVector3('camPos', cp); mat.setVector3('sunDir', this.sunDir); mat.setFloat('time', time); mat.setFloat('focus', Math.max(0, (cam.radius || 0) - 150));
     this.ships.forEach((s, i) => mat.setVector4('ship' + i, s)); this.shipK.forEach((k, i) => mat.setVector4('shipK' + i, k));
     this.skyMat.setVector3('sunDir', this.sunDir); this.skyMat.setFloat('time', time);
-    applyPal(mat, this.pal); applyPal(this.skyMat, this.pal);
+    if (!this.baked) { applyPal(mat, this.pal); applyPal(this.skyMat, this.pal); return; }
+    for (const m of [mat, this.skyMat]) { applySky(m, this.pal); m.setTexture('skyAir', SKY.air); m.setTexture('skyCl', SKY.clouds); }
   }
   /** Water height at (x, z) from the read-back of the largest cascade (horizontal displacement undone by iteration).
    *  Called a few thousand times a frame (ten ships, their wakes and the water along their sides), so it makes no garbage. */

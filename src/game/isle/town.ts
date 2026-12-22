@@ -22,7 +22,7 @@ const FILL = 1.5;
  *  kit's materials shine white at 64, and a low sun behind the town blows its roofs and streets out to white). */
 const SHINE = { plaster: [.02, 16], tiles: [.06, 20], wood: [.03, 16], stone: [.04, 16], rubble: [.03, 16], cobble: [.06, 30], thatch: [0, 16], iron: [.35, 40], dark: [.05, 30], cloth: [0, 16] };
 /** The lamps' glow by time of day (0 by day). */
-const LAMP = { day: 0, dusk: .55, night: 1 };
+const LAMP = { dusk: .55, afterglow: .8, night: 1 };
 
 export function drawTown(ctx) {
   const pre = ctx.prepared?.town;

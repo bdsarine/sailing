@@ -7,7 +7,8 @@
 // the sea, and as it is left behind its holes open into lace, spread outward and break up.
 import * as BABYLON from '../babylon';
 import { laceData, LACE_SIZE } from './lace';
-import { PAL_UNIFORMS } from './palette';
+import { PAL_UNIFORMS, SKY_UNIFORMS } from './palette';
+import { SKY_SAMPLERS } from './sky';
 const B: any = BABYLON;
 
 /** The foam pattern, on the water: q in metres. gx, gy: how q changes from pixel to pixel (so it may
@@ -94,7 +95,7 @@ export const FROTH_V_GLSL = `precision highp float;
 attribute vec3 position; attribute vec2 uv; attribute vec4 color; uniform mat4 viewProjection;
 varying vec3 vPos; varying vec2 vQ; varying vec4 vC;
 void main(){ vPos=position; vQ=uv; vC=color; gl_Position=viewProjection*vec4(position,1.); }`;
-/** SKY_FN: shaders.ts (the palette, skyCol, seaHaze...). */
+/** SKY_FN: shaders.ts (the palette, the pictured sky, seaHaze...). */
 export const frothGLSL = (SKY_FN: string) => `precision highp float;
 varying vec3 vPos; varying vec2 vQ; varying vec4 vC; uniform vec3 camPos; uniform float time; uniform float focus;` + SKY_FN + LACE_GLSL + `
 void main(){ float dist=length(camPos-vPos); vec3 v=(camPos-vPos)/dist;
@@ -102,13 +103,13 @@ void main(){ float dist=length(camPos-vPos); vec3 v=(camPos-vPos)/dist;
   float al=max(fm,vC.g*(1.-.35*l.z))*vC.b; if(al<.01) discard;
   vec3 n=normalize(cross(dFdx(vPos),dFdy(vPos))); if(n.y<0.) n=-n; n=normalize(n*.55+vec3(l.x-.5,1.,l.y-.5)*.6);   // the mesh is coarse: soften its facets
   vec3 rd=reflect(-v,n); rd.y=abs(rd.y); float fres=.02+.98*pow(1.-max(dot(n,v),0.),5.);
-  vec3 body=mix(mix(vec3(.015,.11,.17),vec3(.06,.33,.36),vC.a)*look.y,foamC*vec3(.42,.68,.7),.75*min(vC.r,1.));
+  vec3 body=mix(deepC.rgb*mix(vec3(1.),vec3(4.,3.,2.1)*(.35+.65*deepC.w),vC.a),foamC*vec3(.42,.68,.7),.75*min(vC.r,1.));
   if(storm.x>0.){ float s=dot(body,vec3(.3,.55,.15)); body=mix(body,vec3(.8,1.05,.92)*s*.8+vec3(.008,.014,.011),storm.x*.9); }
   vec3 fc=mix(foamC,vec3(dot(foamC,vec3(.3,.5,.2)))*vec3(.96,1.,.99),.5*storm.x)*(1.-.38*storm.x)*(1.-.2*storm.y);
-  vec3 col=mix(body,skyCol(rd),fres*.7); col=mix(col,fc*(.66+.36*max(dot(n,sunDir),0.))*frothTone(l),fm);
+  vec3 col=mix(body,skyRefl(rd,6.),fres*.7); col=mix(col,fc*(.66+.36*max(dot(n,sunDir),0.))*frothTone(l),fm);
   vec3 fd=-v; fd.y=max(fd.y,0.); col+=FLASH*storm.z*flashW(fd)*(.04+.4*fm);
   if(gunP.w>0.){ vec3 gv=gunP.xyz-vPos; float gd=dot(gv,gv); col+=GUNC*gunP.w*(.25+.75*max(dot(n,normalize(gv)),0.))*(.35+1.2*fm)/(1.+gd*.004); }
-  gl_FragColor=vec4(mix(col,skyCol(fd),seaHaze(dist,focus)),al); }`;
+  gl_FragColor=vec4(mix(col,skyHaze(fd),seaHaze(dist,focus)),al); }`;
 export const FROTH_V_WGSL = /* wgsl */`
 attribute position: vec3f; attribute uv: vec2f; attribute color: vec4f;
 uniform viewProjection: mat4x4f;
@@ -116,7 +117,7 @@ varying vPos: vec3f; varying vQ: vec2f; varying vC: vec4f;
 @vertex fn main(input: VertexInputs) -> FragmentInputs {
   vertexOutputs.vPos = vertexInputs.position; vertexOutputs.vQ = vertexInputs.uv; vertexOutputs.vC = vertexInputs.color;
   vertexOutputs.position = uniforms.viewProjection * vec4f(vertexInputs.position, 1.); }`;
-/** PALU, COMMON: oceanGPU.ts (the palette's uniforms, skyCol and the rest). */
+/** PALU, COMMON: oceanGPU.ts (the palette's uniforms, the pictured sky and the rest). */
 export const frothWGSL = (PALU: string, COMMON: string) => /* wgsl */`
 uniform camPos: vec3f; uniform time: f32; uniform focus: f32; uniform sunDir: vec3f;
 ${PALU}
@@ -131,15 +132,15 @@ ${LACE_WGSL}
   if (n.y < 0.) { n = -n; } n = normalize(n * .55 + vec3f(l.x - .5, 1., l.y - .5) * .6);
   var rd = reflect(-v, n); rd.y = abs(rd.y); let fres = .02 + .98 * pow(1. - max(dot(n, v), 0.), 5.);
   let S = uniforms.storm.x; let L = uniforms.sunDir;
-  var body = mix(mix(vec3f(.02, .11, .19), vec3f(.06, .33, .36), input.vC.a) * uniforms.look.y, uniforms.foamC * vec3f(.42, .68, .7), .75 * min(input.vC.r, 1.));
+  var body = mix(uniforms.deepC.rgb * mix(vec3f(1.), vec3f(4., 3., 2.1) * (.35 + .65 * uniforms.deepC.w), input.vC.a), uniforms.foamC * vec3f(.42, .68, .7), .75 * min(input.vC.r, 1.));
   if (S > 0.) { let s = dot(body, vec3f(.3, .55, .15)); body = mix(body, vec3f(.8, 1.05, .92) * s * .8 + vec3f(.008, .014, .011), S * .9); }
   let fc = mix(uniforms.foamC, vec3f(dot(uniforms.foamC, vec3f(.3, .5, .2))) * vec3f(.96, 1., .99), .5 * S) * (1. - .38 * S) * (1. - .2 * uniforms.storm.y);
-  var col = mix(body, skyCol(rd, L), fres * .7); col = mix(col, fc * (.66 + .36 * max(dot(n, L), 0.)) * frothTone(l), fm);
+  var col = mix(body, skyRefl(rd, L, 6.), fres * .7); col = mix(col, fc * (.66 + .36 * max(dot(n, L), 0.)) * frothTone(l), fm);
   var fd = -v; fd.y = max(fd.y, 0.); col += FLASH * uniforms.storm.z * flashW(fd) * (.04 + .4 * fm);
   if (uniforms.gunP.w > 0.) { let gv = uniforms.gunP.xyz - input.vPos; let gd = dot(gv, gv);
     col += GUNC * uniforms.gunP.w * (.25 + .75 * max(dot(n, normalize(gv)), 0.)) * (.35 + 1.2 * fm) / (1. + gd * .004); }
   let fg = 1. - exp(-pow(max(dist - uniforms.focus, 0.) * .00085 * uniforms.look.x, 1.5));
-  fragmentOutputs.color = vec4f(mix(col, skyCol(fd, L), fg), al);
+  fragmentOutputs.color = vec4f(mix(col, skyHaze(fd, L), fg), al);
 }`;
 
 /** The foam pattern as a texture (one per scene). */
@@ -153,7 +154,7 @@ export function laceTexture(scene: any): any {
 /** Water and foam for a mesh built in world space, drawn just over the sea. wgsl: its fragment shader (oceanGPU.ts
  *  FROTH_WGSL) on WebGPU; left out, the GLSL one registered in shaders.ts. */
 export function frothMaterial(name: string, scene: any, wgsl?: string): any {
-  const o = { attributes: ['position', 'uv', 'color'], uniforms: ['viewProjection', 'camPos', 'sunDir', 'time', 'focus', ...PAL_UNIFORMS], samplers: ['lace'], needAlphaBlending: true };
+  const o = { attributes: ['position', 'uv', 'color'], uniforms: ['viewProjection', 'camPos', 'sunDir', 'time', 'focus', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', ...SKY_SAMPLERS], needAlphaBlending: true };
   const m = wgsl ? new B.ShaderMaterial(name, scene, { vertexSource: FROTH_V_WGSL, fragmentSource: wgsl }, { ...o, shaderLanguage: B.ShaderLanguage.WGSL })
     : new B.ShaderMaterial(name, scene, { vertex: 'froth', fragment: 'froth' }, o);
   m.setTexture('lace', laceTexture(scene)); m.backFaceCulling = false; m.zOffset = -2; m.disableDepthWrite = true;

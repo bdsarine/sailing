@@ -17,7 +17,8 @@ import { W } from './weather';
 import { hullSheet, hullDrops, burst, sprayTint } from './fx';
 import { frothMaterial } from '../render/hullWater';
 import { FROTH_WGSL } from '../render/oceanGPU';
-import { applyPal, PAL } from '../render/palette';
+import { applySky, PAL } from '../render/palette';
+import { SKY } from '../render/sky';
 import { Q } from '../render/quality';
 
 export const froth = frothMaterial('froth', scene, ocean ? FROTH_WGSL : undefined);
@@ -129,6 +130,6 @@ export function updateWash(dt, near, drive) {
     else if (i < used) pos.fill(-50, i * 2 * J * R * 3, (i + 1) * 2 * J * R * 3); }
   mesh.setEnabled(n > 0 || used > 0); used = n;
   if (mesh.isEnabled()) { mesh.updateVerticesData(B.VertexBuffer.PositionKind, pos, false, false); mesh.updateVerticesData(B.VertexBuffer.UVKind, uvs); mesh.updateVerticesData(B.VertexBuffer.ColorKind, col); }
-  froth.setVector3('camPos', cp); froth.setVector3('sunDir', sunDir); froth.setFloat('time', t); froth.setFloat('focus', Math.max(0, (cam.radius || 0) - 150)); applyPal(froth);
+  froth.setVector3('camPos', cp); froth.setVector3('sunDir', sunDir); froth.setFloat('time', t); froth.setFloat('focus', Math.max(0, (cam.radius || 0) - 150)); applySky(froth); froth.setTexture('skyAir', SKY.air); froth.setTexture('skyCl', SKY.clouds);
   sprayTint(PAL.foamC, (1.06 + .3 * PAL.nite.x) * (1 - .3 * PAL.storm.x) * (1 + .5 * PAL.storm.z));
 }
