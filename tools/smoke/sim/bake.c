@@ -34,8 +34,11 @@ static void sweep(int ax,int dir){int n[3]={M,M,D};size_t st[3]={1,M,(size_t)M*M
       F k=OB[q];while(k>.22f){blur(L,t,w,h,.22f);k-=.22f;}blur(L,t,w,h,k);}
     for(int j=0;j<h;j++){F*p=Lt+s*st[ax]+j*st[b];for(int i=0;i<w;i++)p[i*st[a]]=o[j*w+i];}}
   free(r);free(t);free(o);for(int q=0;q<3;q++)free(I[q]);}
-/* smooth (Mitchell) resampling, one axis at a time */
-static void taps(F x,int n,int*e,F*w){int i=floorf(x);F t[4]={1+x-i,x-i,1-x+i,2-x+i};for(int q=0;q<4;q++){F a=t[q],a2=a*a,a3=a2*a;w[q]=a<1?(7*a3-12*a2+16/3.f)/6:(-7/3.f*a3+12*a2-20*a+32/3.f)/6;int k=i-1+q;e[q]=k;if(k<0||k>=n){e[q]=0;w[q]=0;}}}
+static F tri(const F*n,F x,F y,F z){F X=floorf(x),Y=floorf(y),Z=floorf(z);int i=(int)X&63,j=(int)Y&63,k=(int)Z&63,i1=(i+1)&63,j1=(j+1)&63,k1=(k+1)&63;F a=x-X,b=y-Y,c=z-Z;a*=a*(3-2*a);b*=b*(3-2*b);c*=c*(3-2*c);
+  #define V_(i,j,k) n[4*((((k)*64)+(j))*64+(i))+3]
+  F p=V_(i,j,k)*(1-a)+V_(i1,j,k)*a,q=V_(i,j1,k)*(1-a)+V_(i1,j1,k)*a,r=V_(i,j,k1)*(1-a)+V_(i1,j,k1)*a,s=V_(i,j1,k1)*(1-a)+V_(i1,j1,k1)*a;p+=(q-p)*b;r+=(s-r)*b;return p+(r-p)*c;}
+/* smooth (cubic B-spline: no voxel terraces on hard faces) resampling, one axis at a time */
+static void taps(F x,int n,int*e,F*w){int i=floorf(x);F t[4]={1+x-i,x-i,1-x+i,2-x+i};for(int q=0;q<4;q++){F a=t[q],a2=a*a,a3=a2*a;w[q]=a<1?(3*a3-6*a2+4)/6:(2-a)*(2-a)*(2-a)/6;int k=i-1+q;e[q]=k;if(k<0||k>=n){e[q]=0;w[q]=0;}}}
 static F*resample(unsigned char*V,int nx,int ny,int nz,F g,F ax,F ay,F az){
   F*A=calloc((size_t)M*ny*nz,4),*B;for(int i=0;i<M;i++){int e[4];F w[4];taps((i+.5f)*g+ax-.5f,nx,e,w);for(size_t r=0;r<(size_t)ny*nz;r++){unsigned char*q=V+r*nx;A[r*M+i]=(w[0]*q[e[0]]+w[1]*q[e[1]]+w[2]*q[e[2]]+w[3]*q[e[3]])*(1/255.f);}}
   B=calloc((size_t)M*M*nz,4);for(int j=0;j<M;j++){int e[4];F w[4];taps((j+.5f)*g+ay-.5f,ny,e,w);for(int k=0;k<nz;k++){F*o=B+((size_t)k*M+j)*M;for(int q=0;q<4;q++){F*s=A+((size_t)k*ny+e[q])*M,W=w[q];for(int i=0;i<M;i++)o[i]+=W*s[i];}}}free(A);
@@ -44,10 +47,15 @@ int main(int c,char**v){ac=c;av=v;int nx=P("nx",0),ny=P("ny",0),nz=P("nz",0);F h
   unsigned char*V=malloc((size_t)nx*ny*nz);FILE*f=fopen(S("in",""),"rb");if(!f||fread(V,(size_t)nx*ny,nz,f)!=(size_t)nz)return 1;fclose(f);
   size_t N=(size_t)M*M*D;Lt=malloc(N*4);F lo=P("lo",.03),hi=P("hi",.5),tau=P("tau",40),ds=tau/(M*.5f),px=2*half/M;
   rho=resample(V,nx,ny,nz,px/h,(cx-M*.5f*px-ox)/h,(cy-M*.5f*px-oy)/h,(cz-D*.5f*px-oz)/h);free(V);
-  {F il=1/(hi-lo);
-  #pragma GCC ivdep
-  for(size_t i=0;i<N;i++){F q=rho[i];q=q*q*q;q=(q-lo)*il;q=q<0?0:q>1?1:q;rho[i]=ds*q*q*(3-2*q);}}
-  F res=M/256.f; OA[0]=P("a0",.56);OA[1]=P("a1",.28);OA[2]=P("a2",.16);OS[0]=P("s0",1);OS[1]=P("s1",.28);OS[2]=P("s2",.07);OB[0]=P("b0",.04)*res;OB[1]=P("b1",.4)*res;OB[2]=P("b2",1.2)*res;
+  /* density curve: soft body (light enters a few pixels deep) + a thin veil from the faintest smoke; small buds (|noise|: round
+     bumps, sharp creases) push the skin in and out where the smoke is neither empty nor solid. The noise is tied to the frame
+     of the picture and drifts slowly with `ph`, so neighbouring frames share it. */
+  {F il=1/(hi-lo),veil=P("veil",.05),bud=P("bud",.3),ph=P("ph",0),sc=256.f/M*8/P("budsize",15);F*no=malloc(64*64*64*16);f=fopen(S("noise","noise.bin"),"rb");if(!f||fread(no,16,64*64*64,f)!=64*64*64)return 1;fclose(f);
+  for(int k=0;k<D;k++)for(int j=0;j<M;j++){F*o=rho+((size_t)k*M+j)*M;for(int i=0;i<M;i++){F q=o[i];if(q<.02f){o[i]=0;continue;}q=q*q*q;F v=q/hi;q=(q-lo)*il;
+      if(q>-.02f&&q<1.5f&&bud>0){F x=i*sc,y=j*sc,z=k*sc,n=fabsf(tri(no,x+ph,y+.37f*z,z-.31f*y))+.5f*fabsf(tri(no,2.17f*x-.4f*z,2.17f*y+1.6f*ph,2.17f*z+.4f*x))+.28f*fabsf(tri(no,4.3f*y+9,4.3f*z,4.3f*x-2*ph));F s=(q+.02f)*2.8f;s=s<0?0:s>1?1:s;s*=s*(3-2*s);n-=1.05f;q+=bud*s*n;}
+      q=q<0?0:q>1?1:q;v=v>1?1:v;o[i]=ds*(q*(.35f+.65f*q)+veil*v*v*(3-2*v));}}
+  free(no);}
+  F res=M/256.f; OA[0]=P("a0",.44);OA[1]=P("a1",.33);OA[2]=P("a2",.23);OS[0]=P("s0",1);OS[1]=P("s1",.28);OS[2]=P("s2",.07);OB[0]=P("b0",.04)*res;OB[1]=P("b1",.4)*res;OB[2]=P("b2",1.2)*res;
   F*img=calloc((size_t)M*M*6,4);F*T=malloc(M*M*4);
   int A[5]={0,0,1,1,2},Dr[5]={-1,1,-1,1,-1};F ve=P("view",1);
   for(int l=0;l<5;l++){sweep(A[l],Dr[l]);for(int i=0;i<M*M;i++)T[i]=1;F*im=img+(size_t)l*M*M;

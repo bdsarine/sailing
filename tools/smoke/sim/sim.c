@@ -138,10 +138,11 @@ int main(int c,char**v){ac=c;av=v;int n=P("n",96);R=P("R",2);nx=n*P("ax",1);ny=n
     int m=P("slugs",5);for(int i=0;i<m;i++){F a=6.2831853f*(i+rn())/m,q=rad*(.45f+.5f*rn()),sp=jet*(.35f+.75f*rn());sr[ns++]=(Src){-.1f+.25f*rn(),q*cosf(a),q*sinf(a),sp,sp*(up+.16f*cosf(a)),sp*.16f*sinf(a),rad*(.35f+.4f*rn()),tb*.4f*rn(),tb*(.6f+.9f*rn())};}
   }else if(mode==1){ /* bank: guns in a line, firing past and towards the viewer */
     int m=P("slugs",9);F L=P("len",6);ox=-.5f*w0;oy=floorOn?-3*h:-.3f*h*ny;oz=-.5f*h*nz;
-    for(int i=0;i<m;i++){F a=(i+.5f+.6f*(rn()-.5f))/m-.5f,sp=jet*(.5f+.7f*rn()),t=tb*.8f*rn();sr[ns++]=(Src){a*L,rad*(1+1.1f*rn()),(rn()-.5f)*.9f,jet*.35f*(rn()-.4f),sp*up*(.5f+1.6f*rn()),sp*(i&1?1:-1),rad*(.75f+.6f*rn()),t,t+tb*(.6f+.9f*rn())};}
+    for(int i=0;i<m;i++){F a=(i+.5f+.6f*(rn()-.5f))/m-.5f,sp=jet*(.5f+.7f*rn()),t=tb*.8f*rn();sr[ns++]=(Src){a*L,rad*(1+(1-3*a*a)*1.9f*rn()),(rn()-.5f)*.9f,sp*.8f*(2*rn()-1),sp*up*(.2f+2*rn()),sp*(i&1?.55f:-.55f)*(.4f+rn()),rad*(.6f+.9f*rn()),t,t+tb*(.6f+.9f*rn())};}
   }else{ /* wisp: loose clots that the forcing pulls into veils */
     ox=-.5f*w0;oy=-.5f*h*ny;oz=-.5f*h*nz;int m=P("slugs",7);
-    for(int i=0;i<m;i++){F a=6.28f*rn(),b=6.28f*rn(),q=w0*.25f*sqrtf(rn());sr[ns++]=(Src){q*cosf(a),.6f*q*sinf(a),w0*.2f*(rn()-.5f),jet*cosf(b),jet*sinf(b),jet*(rn()-.5f),rad*(.5f+rn()),0,tb*(.4f+rn())};}
+    for(int i=0;i<m;i++){F q=w0*.36f*(2*rn()-1),y=w0*.2f*(2*rn()-1),z=w0*.15f*(2*rn()-1),g=.5f*(rn()-.5f),r=rad*(.6f+.8f*rn());int l=2+3*rn();
+      for(int e=0;e<l;e++)sr[ns++]=(Src){q+e*r*1.1f,y+e*r*g,z+e*r*(rn()-.5f),jet*(2*rn()-.6f),jet*(rn()-.5f),jet*(rn()-.5f),r*(1-.15f*e),0,tb*(.4f+rn())};}
   }
   F t=0,next=P("t0",.05),ratio=P("ratio",1.09),dmin=P("dmin",.02);int fr=0,it=P("it",30);
   for(int st=0;t<tend;st++){
@@ -159,7 +160,10 @@ int main(int c,char**v){ac=c;av=v;int n=P("n",96);R=P("R",2);nx=n*P("ax",1);ny=n
     F ls=8/P("lsize",.9)/(h*nx*.5f/1.0f);/* lobes ~ a fixed fraction of the cloud */
     for(int k=1;k<nz-1;k++)for(int j=1;j<ny-1;j++)for(int i=1;i<nx-1;i++){size_t o=I(i,j,k);F q=cd[o];F y=oy+(j+.5f)*h;
       if(q>.003f){F x=ox+(i+.5f)*h,z=oz+(k+.5f)*h;F m[4]__attribute__((aligned(16)));_mm_store_ps(m,n4(x*ls+nseed*3.3f,y*ls+t*2,z*ls));
-        F b=bu*q*(1+.8f*m[3]);u[1][o]+=.5f*b;u[1][o+nx]+=.5f*b;F e=m[3];_mm_store_ps(m,n4(x*ls*2.3f+7,y*ls*2.3f-t*3,z*ls*2.3f+nseed));e+=.8f*m[3];_mm_store_ps(m,n4(x*ls*4.7f-t*5,y*ls*4.7f+3,z*ls*4.7f+nseed*2));e+=.9f*m[3];cdt[o]=q*(infl*ft*(1+lump*e)+bk*lump*e);}else cdt[o]=0;
+        F b=bu*q*(1+.8f*m[3]);u[1][o]+=.5f*b;u[1][o+nx]+=.5f*b;F e=m[3],es;
+        _mm_store_ps(m,n4(x*ls*2.3f+7,y*ls*2.3f-t*3,z*ls*2.3f+nseed));es=.8f*m[3];_mm_store_ps(m,n4(x*ls*4.7f-t*5,y*ls*4.7f+3,z*ls*4.7f+nseed*2));es+=.9f*m[3];
+        cdt[o]=q*(infl*ft*(1+lump*(e+es))+bk*es/(t+.25f));  /* swelling, and small lobes that keep budding */
+      }else cdt[o]=0;
       if(force>0){F s0=8/fscale;F x=ox+(i+.5f)*h,z=oz+(k+.5f)*h;F m[4]__attribute__((aligned(16)));F D=t*.9f;_mm_store_ps(m,_mm_add_ps(n4(x*s0+D+nseed*7,y*s0,z*s0-D),_mm_mul_ps(_mm_set1_ps(.6f),n4(x*s0*2-D,y*s0*2+nseed*4,z*s0*2+D))));
         F w=force*dt;u[0][o]+=w*m[0];u[1][o]+=w*m[1];u[2][o]+=w*m[2];}
       if(shear!=0){F w=1-expf(-dt*.8f);u[0][o]+=w*(shear*cl(y,0,4)-u[0][o])*.5f;}

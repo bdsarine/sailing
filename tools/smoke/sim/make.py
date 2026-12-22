@@ -14,22 +14,22 @@ HERE=os.path.dirname(os.path.abspath(__file__)); T=os.environ.get('SMOKE_TMP','/
 TAG=os.environ.get('TAG','q' if Q else 'f')
 SEQ=['billow0','billow1','bank','wisp']
 SIM=dict(
- billow0=dict(mode=0,seed=3,tend=9,n=112,R=2,infl=2,inflT=5,lump=1.3,turb=1,eps=.5,drag=.7,buoy=1.6),
- billow1=dict(mode=0,seed=11,tend=9,n=112,R=2,slugs=7,up=.3,jet=11,infl=2,inflT=5,lump=1.3,turb=1,eps=.5,drag=.7,buoy=1.6),
- bank=dict(mode=1,seed=5,tend=9,n=160,ay=.6,az=.6,R=2,floor=1,shear=.35,width=8,fill=.8,jet=6,rad=.55,len=5,slugs=8,infl=1.5,inflT=5,lump=1.3,turb=1,eps=.5,drag=.6,buoy=1.2,up=.3),
- wisp=dict(mode=2,seed=9,tend=9,n=112,R=2,force=3,buoy=.5,infl=1,width=3),
+ billow0=dict(mode=0,seed=3,tend=9,n=112,R=2,infl=2,inflT=3.2,lump=1.3,turb=1,bk=3,eps=.5,drag=.7,buoy=1.6),
+ billow1=dict(mode=0,seed=11,tend=9,n=112,R=2,slugs=7,up=.3,jet=11,infl=2,inflT=3.2,lump=1.3,turb=1,bk=3,eps=.5,drag=.7,buoy=1.6),
+ bank=dict(mode=1,seed=5,tend=9,n=160,ay=.6,az=.6,R=2,floor=1,shear=.12,width=9,fill=.84,jet=13,rad=.4,len=6,slugs=20,infl=.7,inflT=3,force=2.2,fscale=1.6,lump=1.3,turb=1,bk=3,eps=.5,drag=.6,buoy=.9,up=.3),
+ wisp=dict(mode=2,seed=9,tend=3.6,ratio=1.03,t0=.6,n=112,R=2,force=1.6,fscale=2.4,shear=.0,buoy=.2,infl=.6,width=5,turb=.35,eps=.15,slugs=9,rad=.34,jet=4,ay=.8,az=.7),
 )
 # t: first/last sim time used; tau: optical depth across the half width, first -> last; lo: density cut (tears holes), first -> last
 BAKE=dict(
- billow0=dict(t=(.12,8),tau=(70,9),lo=(.05,.22),hi=(.45,.8)),
- billow1=dict(t=(.12,8),tau=(70,9),lo=(.05,.22),hi=(.45,.8)),
- bank=dict(t=(.3,8),tau=(80,10),lo=(.05,.22),hi=(.45,.8)),
- wisp=dict(t=(.5,8),tau=(9,2.5),lo=(.03,.12),hi=(.5,.8)),
+ billow0=dict(t=(.12,8),tau=(34,5),lo=(.04,.42),hi=(.6,1.15)),
+ billow1=dict(t=(.12,8),tau=(34,5),lo=(.04,.42),hi=(.6,1.15)),
+ bank=dict(t=(.5,7),tau=(38,5.5),lo=(.04,.42),hi=(.6,1.15)),
+ wisp=dict(t=(.9,3.4),tau=(12,2),lo=(.06,.55),hi=(.8,1.2)),
 )
 def sh(*a): subprocess.run([str(x) for x in a],check=True)
 def build():
     os.makedirs(T,exist_ok=True)
-    for n in ('sim','bake'): sh('gcc','-O3','-march=native','-ffast-math',f'{HERE}/{n}.c','-o',f'{T}/{n}','-lm')
+    for n in ('sim','bake'): sh('gcc','-O3','-march=native','-ffast-math',f'{HERE}/{n}.c','-o',f'{T}/{n}.new','-lm'); os.replace(f'{T}/{n}.new',f'{T}/{n}')
     if not os.path.exists(f'{T}/noise.bin'): sh(sys.executable,f'{HERE}/noise.py',f'{T}/noise.bin')
 def sim(s,**over):
     p={**SIM[s],**over}; out=f'{T}/{TAG}_{s}'; os.makedirs(out,exist_ok=True)
@@ -59,7 +59,7 @@ def bake(s):
         a=(np.fromfile(f'{d}/{int(r[0]):03d}.raw','u1')[::7]/255.)**3; ref.append(np.percentile(a[a>.03*a.max()],90))
     ref=np.exp(gaussian_filter1d(np.log(ref),1.5,mode='nearest'))
     def par(v):
-        q=float(np.interp(v,u,ref)); return dict(tau=b['tau'][0]*(b['tau'][1]/b['tau'][0])**v,lo=q*(b['lo'][0]+(b['lo'][1]-b['lo'][0])*v**1.5),hi=q*(b['hi'][0]+(b['hi'][1]-b['hi'][0])*v))
+        q=float(np.interp(v,u,ref)); return dict(tau=b['tau'][0]*(b['tau'][1]/b['tau'][0])**v,ph=6*v,noise=f'{T}/noise.bin',lo=q*(b['lo'][0]+(b['lo'][1]-b['lo'][0])*v**1.5),hi=q*(b['hi'][0]+(b['hi'][1]-b['hi'][0])*v))
     M=96; fr=[]
     # 1. quick pass over every dump: where is the smoke, how fast does the picture change
     for r,v in zip(L,u):
@@ -93,7 +93,7 @@ def grade(s):
         lo=[];hi=[];F=[]
         for f in R:
             a=f[5]; l=fill(f[ch],a); F.append(l); m=a>.35*a.max(); v=l[m]; w=a[m]; o=np.argsort(v); c=np.cumsum(w[o]); c/=c[-1]
-            lo.append(v[o][np.searchsorted(c,.02)]); hi.append(v[o][np.searchsorted(c,.97)])
+            lo.append(v[o][np.searchsorted(c,.02)]); hi.append(v[o][np.searchsorted(c,.9)])
         lo=gaussian_filter1d(lo,2,mode='nearest'); hi=gaussian_filter1d(hi,2,mode='nearest')
         for k,l in enumerate(F):
             g=max(hi[k]-lo[k],.35); x=(l-hi[k])/g*.75+.95; out[k,ch]=np.where(x>.85,.85+.15*np.tanh((x-.85)/.15),np.where(x<.2,.08+.12*np.exp((x-.2)/.12),x))
