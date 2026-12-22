@@ -6,6 +6,7 @@ import { batch } from './primitives';
 import { n3 } from './noise';
 import { cliffFace } from './cliffFace';
 import { planAt } from './cliffShape';
+import { seaAt, seaStacks, rockStack } from './cliffFoot';
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 const vn = (x, z) => n3(x, z, .5);
@@ -21,6 +22,8 @@ function dpix(N, draw, alpha = false) { const d = new Uint8ClampedArray(N * N * 
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const [v, a] = draw(i / N, j / N), k = (j * N + i) * 4, c = Math.max(0, Math.min(255, v * 255));
     d[k] = d[k + 1] = d[k + 2] = c; d[k + 3] = alpha ? Math.max(0, Math.min(255, a * 255)) : 255; }
   return { N, d, alpha }; }
+/** A texture's pixels in three colours: draw(u, v) -> [r, g, b]. */
+function cpix(N, draw) { const d = new Uint8ClampedArray(N * N * 4); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const c = draw(i / N, j / N), k = (j * N + i) * 4; d[k] = c[0] * 255; d[k + 1] = c[1] * 255; d[k + 2] = c[2] * 255; d[k + 3] = 255; } return { N, d, alpha: false }; }
 /** A normal map's pixels from a tileable height function hf(u, v). */
 function npix(N, hf, k) { const H = new Float32Array(N * N), d = new Uint8ClampedArray(N * N * 4); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) H[j * N + i] = hf(i / N, j / N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const hx = H[j * N + (i + 1) % N] - H[j * N + (i + N - 1) % N], hy = H[((j + 1) % N) * N + i] - H[((j + N - 1) % N) * N + i];
@@ -106,15 +109,16 @@ export function coastPixels(o = {}) {
     // lace: foam left on the sand by the swash
     lace: dpix(N, (u, v) => { const a = wfbm(u * 12, v * 12, 12, 12, 2, 4), line = Math.max(0, 1 - Math.abs(a - .5) / .045), blob = smooth(.6, .72, a), fine = wfbm(u * 48, v * 48, 48, 48, 2, 7);
       return [1, Math.min(1, line * .95 + blob * .7 * (.5 + fine))]; }, true),
-    // white water at the cliffs' feet: a dense surge of foam hard against the rock, thinning out to sea in streaks
-    surge: dpix(N, (u, v) => { const a = wfbm(u * 8, v * 6, 8, 6, 4, 11), s = wfbm(u * 40, v * 10, 40, 10, 2, 13);
-      return [1, Math.min(1, smooth(.4, .62, a) * (.6 + .6 * s) + Math.max(0, 1 - Math.abs(a - .48) / .035) * .8)]; }, true),
+    // white water at the cliffs' feet, for the foam's shader (kit/coast.ts): red the lace (thin walls round holes, thicker
+    // where they meet), green the streaks drawn out to sea, blue the broad patches. 16 m a side
+    surge: cpix(N, (u, v) => { const w = wfbm(u * 5, v * 5, 5, 5, 2, 17) * .5, a = wfbm(u * 9 + w, v * 8 + w, 9, 8, 3, 11), b = wfbm(u * 21 + w, v * 19, 21, 19, 2, 12), cell = Math.max(0, 1 - Math.abs(a - .5) / .13), fine = Math.max(0, 1 - Math.abs(b - .5) / .16);
+      return [Math.min(1, .62 * cell + .34 * fine + .25 * smooth(.5, .75, a)), wfbm(u * 26 + w * 2, v * 3, 26, 3, 3, 13), wfbm(u * 4, v * 4, 4, 4, 3, 14)]; }),
     rip: dpix(RN, (u, v) => { const a = wfbm(u * 8, v * 24, 8, 24, 2, 6); return [.72 + .28 * smooth(.52, .74, a) + .06 * Math.sin(v * 6.283 * 18)]; }),
   }; }
 
 /* ---------- the coast's geometry: batches of plain arrays, no scene objects (a worker can build them) ---------- */
 /** Cliffs and crags, shallows, beach sand, wet sand, surf, swash, the foam at the cliffs' feet and the river's water, as
- *  batches ({ p, n, c, u, i }); the sea caves' mouths; the cliffs' feet (for the spray). Options, all for an island seen
+ *  batches ({ p, n, c, u, i }); the sea caves' mouths; the cliffs' feet where the sea breaks hard (for the spray). Options, all for an island seen
  *  only from the sea (the raid's own call gives none and gets the coast as it always was):
  *   o.colStep, o.caveStep: metres between a cliff's columns (1.15), near a cave (.7); o.cragStep (1.1); o.rowScale: rows
  *   further apart (1); o.relief, o.bays, o.lean: bolder faces (rockFace); o.topBack: how far behind a cliff's face the
@@ -130,7 +134,7 @@ export function coastData(M, o = {}) {
   const RF = batch(), cliffFoot = [];
   for (const c of CLIFFS) { let run = [];
     const caves = (c.caves || []).map(cv => ({ s: cv.at, w: cv.w, h: cv.h, floor: -1.2, depth: 3.2, out: 3 }));   // (never deeper than the face line: the ground's slope is behind it)
-    const flush = () => { if (run.length > 2) { fan(run); cliffFace(RF, c, run, caves, M, LIME); cliffFoot.push(run); } run = []; };
+    const flush = () => { if (run.length > 2) { fan(run); cliffFace(RF, c, run, caves, M, LIME); run.c = c; cliffFoot.push(run); } run = []; };
     // the way out to sea, averaged over 9 m either way, so the columns open round a bend like a fan instead of crossing
     const fan = run => { const N = run.map(p => [p.nx, p.nz]); run.forEach((p, i) => { let a = 0, b = 0; for (let j = i; j >= 0 && p.s - run[j].s < 9; j--) { a += N[j][0]; b += N[j][1]; } for (let j = i + 1; j < run.length && run[j].s - p.s < 9; j++) { a += N[j][0]; b += N[j][1]; } const l = Math.hypot(a, b) || 1; p.x += (p.nx - a / l) * CLIFF_SET; p.z += (p.nz - b / l) * CLIFF_SET; p.nx = a / l; p.nz = b / l; }); };
     for (let s = 0; s <= c.L;) { let i = 0; while (i < c.len.length - 2 && c.len[i + 1] < s) i++;
@@ -151,11 +155,12 @@ export function coastData(M, o = {}) {
       const y0 = hAt(x + fx * 3, z + fz * 3) - 1.5, y1 = hAt(x - fx * 4, z - fz * 4) + .2; if (y1 - y0 < 2.2 && run.length) continue; run.push({ x, z, nx: fx, nz: fz, y0, y1: Math.max(y1, y0 + 2.2), s: t + g.w }); }
     const mid = run[Math.floor(run.length / 2)];
     rockFace(RF, run, g.cave && mid ? [{ s: mid.s, w: Math.min(9, g.w * .35), h: Math.min(g.h * .5, 6.5), floor: mid.y0 + 1.3, depth: 2.4, out: 2 }] : [], CRAG); }
+  for (const c of CLIFFS) for (const k of seaStacks(c, M)) rockStack(RF, k, LIME);   // sea stacks and skerries, in the cliffs' own rock
   finish(RF);
   lap('crags');
   /* ---------- the shore: walk the coastline, beach runs and cliff runs ---------- */
   const BX = o.bounds || { x0: BOUNDS.x0 - 160, x1: BOUNDS.x1 + 160, z0: BOUNDS.z0 - 160, z1: BOUNDS.z1 + 160 };
-  const runs = [], cliffRuns = [], zMax = o.bounds ? BX.z1 : BOUNDS.z1 + 150, NB = Math.max(1, Math.round(10 / SS)), EX = Math.max(1, Math.round(10 / SS));
+  const runs = [], cliffRuns = [], waveRuns = [], zMax = o.bounds ? BX.z1 : BOUNDS.z1 + 150, NB = Math.max(1, Math.round(10 / SS)), EX = Math.max(1, Math.round(10 / SS));
   for (const line of M.SHORES || [COAST]) {
     const P = []; for (let i = 0; i < line.length - (o.bounds ? 0 : 1); i++) { const a = line[i], b = line[(i + 1) % line.length], L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(L / SS);
       for (let k = 0; k < n; k++) { const p = { x: a.x + (b.x - a.x) * k / n, z: a.z + (b.z - a.z) * k / n }; if (p.z < zMax) P.push(p); } }
@@ -168,6 +173,11 @@ export function coastData(M, o = {}) {
       // breaks the swell and ends it): surf breaks hard on an open beach and hardly at all inside a sheltered bay
       if (i % EX === 0) { let sum = 0; const fan = [-.6, -.3, 0, .3, .6]; for (const a of fan) { const c = Math.cos(a), sn = Math.sin(a), dx = p.nx * c - p.nz * sn, dz = p.nx * sn + p.nz * c; let f = 10;
         while (f < 900) { const x = p.x + dx * f, z = p.z + dz * f, d = coastD(x, z); if (d >= 0 || (d < -30 && hAt(x, z) > -1.8)) break; f += 20; } sum += f; } p.ex = smooth(250, 880, sum / fan.length); } else p.ex = P[i - (i % EX)].ex; });
+    // the rollers don't end square where a cliff begins: they run on a little way along it, dying out
+    { let far = 1e9; const N = P.length; for (let i = 0; i < N; i++) { far = P[i].cliff ? far + (i ? P[i].s - P[i - 1].s : 0) : 0; P[i].wk = far; } far = 1e9; for (let i = N - 1; i >= 0; i--) { far = P[i].cliff ? far + (i < N - 1 ? P[i + 1].s - P[i].s : 0) : 0; P[i].wk = 1 - smooth(0, 16, Math.min(far, P[i].wk)); }
+      // and they start to die a little before it
+      let near = 1e9; const nr = new Float32Array(N); for (let i = 0; i < N; i++) nr[i] = near = P[i].cliff ? 0 : near + (i ? P[i].s - P[i - 1].s : 0); near = 1e9; for (let i = N - 1; i >= 0; i--) { near = P[i].cliff ? 0 : near + (i < N - 1 ? P[i + 1].s - P[i].s : 0); P[i].wk *= .55 + .45 * smooth(0, 16, Math.min(near, nr[i])); }
+      let w = []; for (const p of P) { if (p.wk > .001) w.push(p); else { if (w.length > 1) waveRuns.push(w); w = []; } } if (w.length > 1) waveRuns.push(w); }
     let r = [], cl = null; P.forEach((p, i) => { if (cl !== null && p.cliff !== cl) { (cl ? cliffRuns : runs).push(r); r = [P[i - 1]]; } cl = p.cliff; r.push(p); }); if (r.length) (cl ? cliffRuns : runs).push(r); }
   lap('shore');
   /** A strip along the run R: rows at offsets (metres out to sea, negative inland) with alphas; y from yf. */
@@ -183,14 +193,25 @@ export function coastData(M, o = {}) {
     const idx = new Int32Array((nx + 1) * (nz + 1)).fill(-1), dd = new Float32Array((nx + 1) * (nz + 1));
     for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) dd[j * (nx + 1) + i] = coastD(x0 + i * S, z0 + j * S);
     const vtx = (i, j) => { const k = j * (nx + 1) + i; if (idx[k] >= 0) return idx[k]; const x = x0 + i * S, z = z0 + j * S, d = dd[k], cn = cliffNear(x, z);
-      // depth for colour: the sea floor, but deep right up to a cliff's foot and for a good way out from it
-      const h = Math.min(hAt(x, z), -9 * smooth(8, 14, cn.H) * (1 - smooth(15, 60, cn.d))), sh = smooth(-7.5, -.3, h), pat = vn(x * .035, z * .035), weed = smooth(.62, .78, vn(x * .07 + 4, z * .07));
+      // depth for colour: the sea floor, but deep right up to a cliff's foot and for some way out from it, further here than there
+      // (as deep as the open water beyond, no more, or it reads as a dark ring; and without the step the ground takes 30 m off a cliff)
+      const wob = vn(x * .031 + 7, z * .031), h0 = d < 0 && cn.d < 36 ? Math.max(hAt(x, z), -9, d * .09 * (.55 + 1.1 * vn(x * .011 + 4.2, z * .011 + 7.7))) : hAt(x, z);
+      const h = Math.min(h0, -(4.4 + 2 * wob) * smooth(6, 13, cn.H) * (1 - smooth(10 + 26 * wob, 34 + 60 * wob, cn.d))), sh = smooth(-7.5, -.3, h), pat = vn(x * .035, z * .035), weed = smooth(.62, .78, vn(x * .07 + 4, z * .07));
       let c = mix([.05, .27, .4], [.08, .45, .53], smooth(-8, -3.5, h)); c = mix(c, [.3, .74, .68], smooth(-2.6, -.2, h));
       c = mix(c.map(v => v * (.9 + .18 * pat)), [.12, .36, .3], weed * smooth(-5, -1.5, h) * .45);   // darker patches of weed and rock over the sand
       const a = Math.min(.8, DA + .6 * sh) * smooth(-80, -40, d) * smooth(0, 60 / S, Math.min(i, j, nx - i, nz - j));   // (and fading out before the sheet's edge)
       SH.p.push(x, .058, z); SH.n.push(0, 1, 0); SH.c.push(c[0], c[1], c[2], a); SH.u.push(x / 30, z / 30); return (idx[k] = SH.p.length / 3 - 1); };
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const k = j * (nx + 1) + i, ds = [dd[k], dd[k + 1], dd[k + nx + 1], dd[k + nx + 2]];
-      if (Math.max(...ds) < -80 || Math.min(...ds) > 3) continue; const a = vtx(i, j), b = vtx(i + 1, j), c = vtx(i, j + 1), d = vtx(i + 1, j + 1); SH.i.push(a, c, b, b, c, d); } }
+      if (Math.max(...ds) < -80 || Math.min(...ds) > 3) continue; const a = vtx(i, j), b = vtx(i + 1, j), c = vtx(i, j + 1), d = vtx(i + 1, j + 1); SH.i.push(a, c, b, b, c, d); }
+    // the rock shelf at a cliff's foot, seen through the water: broken ledges and sand pockets, wide in places and nowhere in
+    // others (kit/cliffFoot.ts), dropping off into the deep. Its own finer strip, laid on the same sheet
+    for (const run of cliffFoot) { const c = run.c, N = run.length, SO2 = [-2.5, .5, 2.5, 4.5, 7, 9.5, 12.5, 16, 21], st = o.colStep ? 1 : 2; let prev = -1;
+      for (let k = 0; k < N; k += st) { const p = run[k], w = seaAt(c, p.s, 'shelf', M), base = SH.p.length / 3, end = smooth(0, 16, p.s - run[0].s) * smooth(0, 16, run[N - 1].s - p.s);
+        SO2.forEach(u => { const x = p.x + p.nx * (p.foot + u), z = p.z + p.nz * (p.foot + u), e = u - w + 9 * (vn(x * .16, z * .16) - .5), lump = vn(x * .33 + 5, z * .33), h = mix([-.9 - .05 * u - 1.3 * lump], [-7], smooth(-2, 5, e))[0];
+          let q = mix([.06, .32, .43], [.22, .6, .6], smooth(-6, -2.4, h)); q = mix(q, [.4, .74, .62], smooth(-2.4, -1, h));
+          q = mix(q, [.27, .37, .28], smooth(.42, .7, vn(x * .27 + 3, z * .27)) * smooth(-5, -2, h) * .62);   // weed-brown rock between the pale pockets
+          SH.p.push(x, .064, z); SH.n.push(0, 1, 0); SH.c.push(q[0], q[1], q[2], (u > 20 ? 0 : .86 * smooth(-6.8, -1.8, h)) * end); SH.u.push(x / 30, z / 30); });
+        if (prev >= 0) for (let j = 0; j < SO2.length - 1; j++) { const a = prev + j, b = base + j; SH.i.push(a, b, a + 1, a + 1, b, b + 1); } prev = base; } } }
   lap('shallows');
 
   /* sand: a fine overlay along the beaches (the ground's 4 m vertices are too coarse for a wet band): dry and pale above,
@@ -209,10 +230,25 @@ export function coastData(M, o = {}) {
   // surf (none against the town's quay wall: water stands still against a wall in a sheltered harbour; and the sheltered
   // stretches get only a faint swell line, falling off faster than the exposure itself)
   const SWL = M.SEAWALL, walled = p => SWL && p.x > SWL.x0 - 4 && p.x < SWL.x1 + 4 && p.z > SWL.z - 70 && p.z < SWL.z + 4 ? 0 : 1;
-  const WV = batch(); for (const R of runs) strip(WV, R, [.6, 2.5, 6, 11, 16, 22], [.0, .9, 1, .8, .45, 0], () => .075, p => [1, 1, 1, (.03 + .97 * p.ex * p.ex) * walled(p)], 24, 24);
+  const WV = batch(); for (const R of waveRuns) strip(WV, R, [.6, 2.5, 6, 11, 16, 22], [.0, .9, 1, .8, .45, 0], () => .075, p => [1, 1, 1, p.wk * (.03 + .97 * p.ex * p.ex) * walled(p)], 24, 24);
   const SW = batch(); for (const R of runs) strip(SW, R, [1.4, .3, -1, -2.4, -3.8], [.0, .95, .8, .45, 0], (x, z) => Math.max(hAt(x, z), 0) + .07, p => [1, 1, 1, (.2 + .8 * p.ex) * walled(p)], 14, 6);
-  const CF = batch(); for (const run of cliffFoot) { const R = run.map(c => ({ x: c.x + c.nx * c.foot, z: c.z + c.nz * c.foot, nx: c.nx, nz: c.nz, s: c.s }));
-    strip(CF, R, [-.4, .8, 2.4, 5, 9, 14], [1, 1, .85, .55, .22, 0], () => .09, () => [1, 1, 1, 1], 12, 8); }
+  /* white water at the cliffs' feet: a strip from the real foot of the rock out, its alpha how thick the foam lies there (the
+     material, kit/coast.ts, wears it away into lace and streaks): heavy on the points and in the gullies' mouths, next to none in
+     the lee, reaching far out only where the sea breaks hard; further out it loses the foot's every nook */
+  const CF = batch(), feet = [], CO = [-1.6, -.2, 1, 2.6, 5, 9, 14.5, 22, 32];
+  for (const run of cliffFoot) { const c = run.c, N = run.length; run.forEach((p, i) => { let v = 0, n = 0; for (let j = i; j >= 0 && p.s - run[j].s < 11; j--, n++) v += run[j].foot; for (let j = i + 1; j < N && run[j].s - p.s < 11; j++, n++) v += run[j].foot; p.soft = v / n; });
+    const at0 = CF.p.length / 3, W = CO.length;
+    run.forEach((p, i) => { const k = seaAt(c, p.s, 'surf', M), end = smooth(0, 18, p.s - run[0].s) * smooth(0, 18, run[N - 1].s - p.s), reach = 7 + 25 * k;
+      if (p.y1 > 4 && k > .3 && i % 2 === 0) feet.push({ x: p.x + p.nx * p.foot, z: p.z + p.nz * p.foot, nx: p.nx, nz: p.nz, k });
+      for (const u of CO) { const f = p.foot + (p.soft - p.foot) * smooth(2, 13, u), x = p.x + p.nx * (f + u), z = p.z + p.nz * (f + u), pat = vn(x * .085, z * .085);
+        const wash = (.55 + .5 * k) * Math.exp(-Math.max(0, u - 3.5 * planAt(c, p.s, 'talus')) / (.9 + 2.8 * k)), apron = .64 * k * (1 - smooth(.1, 1, u / reach)) * (.45 + 1.1 * pat), tail = .42 * smooth(.2, .6, k) * smooth(.45, .7, pat) * (1 - smooth(14, 31, u));
+        CF.p.push(x, .09, z); CF.n.push(0, 1, 0); CF.c.push(1, 1, 1, u > 31 ? 0 : Math.min(1, Math.max(wash, apron, tail)) * end); CF.u.push(p.s / 16, u / 16); }
+      if (i) for (let j = 0; j < W - 1; j++) { const a = at0 + (i - 1) * W + j, b = a + W; CF.i.push(a, a + 1, b, a + 1, b + 1, b); } });
+    }
+  // and round each stack and skerry
+  for (const c of CLIFFS) for (const q of seaStacks(c, M)) { const base = CF.p.length / 3, n = 14, RO = [-.5, .5, 1.6, 3.4, 6]; for (let i = 0; i <= n; i++) { const a = i / n * 6.2832, cs = Math.cos(a), sn = Math.sin(a), k = .75 + .25 * (cs * .24 - sn * .97);
+        RO.forEach((u, j) => { const r = q.r * .85 + u * (.8 + q.r * .12); CF.p.push(q.x + cs * r, .092, q.z + sn * r); CF.n.push(0, 1, 0); CF.c.push(1, 1, 1, [.95, .85, .6, .34, 0][j] * k); CF.u.push(a * q.r / 16 + q.s, u / 16); });
+        if (i) for (let j = 0; j < 4; j++) { const A = base + (i - 1) * 5 + j, B = A + 5; CF.i.push(A, A + 1, B, A + 1, B + 1, B); } } }
   lap('surf');
   /* ---------- the river's water: clear green over the bed, deeper and darker down the middle, lighter at the edges ---------- */
   const RV = batch(); { const pts = []; const Pp = RIVER.pts; for (let i = 0; i < Pp.length - 1; i++) { const a = Pp[i], b = Pp[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(L / 3);
@@ -223,7 +259,6 @@ export function coastData(M, o = {}) {
         const e = Math.abs(k), c = mix([.15, .33, .31], [.42, .5, .4], smooth(.35, 1, e)); RV.c.push(c[0], c[1], c[2], .8 + .12 * (1 - e)); RV.u.push(s / 12, k * w / 12); }
       if (i) for (let j = 0; j < 6; j++) { const a = base - 7 + j, b = base + j; RV.i.push(a, b, a + 1, a + 1, b, b + 1); } }); }
   lap('river');
-  const feet = cliffFoot.flat().filter(c => c.y1 > 4).map(c => ({ x: c.x + c.nx * c.foot, z: c.z + c.nz * c.foot, nx: c.nx, nz: c.nz }));
   return { RF, SH, SD, WS, WV, SW, CF, RV, caves: caveSpots, feet, ms };
 }
 
