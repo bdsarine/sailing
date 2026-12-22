@@ -20,6 +20,7 @@ let shipList = [], everyone = false;
  *  sails went from softly shaded to flat and bright as you zoomed out.)
  *  Each cascade draws only the ships that can throw a shadow into it; that pays for the far ones. */
 const NEAR = { 2: [120], 3: [35, 215] };   // how far from the camera (m) each cascade but the last reaches, by how many there are
+const HALF_RATE = 320;    // m
 const ROUND = 24;         // the box grows and shrinks by steps (m), so its texels, and the shadows' edges, don't crawl
 const _r = new V3(), _u = new V3(), _c = new V3(), _lo = new V3(), _hi = new V3();
 class FleetShadows extends B.CascadedShadowGenerator {
@@ -45,21 +46,30 @@ class FleetShadows extends B.CascadedShadowGenerator {
     for (const s of shipList) { const b = s._cast ??= {}; b.on = s.root.isEnabled(false); if (!b.on) continue;
       const p = s.root.position; b.r = reach(s.C); _c.set(p.x, p.y + s.C.flagY * .5, p.z); b.c = [V3.Dot(_c, _r), V3.Dot(_c, _u), V3.Dot(_c, this.along)];
       _lo.minimizeInPlaceFromFloats(b.c[0] - b.r, b.c[1] - b.r, b.c[2] - b.r); _hi.maximizeInPlaceFromFloats(b.c[0] + b.r, b.c[1] + b.r, b.c[2] + b.r); }
-    if (_lo.x > _hi.x) { _lo.setAll(-50); _hi.setAll(50); } }
+    if (_lo.x > _hi.x) { _lo.setAll(-50); _hi.setAll(50); }
+    // with every ship far off (and so only in the last cascade) every other frame will do: none moves a texel in one
+    const eye = this._getCamera().globalPosition, near = everyone || shipList.some(s => s._cast.on && V3.Distance(eye, s.root.position) < HALF_RATE), rate = near ? 1 : 2;
+    if (this._shadowMap.refreshRate !== rate) this._shadowMap.refreshRate = rate; }
   _computeCascadeFrustum(i) {
     if (i < this._numCascades - 1 || !this.along) return super._computeCascadeFrustum(i);
     const half = k => Math.ceil((_hi[k] - _lo[k]) / 2 / ROUND) * ROUND, h = _c.set(half('x'), half('y'), half('z')), m = k => (_lo[k] + _hi[k]) / 2;
     this._cascadeMaxExtents[i].copyFrom(h); this._cascadeMinExtents[i].copyFrom(h).scaleInPlace(-1);
     this._frustumCenter[i].copyFrom(_r).scaleInPlace(m('x')).addInPlace(_u.scale(m('y'))).addInPlace(this.along.scale(m('z'))); }
-  /** The meshes of the ships whose shadows can fall into cascade i, and whatever isn't a ship's (the men boarding). */
+  /** The meshes of the ships whose shadows can fall into cascade i, and whatever isn't a ship's (the men boarding). None
+   *  while no ship is at the depths it is for. The last leaves out what is too small to throw a shadow you could see there. */
   castersIn(i, list, n) { if (!this.along || everyone) return null;
     const c = this._frustumCenter[i], b = this._cascadeMaxExtents[i], far = i === this._numCascades - 1;
     const x = V3.Dot(c, _r), y = V3.Dot(c, _u), z = V3.Dot(c, this.along);
-    for (const s of shipList) { const q = s._cast; q.in = q.on && (far || (Math.abs(q.c[0] - x) < b.x + q.r && Math.abs(q.c[1] - y) < b.y + q.r && q.c[2] - z < b.x + q.r)); }
+    const v = this._getCamera().getViewMatrix().m, from = i ? this._viewSpaceFrustumsZ[i - 1] - this._frustumLengths[i - 1] * this.cascadeBlendPercentage : 0, to = this._viewSpaceFrustumsZ[i];
+    const deep = s => { const p = s.root.position; return v[2] * p.x + v[6] * (p.y + s.C.flagY * .5) + v[10] * p.z + v[14]; };
+    const used = shipList.some(s => s._cast.on && deep(s) + s._cast.r > from && deep(s) - s._cast.r < to);
+    for (const s of shipList) { const q = s._cast; q.in = used && q.on && (far || (Math.abs(q.c[0] - x) < b.x + q.r && Math.abs(q.c[1] - y) < b.y + q.r && q.c[2] - z < b.x + q.r)); }
     const out = (this.lists ??= [])[i] ??= []; out.length = 0;
-    for (let k = 0; k < n; k++) { const m = list[k], s = m._ship; if (!s || s._cast.in) out.push(m); }
+    for (let k = 0; k < n; k++) { const m = list[k], s = m._ship; if (!s || (s._cast.in && !(far && m._fine))) out.push(m); }
     return out; }
 }
+/** Parts of a ship (model.ts, by the names in her model) whose shadows are lost in the last cascade's texels. */
+const FINE = /_(guns_|static_(gilt|iron|netting|frieze|blue|glass)\b)/;
 /** From the middle of a ship to the farthest of her (bowsprit, truck, a yard swung out), m. */
 const reach = C => C._reach ??= Math.hypot((C.Z1 - C.Z0) * .5 + C.L * .25, C.flagY * .5) + 4;
 
@@ -88,7 +98,7 @@ export function setupLighting(ships) {
   const keep = new B.Mesh('shadowKeep', scene), vd = new B.VertexData();
   vd.positions = [0, 0, 0, 0, .01, 0, .01, 0, 0]; vd.indices = [0, 1, 2]; vd.normals = [0, 0, 1, 0, 0, 1, 0, 0, 1]; vd.applyToMesh(keep);
   keep.parent = ships[0].root; keep.isPickable = keep.isVisible = false; sg.getShadowMap().renderList.push(keep);
-  for (const s of ships) for (const m of s.root.getChildMeshes(false)) if (m !== keep) { m._ship = s; addShadow(m); }
+  for (const s of ships) for (const m of s.root.getChildMeshes(false)) if (m !== keep) { m._ship = s; m._fine = FINE.test(m.name); addShadow(m); }
   shipList = ships;
 }
 /** While on, every ship is drawn into every cascade (rehearse.ts: the first time a ship casts, more has to be built). */
