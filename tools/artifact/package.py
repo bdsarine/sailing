@@ -5,7 +5,7 @@ import base64, glob, os, shutil, sys
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = sys.argv[1] if len(sys.argv) > 1 else '/home/claude/art'
 SHIPS = ['sloop', 'brigantine', 'manofwar', 'schooner', 'frigate', 'seventyfour']   # needed for every battle
-LAZY = ['men']                                                                       # land raid only (the plants are built in code: src/land/kit/trees.ts)
+LAZY = ['men', 'hands']                                                                       # the raid's men; the ships' crews, which a battle fetches once it is under way (the plants are built in code: src/land/kit/trees.ts)
 os.makedirs(OUT + '/models', exist_ok=True); os.makedirs(OUT + '/assets', exist_ok=True)
 # each model twice: <name>.js compressed (meshopt geometry and animation, WebP textures; decoded by src/render/meshopt.ts)
 # and <name>.raw.js as it is, for a browser where WebAssembly is not allowed (the decoder needs it)
@@ -19,7 +19,7 @@ for n in SHIPS + LAZY:
     subprocess.run([GT, 'meshopt', m, w], check=True, capture_output=True)
     js(w, f'{OUT}/models/{n}.js'); js(src, f'{OUT}/models/{n}.raw.js')
     print(f'{n:12s} {os.path.getsize(src)/1e6:6.2f} MB -> {os.path.getsize(w)/1e6:6.2f} MB')
-shutil.copy(f'{REPO}/public/models/men.json', f'{OUT}/models/men.json')
+for n in LAZY: shutil.copy(f'{REPO}/public/models/{n}.json', f'{OUT}/models/{n}.json')
 for sub in ['sounds', 'textures']:
     os.makedirs(f'{OUT}/{sub}', exist_ok=True)
     for f in glob.glob(f'{REPO}/public/{sub}/*'):
@@ -31,7 +31,7 @@ for f in glob.glob('/tmp/artdist/assets/*'): shutil.copy(f, OUT + '/assets/')
 wasm = ('let W = false; try { W = !/rawmodels/.test(location.search) && !!new WebAssembly.Instance(new WebAssembly.Module('
         'new Uint8Array([0,97,115,109,1,0,0,0]))); } catch (e) {} const X = W ? "" : ".raw";')
 lazy = ' '.join(f'window.{n.upper()}_LOAD = () => import("./models/{n}" + X + ".js").then(m => m.default);' for n in SHIPS + LAZY)
-loader = f'<script>{wasm} {lazy} window.MEN_META_URL = "./models/men.json";</script>'
+loader = f'<script>{wasm} {lazy} window.MEN_META_URL = "./models/men.json"; window.HANDS_META_URL = "./models/hands.json";</script>'
 html = open('/tmp/artdist/index.html').read().replace('<script type="module" crossorigin', loader + '\n<script type="module" crossorigin', 1)
 open(OUT + '/index.html', 'w').write(html)
 print('assets:', os.listdir(OUT + '/assets'))

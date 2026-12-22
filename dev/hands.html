@@ -1,0 +1,19 @@
+<!doctype html><html><body style="margin:0"><canvas id="c" style="width:100vw;height:100vh;display:block"></canvas>
+<script type="module">
+// The ships' hands (public/models/hands.glb), each move a row and each column a moment of it: ?moves=haul,helm ?n=8 columns ?looks=a,b
+// ?a= turn of the camera (radians) ?lod=0|1|2 ?props=1 what they hold. window.draw({ ... }) changes any of them.
+import { B, V3 } from '/src/game/core';
+import { loadMen } from '/src/land/men';
+const q = Object.fromEntries(new URLSearchParams(location.search));
+const canvas = document.getElementById('c'), engine = new B.Engine(canvas, true, { preserveDrawingBuffer: true }), scene = new B.Scene(engine); scene.clearColor = new B.Color4(.62, .72, .8, 1);
+const men = await loadMen(scene, '/models/hands.glb', 200, { own: true, meta: '/models/hands.json' });
+const cam = new B.ArcRotateCamera('cam', 0, 1.35, 20, V3.Zero(), scene); cam.mode = B.Camera.ORTHOGRAPHIC_CAMERA;
+const hemi = new B.HemisphericLight('h', new V3(.3, 1, -.4), scene); hemi.intensity = .6; const sun = new B.DirectionalLight('s', new V3(-.4, -1, .6), scene); sun.intensity = 1.2;
+const PROP = { haul: 'prop_rope', ram: 'prop_rammer', glass: 'prop_glass' };
+window.draw = (o = {}) => { Object.assign(q, o); const moves = (q.moves || 'haul').split(','), n = +(q.n || 8), looks = (q.looks || 'pirate_long,pirate_gunner,militia_a,pirate_lanky,soldier_a,pirate_old').split(','), a = +(q.a || 0), suf = ['', '_m', '_f'][+(q.lod || 0)], gx = +(q.gx || 1.5), gy = +(q.gy || 2.35);
+  const rx = Math.cos(a), rz = -Math.sin(a);
+  moves.forEach((m, r) => { const k = men.clips[m]; for (let i = 0; i < n; i++) { const t = q.t !== undefined ? +q.t : k.len * i / n, x = (i - (n - 1) / 2) * gx, y = -r * gy, P = { a: m, ta: t, la: k.loop, b: m, tb: t, lb: k.loop, w: 0 };
+      for (const c of [looks[i % looks.length] + suf, q.props !== '0' && PROP[m]]) if (c) men.putPose(men.crowds[c], x * rx, y, x * rz, Math.PI, 0, P); } });
+  men.flush(); cam.alpha = -Math.PI / 2 + -a; const h = moves.length * gy + .3, w = n * gx + .4, asp = engine.getAspectRatio(cam), H = Math.max(h, w / asp) / 2; cam.target.set(0, 1 - (moves.length - 1) * gy / 2, 0); cam.orthoTop = H; cam.orthoBottom = -H; cam.orthoLeft = -H * asp; cam.orthoRight = H * asp; scene.render(); };
+window.men = men; draw(); await scene.whenReadyAsync(); draw(); window.ready = true;
+</script></body></html>

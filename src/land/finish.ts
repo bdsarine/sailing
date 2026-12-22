@@ -24,7 +24,7 @@ export function cloth(scene: Scene) {
   return tex;
 }
 
-export function finishFigure(mesh: Mesh, reference: Mesh) {
+export function finishFigure(mesh: Mesh, reference: Mesh, linear = false) {
   const V = B.VertexBuffer;
   const p = mesh.getVerticesData(V.PositionKind, false, true), c = mesh.getVerticesData(V.ColorKind, false, true);
   const n = mesh.getVerticesData(V.NormalKind, false, true), joints = mesh.getVerticesData(V.MatricesIndicesKind);
@@ -44,6 +44,7 @@ export function finishFigure(mesh: Mesh, reference: Mesh) {
   const dz = span > .001 ? .08555 - left.z * scale : 0;
   const uv = new Float32Array(p.length / 3 * 2);
   const sums = new Map<number, number[]>(), weld: number[][] = [];
+  const plain = mesh.name.startsWith('prop_');   // (a rope, a rammer: only put on the rig's scale and coloured)
   const blade = /^(pirate|militia)/.test(mesh.name), armed = !mesh.name.startsWith('folk');
   for (let i = 0; i < p.length / 3; i++) {
     const a = i * 3, b = i * 4;
@@ -55,7 +56,7 @@ export function finishFigure(mesh: Mesh, reference: Mesh) {
     const r = c[b], g = c[b+1], blue = c[b+2];
     const metal = blue > .7 && r > .65 && g > .68;
     // Scale the entire head, hat and hair together around the base of the skull.
-    if (span > .001 && head) {
+    if (span > .001 && head && !plain) {
       const k = clamp((y - 1.51) / .07);
       p[a] *= 1 - .14 * k;
       p[a+1] -= (y - 1.56) * .12 * k;
@@ -66,7 +67,7 @@ export function finishFigure(mesh: Mesh, reference: Mesh) {
         p[a+2] -= .003;
       }
     }
-    if (span > .001 && (bone === 'Hand.R' || bone === 'Hand.L')) {
+    if (span > .001 && !plain && (bone === 'Hand.R' || bone === 'Hand.L')) {
       const right = x < 0;
       // Rigid brass, steel and wood share the hand joint. Keep the grip straight.
       const prop = right && armed && (metal || (r > .68 && blue < .25 && g > .48) ||
@@ -105,15 +106,16 @@ export function finishFigure(mesh: Mesh, reference: Mesh) {
     uv[i*2] = (x + z*.69) * 1.8; uv[i*2+1] = (y + z*.37) * 1.8;
     // Salt-faded cloth, cool occlusion under the brim, belt and cuffs, earth at the hem.
     const dirt = clamp((.38 - y) * 3);
-    let light = 1.105 - .25*dirt - .14*bell((y-.94)/.06) - .16*bell((y-1.51)/.045);
+    let light = plain ? 1 : 1.105 - .25*dirt - .14*bell((y-.94)/.06) - .16*bell((y-1.51)/.045);
     if (head && z > .09) light -= .28*bell((y-1.7)/.027) + .14*bell((y-1.615)/.009);
-    if (mesh.name === 'pirate_lanky' && y > 1.005 && y < 1.54 && ax < .57 && blue > .06) {
+    if (mesh.name.startsWith('pirate_lanky') && y > 1.005 && y < 1.54 && ax < .57 && blue > .06) {
       // Replace the triangle-by-triangle stripes with faded indigo linen.
       c[b] = .19; c[b+1] = .24; c[b+2] = .28;
     }
     for (let j = 0; j < 3; j++) {
       const tint = [1.02, .99, .95][j];
-      c[b+j] = clamp((Math.pow(c[b+j], 1/2.2) * .93 + .045) * light * tint);
+      const v = clamp((Math.pow(c[b+j], 1/2.2) * .93 + .045) * light * tint);
+      c[b+j] = linear ? Math.pow(v, 2.2) : v;
     }
   }
   for (let i = 0; i < weld.length; i++) {

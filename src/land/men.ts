@@ -130,24 +130,31 @@ finalWorld=finalWorld*VATInfluence;}
 #endif
 `;
 
-export async function loadMen(scene, url, max = 260) {
-  const metaUrl = window.MEN_META_URL || url.replace(/\.glb$/, '.json');   // the packaged game gives the model as data, so it names the json separately
+/** Work done a little at a time while a game goes on: await breathe() between the parts. Each spell is 6 ms, or a quarter of what the
+ *  last pause took where frames are slow, so that it still gets done there. */
+function spells() { let spell = 6, until = performance.now() + spell;
+  return async () => { const now = performance.now(); if (now < until) return; await new Promise(resolve => setTimeout(resolve, 0)); const then = performance.now(); spell = Math.max(6, Math.min(250, (then - now) / 4)); until = then + spell; }; }
+
+/** max: the most men of one look at once. o, for figures that are not the raid's (the ships' crews: game/hands.ts):
+ *  meta: where their json is; material: what to draw them with, linear: which takes its colours as light, not as a screen has them; own: a set apart, which leaves LOOKS and the raid's kept palette alone. */
+export async function loadMen(scene, url, max = 260, o: any = {}) {
+  const metaUrl = o.meta || window.MEN_META_URL || url.replace(/\.glb$/, '.json');   // the packaged game gives the model as data, so it names the json separately
   const [c, meta] = await Promise.all([B.LoadAssetContainerAsync(url, scene, { pluginExtension: '.glb' }),
     fetch(metaUrl).then(r => r.ok ? r.json() : { clips: {} }).catch(() => ({ clips: {} }))]);
-  c.addAllToScene();
+  c.addAllToScene(); const breathe = spells();
   // each look's height and breadth, and the company it dresses (crew, bucc, soldier, militia, folk)
   const lookMeta = meta.looks || {};
-  if (Object.keys(lookMeta).length) LOOKS = Object.keys(lookMeta);
+  const names = Object.keys(lookMeta).length ? Object.keys(lookMeta) : LOOKS; if (!o.own) LOOKS = names;
   const lookGroups = {};
   for (const [k, v] of Object.entries(lookMeta)) (lookGroups[v.group] = lookGroups[v.group] || []).push(k);
   const meshes = {}, root = c.meshes[0];
-  for (const m of c.meshes) if (LOOKS.includes(m.name)) meshes[m.name] = m;
-  const anyMesh = meshes[LOOKS[0]], skel = anyMesh.skeleton, nb = skel.bones.length, per = (nb + 1) * 16;
+  for (const m of c.meshes) if (names.includes(m.name)) meshes[m.name] = m;
+  const anyMesh = meshes[names[0]], skel = anyMesh.skeleton, nb = skel.bones.length, per = (nb + 1) * 16;
   for (const g of c.animationGroups) g.stop();
   // bake: every clip, frame by frame, into one tall texture
   const clips = {}; let total = 0;
   const groups = c.animationGroups.filter(g => g.targetedAnimations.length);
-  for (const g of groups) { const fps = g.targetedAnimations[0].animation.framePerSecond || 60, len = Math.max(0, Math.round((g.to - g.from) / fps * FPS)) / FPS, n = Math.max(1, Math.round(len * (SLOW[g.name] || FPS)) + 1);
+  for (const g of groups) { const fps = g.targetedAnimations[0].animation.framePerSecond || 60, len = Math.max(0, Math.round((g.to - g.from) / fps * FPS)) / FPS, n = Math.max(1, Math.round(len * (meta.clips?.[g.name]?.rate || SLOW[g.name] || FPS)) + 1);
     const m = meta.clips?.[g.name] || {};
     clips[g.name] = { name: g.name, start: total, n, len, rate: len ? (n - 1) / len : FPS, yaw: m.yaw || null, jog: m.jog, run: m.run, loop: m.loop ?? true, fwd: m.fwd || 0, left: m.left || 0, hit: m.hit, moveF: m.moveF || 0,
       root: m.root || null, g, fps }; total += n; }
@@ -156,10 +163,9 @@ export async function loadMen(scene, url, max = 260) {
   // A yielded bake must never draw the unposed source figures.
   const visible = c.meshes.map(m => m.isVisible);
   for (const m of c.meshes) m.isVisible = false;
-  const data = await palette(url, layout, async () => {
+  const data = await (o.own ? (_u, _l, sample) => sample() : palette)(url, layout, async () => {
     const rows = new Float32Array(per * total);
     root.computeWorldMatrix(true);
-    let deadline = performance.now() + 6;
     for (const k of Object.values(clips)) {
       const g = k.g;
       g.start(false, 1, g.from, g.to);
@@ -171,10 +177,7 @@ export async function loadMen(scene, url, max = 260) {
           skel.prepare(true);
           const mats = skel.getTransformMatrices(anyMesh);
           rows.set(mats.subarray(0, per), (k.start + i) * per);
-          if (performance.now() >= deadline) {
-            await new Promise(resolve => setTimeout(resolve, 0));
-            deadline = performance.now() + 6;
-          }
+          await breathe();
         }
       } finally { g.stop(); }
     }
@@ -186,22 +189,23 @@ export async function loadMen(scene, url, max = 260) {
     return rows;
   }).catch(error => { c.dispose(); throw error; });
   for (const k of Object.values(clips)) delete k.g;
-  c.meshes.forEach((m, i) => { m.isVisible = visible[i]; });
   const tex = B.RawTexture.CreateRGBATexture(data, (nb + 1) * 4, total, scene, false, false, B.Texture.NEAREST_SAMPLINGMODE, B.Constants.TEXTURETYPE_FLOAT);
   const mgr = new B.BakedVertexAnimationManager(scene); mgr.texture = tex; mgr.time = 0;
   // the figures: stay where the loader put them (their world matrix turns glTF's right hand into Babylon's left);
   // each man's placement D is carried through that: instance = W D W^-1
-  const mat = new B.StandardMaterial('menM', scene); mat.specularColor = new B.Color3(.06, .06, .06);
-  mat.diffuseTexture = cloth(scene);
+  let mat = o.material?.(cloth(scene));
+  if (!mat) { mat = new B.StandardMaterial('menM', scene); mat.specularColor = new B.Color3(.06, .06, .06); mat.diffuseTexture = cloth(scene); }
   const crowds = {};
-  for (const name of LOOKS) { const m = meshes[name]; if (!m) continue;
-    finishFigure(m, anyMesh);
+    for (const name of names) { const m = meshes[name]; if (!m) continue;
+    await breathe();
+    finishFigure(m, anyMesh, o.linear);
     m.material = mat; m.isPickable = false; m.alwaysSelectAsActiveMesh = true; m.bakedVertexAnimationManager = mgr;
     m.hasVertexAlpha = false;   // glTF's RGBA vertex colours would put the men in the blended pass, drawn over the water they wade in
     const W = m.computeWorldMatrix(true).clone(), Wi = W.clone().invert();
     const M = new Float32Array(max * 16), Sb = new Float32Array(max * 4);
     m.thinInstanceSetBuffer('matrix', M, 16, false); m.thinInstanceSetBuffer('bakedVertexAnimationSettingsInstanced', Sb, 4, false); m.thinInstanceCount = 0;
     crowds[name] = { mesh: m, M, S: Sb, W, Wi, n: 0, max }; }
+  c.meshes.forEach((m, i) => { m.isVisible = visible[i]; });
   // nothing else from the file is drawn
   for (const m of c.meshes) if (!crowds[m.name] && m !== root) m.setEnabled(false);
   const _q = new B.Quaternion(), _p = new V3(), _s = new V3(1, 1, 1), _d = new B.Matrix(), _t = new B.Matrix(), _o = new B.Matrix();
