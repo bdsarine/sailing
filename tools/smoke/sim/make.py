@@ -14,8 +14,8 @@ HERE=os.path.dirname(os.path.abspath(__file__)); T=os.environ.get('SMOKE_TMP','/
 TAG=os.environ.get('TAG','q' if Q else 'f')
 SEQ=['billow0','billow1','bank','wisp']
 SIM=dict(
- billow0=dict(mode=0,seed=3,tend=9,n=112,R=2,infl=2,inflT=3.2,lump=1.3,turb=1,bk=3,eps=.5,drag=.7,buoy=1.6),
- billow1=dict(mode=0,seed=11,tend=9,n=112,R=2,slugs=7,up=.3,jet=11,infl=2,inflT=3.2,lump=1.3,turb=1,bk=3,eps=.5,drag=.7,buoy=1.6),
+ billow0=dict(mode=0,seed=47,slugs=9,tend=8.5,n=112,R=2,jet=10,up=.15,rad=.5,infl=2.6,inflT=3.2,lump=1,turb=1,bk=3,eps=.5,drag=.7,buoy=1.6),
+ billow1=dict(mode=0,seed=33,slugs=7,tend=8.5,n=112,R=2,jet=9,up=.35,rad=.5,infl=2.6,inflT=3.2,lump=1,turb=1,bk=3,eps=.5,drag=.7,buoy=1.6),
  bank=dict(mode=1,seed=5,tend=9,n=160,ay=.6,az=.6,R=2,floor=1,floorY=-.35,shear=.12,width=13,fill=.84,jet=12,rad=.58,len=9.5,slugs=30,infl=.6,inflT=3,force=1.6,fscale=1.7,flat=.45,lump=1.3,turb=1,bk=3,eps=.5,drag=.7,buoy=.5,up=.3),
  wisp=dict(mode=2,seed=9,tend=3.6,ratio=1.03,t0=.6,n=112,R=2,force=1.6,fscale=2.4,shear=.0,buoy=.2,infl=.6,width=5,turb=.35,eps=.15,slugs=9,rad=.34,jet=4,ay=.8,az=.7),
 )
@@ -42,7 +42,7 @@ def one(d,n,r,cx,cy,half,M,cz=None,**kw):
     out=f'{T}/img_{os.getpid()}.f32'; a=dict(nx=n[0],ny=n[1],nz=n[2],h=r[2],ox=r[3],oy=r[4],oz=r[5],cx=cx,cy=cy,cz=r[8] if cz is None else cz,half=half,M=M,**kw)
     a['in']=f'{d}/{int(r[0]):03d}.raw'; a['out']=out
     sh(f'{T}/bake',*[f'{k}={v}' for k,v in a.items()]); return np.fromfile(out,'<f4').reshape(6,M,M)
-def bounds(a,cut=.006):
+def bounds(a,cut=.014):
     """box of the body of the smoke: stray threads (cut of the coverage on each side) may fall outside"""
     r=[]
     for ax in (0,1): c=np.cumsum(a.sum(ax)); c/=c[-1]; r+=[np.interp(cut,c,np.arange(len(c))),np.interp(1-cut,c,np.arange(len(c)))+1]
@@ -101,15 +101,22 @@ def grade(s):
     out[:,5]*=window(256)
     return out
 def pack(dst=None):
-    dst=dst or f'{HERE}/../../../public/textures'; A=np.zeros((2,2048,2048,3),'f4'); rng=np.random.default_rng(1)
+    dst=dst or f'{HERE}/../../../public/textures'; A=np.zeros((2,2048,2048,3),'f4')
     for si,s in enumerate(SEQ):
         G=grade(s)
         for k in range(16):
             y=(2*si+k//8)*256; x=(k%8)*256; f=G[k]; A[0,y:y+256,x:x+256]=np.moveaxis(f[[0,1,2]],0,-1); A[1,y:y+256,x:x+256]=np.moveaxis(f[[3,4,5]],0,-1)
+    cov=A[1,...,2]; mid=gaussian_filter(cov,2)
     for i,n in enumerate('ab'):
-        im=Image.fromarray((np.clip(A[i],0,1)*255+.5).astype('u1')); p=f'{dst}/gunsmoke_{n}.webp'
-        im.save(p,lossless=True,quality=int(os.environ.get('NEAR','40')),near_lossless=True,method=4) if False else im.save(p,quality=93,method=6,use_sharp_yuv=True)
-        e=np.abs(np.asarray(Image.open(p).convert('RGB')).astype(int)-np.asarray(im)); print(p,os.path.getsize(p)//1024,'KB  error mean',e.mean((0,1)).round(2),'p99',np.percentile(e,99),'max',e.max())
+        # lossless (packed data hates chroma subsampling), on 6-bit steps; light is coarser still where hardly any smoke is seen
+        f=np.clip(A[i],0,1)*255; q=np.zeros_like(f)
+        for c in range(3):
+            if i==1 and c==2: s=np.where(f[...,c]<24,2,4)          # opacity: finer steps in the thin veils
+            else: s=np.where(mid>.25,4,np.where(mid>.02,8,16))
+            q[...,c]=np.clip(np.round(f[...,c]/s)*s,0,255)
+        q=q.astype('u1'); p=f'{dst}/gunsmoke_{n}.webp'; Image.fromarray(q).save(p,lossless=True,quality=100,method=6)
+        e=np.abs(np.asarray(Image.open(p).convert('RGB')).astype(float)-f); w=cov>.02
+        print(p,os.path.getsize(p)//1024,'KB  error/255 where there is smoke: mean',e[w].mean(0).round(2),'max',e[w].max(0).round(1))
 def shade(f,sun=(.65,0,.65,0,.4)):
     """a stand-in for the game's shader: warm sun from a few directions, blue sky, a little sea light"""
     w=np.array(sun)**2; s=np.tensordot(w/w.sum(),f[:5],1)[...,None]; amb=(.55*f[2]+.25*f[4]+.1*(f[0]+f[1]))[...,None]
