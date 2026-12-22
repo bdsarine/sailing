@@ -125,9 +125,9 @@ export function gunPuffs(m, d, lb, vel, guns) {
 export function blastPuffs(m, side, vel) {
   const n = Q.cur.spray > .5 ? 11 : 8;
   for (let i = 0; i < n; i++) { const u = i / (n - 1);
-    const s = puff(i & 1, m.x + pm(1.2), m.y + pm(.4), m.z + pm(1.2), side.x * .35 + pm(.28), 1, side.z * .35 + pm(.28), 1 + 9 * u, span(6, 7.5) + 2.5 * u, span(12, 16) + 8 * u); if (!s) return;
+    const s = puff(i & 1, m.x + pm(1.2), m.y + pm(.4), m.z + pm(1.2), side.x * .45 + pm(.5), 1 + pm(.2), side.z * .45 + pm(.5), 1 + 8 * u, span(6, 8) + 4 * u, span(4, 6) + 16 * u); if (!s) return;
     s.vx = vel.x * .8; s.vz = vel.z * .8;
-    s.drag = 3.2; s.sw = 2.2; s.sz0 = .22; s.grow = .8; s.s0 = 2; s.s1 = 12; s.rise = .9; s.shed = u > .5 && R() < .8 ? 1 : 0; s.in = .06; s.heat = 0; }
+    s.drag = 3.2; s.sw = 2.2; s.sz0 = .22; s.grow = .8; s.s0 = .8 + u; s.s1 = 5 + 6 * u; s.f0 = R() * 4; s.rise = .9; s.shed = u > .5 && R() < .8 ? 1 : 0; s.in = .06; s.heat = 0; }
 }
 
 /** The wisps that came off this frame's billows (outside the update: the queue is being read during it). */

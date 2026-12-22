@@ -8,7 +8,9 @@
 Volumes live in $SMOKE_TMP (default /tmp/smokebake; ~0.5 GB a sequence). QUICK=1 uses grids 0.72 times
 as wide (about 2-4 min a sequence). The shipped
 sheets are the full size ones.
-Layout of the sheets: tools/smoke/BRIEF.md."""
+Layout of the sheets: tools/smoke/BRIEF.md.
+The sheets in public/textures use this file's billow0, bank and wisp, but the thinner, curlier billow1 of commit 347ce90 (rows 2-3):
+after a new pack, paste those rows back from the old sheets, or keep the fuller billow1 made here."""
 import os, subprocess, sys, numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter, gaussian_filter1d, zoom
