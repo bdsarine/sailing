@@ -203,7 +203,8 @@ function foamAt(p, r0, r1, life, a0) {
     Object.assign(fm, { diffuseTexture: foamTex, useAlphaFromDiffuseTexture: true, emissiveColor: new C3(.55 * GLOW.r, .6 * GLOW.g, .62 * GLOW.b), specularColor: new C3(0, 0, 0), backFaceCulling: false });
     fm.diffuseColor = new C3(.75, .8, .82); fm._em0 = [.55, .6, .62]; m.material = fm; m.isPickable = false; f = { m }; foams.push(f); } }
   Object.assign(f, { x: p.x, z: p.z, r0, r1, life, left: life, a0, rot: Math.random() * 6.3 });
-  f.m.isVisible = true; f.m.rotation.y = f.rot;
+  // (laid down as it will be drawn: for its first frame it used to lie at its old size and strength)
+  f.m.isVisible = true; f.m.rotation.y = f.rot; f.m.scaling.set(r0 * 2, 1, r0 * 2); f.m.position.set(p.x, waveHeight(p.x, p.z, t) + .06, p.z); f.m.material.alpha = 0;
 }
 scene.onBeforeRenderObservable.add(() => { const dt = Math.min(.05, engine.getDeltaTime() / 1000);
   for (const f of foams) { if (f.left <= 0) continue; f.left -= dt; const k = 1 - f.left / f.life;

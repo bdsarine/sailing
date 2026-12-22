@@ -3,6 +3,7 @@
 import { RESERVE, enemies, allies, bench, P3, P4, E3, E4, E5, E6 } from './ship';
 import { clearDebris } from './debris';
 import { pickLight, lightSay } from './light';
+import { battleShadows } from './lighting';
 import { setStorm, stormWanted, weatherSay } from './weather';
 import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
@@ -74,7 +75,7 @@ export function announce() { const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom
 export const greatFight = () => P.C.rig === 'ship' && !fleet && !campaignFight;
 export function benchReserves() { RESERVE.forEach(s => bench(s, (!fleet || campaignFight) && !(s === E3 && greatFight()))); }
 function resetAll() { clearBursts(); clearDebris(); setMode('battle'); P2.root.setEnabled(true); resetWakes(); for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
-  endBoard(); randomizeWorld(); SHIPS.forEach(resetShip); benchReserves(); setTarget(E1); seen.clear(); resetCommands(); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = ''; }
+  endBoard(); randomizeWorld(); SHIPS.forEach(resetShip); benchReserves(); battleShadows(); setTarget(E1); seen.clear(); resetCommands(); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = ''; }
 // testing: skip the approach and start lashed alongside, ready to board
 export function boardTest() {
   campaignFight = false; resetAll();
