@@ -21,9 +21,9 @@ export function prepareRaid(n: number) {
     const worker = pending = new Worker(new URL('./raid.worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data }) => {
       if (pending !== worker) return;
-      stop();
+      pending = null;   // (it goes on working for the town: kit/damage.ts)
       adoptFields(data.fields, data.ms);
-      ready = { grid: data.grid, town: data.town };
+      ready = { grid: data.grid, town: Object.assign(data.town, { worker }) };
     };
     worker.onmessageerror = worker.onerror = () => { if (pending === worker) stop(); };
     // the map's ground fields, already built on this thread: copies, handed over, so the worker needn't build its own

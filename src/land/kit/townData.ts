@@ -1155,7 +1155,10 @@ export function townData(M, opt = {}) {
         for (const o of [-hw - .2, hw + .2]) rod(WD, at(s2 - .6, o, yy - 1.2), at(s2 + .6, o, yy - 1.2), .16, 6, WOODD); } } }
 
   if (FAR) { barrel = mute(barrel); crate = mute(crate); sacks = mute(sacks); cart = mute(cart); stall = mute(stall); sign = mute(sign); awning = mute(awning); shotPile = mute(shotPile); plank = mute(plank); }
-  for (const b of BUILDINGS) { if (b.kind === 'fort') fort(b); else if (b.kind === 'church') church(b); else if (b.kind === 'row') rowHouses(b); else house(b); }
+  // ranges: which corners and triangles of each batch are each building's ([corner from, to, index from, to]), so that it can be broken (kit/ruin.ts)
+  const ranges = {}, all = () => ({ PL, TL, WD, ST, RB, TH, IR, DK, GL, CL, GW, GI }), ends = () => Object.fromEntries(Object.entries(all()).map(([k, T]) => [k, [T.p.length / 3, T.i.length]]));
+  for (const b of BUILDINGS) { const e0 = FAR ? null : ends(); if (b.kind === 'fort') fort(b); else if (b.kind === 'church') church(b); else if (b.kind === 'row') rowHouses(b); else house(b);
+    if (e0) { const e1 = ends(), R = ranges[b.id] = {}; for (const k in e1) if (e1[k][1] > e0[k][1]) R[k] = [e0[k][0], e1[k][0], e0[k][1], e1[k][1]]; } }
   waterfront(); streets(); for (const bd of BRIDGES) bridge(bd);
 
   const batches: Record<string, Record<string, Float32Array | Uint32Array>> = { PL, TL, WD, ST, RB, CB, TH, IR, DK, GL, CL, ...(FAR ? {} : { GW, GI }) };
@@ -1166,5 +1169,5 @@ export function townData(M, opt = {}) {
   // The live forts carry mutable capture and gun state. Never clone those objects.
   for (const post of posts) post.fort = FORTS.indexOf(post.fort);
   for (const flag of flags) flag.f = FORTS.indexOf(flag.f);
-  return FAR ? { batches, posts, flags, towers, patios, far: true } : { batches, posts, flags, towers, patios, plants, fixtures, entrances };
+  return FAR ? { batches, posts, flags, towers, patios, far: true } : { batches, posts, flags, towers, patios, plants, fixtures, entrances, ranges };
 }

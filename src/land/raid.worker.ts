@@ -1,10 +1,17 @@
 // The raid's ground grid, nav fields and town, worked out off the main thread (prepare.ts). The page sends the map's
 // ground fields it already has (terrain.ts terrainFields), so terrain.ts takes them rather than building its own (seconds
 // of erosion): the modules that read the map are loaded only after they are set.
+// Afterwards it stays, with a copy of the town, to work out what the cannon do to it (kit/damage.ts).
+let broken = null;
 self.onmessage = async ({ data }) => {
+  if (data.wreck) {
+    const r = broken(data.wreck), bufs = [];
+    for (const parts of [r.parts, r.fell]) for (const d of Object.values(parts) as any[]) bufs.push(d.p.buffer, d.n.buffer, d.c.buffer, d.u.buffer);
+    self.postMessage(r, { transfer: bufs }); return;
+  }
   const { subdivisions, fields } = typeof data === 'number' ? { subdivisions: data, fields: null } : data;
   (globalThis as any).__terrainFields = fields;
-  const [map, { townData }, { raidGrid }, { navFields, navWarm }] = await Promise.all([import('./terrain'), import('./kit/townData'), import('./kit/grid'), import('./nav')]);
+  const [map, { townData }, { raidGrid }, { navFields, navWarm }, { solve }] = await Promise.all([import('./terrain'), import('./kit/townData'), import('./kit/grid'), import('./nav'), import('./kit/ruin')]);
   const grid = raidGrid(subdivisions);
   const ms = navWarm(), fields2 = navFields();
   const transfer = Object.values({ ...grid, ...fields2 }).map(a => a.buffer);
@@ -12,5 +19,7 @@ self.onmessage = async ({ data }) => {
   for (const batch of Object.values(town.batches)) {
     for (const array of Object.values(batch)) transfer.push(array.buffer);
   }
+  const own = Object.fromEntries(Object.entries(town.batches).map(([k, b]) => [k, Object.fromEntries(Object.entries(b).map(([c, a]) => [c, (a as any).slice()]))]));
+  broken = job => solve(job, own, town.ranges, map);
   self.postMessage({ grid, fields: fields2, ms, town }, { transfer });
 };

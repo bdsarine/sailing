@@ -93,8 +93,8 @@ dust.addSizeGradient(0, .9); dust.addSizeGradient(.05, 2.8); dust.addSizeGradien
 dust.vis = a => Math.min(1, a / .01) * (1 - .95 * Math.pow(a, .9));
 // a shot striking the hull: a dense, dark brown burst of wood dust blown out of the struck side, wider than it is tall,
 // that slows, sags and thins over a few seconds (the struck-ship shot in the films: no fire, no white smoke)
-const hitDustOf = (name, cap, tint) => { const hitDust = smokeFx(name, cap, { minSize: .7, maxSize: 1.2, minLifeTime: 3.2, maxLifeTime: 5.5, jit: .45 },
-  { alpha: .6, thin: .5, paint: .5, edge: .32, haze: .3, disperse: [.2, .7], edgeLate: .42, alphaLate: .35, tint });
+const hitDustOf = (name, cap, tint, o = {}) => { const hitDust = smokeFx(name, cap, { minSize: .7, maxSize: 1.2, minLifeTime: 3.2, maxLifeTime: 5.5, jit: .45 },
+  { alpha: .6, thin: .5, paint: .5, edge: .32, haze: .3, disperse: [.2, .7], edgeLate: .42, alphaLate: .35, tint, ...o });
 hitDust.addSizeGradient(0, 1.1); hitDust.addSizeGradient(.05, 2.5); hitDust.addSizeGradient(.3, 3.8); hitDust.addSizeGradient(1, 5.5);
 hitDust.vis = a => Math.min(1, a / .035) * (1 - .97 * Math.pow(a, .7)); return hitDust; };
 const hitDust = hitDustOf('hitDust', 2500, env.woodDust || [.4, .29, .2]);

@@ -12,6 +12,7 @@ import * as MAP from './terrain';
 import { Q as QL, bindShadows } from '../render/quality';
 import { hAt, coastD, kindAt, COVER, vn, smooth, BUILDINGS, FORTS, PLAZA, QUAY, COVE, LOOKOUT, BOUNDS, COAST, CLIFFS, RIVER, BRIDGES, riverAt, bridgeDeck } from './terrain';
 import { kitMaterials } from './kit/materials';
+import { townDamage } from './kit/damage';
 import { buildCoast } from './kit/coast';
 import { buildTown } from './kit/buildings';
 import { scatterRocks } from './kit/rocks';
@@ -194,8 +195,8 @@ function create() {
   // Select different physical barrels for each volley. Keep this visual offset
   // local to the renderer so range, accuracy, impact time and damage stay intact.
   function fortVolley(event) {
-    const tower = TOWN.towers[event.f.id], free = tower.guns.slice(); tower.fired = [];
-    for (const ball of event.balls) {
+    const tower = TOWN.towers[event.f.id], free = tower.guns.filter(g => !g.down); tower.fired = [];
+    for (const ball of event.balls) { if (!free.length) break;
       const score = g => (g.nx * event.rx + g.nz * event.rz) * 16 - Math.hypot(ball.x0 - g.x, ball.z0 - g.z);
       const best = free.reduce((a,b) => score(a) > score(b) ? a : b);
       free.splice(free.indexOf(best), 1); tower.fired.push(best);
@@ -532,7 +533,14 @@ function create() {
   }
   loadShip();
   // the cannon: flash, smoke, shot, sound and every kind of hit, by the naval battle's own code (gunfire.ts)
-  const GUNS = gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide: LOOKS.hull_side });
+  // A fort's guns and their crews go with the rampart they stand on (kit/damage.ts), and it fires the fewer for it.
+  const toppling = [];
+  function wrecked(b, loss) { if (b.kind !== 'fort') return; const T = TOWN.towers[b.id];
+    for (const p of POSTS) if (p.fort === b) p.gone = !!loss && loss(p.x, p.z) > .34;
+    if (!loss) { toppling.length = 0; for (const g of T.guns) if (g.down) TOWN.topple(g, 0, 0); b.lost = 0; return; }
+    for (const g of T.guns) if (!g.down && loss(g.x + g.nx * 1.5, g.z + g.nz * 1.5) > .34) { g.down = true; toppling.push({ g, k: 0, y: hAt(g.x + g.nx * 5, g.z + g.nz * 5) + .5 }); }
+    b.lost = T.guns.filter(g => g.down).length / T.guns.length; }
+  const GUNS = gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide: LOOKS.hull_side, town: dust => townDamage(scene, TOWN, KM, MAP, dust, wrecked) });
   // a cut man's knock of dust; white water where the ship goes down
   const dust = (() => { const ps = new B.ParticleSystem('ldust', 3000, scene); ps.particleTexture = smokeTex;
     Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 7, spriteCellChangeSpeed: 0, spriteRandomStartCell: true,
@@ -570,7 +578,7 @@ function create() {
   // small depth bias now that each slice spans the island toward the sun.
   Object.assign(sg, { depthClamp: false, numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .00012, normalBias: .07, darkness: .19 });
   bindShadows(scene, sg, { cascades: false });   // map size live; the cascade count at the next raid's start (build)
-  for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, boat, shipped, oarMesh, ...PLANT_CASTERS, ...TOWN.casters, ...ROCKS, ...(coast.cliffs ? [coast.cliffs] : [])]) sg.addShadowCaster(m, false);
+  for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, boat, shipped, oarMesh, ...PLANT_CASTERS, ...TOWN.casters, ...GUNS.RUIN.casters, ...ROCKS, ...(coast.cliffs ? [coast.cliffs] : [])]) sg.addShadowCaster(m, false);
   /* compile every plant's shaders (and their shadow casters') now, while the raid loads, rather than the first time a level
      comes into view: the leaves' alpha-cut shaders are slow to build and would hitch the frame. A level that has no copies
      yet is given one for the compile (it stays switched off), as an empty one would compile without its tint colours. */
@@ -774,7 +782,7 @@ function create() {
       const A = p.A || (p.A = new Anim(FIG.clips, GT)); if (p.figBuild) A.s = p.figBuild.s * p.figBuild.w; A.move(p.v || 3.2); A.update(dt);
       FIG.putPose(FIG.crowds[p.figLook], p.x, walkHeight(p.x, p.z), p.z, p.yaw, 0, A.out, (p.x - c.x) ** 2 + (p.z - c.z) ** 2 > far2 ? 1 : 0, p.figBuild); }
     // the forts' standing posts: gunners by their guns, sentries on the bastions, the guard at the gate; gone once the fort falls
-    for (const p of POSTS) { if (p.fort.taken || (p.fort.silenced && p.role === 'gunner')) continue;
+    for (const p of POSTS) { if (p.gone || p.fort.taken || (p.fort.silenced && p.role === 'gunner')) continue;
       if ((p.x - c.x) ** 2 + (p.z - c.z) ** 2 > 260 * 260) continue;
       if (!inView(p.x,p.y,p.z)) continue;
       wearLook(p, 'soldier', p.role === 'officer' ? 0 : p.i + 1, 11 + p.fort.id);   // the officers wear the leader's coat
@@ -885,6 +893,7 @@ function create() {
       if (e.kind === 'sunk') puff(spray, S.x, 0, S.z, 30);
     }
     if (S) GUNS.step(dt, S.balls);
+    for (let i = toppling.length - 1; i >= 0; i--) { const q = toppling[i]; q.k = Math.min(1, q.k + dt * 1.1); TOWN.topple(q.g, q.k, q.y); if (q.k >= 1) toppling.splice(i, 1); }
     // her guns run in as she fires and out again as they are loaded (ship.ts); so do those a fort has fired
     if (S) for (const g of herGuns) { const k = .9 * (1 - runOut(S.load[g.side < 0 ? 0 : 1])); if (g.k !== k) { g.k = k; g.node.position.copyFrom(g.at).addInPlace(g.inb.scale(k)); } }
     for (const f of FORTS) { const T = TOWN.towers[f.id]; if (T.fired) TOWN.recoil(T.fired, .9 * (1 - runOut(f.load))); }
