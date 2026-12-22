@@ -6,8 +6,8 @@
   python3 make.py pack  [OUTDIR]        write gunsmoke_a.webp / gunsmoke_b.webp (default public/textures)
   python3 make.py look  [seq ...]       contact sheet /tmp/smokebake/look_SEQ.png, cells over a painted sky and sea
 Volumes live in $SMOKE_TMP (default /tmp/smokebake; ~0.5 GB a sequence). QUICK=1 uses grids 0.72 times
-as wide (about 2-4 min a sequence). THE SHIPPED SHEETS WERE MADE WITH QUICK=1; the shader is tuned to their coverage. Full size
-gives finer detail but a thicker bank in the late frames.
+as wide (about 2-4 min a sequence). The shipped
+sheets are the full size ones.
 Layout of the sheets: tools/smoke/BRIEF.md."""
 import os, subprocess, sys, numpy as np
 from PIL import Image
@@ -16,22 +16,24 @@ HERE=os.path.dirname(os.path.abspath(__file__)); T=os.environ.get('SMOKE_TMP','/
 TAG=os.environ.get('TAG','q' if Q else 'f')
 SEQ=['billow0','billow1','bank','wisp']
 SIM=dict(
- billow0=dict(mode=0,seed=3,tend=9,n=112,R=2,infl=2,inflT=5,lump=1.3,turb=1,bk=2,eps=.5,drag=.7,buoy=1.6),
- billow1=dict(mode=0,seed=11,tend=9,n=112,R=2,slugs=7,up=.3,jet=11,infl=2,inflT=5,lump=1.3,turb=1,bk=2,eps=.5,drag=.7,buoy=1.6),
- # fuller take, not in the shipped sheets (covers about twice as much of the cell, so the shader would need retuning)
- fat0=dict(mode=0,seed=47,slugs=9,tend=8.5,n=112,R=2,jet=10,up=.15,rad=.5,infl=2.6,inflT=3.2,lump=1,turb=1,bk=3,eps=.5,drag=.7,buoy=1.6),
- fat1=dict(mode=0,seed=33,slugs=7,tend=8.5,n=112,R=2,jet=9,up=.35,rad=.5,infl=2.6,inflT=3.2,lump=1,turb=1,bk=3,eps=.5,drag=.7,buoy=1.6),
+ # leaner first takes (tried in game first; about half the coverage)
+ thin0=dict(mode=0,seed=3,tend=9,n=112,R=2,infl=2,inflT=5,lump=1.3,turb=1,bk=2,eps=.5,drag=.7,buoy=1.6),
+ thin1=dict(mode=0,seed=11,tend=9,n=112,R=2,slugs=7,up=.3,jet=11,infl=2,inflT=5,lump=1.3,turb=1,bk=2,eps=.5,drag=.7,buoy=1.6),
+ # low and wide, thrown forward, no stalk; the turbulence comes in with age (fdelay) and tears it
+ billow0=dict(mode=0,seed=52,slugs=10,tend=6.8,n=112,R=2,jet=8,up=.1,spread=1.3,rad=.5,infl=2.6,inflT=3,lump=1,turb=1,bk=3,eps=.5,drag=.7,buoy=1,force=1.1,fscale=2.6,fdelay=3.5),
+ # taller, leaning up along the line of fire
+ billow1=dict(mode=0,seed=33,slugs=7,tend=8.5,n=112,R=2,jet=9,up=.35,rad=.5,infl=2.6,inflT=3.2,lump=1,turb=1,bk=3,eps=.5,drag=.7,buoy=1.6),
  bank=dict(mode=1,seed=5,tend=9,n=160,ay=.6,az=.6,R=2,floor=1,floorY=-.35,shear=.12,width=13,fill=.84,jet=12,rad=.58,len=9.5,slugs=30,infl=.6,inflT=3,force=1.6,fscale=1.7,flat=.45,lump=1.3,turb=1,bk=3,eps=.5,drag=.7,buoy=.5,up=.3),
  wisp=dict(mode=2,seed=9,tend=3.6,ratio=1.03,t0=.6,n=112,R=2,force=1.6,fscale=2.4,shear=.0,buoy=.2,infl=.6,width=5,turb=.35,eps=.15,slugs=9,rad=.34,jet=4,ay=.8,az=.7),
 )
 # t: first/last sim time used; tau: optical depth across the half width, first -> last; lo: density cut (tears holes), first -> last
 BAKE=dict(
- billow0=dict(t=(.12,8),tau=(34,5),lo=(.04,.42),hi=(.6,1.15)),
- billow1=dict(t=(.12,8),tau=(34,5),lo=(.04,.42),hi=(.6,1.15)),
- fat0=dict(t=(.12,8),tau=(34,5),lo=(.04,.42),hi=(.6,1.15)),
- fat1=dict(t=(.12,8),tau=(34,5),lo=(.04,.42),hi=(.6,1.15)),
- bank=dict(base=-.4,t=(.5,5.2),tau=(38,5.5),lo=(.04,.42),hi=(.6,1.15)),
- wisp=dict(t=(.9,3.4),tau=(12,2),lo=(.06,.55),hi=(.8,1.2)),
+ billow0=dict(cut=.004,t=(.12,6.6),tau=(34,4.4),lo=(.04,.47),hi=(.6,1.15)),
+ billow1=dict(cut=.004,t=(.12,8),tau=(34,5),lo=(.04,.42),hi=(.6,1.15)),
+ thin0=dict(t=(.12,8),tau=(34,5),lo=(.04,.42),hi=(.6,1.15)),
+ thin1=dict(t=(.12,8),tau=(34,5),lo=(.04,.42),hi=(.6,1.15)),
+ bank=dict(cut=.014,base=-.4,t=(.5,5.2),tau=(38,5.5),lo=(.04,.42),hi=(.6,1.15)),
+ wisp=dict(cut=.014,t=(.9,3.4),tau=(12,2),lo=(.06,.55),hi=(.8,1.2)),
 )
 def sh(*a): subprocess.run([str(x) for x in a],check=True)
 def build():
@@ -71,7 +73,7 @@ def bake(s):
     # 1. quick pass over every dump: where is the smoke, how fast does the picture change
     for r,v in zip(L,u):
         cx,cy=(r[9]+r[10])/2,(r[11]+r[12])/2; half=max(r[10]-r[9],r[12]-r[11])*.62
-        im=one(d,n,r,cx,cy,half,M,**par(v)); x0,x1,y0,y1=bounds(im[5]); p=2*half/M
+        im=one(d,n,r,cx,cy,half,M,**par(v)); x0,x1,y0,y1=bounds(im[5],b.get('cut',.006)); p=2*half/M
         fr.append((cx+((x0+x1)/2-M/2)*p,cy-((y0+y1)/2-M/2)*p,max(x1-x0,y1-y0)/2*p))
     fr=np.array(fr); sm=lambda a:gaussian_filter1d(a,1.6,mode='nearest')
     C=np.stack([sm(fr[:,0]),sm(fr[:,1]),np.exp(sm(np.log(fr[:,2])))/.84],1)
