@@ -14,6 +14,8 @@ import { settleKnees } from './knees';
 /** The looks in men.glb (one mesh each), as men.json lists them once loaded. */
 export let LOOKS = ['pirate_a', 'pirate_b', 'pirate_c', 'pirate_d', 'bucc', 'soldier', 'militia_a', 'militia_b', 'folk'];
 const FPS = 30;
+/** Clips that hardly stir (a man standing, on guard, at his oar) are kept at so many rows a second instead: the shader fills in between. */
+const SLOW = { idle: 5, didle: 5, hidle: 5, qidle: 5, bidle: 5, gguard: 5, guard: 10, idle2: 15, sit: 10 };
 
 /* ---------- the shader: two clip positions, each read between baked frames, mixed by a weight ----------
  Per instance: x = frame A (fractional, absolute row in the texture), y = frame B, z = weight of B, w = how his body turns above
@@ -145,9 +147,9 @@ export async function loadMen(scene, url, max = 260) {
   // bake: every clip, frame by frame, into one tall texture
   const clips = {}; let total = 0;
   const groups = c.animationGroups.filter(g => g.targetedAnimations.length);
-  for (const g of groups) { const fps = g.targetedAnimations[0].animation.framePerSecond || 60, n = Math.max(1, Math.round((g.to - g.from) / fps * FPS) + 1);
+  for (const g of groups) { const fps = g.targetedAnimations[0].animation.framePerSecond || 60, len = Math.max(0, Math.round((g.to - g.from) / fps * FPS)) / FPS, n = Math.max(1, Math.round(len * (SLOW[g.name] || FPS)) + 1);
     const m = meta.clips?.[g.name] || {};
-    clips[g.name] = { name: g.name, start: total, n, len: (n - 1) / FPS, yaw: m.yaw || null, jog: m.jog, run: m.run, loop: m.loop ?? true, fwd: m.fwd || 0, left: m.left || 0, hit: m.hit, moveF: m.moveF || 0,
+    clips[g.name] = { name: g.name, start: total, n, len, rate: len ? (n - 1) / len : FPS, yaw: m.yaw || null, jog: m.jog, run: m.run, loop: m.loop ?? true, fwd: m.fwd || 0, left: m.left || 0, hit: m.hit, moveF: m.moveF || 0,
       root: m.root || null, g, fps }; total += n; }
   const layout = JSON.stringify([skel.bones.map(b => b.name),
     groups.map(g => [g.name, g.from, g.to, clips[g.name].n, clips[g.name].fps])]);
@@ -164,7 +166,7 @@ export async function loadMen(scene, url, max = 260) {
       g.pause();
       try {
         for (let i = 0; i < k.n; i++) {
-          g.goToFrame(Math.min(g.to, g.from + i * k.fps / FPS));
+          g.goToFrame(Math.min(g.to, g.from + i * k.fps / k.rate));
           for (const tn of c.transformNodes) tn.computeWorldMatrix(true);
           skel.prepare(true);
           const mats = skel.getTransformMatrices(anyMesh);
@@ -208,7 +210,7 @@ export async function loadMen(scene, url, max = 260) {
     return { s: (m.h || 1) * (.975 + .05 * h(1)), w: (m.w || 1) * (.97 + .06 * h(2)) }; }
   /** A clip's row in the texture at time t (fractional: the shader reads between baked frames). */
   function row(clip, t, loop) {
-    const k = clips[clip] || clips.idle; let f = t * FPS;
+    const k = clips[clip] || clips.idle; let f = t * k.rate;
     if (k.n < 2) return k.start;
     // a loop's last baked frame repeats its first: the period is n - 1 frames
     if (loop) { const p = k.n - 1; f = ((f % p) + p) % p; } else f = Math.max(0, Math.min(k.n - 1, f));
