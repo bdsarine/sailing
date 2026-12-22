@@ -5,7 +5,9 @@
   python3 make.py bake  [seq ...]       choose 16 moments of each, light them             ~3-5 min each
   python3 make.py pack  [OUTDIR]        write gunsmoke_a.webp / gunsmoke_b.webp (default public/textures)
   python3 make.py look  [seq ...]       contact sheet /tmp/smokebake/look_SEQ.png, cells over a painted sky and sea
-Volumes live in $SMOKE_TMP (default /tmp/smokebake; ~0.5 GB a sequence). QUICK=1 uses small grids (minutes, not an hour).
+Volumes live in $SMOKE_TMP (default /tmp/smokebake; ~0.5 GB a sequence). QUICK=1 uses grids 0.72 times
+as wide (about 2-4 min a sequence). THE SHIPPED SHEETS WERE MADE WITH QUICK=1; the shader is tuned to their coverage. Full size
+gives finer detail but a thicker bank in the late frames.
 Layout of the sheets: tools/smoke/BRIEF.md."""
 import os, subprocess, sys, numpy as np
 from PIL import Image
@@ -14,8 +16,11 @@ HERE=os.path.dirname(os.path.abspath(__file__)); T=os.environ.get('SMOKE_TMP','/
 TAG=os.environ.get('TAG','q' if Q else 'f')
 SEQ=['billow0','billow1','bank','wisp']
 SIM=dict(
- billow0=dict(mode=0,seed=47,slugs=9,tend=8.5,n=112,R=2,jet=10,up=.15,rad=.5,infl=2.6,inflT=3.2,lump=1,turb=1,bk=3,eps=.5,drag=.7,buoy=1.6),
- billow1=dict(mode=0,seed=33,slugs=7,tend=8.5,n=112,R=2,jet=9,up=.35,rad=.5,infl=2.6,inflT=3.2,lump=1,turb=1,bk=3,eps=.5,drag=.7,buoy=1.6),
+ billow0=dict(mode=0,seed=3,tend=9,n=112,R=2,infl=2,inflT=5,lump=1.3,turb=1,bk=2,eps=.5,drag=.7,buoy=1.6),
+ billow1=dict(mode=0,seed=11,tend=9,n=112,R=2,slugs=7,up=.3,jet=11,infl=2,inflT=5,lump=1.3,turb=1,bk=2,eps=.5,drag=.7,buoy=1.6),
+ # fuller take, not in the shipped sheets (covers about twice as much of the cell, so the shader would need retuning)
+ fat0=dict(mode=0,seed=47,slugs=9,tend=8.5,n=112,R=2,jet=10,up=.15,rad=.5,infl=2.6,inflT=3.2,lump=1,turb=1,bk=3,eps=.5,drag=.7,buoy=1.6),
+ fat1=dict(mode=0,seed=33,slugs=7,tend=8.5,n=112,R=2,jet=9,up=.35,rad=.5,infl=2.6,inflT=3.2,lump=1,turb=1,bk=3,eps=.5,drag=.7,buoy=1.6),
  bank=dict(mode=1,seed=5,tend=9,n=160,ay=.6,az=.6,R=2,floor=1,floorY=-.35,shear=.12,width=13,fill=.84,jet=12,rad=.58,len=9.5,slugs=30,infl=.6,inflT=3,force=1.6,fscale=1.7,flat=.45,lump=1.3,turb=1,bk=3,eps=.5,drag=.7,buoy=.5,up=.3),
  wisp=dict(mode=2,seed=9,tend=3.6,ratio=1.03,t0=.6,n=112,R=2,force=1.6,fscale=2.4,shear=.0,buoy=.2,infl=.6,width=5,turb=.35,eps=.15,slugs=9,rad=.34,jet=4,ay=.8,az=.7),
 )
@@ -23,6 +28,8 @@ SIM=dict(
 BAKE=dict(
  billow0=dict(t=(.12,8),tau=(34,5),lo=(.04,.42),hi=(.6,1.15)),
  billow1=dict(t=(.12,8),tau=(34,5),lo=(.04,.42),hi=(.6,1.15)),
+ fat0=dict(t=(.12,8),tau=(34,5),lo=(.04,.42),hi=(.6,1.15)),
+ fat1=dict(t=(.12,8),tau=(34,5),lo=(.04,.42),hi=(.6,1.15)),
  bank=dict(base=-.4,t=(.5,5.2),tau=(38,5.5),lo=(.04,.42),hi=(.6,1.15)),
  wisp=dict(t=(.9,3.4),tau=(12,2),lo=(.06,.55),hi=(.8,1.2)),
 )
@@ -42,7 +49,7 @@ def one(d,n,r,cx,cy,half,M,cz=None,**kw):
     out=f'{T}/img_{os.getpid()}.f32'; a=dict(nx=n[0],ny=n[1],nz=n[2],h=r[2],ox=r[3],oy=r[4],oz=r[5],cx=cx,cy=cy,cz=r[8] if cz is None else cz,half=half,M=M,**kw)
     a['in']=f'{d}/{int(r[0]):03d}.raw'; a['out']=out
     sh(f'{T}/bake',*[f'{k}={v}' for k,v in a.items()]); return np.fromfile(out,'<f4').reshape(6,M,M)
-def bounds(a,cut=.014):
+def bounds(a,cut=.006):
     """box of the body of the smoke: stray threads (cut of the coverage on each side) may fall outside"""
     r=[]
     for ax in (0,1): c=np.cumsum(a.sum(ax)); c/=c[-1]; r+=[np.interp(cut,c,np.arange(len(c))),np.interp(1-cut,c,np.arange(len(c)))+1]
