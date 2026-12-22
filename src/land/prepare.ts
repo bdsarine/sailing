@@ -22,7 +22,7 @@ export function prepareRaid(n: number) {
     worker.onmessage = ({ data }) => {
       if (pending !== worker) return;
       stop();
-      adoptFields(data.fields, data.ms);
+      adoptFields(data.fields, data.nav);
       ready = { grid: data.grid, town: data.town, coast: data.coast };
     };
     worker.onmessageerror = worker.onerror = () => { if (pending === worker) stop(); };

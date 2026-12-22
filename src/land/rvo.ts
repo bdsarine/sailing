@@ -53,7 +53,9 @@ export function rvoStep(agents, dt) {
     // walls: hard half-planes from the clearance field
     if (a.walls !== false) { const c = clearance(ax, az);
       if (c < ar + sp * TAU_WALL + .3) { clearanceGrad(ax, az, g);
-        if (g.x || g.z) { const s = -Math.max(c - ar, 0) / TAU_WALL + (c < ar ? (ar - c) * 2 : 0); // max speed toward the wall (or a push away)
+        if (g.x || g.z) { let s = -Math.max(c - ar, 0) / TAU_WALL + (c < ar ? (ar - c) * 2 : 0); // max speed toward the wall (or a push away)
+          // but into a gap (a gate, a narrow alley) the way he means to go is open though it narrows: that way he may walk
+          const pv = Math.hypot(pvx, pvz), w = pvx * g.x + pvz * g.z; if (w < s && pv > .3) { const k = .5 / pv; if (clearance(ax + pvx * k, az + pvz * k) > .3 && clearance(ax + pvx * k * 2, az + pvz * k * 2) > .3) s = w; }
           const o = nl * 4; lines[o] = g.x * s; lines[o + 1] = g.z * s; lines[o + 2] = g.z; lines[o + 3] = -g.x; nl++; } } }
     const nObst = nl;
     const ap = a.prio || 0;

@@ -163,9 +163,12 @@ export function coastData(M, o = {}) {
 
   /* sand: a fine overlay along the beaches (the ground's 4 m vertices are too coarse for a wet band): dry and pale above,
      a wrack line of weed and shells, a damp band, wet sand at the water's edge with a sheen, ripples parallel to the shore */
-  const sandOK = (x, z) => { const k = kindAt(x, z); return (k === 0 || k === 1) && cliffHere(x, z) < 1 ? 1 - smooth(.3, .6, Math.hypot(hAt(x + 2, z) - hAt(x - 2, z), hAt(x, z + 2) - hAt(x, z - 2)) / 4) : 0; };   // (and none up a hillside)
+  const SWL = M.SEAWALL, quay = (x, z) => SWL && x > SWL.x0 - 1 && x < SWL.x1 + 1 && z > SWL.z - 70 && z < SWL.z + 24;   // (no beach along the town's quay wall)
+  const sandOK = (x, z) => { const k = kindAt(x, z); return (k === 0 || k === 1) && !quay(x, z) && cliffHere(x, z) < 1 ? 1 - smooth(.3, .6, Math.hypot(hAt(x + 2, z) - hAt(x - 2, z), hAt(x, z + 2) - hAt(x, z - 2)) / 4) : 0; };   // (and none up a hillside)
   const SD = batch(), SO = [2.5, 1, 0, -1, -2, -3, -4, -5, -6, -7, -8.5, -10.5, -13, -16.5, -21], SA = SO.map(o => smooth(2.5, 1, o) * smooth(-21, -13, o));
-  for (const R of runs) strip(SD, R, SO, SA, (x, z) => Math.max(hAt(x, z), -.4) + .05, (p, o, x, z) => {
+  // (at the back of the beach, where the bank rises, as high as the ground mesh's own coarser facets, or they show through in splinters)
+  const facet = (x, z) => Math.max(hAt(x, z), (hAt(x + 2, z) + hAt(x - 2, z)) / 2, (hAt(x, z + 2) + hAt(x, z - 2)) / 2);
+  for (const R of runs) strip(SD, R, SO, SA, (x, z) => (coastD(x, z) > 5 ? facet(x, z) : Math.max(hAt(x, z), -.4)) + .05, (p, o, x, z) => {
     const d = coastD(x, z), nn = vn(x * .12, z * .12), DRY = [.95, .88, .72].map(v => v * (.96 + .08 * nn));
     let c = mix([.6, .52, .4], [.8, .71, .56], smooth(1.6, 3.2, d)); c = mix(c, DRY, smooth(3.6, 5.6, d));
     const wr = Math.max(0, 1 - Math.abs(d - 6.6 - 1.2 * (vn(p.s * .05, 3) - .5)) / .7) * smooth(.35, .6, vn(p.s * .3, 9));   // the wrack line
@@ -176,7 +179,7 @@ export function coastData(M, o = {}) {
   lap('sand');
   // surf (none against the town's quay wall: water stands still against a wall in a sheltered harbour; and the sheltered
   // stretches get only a faint swell line, falling off faster than the exposure itself)
-  const SWL = M.SEAWALL, walled = p => SWL && p.x > SWL.x0 - 4 && p.x < SWL.x1 + 4 && p.z > SWL.z - 70 && p.z < SWL.z + 4 ? 0 : 1;
+  const walled = p => SWL && p.x > SWL.x0 - 4 && p.x < SWL.x1 + 4 && p.z > SWL.z - 70 && p.z < SWL.z + 4 ? 0 : 1;
   const WV = batch(); for (const R of waveRuns) strip(WV, R, [.6, 2.5, 6, 11, 16, 22], [.0, .9, 1, .8, .45, 0], () => .075, p => [1, 1, 1, p.wk * (.03 + .97 * p.ex * p.ex) * walled(p)], 24, 24);
   const SW = batch(); for (const R of runs) strip(SW, R, [1.4, .3, -1, -2.4, -3.8], [.0, .95, .8, .45, 0], (x, z) => Math.max(hAt(x, z), 0) + .07, p => [1, 1, 1, (.2 + .8 * p.ex) * walled(p)], 14, 6);
   /* white water at the cliffs' feet: a strip from the real foot of the rock out, its alpha how thick the foam lies there (the
@@ -200,11 +203,11 @@ export function coastData(M, o = {}) {
   lap('surf');
   /* ---------- the river's water: clear green over the bed, deeper and darker down the middle, lighter at the edges ---------- */
   const RV = batch(); { const pts = []; const Pp = RIVER.pts; for (let i = 0; i < Pp.length - 1; i++) { const a = Pp[i], b = Pp[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(L / 3);
-      for (let k = 0; k < n; k++) pts.push({ x: a.x + (b.x - a.x) * k / n, z: a.z + (b.z - a.z) * k / n }); } pts.push(Pp[Pp.length - 1]);
+      for (let k = 0; k < n; k++) pts.push({ x: a.x + (b.x - a.x) * k / n, z: a.z + (b.z - a.z) * k / n }); } const E = Pp[Pp.length - 1], F = Pp[Pp.length - 2], EL = Math.hypot(E.x - F.x, E.z - F.z); for (let k = 0; k < 5; k++) pts.push({ x: E.x + (E.x - F.x) / EL * 3 * k, z: E.z + (E.z - F.z) / EL * 3 * k });   // (and a little way out over the sea's edge, thinning out)
     let s = 0; pts.forEach((p, i) => { const q = pts[Math.min(pts.length - 1, i + 1)], o = pts[Math.max(0, i - 1)], tx = q.x - o.x, tz = q.z - o.z, tl = Math.hypot(tx, tz) || 1; if (i) s += Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z);
-      const r = riverAt(p.x, p.z), w = r.hw + 1.6, nx = -tz / tl, nz = tx / tl, base = RV.p.length / 3;
-      for (const k of [-1, -.75, -.4, 0, .4, .75, 1]) { const x = p.x + nx * w * k, z = p.z + nz * w * k; RV.p.push(x, r.surf, z); RV.n.push(0, 1, 0);
-        const e = Math.abs(k), c = mix([.15, .33, .31], [.42, .5, .4], smooth(.35, 1, e)); RV.c.push(c[0], c[1], c[2], .8 + .12 * (1 - e)); RV.u.push(s / 12, k * w / 12); }
+      const r = riverAt(p.x, p.z), w = r.hw * .6 + 1.3 + (r.hw * .4 + 1.3) * smooth(1.6, .3, r.surf), nx = -tz / tl, nz = tx / tl, base = RV.p.length / 3;
+      for (const k of [-1, -.75, -.4, 0, .4, .75, 1]) { const x = p.x + nx * w * k, z = p.z + nz * w * k; RV.p.push(x, Math.max(r.surf + .12, .07), z); RV.n.push(0, 1, 0);
+        const e = Math.abs(k), c = mix([.15, .33, .31], [.42, .5, .4], smooth(.35, 1, e)); RV.c.push(c[0], c[1], c[2], (.8 + .12 * (1 - e)) * (1 - smooth(.78, 1, e)) * smooth(-9, 1.5, coastD(x, z))); RV.u.push(s / 12, k * w / 12); }
       if (i) for (let j = 0; j < 6; j++) { const a = base - 7 + j, b = base + j; RV.i.push(a, b, a + 1, a + 1, b, b + 1); } }); }
   lap('river');
   return { RF, SH, SD, WS, WV, SW, CF, RV, caves: caveSpots, ledges: CRAG.ledges, feet, ms };

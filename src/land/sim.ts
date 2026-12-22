@@ -5,10 +5,10 @@
 import { enterBuilding, stepDoorways } from './doorway';
 import { RS } from './vessel';
 import { ragged, hangFire, layShot } from '../sim/broadside';
-import { pathFor } from './nav';
-import { stepSquads, setDest, orderGroupMove, orderStop, initSquad, doorSpot, free } from './squad';
+import { pathFor, walkable, clearance, corridorAhead, paceFor, lineClear } from './nav';
+import { stepSquads, setDest, orderGroupMove, orderStop, initSquad, doorSpot, free, route, reach, onWay, sees, passed } from './squad';
 import { setupSkiffs, stepBoats } from './boats';
-import { coverAt, BOUNDS, BUILDINGS, COVE, PLAZA, ROAD, LOOKOUT, FORTS, path, pushOut, pushAshore, paceAt, clearFine, hAt, inside } from './terrain';
+import { coverAt, BOUNDS, BUILDINGS, COVE, PLAZA, QUAY, ROAD, LANE, LOOKOUT, FORTS, pushAshore, hAt, inside } from './terrain';
 /** Where the crews stand to load the boats: the sand at the head of the cove. */
 export const LANDING = { x: COVE.x, z: COVE.z + 14 };
 const ROAD_END = ROAD[ROAD.length - 1];
@@ -40,7 +40,7 @@ export function makeUnit(team, type, name, n, x, z, face) {
   const T = TYPES[type]; if (team && n > 2) n = Math.max(2, Math.round(n * MEN_SCALE));
   const u = { id: uid++, team, type, T, name, n0: n, n, x, z, cx: x, cz: z, face, goal: null, way: [], target: null, task: null, charge: false,
     stance: 'loose', hold: false, morale: T.morale, shock: 0, state: 'ok', fatigue: 0, melee: new Map(), dmg: new Map(), chargeT: new Map(),
-    lastLoss: -99, routT: 0, rallied: false, think: Math.random(), speed: 0, loot: 0, fireT: 0, fireTgt: null, spotT: 0, spotted: false, provoked: false, eff: T.morale, repath: 0, crumbs: [], base: { x, z }, men: [] };
+    lastLoss: -99, routT: 0, rallied: false, think: Math.random(), speed: 0, loot: 0, fireT: 0, fireTgt: null, spotT: 0, spotted: false, provoked: false, eff: T.morale, repath: 0, crumbs: [], march: false, wide: 1, file: false, fitK: -1, base: { x, z }, men: [] };
   for (let i = 0; i < n; i++) { const s = slot(u, i);
     u.men.push({ x: s.x + rnd(.4), z: s.z + rnd(.4), alive: true, load: 1, fireAt: -1, yaw: face, deadT: 0, fallDir: 1, v: 0, unit: u, i, hp: T.hp, foe: null, next: Math.random(), swingT: -9, parryT: -9, stagT: -9 }); }
   return u;
@@ -52,12 +52,54 @@ export function slot(u, i, x = u.x, z = u.z) {
 }
 export const live = u => u.state !== 'gone' && u.n > 0;
 export const fighting = u => live(u) && u.state !== 'rout';
+/** Out of reach on foot: in a boat or on the ship's deck. */
+const afloat = u => !!(u.boat || u.onShip);
 const dist = (a, b) => Math.hypot(a.cx - b.cx, a.cz - b.cz);
 const foesOf = u => W.units.filter(o => o.team !== u.team && fighting(o));
 
+/* ---------- where men stand ---------- */
+const tilt = (x, z) => Math.hypot(hAt(x + 1, z) - hAt(x - 1, z), hAt(x, z + 1) - hAt(x, z - 1)) / 2;
+/** Open ground to post a few men on, as near as may be to (x, z) and in reach of it: room m of clearance, level, and on a
+ *  level with y (the gate they guard) if given; b: outside this building's gate. */
+function postAt(x, z, room = 2, y = null, b = null) {
+  let best = null, bs = 1e9; const from = walkable(x, z);
+  for (let r = 0; r <= 9; r++) for (let a = 0; a < (r ? 16 : 1); a++) { const px = x + Math.sin(a * Math.PI / 8) * r, pz = z + Math.cos(a * Math.PI / 8) * r;
+    if (b && (px - b.doorX) * b.dx + (pz - b.doorZ) * b.dz < -.5 || !walkable(px, pz) || from && !lineClear(x, z, px, pz)) continue;
+    const sc = r + Math.max(0, room - clearance(px, pz)) * 5 + Math.max(0, tilt(px, pz) - .2) * 30 + (y == null ? 0 : Math.max(0, Math.abs(hAt(px, pz) - y) - .4) * 8); if (sc < bs) { bs = sc; best = { x: px, z: pz }; } }
+  return best || { x, z }; }
+const SL = Array.from({ length: 16 }, () => ({ x: 0, z: 0 }));
+/** The enemy's men standing: each gets a spot of his own round the anchor, on ground he can walk to from there, level with
+ *  it and not in a wall or a yard behind one; soldiers facing a target, and a guard before its gate, stand in a line (two
+ *  ranks where there is no room). Nearest man to each spot. Worked out again when the anchor, the company or the way they face changes. */
+function fit(u, ax, az, at) {
+  let k = 0; for (const m of u.men) if (m.alive) k++;
+  const line = !at && (u.type === 'soldiers' && u.target != null || !!u.post && !u.target), turned = line && Math.abs(wrapA(u.face - (u.fitF || 0))) > .6;
+  if (u.fitK === k && Math.hypot(ax - u.fitX, az - u.fitZ) < .6 && u.fitS === u.stance && u.fitL === line && !turned) return;
+  u.fitK = k; u.fitX = ax; u.fitZ = az; u.fitS = u.stance; u.fitL = line; u.fitF = u.face;
+  const fx = Math.sin(u.face), fz = Math.cos(u.face), per = line && clearance(ax, az) < 3.2 ? Math.ceil(k / 2) : k, y0 = hAt(ax, az);
+  for (let i = 0; i < k; i++) { const p = SL[i]; let sx, sz;
+    if (line) { const row = Math.floor(i / per), n = row ? k - per : per, la = (i - row * per - (n - 1) / 2) * 1.3 + (row ? .3 : 0), lo = -row * 1.5 + ((i * 7 + u.id) % 3 - 1) * .12; sx = ax + fx * lo + fz * la; sz = az + fz * lo - fx * la; }
+    else { const q = slot(u, i, ax, az); sx = q.x; sz = q.z; }
+    p.x = ax; p.z = az;
+    for (let f = 1; f > .1; f -= .2) { const x = ax + (sx - ax) * f, z = az + (sz - az) * f; if (reach(ax, az, x, z) && clearance(x, z) > .3 && Math.abs(hAt(x, z) - y0) < .8) { p.x = x; p.z = z; break; } } }
+  for (const m of u.men) m.sx = null;
+  for (let i = 0; i < k; i++) { let b = null, bd = 1e9; for (const m of u.men) if (m.alive && m.sx == null) { const d = (m.x - SL[i].x) ** 2 + (m.z - SL[i].z) ** 2; if (d < bd) { bd = d; b = m; } } if (b) { b.sx = SL[i].x; b.sz = SL[i].z; } }
+}
+/** Put a company's men straight on their spots (one that has stood there since before the raid). */
+function standAt(u) { fit(u, u.x, u.z, false); for (const m of u.men) { m.x = m.sx + rnd(.15); m.z = m.sz + rnd(.15); } }
+
 /* ---------- orders ---------- */
 // the player's squads go through squad.ts (anchor, formation, slots); the enemy's units walk their anchor here
-function goTo(u, x, z) { if (u.team === 0) { setDest(u, x, z); return; } u.goal = { x, z }; u.way = pathFor(u.x, u.z, x, z); }
+function goTo(u, x, z) { if (u.team === 0) { setDest(u, x, z); return; } u.way = route(u.x, u.z, x, z); u.goal = { x, z }; }
+/** Close with a target: along the way there, as far as the point on it that is want metres from him (0: right up to him).
+ *  Worked out again only when he has moved enough to matter, so nobody turns about in the street for a step of his. */
+function close(u, tg, want, d) {
+  if (u.goal && u.way.length && u.tgWant === want && Math.hypot(tg.cx - u.tgX, tg.cz - u.tgZ) < 2 + d * .08) return;
+  u.tgX = tg.cx; u.tgZ = tg.cz; u.tgWant = want; const w = route(u.x, u.z, tg.cx, tg.cz); let px = u.x, pz = u.z;
+  if (want) cut: for (let i = 0; i < w.length; i++) { const q = w[i], L = Math.hypot(q.x - px, q.z - pz), n = Math.ceil(L / 2);
+    for (let k = 1; k <= n; k++) { const x = px + (q.x - px) * k / n, z = pz + (q.z - pz) * k / n; if (Math.hypot(tg.cx - x, tg.cz - z) <= want && clearance(x, z) > 1) { w.length = i; w.push({ x, z }); break cut; } }
+    px = q.x; pz = q.z; }
+  const e = w[w.length - 1]; if (u.team === 0) setDest(u, e.x, e.z, { path: w }); else { u.way = w; u.goal = e; } }
 const freeHands = u => { if (u.team === 0) { u.hold = u.holdPos = false; if (u.stance === 'hold') u.stance = 'loose'; if (u.orders) u.orders.length = 0; } };
 export function orderMove(u, x, z, face = null) { if (!fighting(u)) return; if (u.team === 0) { orderGroupMove([u], x, z, { face }); return; }
   u.resume = null; u.task = null; u.target = null; u.charge = false; goTo(u, x, z); }
@@ -78,15 +120,20 @@ export function raiseAlarm(why) {
   if (W.alarm) return; W.alarm = true; W.alarmT = W.t; W.why = why; W.events.push({ kind: 'alarm', why });
   // the militia turn out of their houses in knots of eight; a rider goes for the fort
   const homes = BUILDINGS.filter(b => b.name === 'Casa').sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z)).filter((b, i) => i % 2 === 0).slice(0, 4);
-  homes.forEach((h, i) => W.spawns.push({ at: W.t + 15 + i * 11, make: () => makeUnit(1, 'militia', ['Milicia del puerto', 'Milicia de la plaza', 'Milicia de San José', 'Vecinos armados', 'Milicia del camino'][i], 8, h.doorX, h.doorZ, 0) }));
-  W.soldiersAt = W.t + 90; // the companies quartered up the royal road come in at the south edge of the map; they have a way to march yet
+  homes.forEach((h, i) => W.spawns.push({ at: W.t + 13 + i * 10, make: () => turnOut(makeUnit(1, 'militia', ['Milicia del puerto', 'Milicia de la plaza', 'Milicia de San José', 'Vecinos armados', 'Milicia del camino'][i], 8, h.doorX, h.doorZ, Math.atan2(h.dx, h.dz)), h) }));
+  W.soldiersAt = W.t + 80; // the companies quartered up the royal road come in at the south edge of the map; they have a way to march yet
   ['Compañía del camino real', 'Segunda compañía'].forEach((nm, i) =>
     W.spawns.push({ at: W.soldiersAt + i * 30, make: () => makeUnit(1, 'soldiers', nm, 12, ROAD_END.x + rnd(4), ROAD_END.z - 4 - i * 3, Math.PI) }));
-  // the townsfolk run for the road
-  for (const b of BUILDINGS) if (b.kind === 'house' || b.kind === 'governor') { const out = pathFor(b.doorX, b.doorZ, ROAD[0].x, ROAD[0].z); for (let k = 0; k < 2; k++) {
-    const f = { x: b.doorX + rnd(1.5), z: b.doorZ + rnd(1.5), yaw: 0, v: 0, gone: false, delay: Math.random() * 20, i: W.folk.length };
-    f.way = out.map(q => ({ x: q.x, z: q.z })).concat(ROAD.slice(1).map(q => ({ x: q.x + rnd(3), z: q.z })), [{ x: ROAD_END.x, z: ROAD_END.z + 30 }]); W.folk.push(f); } }
+  // the townsfolk run for it, a household at a time as they wake
+  folkWays();
+  for (const b of BUILDINGS) if (b.kind === 'house' || b.kind === 'governor') { const e = b.entrance, home = { b, to: refuge(b), way: null }, wake = 1 + Math.random() * 24;
+    for (let k = 0; k < 2; k++) W.folk.push({ x: e.x - e.nx * .5, z: e.z - e.nz * .5, yaw: Math.atan2(e.nx, e.nz), v: 1, gone: false, alive: true, unit: FOLK, i: W.folk.length, delay: wake + k * (1.2 + Math.random() * 1.6), at: 'home', home, on: false,
+      way: null, wi: 0, to: home.to, lat: rnd(), spd: 2.5 + Math.random() * .9, tx: null, tz: null, chk: Math.random() * .5, still: 0, tries: 0, lx: 0, lz: 0, pvx: 0, pvz: 0, vmax: 3, ag: { x: 0, z: 0, vx: 0, vz: 0, r: .34, vmax: 3, prio: .3, out: { vx: 0, vz: 0 } } }); }
 }
+/** The militia come out of their house by its door, one after another (doorway.ts has them until they are in the street). */
+function turnOut(u, b) { const e = b.entrance; if (b.openedAt == null) b.openedAt = W.t; b.nextExit = Math.max(b.nextExit || 0, W.t + .45); u.muster = true;
+  for (const m of u.men) { m.x = e.x - e.nx * .85; m.z = e.z - e.nz * .85; m.indoors = true; m.passage = { b, phase: 'inside' }; }
+  return u; }
 
 /* ---------- one step ---------- */
 let contactT = 0, pathBudget = 0;
@@ -109,9 +156,9 @@ export function step(dt) {
     if (p.cut) { m.hp--; m.stagT = t; W.events.push({ kind: 'cut', m, by: p.by }); if (m.hp <= 0) kill(m, p.by); else m.unit.shock += .4; }
     else { m.parryT = t; W.events.push({ kind: 'parry', m, by: p.by }); } }
   for (const u of W.units) { morale(u, dt); reload(u, dt); if (u.team) moveMen(u, dt); }
-  stepDoorways(W.units, t, dt);
+  stepDoorways(W.units, t, dt); moveFolk(dt);
   stepSquads(dt); stepBoats(dt);   // the player's squads, then everyone's avoidance and steps (squad.ts); the boats (boats.ts)
-  moveFolk(dt); shipStep(dt); forts(dt);
+  shipStep(dt); forts(dt);
   // nobody left ashore: the raid is over
   // (a raid from the sea starts with everyone aboard: it is not over until somebody has been ashore)
   if ((!W.fromSea || W.landed) && !W.units.some(u => u.team === 0 && fighting(u) && !u.onShip)) sailAway();
@@ -132,23 +179,46 @@ function moveUnit(u, dt) {
     if (!u.goal) { const exit = u.team === 0 ? { x: LANDING.x + rnd(10), z: LANDING.z } : { x: ROAD_END.x, z: ROAD_END.z + 20 }; goTo(u, exit.x, exit.z); } }
   else if (u.melee.size) { u.speed = 0; u.x += (u.cx - u.x) * Math.min(1, dt); u.z += (u.cz - u.z) * Math.min(1, dt); return; }
   else if (u.target && !u.hold) { const tg = u.target;
-    if (!live(tg) || (tg.state === 'rout' && u.team === 0)) { u.target = null; u.charge = false; if (u.team === 0 && u.stance === 'rush') u.stance = 'loose'; u.goal = null; u.way = [];
+    if (!live(tg) || (tg.state === 'rout' && u.team === 0) || u.team && afloat(tg)) { u.target = null; u.charge = false; if (u.team === 0 && u.stance === 'rush') u.stance = 'loose'; u.goal = null; u.way = [];
       const r = u.resume; u.resume = null; if (r && r.kind === 'raid' && !r.b.taken) orderRaid(u, r.b); else if (r && r.kind === 'boats') orderBoats(u); }
     else { const d = dist(u, tg), want = u.charge ? 0 : u.T.range * (u.team ? .38 : .6);
-      if (d > want + 4) { if ((u.repath -= dt) < 0 || !u.goal) { u.repath = 1.5; const k = want / (d || 1); goTo(u, tg.cx + (u.cx - tg.cx) * k, tg.cz + (u.cz - tg.cz) * k); } }
+      if (d > want + (u.goal || u.charge ? 4 : 16)) { if ((u.repath -= dt) < 0 || !u.goal) { u.repath = 1.5; close(u, tg, want, d); } }
       else { u.goal = null; u.way = []; } u.face = Math.atan2(tg.cx - u.cx, tg.cz - u.cz); } }
   if (u.team === 0) return;   // the squad's anchor walks its way in squad.ts
-  if (!u.goal || !u.way.length) { u.speed = 0; u.goal = null; return; }
+  if (!u.goal || !u.way.length) { u.speed = 0; u.goal = null; u.march = false; return; }
+  if (u.muster) { if (u.men.some(m => m.alive && m.passage)) { u.speed = 0; return; } u.muster = false; }   // still coming out of the house
+  if (!u.march) setOff(u);
   const wp = u.way[0], dx = wp.x - u.x, dz = wp.z - u.z, d = Math.hypot(dx, dz);
-  if (d < 1.5) { u.way.shift(); if (!u.way.length) { u.goal = null; u.speed = 0; } return; }
+  if (passed(u.way, u.x, u.z, 1.5)) { u.way.shift(); if (!u.way.length) { u.goal = null; u.speed = 0; } return; }
   u.face = turn(u.face, Math.atan2(dx, dz), dt * 8);
   // wait for stragglers; plunder is heavy
-  let lag = 0, n = 0; for (const m of u.men) if (m.alive && !m.aboard && n < 6) { const s = slot(u, m.si ?? m.i); lag += Math.hypot(s.x - m.x, s.z - m.z); n++; }
+  let lag = 0, n = 0; for (const m of u.men) if (m.alive && !m.aboard && !m.passage && m.tx != null) { lag += Math.hypot(m.tx - m.x, m.tz - m.z); n++; }
   lag = n ? lag / n : 0;
-  const v = (run ? u.T.run * (1 - .4 * u.fatigue) : u.T.speed) * paceAt(u.x, u.z) * clamp(1.5 - lag / 10, .75, 1) * (1 - Math.min(.35, u.loot / 9000)) * (u.state === 'waver' ? .85 : 1);
+  const v = (run ? u.T.run * (1 - .4 * u.fatigue) : u.T.speed) * (paceFor(u.x, u.z) || .6) * clamp(1.5 - lag / 10, .75, 1) * (1 - Math.min(.35, u.loot / 9000)) * (u.state === 'waver' ? .85 : 1);
   const s = Math.min(d, v * dt); u.x += dx / d * s; u.z += dz / d * s; u.speed = s / dt;
-  // breadcrumbs, so men cut off from their place by a wall can follow the way the crew went
-  const c = u.crumbs[u.crumbs.length - 1]; if (!c || Math.hypot(c.x - u.x, c.z - u.z) > 2) { u.crumbs.push({ x: u.x, z: u.z }); if (u.crumbs.length > 4) u.crumbs.shift(); }
+  // the way it came, for the column behind him (newest last)
+  const C = u.crumbs, c = C[C.length - 1]; if (!c || (c.x - u.x) ** 2 + (c.z - u.z) ** 2 > .64) { const q = C.length > 11 ? C.shift() : { x: 0, z: 0 }; q.x = u.x; q.z = u.z; C.push(q); }
+  // how wide they may go: a file through a gap, twos on a street or track, looser in the open
+  if ((u.wideT = (u.wideT || 0) - dt) < 0) { u.wideT = .25; const r = corridorAhead(u.x, u.z, u.way, 4); u.file = r < (u.file ? 1.9 : 1.4); u.wideTo = onWay(u.x, u.z) || r < 5 ? 1 : 2.1; }
+  u.wide += clamp(u.wideTo - u.wide, -dt, dt);
+}
+/** A company standing sets off: the anchor goes to the front of the men on the way there, so nobody has to run back to fall
+ *  in behind it. */
+function setOff(u) { u.march = true; u.crumbs.length = 0; u.rkN = -1; const w = u.way[0]; let dx = w.x - u.x, dz = w.z - u.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d; u.hx = dx; u.hz = dz;
+  let f = 0; for (const m of u.men) if (m.alive && !m.passage) f = Math.max(f, (m.x - u.x) * dx + (m.z - u.z) * dz); f = Math.min(f, 3, d); const x = u.x + dx * f, z = u.z + dz * f; if (reach(u.x, u.z, x, z)) { u.x = x; u.z = z; } }
+/** The enemy on the march: each man's place in the column behind the anchor, laid along the way it came, so it bends round
+ *  a corner in the street. The man farthest along leads. Into m.sx, m.sz. */
+function column(u) {
+  let k = 0; for (const m of u.men) if (m.alive && !m.passage) k++;
+  if (u.rkN !== k) { u.rkN = k; const w = u.way[0] || u.goal, hx = w ? w.x - u.x : 0, hz = w ? w.z - u.z : 1; const l = u.men.filter(m => m.alive && !m.passage).sort((a, b) => (b.x - a.x) * hx + (b.z - a.z) * hz); l.forEach((m, i) => { m.rk = i; }); }
+  const C = u.crumbs, hx0 = u.hx, hz0 = u.hz;
+  for (const m of u.men) { if (!m.alive || m.passage) continue; const i = m.rk || 0, odd = u.file || (k & 1 && i === k - 1);
+    let left = u.file ? i * 1.5 : (i >> 1) * 1.75 + (i & 1) * .3, px = u.x, pz = u.z, hx = hx0, hz = hz0;
+    for (let j = C.length - 1; j >= 0 && left > 0; j--) { const ex = px - C[j].x, ez = pz - C[j].z, L = Math.sqrt(ex * ex + ez * ez); if (L < .05) continue; hx = ex / L; hz = ez / L; const s = Math.min(L, left); px -= hx * s; pz -= hz * s; left -= s; }
+    if (left > 0) { px -= hx * left; pz -= hz * left; }
+    if (!walkable(px, pz)) { px = u.x; pz = u.z; }
+    const la = (odd ? 0 : i & 1 ? .8 : -.8) * u.wide + ((m.i * 5 + u.id) % 3 - 1) * .14; m.sx = px + hz * la; m.sz = pz - hx * la;
+    if (!reach(px, pz, m.sx, m.sz)) { m.sx = px; m.sz = pz; } }
 }
 const turn = (a, b, k) => { const d = wrapA(b - a); return a + clamp(d, -k, k); };
 
@@ -345,29 +415,36 @@ function rout(u) {
 let FB = null, FD = 0;
 function nearestOf(m, o) { for (const e of o.men) if (e.alive && !e.indoors && !e.aboard && !e.ride) { const d = (e.x - m.x) ** 2 + (e.z - m.z) ** 2; if (d < FD) { FD = d; FB = e; } } }
 function moveMen(u, dt) {
-  let k = 0; for (const m of u.men) if (m.alive) m.si = k++;
-  if (!k) return;
+  if (!u.n) return;
   const chargeAt = !u.melee.size && u.charge && u.target && dist(u, u.target) < 25 ? u.target : null;
   const ax = u.task && u.task.at ? u.task.b.doorX : u.x, az = u.task && u.task.at ? u.task.b.doorZ : u.z;
   const top = u.T.run * 1.1 * (1 - Math.min(.3, u.loot / 10000));
+  if (u.march && u.goal) column(u); else if (!u.melee.size) fit(u, ax, az, !!(u.task && u.task.at));
   for (const m of u.men) { if (!m.alive || m.aboard || m.indoors) continue;
     let tx, tz, chase = false;
     let duel = false;
     if (m.foe && m.foe.alive && u.state !== 'rout') { const p = duelSpot(m, m.foe); tx = p.x; tz = p.z; chase = duel = true; }
     else if ((u.melee.size || chargeAt) && u.state !== 'rout') { FB = null; FD = 14 * 14;
       if (u.melee.size) for (const f of u.melee.keys()) nearestOf(m, f); else nearestOf(m, chargeAt);
+      if (FB && !u.melee.size && !sees(m, FB)) FB = null;   // a wall between them: he keeps with his company, which goes round
       if (FB) { const d = Math.sqrt(FD), k2 = Math.max(0, d - 1.4) / (d || 1); tx = m.x + (FB.x - m.x) * k2; tz = m.z + (FB.z - m.z) * k2; chase = true; } }
-    if (!chase) { const s = slot(u, m.si, ax, az); pushOut(s); tx = s.x; tz = s.z;
+    if (!chase) { tx = m.sx ?? ax; tz = m.sz ?? az;
+      // standing, and he can't get to his spot (somebody has it): he stands where he got to
+      if ((m.setT = (m.setT || 0) - dt) < 0) { m.setT = .5; const d = Math.hypot(tx - m.x, tz - m.z);
+        if (u.march || m.sx == null || d < .3) m.setN = 0; else { if (!m.setN || d < m.setD - .5) { m.setN = 0; m.setD = d; } if (++m.setN >= (m.way ? 10 : 4)) { m.setN = 0; m.sx = tx = m.x; m.sz = tz = m.z; m.way = null; } } }
       // a wall in the way: find a way round it (a path of his own, worked out now and then, a few men a step)
       if ((m.seeT = (m.seeT || 0) - dt) < 0) { m.seeT = .25 + Math.random() * .15;
-        if (Math.hypot(tx - m.x, tz - m.z) > 2.5 && !clearFine(m.x, m.z, tx, tz)) {
+        if (Math.hypot(tx - m.x, tz - m.z) > 2.5 && !lineClear(m.x, m.z, tx, tz)) {
           if ((!m.way || !m.way.length || Math.hypot(m.wayTo.x - tx, m.wayTo.z - tz) > 5) && pathBudget-- > 0) { m.way = pathFor(m.x, m.z, tx, tz); m.wayTo = { x: tx, z: tz }; } }
         else m.way = null; }
-      if (m.way && m.way.length) { const w = m.way[0]; if (Math.hypot(w.x - m.x, w.z - m.z) < 1.2) m.way.shift(); else { tx = w.x; tz = w.z; } } }
+      if (m.way && m.way.length) { const w = m.way[0]; if (passed(m.way, m.x, m.z, 1.2)) m.way.shift(); else { tx = w.x; tz = w.z; } } }
+    m.tx = tx; m.tz = tz;
     const dx = tx - m.x, dz = tz - m.z, d = Math.hypot(dx, dz);
     // keep pace with the crew from the first step, close up quickly, ease into place
-    const sp = duel ? duelPace(d) : Math.min(top, Math.max(u.speed, chase ? u.T.run * .9 : 0) + d * 1.6) * Math.max(.6, paceAt(m.x, m.z) / Math.max(.45, paceAt(u.x, u.z))), v = Math.min(sp, d / dt);
+    const sp = duel ? duelPace(d) : Math.min(top, Math.max(u.speed, chase ? u.T.run * .9 : 0) + d * 1.6) * Math.max(.6, (paceFor(m.x, m.z) || .6) / Math.max(.45, paceFor(u.x, u.z))), v = Math.min(sp, d / dt);
     if (d > .02) { m.pvx = dx / d * v; m.pvz = dz / d * v; } else m.pvx = m.pvz = 0;
+    // on the march, his place behind him (the column closing up for a gap): he eases off, he doesn't turn back for it
+    if (u.march && !chase && !m.way && d < 7) { const hx = Math.sin(u.face), hz = Math.cos(u.face), f = m.pvx * hx + m.pvz * hz; if (f < 0) { m.pvx -= hx * f; m.pvz -= hz * f; } }
     m.vmax = top; m.prio = chase ? .6 : u.speed > .3 ? .5 : .3; m.faceWant = u.face;
   }
 }
@@ -376,26 +453,86 @@ function reload(u, dt) {
   if (u.melee.size || u.state === 'rout') return;
   for (const m of u.men) if (m.alive && !m.aboard && m.load < 1) m.load = Math.min(1, m.load + dt / (u.T.reload * (.9 + (m.i % 5) * .05)) * (u.speed > .2 ? .4 : 1));
 }
+
+/* ---------- the townsfolk ----------
+ Each household comes out of its own door and runs by the streets for the royal road, the cart track east or the nearest
+ church, whichever suits where it lives (nobody takes the trail: the pirates come that way). They keep to their own side
+ of the street, give way to one another and to the men (squad.ts integrate), and slip in at the nearest door when they
+ run into pirates or can get no further. */
+const FOLK = { team: 1, state: 'ok', T: { speed: 3 }, face: 0 };
+const SOUTH = { x: ROAD_END.x, z: ROAD_END.z + 14, way: null }, EAST = { x: LANE[LANE.length - 1].x, z: LANE[LANE.length - 1].z, way: null };
+const DOORS = BUILDINGS.filter(b => b.loot && b.kind !== 'fort'), CHURCHES = BUILDINGS.filter(b => b.kind === 'church').map(b => ({ b, homes: 0 }));
+/** The ways out of town, once a raid: everybody who takes one shares it from where it leaves the streets. */
+function folkWays() { for (const [o, L, i] of [[SOUTH, ROAD, 0], [EAST, LANE, 1]]) if (!o.way) { o.x0 = L[i].x; o.z0 = L[i].z; o.way = route(o.x0, o.z0, o.x, o.z); } for (const c of CHURCHES) c.homes = 0; }
+function refuge(b) { const r = Math.random();
+  if (r < .6) for (const c of CHURCHES) if (c.homes < 7 && Math.hypot(c.b.doorX - b.doorX, c.b.doorZ - b.doorZ) < 55) { c.homes++; return c; }
+  return b.x > 60 && r < .75 ? EAST : SOUTH; }
+const front = (b, d) => ({ x: b.entrance.x + b.entrance.nx * d, z: b.entrance.z + b.entrance.nz * d });
+/** Pirates ashore within r metres of a point. */
+function pirates(x, z, r) { for (const u of W.units) if (u.team === 0 && live(u) && !u.boat && !u.onShip && (u.cx - x) ** 2 + (u.cz - z) ** 2 < r * r) return u; return null; }
+/** Where on the way he runs next: his own line across the width of the street, not everybody on one. */
+function aim(f) { const q = f.way[f.wi], n = f.way[f.wi + 1] || q; let dx = q.x - f.x, dz = q.z - f.z, L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+  const ex = n.x - q.x, ez = n.z - q.z, M = Math.hypot(ex, ez); if (M > .1) { dx += ex / M; dz += ez / M; L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L; }
+  const w = n === q && f.to.b ? 0 : f.lat * clamp(clearance(q.x, q.z) - .7, 0, streetish(q) ? 2.6 : 1.7); f.tx = q.x + dz * w; f.tz = q.z - dx * w; f.nx = dx; f.nz = dz;
+  if (w && !reach(q.x, q.z, f.tx, f.tz)) { f.tx = q.x; f.tz = q.z; } }
+const streetish = q => q.z < ROAD[0].z && Math.abs(q.x) < 100;
+function setWay(f, w) { f.way = w; f.wi = 0; aim(f); }
+/** Off the street: the nearest door no pirate is at, rather away from them than past them. */
+function hide(f, e) { let b = null, bs = 70;
+  for (const d of DOORS) { if (d.taken || d.prog > 0) continue; const x = d.entrance.x, z = d.entrance.z, l = Math.hypot(x - f.x, z - f.z); if (l > 60 || pirates(x, z, 14)) continue;
+    const s = l + (e && (x - f.x) * (e.cx - f.x) + (z - f.z) * (e.cz - f.z) > 0 ? 20 : 0); if (s < bs) { bs = s; b = d; } }
+  if (!b) return false; f.to = { b }; const p = front(b, 1.9); setWay(f, route(f.x, f.z, p.x, p.z)); return true; }
+/** Through a doorway: straight, a step at a time, nothing in the way. */
+function stepTo(f, p, dt) { const dx = p.x - f.x, dz = p.z - f.z, d = Math.hypot(dx, dz), s = Math.min(d, 2.1 * dt); if (d > .01) { f.x += dx / d * s; f.z += dz / d * s; f.yaw = turn(f.yaw, Math.atan2(dx, dz), dt * 9); } f.v = s / dt || .01; return d - s < .05; }
 function moveFolk(dt) {
-  for (const f of W.folk) { if (f.gone) continue; if ((f.delay -= dt) > 0) continue;
-    const wp = f.way[0]; if (!wp) { f.gone = true; continue; }
-    const dx = wp.x - f.x, dz = wp.z - f.z, d = Math.hypot(dx, dz); if (d < 1.5) { f.way.shift(); continue; }
-    const s = Math.min(d, 3.2 * dt); f.x += dx / d * s; f.z += dz / d * s; f.v = 3.2; f.yaw = Math.atan2(dx, dz); pushOut(f);
-    if (f.z > BOUNDS.z1 + 10) f.gone = true; }
-}
+  let paths = 1;   // ways worked out this step
+  for (const f of W.folk) { if (f.gone || (f.delay -= dt) > 0) continue;
+    if (f.at === 'home') { const b = f.home.b;   // pirates at the door: stay in and keep quiet
+      if (b.taken || b.prog > 0 || f.tries > 8) { f.gone = true; continue; }
+      if (pirates(b.doorX, b.doorZ, 16)) { f.tries++; f.delay = 4 + Math.random() * 4; continue; }
+      if (b.openedAt == null) { b.openedAt = W.t; f.delay = .45; } f.at = 'out'; f.tries = 0; continue; }
+    if (f.at === 'out') { if (!f.way && !f.home.way && paths > 0) { paths--; const o = f.to, p = front(f.home.b, 2.2), q = o.b ? front(o.b, 1.9) : { x: o.x0, z: o.z0 }, w = route(p.x, p.z, q.x, q.z); f.home.way = o.b ? w : w.concat(o.way); }
+      if (stepTo(f, front(f.home.b, 2.2), dt) && f.home.way) { f.at = 'street'; f.on = true; setWay(f, f.home.way); f.lx = f.x; f.lz = f.z; }
+      continue; }
+    if (f.at === 'in') { if (stepTo(f, front(f.to.b, -.7), dt)) f.gone = true; continue; }
+    if (f.z > BOUNDS.z1 + 8 || f.x > BOUNDS.x1 - 2) { f.gone = true; f.on = false; continue; }
+    f.pvx = f.pvz = 0; f.faceWant = f.yaw;
+    let dx = f.tx - f.x, dz = f.tz - f.z, d = Math.hypot(dx, dz); const last = f.wi >= f.way.length - 1;
+    if (last && f.to.b && d < 1.6) {   // at the door: in, one after another
+      const b = f.to.b; if (pirates(b.doorX, b.doorZ, 9)) { if (paths > 0) { paths--; hide(f, pirates(b.doorX, b.doorZ, 9)); } }
+      else { if (b.openedAt == null) { b.openedAt = W.t; b.nextFolk = W.t + .45; } if (b.fT !== W.t) { b.fD0 = b.fT > W.t - .1 ? b.fD : 9; b.fD = 9; b.fT = W.t; } if (d < b.fD) b.fD = d;   // whoever stands nearest it first
+        if (W.t >= (b.nextFolk || 0) && d < b.fD0 + .05) { b.nextFolk = W.t + (b.kind === 'church' ? .5 : .7); f.at = 'in'; f.on = false; } }
+      if (d < .5) continue; }
+    else if (!(last && f.to.b) && (d < 1.2 && (d < .5 || last || lineClear(f.x, f.z, f.way[f.wi + 1].x, f.way[f.wi + 1].z)) || d < 4 && dx * f.nx + dz * f.nz < 0)) { if (last) { if (!f.to.b) { f.gone = true; f.on = false; } continue; } f.wi++; aim(f); dx = f.tx - f.x; dz = f.tz - f.z; d = Math.hypot(dx, dz); }
+    if ((f.chk -= dt) < 0) { f.chk = .5; const mv = Math.hypot(f.x - f.lx, f.z - f.lz); f.lx = f.x; f.lz = f.z; f.still = mv < .3 && !(last && f.to.b && d < 6) ? f.still + .5 : 0;
+      const e = pirates(f.x + f.nx * 6, f.z + f.nz * 6, 13);
+      if (e && !(f.to.b && f.fled) && paths > 0) { paths--; f.fled = hide(f, e); continue; }
+      if (paths > 0 && (f.still >= 1.5 || d > 2 && !lineClear(f.x, f.z, f.tx, f.tz))) { paths--;   // held up, or pushed out of sight of his line: another way; then indoors
+        if (f.still >= 1.5) { f.still = 0; f.lat = rnd(); f.tries++; } if (f.tries > 2) { f.tries = 0; f.fled = hide(f, null) || (f.gone = true, f.on = false, true); continue; }
+        const q = f.way[f.wi], w = route(f.x, f.z, q.x, q.z), rest = f.way.slice(f.wi + 1); setWay(f, w.concat(rest)); continue; } }
+    const v = f.spd * (paceFor(f.x, f.z) || .6) * (last && f.to.b ? clamp(d / 3, .35, 1) : 1); f.pvx = dx / (d || 1) * v; f.pvz = dz / (d || 1) * v; f.vmax = v * 1.15; } }
 
 /* ---------- the defenders ---------- */
+/** No pirate ashore: they march to where a boat is coming in, near enough to fire on the beach, else fall in by the plaza
+ *  (each company its own ground), and never down to the water after a ship. */
+const MUSTER = [[-10, 13], [10, 13], [0, -13], [-13, 0], [13, 0], [0, 15]];
+function meet(u) {
+  if (u.target) { u.target = null; u.charge = false; u.goal = null; u.way = []; }
+  let p = null, bd = 260; for (const s of W.skiffs || []) if (s.goal && s.goal.beach && (s.phase === 'row' || s.phase === 'beaching')) { const d = Math.hypot(s.goal.fx - u.cx, s.goal.fz - u.cz); if (d < bd) { bd = d; p = s.goal; } }
+  if (p) { if (bd < 45) { if (u.goal) { u.goal = null; u.way = []; } u.face = Math.atan2(p.fx - u.cx, p.fz - u.cz); return; }
+    if (u.goal && u.meetX === p.fx && u.meetZ === p.fz) return; u.meetX = p.fx; u.meetZ = p.fz; goTo(u, p.fx, p.fz); return; }
+  const [x, z] = MUSTER[u.id % MUSTER.length]; if (!u.goal && Math.hypot(u.cx - PLAZA.x - x, u.cz - PLAZA.z - z) > 8) { goTo(u, PLAZA.x + x, PLAZA.z + z); u.meetX = null; } }
 function think(u) {
   if (!fighting(u) || u.melee.size) return;
-  if (u.post) { const f = u.post, near = W.units.filter(o => o.team === 0 && fighting(o) && Math.hypot(o.cx - f.x, o.cz - f.z) < 140);
-    if (!near.length || (!W.alarm && !u.provoked)) { u.target = null; u.charge = false; if (Math.hypot(u.cx - u.base.x, u.cz - u.base.z) > 6 && !u.goal) goTo(u, u.base.x, u.base.z); return; }
+  if (u.post) { const f = u.post, near = W.units.filter(o => o.team === 0 && fighting(o) && !afloat(o) && Math.hypot(o.cx - f.x, o.cz - f.z) < 140);
+    if (!near.length || (!W.alarm && !u.provoked)) { if (u.target) { u.target = null; u.charge = false; u.goal = null; u.way = []; } if (Math.hypot(u.cx - u.base.x, u.cz - u.base.z) > 6) { if (!u.goal) goTo(u, u.base.x, u.base.z); } else if (!u.goal) u.face = Math.atan2(f.dx, f.dz); return; }
     let e = near[0]; for (const o of near) if (dist(u, o) < dist(u, e)) e = o; const ed = dist(u, e);
     if (ed < 35 && u.state === 'ok') { if (u.target !== e || !u.charge) orderAttack(u, e, true); } else if (u.target !== e) { u.target = e; u.charge = false; u.stance = 'loose'; u.repath = 0; } return; }
   if (u.team === 1 && !W.alarm && !u.provoked) return;   // nor do sentries and garrisons before they have raised the alarm
-  const crews = W.units.filter(o => o.team === 0 && fighting(o)); if (!crews.length) { if (!u.goal) goTo(u, PLAZA.x + rnd(10), PLAZA.z + rnd(10)); return; }
+  const crews = W.units.filter(o => o.team === 0 && fighting(o) && !afloat(o)); if (!crews.length) { meet(u); return; }
   // go for whoever is nearest; soldiers favour a crew loaded with plunder
-  let e = null, ed = 1e9; for (const c of crews) { const d = dist(u, c) * (u.type === 'soldiers' && c.loot ? .7 : 1); if (d < ed) { ed = d; e = c; } }
-  ed = dist(u, e);
+  let e = null, ed = 1e9; for (const c of crews) { const d = dist(u, c) * (u.type === 'soldiers' && c.loot ? .7 : 1) * (c === u.target ? .8 : 1); if (d < ed) { ed = d; e = c; } }
+  ed = dist(u, e) - (u.charge && e === u.target ? 12 : 0);   // once at him, not off again for a few steps' difference
   const bold = u.type === 'soldiers' ? ed < 55 || e.state !== 'ok' : u.type === 'militia' ? ed < 35 || e.state !== 'ok' || (e.n < u.n * .8 && ed < 70) : e.state === 'rout' || (e.state === 'waver' && ed < 60);
   if (u.state === 'ok' && u.fatigue < .7 && bold) { if (u.target !== e || !u.charge) orderAttack(u, e, true); return; }
   if (u.target !== e || u.charge) { u.target = e; u.charge = false; u.stance = 'loose'; u.repath = 0; }
@@ -448,7 +585,7 @@ export function setupRaid(o: any = {}) {
   W.units = []; uid = 0; W.buildings = BUILDINGS; setupSkiffs();
   for (const b of BUILDINGS) {
     b.taken = !b.loot; b.prog = 0;
-    b.openedAt = null; b.nextEntry = b.nextExit = 0;
+    b.openedAt = null; b.nextEntry = b.nextExit = b.nextFolk = 0;
   }
   for (const f of FORTS) { f.load = 1; f.breach = 0; f.silenced = false; }
   // six boats' crews of SQUADS_PER_BOAT squads of five (the captain's, then his mate's); Long Tom's are buccaneers
@@ -456,12 +593,12 @@ export function setupRaid(o: any = {}) {
   for (let q = 0; q < nSq; q++) { const i = q % 6, h = Math.floor(q / 6), [boat, a, b, ty] = CREWS[i], nm = h ? b : a;
     const p = { x: LANDING.x - 31 + i * 11.5 + h * 5, z: LANDING.z + 2 + h * 9 }; pushAshore(p, 4);   // each squad its own patch of sand
     const u = makeUnit(0, ty, nm, 5, p.x, p.z, 0); u.crew = boat; u.boatIdx = i; u.half = h; W.units.push(u); initSquad(u, true); }
-  // sentries: where the trail comes out of the jungle, the plaza, the quay; a lookout on the hill over the bay mouth
-  [['Centinelas del camino', -104, 14, -Math.PI / 2, 0], ['Centinelas de la plaza', 2, 12, Math.PI, 0], ['Centinelas del muelle', -30, -44, 0, 0], ['Vigía del cerro', LOOKOUT.x, LOOKOUT.z, Math.PI, 420]]
-    .forEach(([nm, x, zz, f, sea]) => { const u = makeUnit(1, 'sentry', nm, 2, x, zz, f); u.sea = sea; W.units.push(u); });
+  // sentries: where the trail comes into the streets, the plaza, the head of the quay; a lookout on the hill over the bay mouth
+  [['Centinelas del camino', -104, 14, -Math.PI / 2, 0], ['Centinelas de la plaza', 2, 12, Math.PI, 0], ['Centinelas del muelle', QUAY.x, -51, 0, 0], ['Vigía del cerro', LOOKOUT.x, LOOKOUT.z, Math.PI, 420]]
+    .forEach(([nm, x, zz, f, sea]) => { const p = postAt(x, zz, 1.8), u = makeUnit(1, 'sentry', nm, 2, p.x, p.z, f); u.sea = sea; standAt(u); W.units.push(u); });
   // each fort's garrison stands by its gate
-  for (const f of FORTS) { const u = makeUnit(1, f.garrison >= 12 ? 'soldiers' : 'militia', 'Guarnición: ' + f.name.replace(/^(Castillo|Fuerte|Batería) de /, ''), f.garrison, f.doorX + f.dx * 4, f.doorZ + f.dz * 4, Math.atan2(f.dx, f.dz));
-    u.post = f; u.sea = 240; W.units.push(u); }
+  for (const f of FORTS) { const p = postAt(f.doorX + f.dx * 2.5, f.doorZ + f.dz * 2.5, 2.4, hAt(f.doorX + f.dx, f.doorZ + f.dz), f), u = makeUnit(1, f.garrison >= 12 ? 'soldiers' : 'militia', 'Guarnición: ' + f.name.replace(/^(Castillo|Fuerte|Batería) de /, ''), f.garrison, p.x, p.z, Math.atan2(f.dx, f.dz));
+    u.post = f; standAt(u); u.sea = 240; W.units.push(u); }
   return W;
 }
 
