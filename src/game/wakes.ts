@@ -7,6 +7,7 @@ import { B, V3, scene } from './core';
 import { t, setSeaShips } from './world';
 import { SHIPS } from './ship';
 import { froth, updateWash, resetWash } from './wash';
+import { WAKE } from '../render/hullWater';
 
 const N = 70, STEP = 2.6, LIFE = 55; // trail points, metres between them, seconds a trail lasts
 
@@ -79,7 +80,7 @@ export function updateWakes(dt) {
       // fade in over the first dozen metres astern (the churn under her counter takes over there), so the trail has no
       // hard start line across it
       const fromStern = j === 0 ? 0 : Math.hypot(p.x - sx, p.z - sz) / s.C.seaK[1], ramp = Math.min(1, fromStern / 14);
-      const a = Math.min(1, p.sp / 3.2) * live * live * ramp * ramp * (3 - 2 * ramp) * .6;
+      const a = Math.min(1, p.sp / 3.2) * live * live * ramp * ramp * (3 - 2 * ramp) * .6 * WAKE;
       // ragged edges: each side's reach wavers on its own
       const reachL = 1 + .22 * wander(p.odo * 1.9, tr.ph + 3), reachR = 1 + .22 * wander(p.odo * 1.9, tr.ph + 7);
       // the swell sampled once at the middle and across the trail at its two quarter points; the strips between follow

@@ -37,6 +37,10 @@ fn laceFoam(l: vec3f, d: f32, dist: f32) -> f32 {
   return mix(f, clamp(d, 0., 1.) * .85, smoothstep(120., 420., dist)); }
 fn frothTone(l: vec3f) -> vec3f { let k = smoothstep(.2, .85, l.x * .45 + l.y * .55); return mix(vec3f(.62, .75, .82), vec3f(1.06), k); }`;
 
+/** How strong the wake astern is, against the froth along her sides: the churn under her counter and the arms of the bow
+ *  wave once she has passed (hullFoam below), and the long trail (wakes.ts). Near enough the share of the water it covers. */
+export const WAKE = .5;
+const W = WAKE.toFixed(3);
 /** hullFoam: the density of foam (0..1 and over) that one ship puts on the water at q.
  *  sh: x, z, heading, speed m/s. k: her length and beam as multiples of the sloop's, her middle (hulls.ts seaK), and how
  *  hard her bow is driving into the sea now (wash.ts, 0..1.5). soft: the broad patches of the pattern there.
@@ -66,7 +70,7 @@ float hullFoam(vec4 sh, vec4 k, vec2 q, float soft, inout float inside){
     // the froth it leaves between itself and her side, solid at the bow, opening into lace as it falls astern
     f+=(1.-smoothstep(arm*.7,arm*1.1+.15,o))*v*((.6+.45*p)*exp(-a/(4.5+4.*v))+.36*exp(-a/30.)); }
   // the churned water of her wake close under the stern (the long trail is a ribbon on the sea, wakes.ts)
-  float b=-8.-lz; if(b>0.){ float wd=2.2+b*.12; f+=(1.-smoothstep(wd*.45,wd*1.15,ax))*smoothstep(0.,1.2,b)*v*(.9*exp(-b/11.)+.22*exp(-b/40.)); }
+  float b=-8.-lz; if(b>0.){ float wd=2.2+b*.12; f+=(1.-smoothstep(wd*.45,wd*1.15,ax))*smoothstep(0.,1.2,b)*v*(.9*exp(-b/11.)+.22*exp(-b/40.)); f*=mix(1.,${W},smoothstep(0.,7.,b)); }
   return f*(.5+.95*soft)*(1.-smoothstep(55.,88.,a)); }`;
 export const HULL_WGSL = /* wgsl */`
 fn halfW(z: f32) -> f32 { let s = clamp((z + 8.) / 17.4 * 2. - 1., -1., 1.); if (s > 0.) { return 3.05 * (1. - pow(s, 2.1)); } return 3.05 * (1. - .3 * s * s); }
@@ -85,7 +89,7 @@ fn hullFoam(sh: vec4f, k: vec4f, q: vec2f, soft: f32, inside: ptr<function, f32>
     let o = ax - select(halfW(lz), 3.05, lz < 1.) + (soft - .5) * (.3 + a * .11); let arm = .35 + a * .3; let band = .35 + a * .05; let x = (o - arm) / band;
     f += v * v * (1. + .6 * p) * exp(-a / (8. + 9. * v)) * select(exp(-x * x * .5), exp(-x * x * 2.5), x > 0.) * 1.15;
     f += (1. - smoothstep(arm * .7, arm * 1.1 + .15, o)) * v * ((.6 + .45 * p) * exp(-a / (4.5 + 4. * v)) + .36 * exp(-a / 30.)); }
-  let b = -8. - lz; if (b > 0.) { let wd = 2.2 + b * .12; f += (1. - smoothstep(wd * .45, wd * 1.15, ax)) * smoothstep(0., 1.2, b) * v * (.9 * exp(-b / 11.) + .22 * exp(-b / 40.)); }
+  let b = -8. - lz; if (b > 0.) { let wd = 2.2 + b * .12; f += (1. - smoothstep(wd * .45, wd * 1.15, ax)) * smoothstep(0., 1.2, b) * v * (.9 * exp(-b / 11.) + .22 * exp(-b / 40.)); f *= mix(1., ${W}, smoothstep(0., 7., b)); }
   return f * (.5 + .95 * soft) * (1. - smoothstep(55., 88., a)); }`;
 
 /* ---------- the froth material: water and foam on a mesh of its own ---------- */
