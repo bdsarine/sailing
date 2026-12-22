@@ -208,7 +208,7 @@ function shade(i) {
     const dx = PX[j] - x, dy = PY[j] - y, dz = PZ[j] - z, r = NOW[j] * .45 + own, r2 = r * r, d2 = dx * dx + dy * dy + dz * dz, on = dx * sx + dy * sy + dz * sz;
     if (on > 0) { const off = d2 - on * on; if (off < r2) sun += MASS[j] * (1 - off / r2) * Math.min(1, on / (r * .6)); }
     if (dy > 0) { const off = d2 - dy * dy; if (off < r2) sky += MASS[j] * (1 - off / r2) * Math.min(1, dy / (r * .6)); } }
-  SUN1[i] = .25 + .75 * Math.exp(-sun * .5); SKY1[i] = .28 + .72 * Math.exp(-sky * .55);
+  SUN1[i] = .36 + .64 * Math.exp(-sun * .5); SKY1[i] = .55 + .45 * Math.exp(-sky * .5);
   return pairs;
 }
 if (import.meta.env?.DEV) window.__smoke = { T, LIFE, SUN, SKY, NOW, SEQ, PAIRS };
