@@ -23,6 +23,9 @@ if (index >= 0) level = index;
 // Preset changes never cancel an earlier resolution reduction during a slowdown.
 let extra = 0;
 let ema = 16, warm = 0, slow = 0, fast = 0;
+// Each change of resolution remakes every picture the game draws into, a small hitch of its own. When the sharper
+// picture proves too much again, wait twice as long before the next try, so it doesn't swing to and fro all battle.
+const TRY_AFTER = 12; let patience = TRY_AFTER, tried = false;
 export function resetWatch() {
   ema = 16; warm = slow = fast = 0;
 }
@@ -45,7 +48,7 @@ export const Q = {
   get scale() { return LEVELS[level].scale + extra * .25; },
   set(next) {
     if (locked || !Number.isInteger(next) || !LEVELS[next]) return;
-    apply(next, 0);
+    patience = TRY_AFTER; tried = false; apply(next, 0);
     if (!benchmark) try { localStorage.setItem(KEY, String(next)); } catch {}
   },
   onChange(fn) { presets.add(fn); return () => presets.delete(fn); },
@@ -64,11 +67,12 @@ export function watchFrame(ms) {
   slow = ema > 33 ? slow + dt : 0;
   fast = ema < 18 ? fast + dt : 0;
   if (slow >= 5) {
+    if (tried) { patience = Math.min(120, patience * 2); tried = false; }
     if (level > 0) {
       apply(level - 1, 0);
       toast('Running slowly: graphics set to ' + Q.name + ' (settings menu to change)');
     } else if (extra < 3) apply(0, extra + 1);
-  } else if (fast >= 12 && extra > 0) apply(0, extra - 1);
+  } else if (fast >= patience && extra > 0) { apply(0, extra - 1); tried = true; }
 }
 
 /** Both scenes share this engine. Apply the scale only when it actually changes. */

@@ -48,9 +48,12 @@ function build() { built = true; const g = $('dots'), ns = 'http://www.w3.org/20
 
 // where the tags go: over the masthead, in screen pixels; run after each frame is drawn
 const _p = new V3(), _o = new V3();
+let sized = '', cw = 1, ch = 1;
 export function updateTags() { if (!built) build();
   const cam = scene.activeCamera; if (!cam) return;
-  const w = engine.getRenderWidth(), h = engine.getRenderHeight(), cw = canvas.clientWidth, ch = canvas.clientHeight;
+  const w = engine.getRenderWidth(), h = engine.getRenderHeight();
+  // (the canvas's size on the page, asked for only when it may have changed: asking makes the browser lay the page out again)
+  if (sized !== w + 'x' + h + 'x' + innerWidth + 'x' + innerHeight) { sized = w + 'x' + h + 'x' + innerWidth + 'x' + innerHeight; cw = canvas.clientWidth; ch = canvas.clientHeight; }
   const vp = cam.viewport.toGlobal(w, h), m = scene.getTransformMatrix(), cp = cam.globalPosition;
   for (const s of SHIPS) { const el = s.tag;
     if (s.gone || (s === P && view === 1) || board) { el.style.display = 'none'; continue; }
