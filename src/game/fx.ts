@@ -1,7 +1,7 @@
 // @ts-nocheck
 // Particle effects (smoke, flashes, splashes, splinters, trails) and synthesised sound.
 import { Emissions } from '../render/emissions';
-import { GLOW } from '../render/palette';
+import { GLOW, SMOKE } from '../render/palette';
 import { paintSmoke } from './smokePaint';
 import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
@@ -23,11 +23,12 @@ export function stream(name, cap, emitter) { const ps = new B.ParticleSystem(nam
 // burst systems: positions and directions come from a queue, so one system serves every gun and every splash
 const bursts = new Set();
 export function clearBursts() { for (const q of bursts) q.clear(); }
-export function fx(name, cap, o) { const ps = new B.ParticleSystem(name, cap, scene); ps.particleTexture = dot; ps.emitter = V3.Zero();
+const makeFx = fx;   // (shotFx makes its own by this name)
+export function fx(name, cap, o, sc = scene) { const ps = new B.ParticleSystem(name, cap, sc); ps.particleTexture = dot; ps.emitter = V3.Zero();
   ps.emitRate = 0; ps.q = new Emissions(ps, () => ({ p: V3.Zero() }));
   bursts.add(ps.q);
   ps.onDisposeObservable.add(() => bursts.delete(ps.q));
-  ps.startPositionFunction = (wm, pos, p) => { const it = ps.q.take(); if (!it) { pos.set(0, -500, 0); return; } pos.copyFrom(it.p); p._qd = it.d; p._a = it.a ?? 1; p._age0 = it.age0 || 0; p._s = it.s; p._z = 0; p.direction.copyFrom(it.d); };
+  ps.startPositionFunction = (wm, pos, p) => { const it = ps.q.take(); if (!it) { pos.set(0, -500, 0); return; } pos.copyFrom(it.p); p._qd = it.d; p._a = it.a ?? 1; p._age0 = it.age0 || 0; p._s = it.s; p._z = 0; p._gk = 0; p.direction.copyFrom(it.d); };
   ps.startDirectionFunction = (wm, dir, p) => { if (p._qd) dir.copyFrom(p._qd); };
   Object.assign(ps, o); ps.start(); return ps; }
 export const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
@@ -51,65 +52,79 @@ export function burst(ps, pos, n, dirFn, a = 1, age0 = 0) {
 /** night.ts sets glow(position) -> how brightly the gun flashes light a puff there now (0 when nothing is firing in the
  *  dark), and active() -> whether any flash is lighting smoke this frame. */
 export const smokeHook = { glow: null, active: () => false };
+/* ================= a gun's shot, for any scene =================
+   Muzzle flash, powder smoke, wood dust, chips and splinters, water and foam: made once for the battle (below) and once for
+   the raid ashore (land/gunfire.ts), from this one piece of code, so that a gun looks the same in both.
+   env: what they need to know of the world they are in:
+     sun      unit vector to the sun (Vector3)          wind(k, out)  the wind times k, m/s, into out
+     sea(x,z) height of the water                       ground(x,z)   height of the land, or null at sea
+     light    the powder smoke's colours (palette SMOKE)  glow        the tint of white water (palette GLOW)
+     hook     a gun's light on the smoke by night (smokeHook) */
+export function shotFx(scene, env) {
+const systems = [], fx = (name, cap, o) => { const ps = makeFx(name, cap, o, scene); systems.push(ps); return ps; };
+const smokes = [];   // every painted smoke and dust here: turned to the sun and carried on the wind together, below
 /* powder smoke: the painted smoke shader (smokePaint.ts). Particles run in real units: m, m/s, s. */
-function smokeFx(name, cap, o, paint) { const ps = fx(name, cap, Object.assign({ updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD }, o)); return paintSmoke(ps, paint); }
+function smokeFx(name, cap, o, paint) { const ps = fx(name, cap, Object.assign({ updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD }, o)); smokes.push(ps); return paintSmoke(ps, paint, env.light); }
 // one kind of smoke, start to finish: a puff leaves the muzzle as a dense, crisp billow (a fire glow at its heart for an
 // instant), slows from the blast, and over the next ten seconds or so softens, thins, flattens and spreads into the
 // haze that drifts downwind for most of a minute and wears away (van de Velde's Cannon Shot, both halves of it)
-export const smoke = smokeFx('smoke', 6000, { minSize: 1.6, maxSize: 2.8, minLifeTime: 18, maxLifeTime: 30, jit: .4 },
+const smoke = smokeFx('smoke', 6000, { minSize: 1.6, maxSize: 2.8, minLifeTime: 18, maxLifeTime: 30, jit: .4 },
   { alpha: .7, thin: .3, paint: .4, edge: .16, haze: .7, fire: .6, fireAge: .007, disperse: [.003, .14], edgeLate: .32, alphaLate: .3 });
 smoke.addSizeGradient(0, 3.8); smoke.addSizeGradient(.01, 9.5); smoke.addSizeGradient(.05, 16); smoke.addSizeGradient(.25, 18); smoke.addSizeGradient(.6, 28); smoke.addSizeGradient(1, 36);
 // how much of a puff is left as it ages (the shader erodes it to this): whole while it is fresh, shredding after
 smoke.vis = a => Math.min(1, a / .002) * (1 - .96 * Math.pow(Math.max(0, (a - .04) / .96), .8));
 // wood dust and a little smoke from a shot striking the hull: a small, brownish plume that drifts off and is gone in seconds
-export const dust = smokeFx('dust', 1500, { minSize: .5, maxSize: 1, minLifeTime: 3, maxLifeTime: 6, jit: .3 },
+const dust = smokeFx('dust', 1500, { minSize: .5, maxSize: 1, minLifeTime: 3, maxLifeTime: 6, jit: .3 },
   { alpha: .7, thin: .4, paint: .3, edge: .16, haze: .6, disperse: [0, .4], edgeLate: .3, alphaLate: .35, tint: [.95, .84, .7] });
 dust.addSizeGradient(0, .9); dust.addSizeGradient(.05, 2.8); dust.addSizeGradient(.3, 5); dust.addSizeGradient(1, 8);
 dust.vis = a => Math.min(1, a / .01) * (1 - .95 * Math.pow(a, .9));
 // a shot striking the hull: a dense, dark brown burst of wood dust blown out of the struck side, wider than it is tall,
 // that slows, sags and thins over a few seconds (the struck-ship shot in the films: no fire, no white smoke)
-export const hitDust = smokeFx('hitDust', 2500, { minSize: .7, maxSize: 1.2, minLifeTime: 3.2, maxLifeTime: 5.5, jit: .45 },
-  { alpha: .6, thin: .5, paint: .5, edge: .32, haze: .3, disperse: [.2, .7], edgeLate: .42, alphaLate: .35, tint: [.4, .29, .2] });
+const hitDustOf = (name, cap, tint) => { const hitDust = smokeFx(name, cap, { minSize: .7, maxSize: 1.2, minLifeTime: 3.2, maxLifeTime: 5.5, jit: .45 },
+  { alpha: .6, thin: .5, paint: .5, edge: .32, haze: .3, disperse: [.2, .7], edgeLate: .42, alphaLate: .35, tint });
 hitDust.addSizeGradient(0, 1.1); hitDust.addSizeGradient(.05, 2.5); hitDust.addSizeGradient(.3, 3.8); hitDust.addSizeGradient(1, 5.5);
-hitDust.vis = a => Math.min(1, a / .035) * (1 - .97 * Math.pow(a, .7));
+hitDust.vis = a => Math.min(1, a / .035) * (1 - .97 * Math.pow(a, .7)); return hitDust; };
+const hitDust = hitDustOf('hitDust', 2500, [.4, .29, .2]);
 // each frame, after the particles move: turn every puff so its lit side faces the sun on screen, and pick the
 // lighting row from how far the sun is behind the viewer (front-lit) or behind the puff (back-lit, bright rim)
 { const toCam = new V3(), R = new V3(), U = new V3(), drift = new V3(), want = new V3();
   scene.onAfterParticlesRenderingObservable.add(() => { const cam = scene.activeCamera; if (!cam) return;
     cam.getDirectionToRef(V3.Right(), R); cam.getDirectionToRef(V3.Up(), U);
-    const roll = Math.atan2(-V3.Dot(sunDir, R), V3.Dot(sunDir, U)), cp = cam.globalPosition;
+    const roll = Math.atan2(-V3.Dot(env.sun, R), V3.Dot(env.sun, U)), cp = cam.globalPosition;
     // the smoke slows from the blast and is carried off at most of the wind's speed, rising a little as it warms
     const dt = Math.min(.05, engine.getDeltaTime() / 1000), k = 1 - Math.exp(-dt * .9);
-    windTo.scaleToRef(WINDS[windIdx].ms * .8, drift); drift.y = .25;
+    env.wind(.8, drift); drift.y = .25;
     // each puff also gets its own small eddy velocity, so the bank tears apart and spreads instead of moving as a block
-    for (const ps of [smoke, dust, hitDust]) for (const p of ps.particles) { if (!p._dv) p._dv = new V3(rnd(1.6), rnd(.35), rnd(1.6));
+    for (const ps of smokes) for (const p of ps.particles) { if (!p._dv) p._dv = new V3(rnd(1.6), rnd(.35), rnd(1.6));
       drift.addToRef(p._dv, want); p.direction.x += (want.x - p.direction.x) * k; p.direction.y += (want.y - p.direction.y) * k; p.direction.z += (want.z - p.direction.z) * k; }
-    const lit = smokeHook.active(), glow = smokeHook.glow;
-    for (const ps of [smoke, dust, hitDust]) for (const p of ps.particles) {
+    const lit = env.hook.active(), glow = env.hook.glow, ground = env.ground;
+    for (const ps of smokes) for (const p of ps.particles) {
       if (p._age0) { p.age = Math.max(p.age, p._age0 * p.lifeTime); p._age0 = 0; }   // born already past the crisp young billow
       if (p._shape === undefined) { p._shape = Math.floor(Math.random() * 16); p._tw = rnd(Math.PI); p._seed = Math.random(); }
-      cp.subtractToRef(p.position, toCam); const near = toCam.length() / p.size; const lz = V3.Dot(sunDir, toCam.normalize());
+      cp.subtractToRef(p.position, toCam); const near = toCam.length() / p.size; const lz = V3.Dot(env.sun, toCam.normalize());
       // a puff right around the camera wears into wisps, so you can see out of your own smoke
       const nk = Math.min(1, Math.max(0, (near - .25) / .9)), seeOut = .3 + .7 * nk * nk * (3 - 2 * nk);
       // the painted shader's data (smokePaint.ts): where the sun is, a seed, age, and how much smoke is left
       const age = Math.min(.9995, p.age / p.lifeTime), tw = p._tw * .15;   // (b's fraction: never a whole 1)
       // a growing puff floats up a little as it warms
-      const floor = p.size * .2 + .5; if (p.position.y < floor) p.position.y += (floor - p.position.y) * Math.min(1, dt * 1.5);
+      // (ashore: above the ground under it, looked up every eighth frame)
+      if (ground && !((p._gk = (p._gk || 0) + 1) % 8 - 1)) p._g = Math.max(0, ground(p.position.x, p.position.z));
+      const g0 = ground ? p._g || 0 : 0, floor = g0 + p.size * .2 + .5; if (p.position.y < floor) p.position.y += (floor - p.position.y) * Math.min(1, dt * 1.5);
       // puffs stay upright (so the shader can fade them out at the waterline); the sun's way on screen goes in as data
-      const sunTurn = (((roll - tw) / (2 * Math.PI)) % 1 + 1) % 1, wl = Math.min(.999, Math.max(0, .5 - (p.position.y - .3) / p.size));
+      const sunTurn = (((roll - tw) / (2 * Math.PI)) % 1 + 1) % 1, wl = Math.min(.999, Math.max(0, .5 - (p.position.y - g0 - .3) / p.size));
       p.color.set(Math.round((lz * .5 + .5) * 255) + Math.min(.999, sunTurn), Math.round(p._seed * 255) + wl,
         age + (lit ? Math.min(250, Math.round(glow(p.position) * 64)) : 0), ps.vis(age) * seeOut * (p._a ?? 1));
       p.cellIndex = p._shape; p.angle = tw; } }); }
-export const flash = fx('flash', 400, { minSize: 1.6, maxSize: 3, minLifeTime: .06, maxLifeTime: .14, blendMode: B.ParticleSystem.BLENDMODE_ADD,
+const flash = fx('flash', 400, { minSize: 1.6, maxSize: 3, minLifeTime: .06, maxLifeTime: .14, blendMode: B.ParticleSystem.BLENDMODE_ADD,
   color1: new B.Color4(1, .8, .4, 1), color2: new B.Color4(1, .55, .2, 1), colorDead: new B.Color4(1, .3, 0, 0) });
-export const splash = fx('splash', 3000, { minSize: .5, maxSize: 1.4, minLifeTime: .9, maxLifeTime: 1.8, gravity: new V3(0, -9.8, 0), jit: .5,
+const splash = fx('splash', 3000, { minSize: .5, maxSize: 1.4, minLifeTime: .9, maxLifeTime: 1.8, gravity: new V3(0, -9.8, 0), jit: .5,
   color1: new B.Color4(1, 1, 1, .8), color2: new B.Color4(.85, .93, .95, .6), colorDead: new B.Color4(1, 1, 1, 0) });
 // chips: a spray of small hard-edged flecks of wood and paint (the big pieces are 3D, in debris.ts)
 const chipTex = new B.DynamicTexture('chip', 64, scene, true);
 { const g = chipTex.getContext(); g.clearRect(0, 0, 64, 64); g.fillStyle = '#fff'; g.beginPath();
   [[10, 30], [24, 12], [40, 18], [56, 26], [50, 40], [30, 52], [14, 44]].forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill();
   chipTex.hasAlpha = true; chipTex.update(); }
-export const splinter = fx('splinter', 1500, { minSize: .05, maxSize: .17, minLifeTime: .8, maxLifeTime: 1.8, gravity: new V3(0, -9.8, 0), updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD,   // (additive, dark wood added almost nothing: the chips were all but invisible)
+const splinter = fx('splinter', 1500, { minSize: .05, maxSize: .17, minLifeTime: .8, maxLifeTime: 1.8, gravity: new V3(0, -9.8, 0), updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD,   // (additive, dark wood added almost nothing: the chips were all but invisible)
   minAngularSpeed: -12, maxAngularSpeed: 12, minInitialRotation: 0, maxInitialRotation: 6.3,
   color1: new B.Color4(.68, .52, .33, 1), color2: new B.Color4(.3, .21, .13, 1), colorDead: new B.Color4(.4, .3, .2, 1) });
 splinter.particleTexture = chipTex;
@@ -118,10 +133,10 @@ const sliverTex = new B.DynamicTexture('sliver', 64, scene, true);
 { const g = sliverTex.getContext(); g.clearRect(0, 0, 64, 64); g.fillStyle = '#fff'; g.beginPath();
   [[6, 34], [20, 27], [42, 25], [60, 29], [44, 35], [24, 39]].forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill();
   sliverTex.hasAlpha = true; sliverTex.update(); }
-export const chips = fx('chips', 2500, { minSize: .1, maxSize: .3, minLifeTime: 1.2, maxLifeTime: 2.4, gravity: new V3(0, -9.8, 0), updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD,
+const chipsOf = (name, cap, lit, dark, dead) => { const chips = fx(name, cap, { minSize: .1, maxSize: .3, minLifeTime: 1.2, maxLifeTime: 2.4, gravity: new V3(0, -9.8, 0), updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD,
   minAngularSpeed: -14, maxAngularSpeed: 14, minInitialRotation: 0, maxInitialRotation: 6.3,
-  color1: new B.Color4(.34, .23, .14, 1), color2: new B.Color4(.15, .1, .06, 1), colorDead: new B.Color4(.22, .15, .09, 1) });
-chips.particleTexture = sliverTex;
+  color1: new B.Color4(...lit, 1), color2: new B.Color4(...dark, 1), colorDead: new B.Color4(...dead, 1) }); chips.particleTexture = sliverTex; return chips; };
+const chips = chipsOf('chips', 2500, [.34, .23, .14], [.15, .1, .06], [.22, .15, .09]);
 /* ================= shot hitting the water =================
    A 6-pounder ball going in steeply throws a narrow column of water 5-9 m up, a crown of sheets around it, a fall of
    droplets and a drift of mist, and leaves a ring of foam on the swell. Skipping off at a shallow angle throws a low
@@ -137,16 +152,80 @@ const sprayTex = new B.DynamicTexture('sprayT', { width: 64, height: 128 }, scen
     g.fillStyle = `rgba(255,255,255,${.35 + r() * .6})`; g.beginPath(); g.ellipse(x, y, rad, rad * (1.5 + r() * 2), 0, 0, 7); g.fill(); }
   sprayTex.update(); sprayTex.hasAlpha = true; }
 // sheets and jets of water: stretched along their velocity, so they read as streaks, not blobs
-export const jet = wet('jet', 3000, { minSize: .7, maxSize: 1.5, minLifeTime: .9, maxLifeTime: 1.7, minScaleX: .45, maxScaleX: .7, minScaleY: 1.4, maxScaleY: 2.6,
+const jet = wet('jet', 3000, { minSize: .7, maxSize: 1.5, minLifeTime: .9, maxLifeTime: 1.7, minScaleX: .45, maxScaleX: .7, minScaleY: 1.4, maxScaleY: 2.6,
   color1: WATER(.9), color2: WATER(.75, .95), colorDead: WATER(0) });
 jet.particleTexture = sprayTex; jet.billboardMode = B.ParticleSystem.BILLBOARDMODE_STRETCHED;
 jet.addSizeGradient(0, .6); jet.addSizeGradient(.35, 1.2); jet.addSizeGradient(1, 1.5);
-export const drops = wet('drops', 4000, { minSize: .1, maxSize: .25, minLifeTime: .8, maxLifeTime: 1.8, minScaleY: 1.5, maxScaleY: 3, color1: WATER(.9), color2: WATER(.75), colorDead: WATER(.2) });
+const drops = wet('drops', 4000, { minSize: .1, maxSize: .25, minLifeTime: .8, maxLifeTime: 1.8, minScaleY: 1.5, maxScaleY: 3, color1: WATER(.9), color2: WATER(.75), colorDead: WATER(.2) });
 drops.particleTexture = sprayTex; drops.billboardMode = B.ParticleSystem.BILLBOARDMODE_STRETCHED;
 // fine mist that hangs a few seconds and drifts off with the wind
-export const mist = wet('mist', 1200, { minSize: 1.5, maxSize: 2.5, minLifeTime: 2.5, maxLifeTime: 4.5, gravity: new V3(0, -.3, 0), color1: WATER(.13), color2: WATER(.09), colorDead: WATER(0) });
+const mist = wet('mist', 1200, { minSize: 1.5, maxSize: 2.5, minLifeTime: 2.5, maxLifeTime: 4.5, gravity: new V3(0, -.3, 0), color1: WATER(.13), color2: WATER(.09), colorDead: WATER(0) });
 mist.addSizeGradient(0, 1.2); mist.addSizeGradient(.3, 4); mist.addSizeGradient(1, 7);
 mist.addLimitVelocityGradient(0, 12); mist.addLimitVelocityGradient(.15, 2); mist.limitVelocityDamping = .85;
+// the foam ring: flat decals that ride the swell, spread and fade
+const foamTex = new B.DynamicTexture('foamT', 256, scene, true);
+{ const g = foamTex.getContext(); g.clearRect(0, 0, 256, 256); let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 2600; i++) { const a = r() * Math.PI * 2, rr = Math.sqrt(r()) * 120, ring = Math.exp(-Math.pow((rr - 82) / 30, 2)) * .85 + .25 * Math.exp(-rr / 40);
+    if (r() > ring) continue; const x = 128 + Math.cos(a) * rr, y = 128 + Math.sin(a) * rr, sz = 1 + r() * 4;
+    g.fillStyle = `rgba(255,255,255,${.25 + r() * .5})`; g.beginPath(); g.arc(x, y, sz, 0, Math.PI * 2); g.fill(); }
+  foamTex.update(); foamTex.hasAlpha = true; }
+const foamBase = B.MeshBuilder.CreateGround('foam', { width: 1, height: 1 }, scene); foamBase.isVisible = false;
+const foams = [];
+function foamAt(p, r0, r1, life, a0) {
+  let f = foams.find(f => f.left <= 0);
+  if (!f) { if (foams.length >= 40) f = foams.reduce((a, b) => a.left < b.left ? a : b); else {
+    const m = foamBase.clone('foam'); const fm = new B.StandardMaterial('foamM', scene);
+    Object.assign(fm, { diffuseTexture: foamTex, useAlphaFromDiffuseTexture: true, emissiveColor: new C3(.55 * env.glow.r, .6 * env.glow.g, .62 * env.glow.b), specularColor: new C3(0, 0, 0), backFaceCulling: false });
+    fm.diffuseColor = new C3(.75, .8, .82); fm._em0 = [.55, .6, .62]; m.material = fm; m.isPickable = false; f = { m }; foams.push(f); } }
+  Object.assign(f, { x: p.x, z: p.z, r0, r1, life, left: life, a0, rot: Math.random() * 6.3 });
+  f.m.isVisible = true; f.m.rotation.y = f.rot;
+}
+scene.onBeforeRenderObservable.add(() => { const dt = Math.min(.05, engine.getDeltaTime() / 1000);
+  for (const f of foams) { if (f.left <= 0) continue; f.left -= dt; const k = 1 - f.left / f.life;
+    if (f.left <= 0) { f.m.isVisible = false; continue; }
+    const r = f.r0 + (f.r1 - f.r0) * (1 - (1 - k) * (1 - k)); f.m.scaling.set(r * 2, 1, r * 2);
+    f.m.position.set(f.x, env.sea(f.x, f.z) + .06, f.z); f.m.material.alpha = f.a0 * (1 - k) * Math.min(1, k * 8); } });
+/** A ball meets the sea at p with velocity v. kind: 'plunge' (goes in), 'skip' (ricochets on), 'grape' (a small ball). */
+function waterSplash(p, v, kind) {
+  const hv = Math.hypot(v.x, v.z) || 1, fx_ = v.x / hv, fz_ = v.z / hv, wind = env.wind(.5, new V3());
+  if (kind === 'grape') { burst(jet, p, 3, () => new V3(rnd(.6), 3 + Math.random() * 3, rnd(.6))); burst(drops, p, 8, () => new V3(rnd(1.5), 2 + Math.random() * 4, rnd(1.5))); return; }
+  if (kind === 'skip') {
+    // a low fan thrown forward along the ball's path
+    burst(jet, p, 16, () => new V3(fx_ * (4 + Math.random() * 7) + rnd(1.5), 2.5 + Math.random() * 4, fz_ * (4 + Math.random() * 7) + rnd(1.5)));
+    burst(drops, p, 30, () => new V3(fx_ * (3 + Math.random() * 8) + rnd(2.5), 1.5 + Math.random() * 5, fz_ * (3 + Math.random() * 8) + rnd(2.5)));
+    burst(mist, p, 2, () => new V3(fx_ * 3, 1.5, fz_ * 3).add(wind));
+    foamAt(p, .6, 2.6, 3, .5); return; }
+  // plunge: a tall narrow column, a crown of sheets around it, a fall of droplets, mist and a foam ring
+  const H = 9 + Math.random() * 4; // initial speed of the column: 4-9 m high
+  burst(jet, p, 30, () => new V3(rnd(.9), H * (.55 + Math.random() * .5), rnd(.9)));
+  burst(jet, p, 16, i => { const a = i / 16 * Math.PI * 2 + rnd(.2), o = 2 + Math.random() * 2.5; return new V3(Math.cos(a) * o, 3.5 + Math.random() * 3, Math.sin(a) * o); });
+  burst(drops, p, 46, () => new V3(rnd(2.2), 4 + Math.random() * H * .9, rnd(2.2)));
+  burst(mist, p.add(new V3(0, 1.5, 0)), 5, () => new V3(rnd(1.5), 2 + Math.random() * 3, rnd(1.5)).add(wind));
+  foamAt(p, .8, 4.5, 5 + Math.random() * 2, .75);
+}
+/* ---- a gun goes off, and a shot strikes home ---- */
+/** The flash at the muzzle mz of a gun pointing along out (unit, level). */
+function gunFlame(mz, out) { burst(flash, mz.add(out.scale(.8)), 4, () => out.scale(6).add(new V3(rnd(1), rnd(1), rnd(1)))); }
+/** Her powder smoke: one stream of puffs, blown out of the port at falling speeds so it lies along the line of fire and merges.
+ *  guns: how many the ship carries. A great ship's broadside gives fewer puffs per gun: they merge into one bank anyway, and
+ *  it keeps the smoke within its particle budget in a fleet action. */
+function gunSmoke(mz, out, guns) { const wv = env.wind(1, new V3()), np = guns > 32 ? 5 : 7;
+  burst(smoke, mz.add(out.scale(.6)), np, i => out.scale(2 + (i / np) * 13 + Math.random() * 2).add(wv.scale(.3)).add(new V3(rnd(3), rnd(.8) + .2, rnd(3)))); }
+/** The burst out of what a shot of m kg strikes at hp, travelling at v; nrm: outward from the struck face. Dark chips flung out in
+ *  a fan and falling, a few light splinters, and a dense cloud of dust blown outward, wider than tall (heavier shot, a
+ *  bigger burst). Ashore, stuff gives the chips, splinters and dust of earth or stone instead of a ship's timber. */
+function hitBurst(hp, v, nrm, m, stuff = { chips, splinter, dust: hitDust }) {
+  const big = Math.min(1.4, .55 + m / 6), back = v.normalizeToNew().scale(-1), sideW = V3.Cross(nrm, V3.Up()).normalize();
+  burst(stuff.chips, hp.add(nrm.scale(.3)), Math.round(34 * big), () => nrm.scale(4 + Math.random() * 10).add(back.scale(1.5)).add(sideW.scale(rnd(5))).add(new V3(0, .5 + Math.random() * 5.5, 0)));
+  burst(stuff.splinter, hp, Math.round(12 * big), () => nrm.scale(2 + Math.random() * 7).add(new V3(rnd(3), 1 + Math.random() * 4, rnd(3))));
+  burst(stuff.dust, hp.add(nrm.scale(.6)), Math.round(9 * big), () => nrm.scale(2.5 + Math.random() * 6).add(back.scale(1.2)).add(sideW.scale(rnd(3))).add(new V3(0, .2 + Math.random() * 1.6, 0)),
+    () => .7 + Math.random() * .3); }
+return { systems, foams, smoke, dust, hitDust, flash, splash, splinter, chips, jet, drops, mist, wet, WATER, sprayTex, hitDustOf, chipsOf, waterSplash, gunFlame, gunSmoke, hitBurst,
+  clearFoam: () => { for (const f of foams) { f.left = 0; f.m.isVisible = false; } } };
+}
+/** The battle's. */
+export const seaEnv = { sun: sunDir, wind: (k, out) => windTo.scaleToRef(WINDS[windIdx].ms * k, out), sea: (x, z) => waveHeight(x, z, t), ground: null, light: SMOKE, glow: GLOW, hook: smokeHook };
+export const { smoke, dust, hitDust, flash, splash, splinter, chips, jet, drops, mist, waterSplash, gunFlame, gunSmoke, hitBurst, wet, WATER, sprayTex } = shotFx(scene, seaEnv);
 // the sea breaking against a hull (wash.ts): torn sheets of white water that burst, spread and fall back, and the
 // drops flung out of them. The sheet's sprite is a ragged burst of drops and strands with holes in it, not a soft ball
 const sheetTex = new B.DynamicTexture('sheetT', 128, scene, true);
@@ -172,47 +251,6 @@ export function sprayTint(c, k) { const key = c.x * k + c.y * k * 7 + c.z * k * 
 // each sheet is born the size its splash was (slot.s) and spreads as it flies
 { const base = hullSheet.updateFunction;
   hullSheet.updateFunction = parts => { base(parts); for (let i = 0; i < parts.length; i++) { const p = parts[i], a = Math.min(1, p.age / p.lifeTime); p._z ||= (p._s ?? 1) * p.size; p.size = p._z * (.6 + 1.7 * Math.sqrt(a)); } }; }
-// the foam ring: flat decals that ride the swell, spread and fade
-const foamTex = new B.DynamicTexture('foamT', 256, scene, true);
-{ const g = foamTex.getContext(); g.clearRect(0, 0, 256, 256); let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 2600; i++) { const a = r() * Math.PI * 2, rr = Math.sqrt(r()) * 120, ring = Math.exp(-Math.pow((rr - 82) / 30, 2)) * .85 + .25 * Math.exp(-rr / 40);
-    if (r() > ring) continue; const x = 128 + Math.cos(a) * rr, y = 128 + Math.sin(a) * rr, sz = 1 + r() * 4;
-    g.fillStyle = `rgba(255,255,255,${.25 + r() * .5})`; g.beginPath(); g.arc(x, y, sz, 0, Math.PI * 2); g.fill(); }
-  foamTex.update(); foamTex.hasAlpha = true; }
-const foamBase = B.MeshBuilder.CreateGround('foam', { width: 1, height: 1 }, scene); foamBase.isVisible = false;
-const foams = [];
-function foamAt(p, r0, r1, life, a0) {
-  let f = foams.find(f => f.left <= 0);
-  if (!f) { if (foams.length >= 40) f = foams.reduce((a, b) => a.left < b.left ? a : b); else {
-    const m = foamBase.clone('foam'); const fm = new B.StandardMaterial('foamM', scene);
-    Object.assign(fm, { diffuseTexture: foamTex, useAlphaFromDiffuseTexture: true, emissiveColor: new C3(.55 * GLOW.r, .6 * GLOW.g, .62 * GLOW.b), specularColor: new C3(0, 0, 0), backFaceCulling: false });
-    fm.diffuseColor = new C3(.75, .8, .82); fm._em0 = [.55, .6, .62]; m.material = fm; m.isPickable = false; f = { m }; foams.push(f); } }
-  Object.assign(f, { x: p.x, z: p.z, r0, r1, life, left: life, a0, rot: Math.random() * 6.3 });
-  f.m.isVisible = true; f.m.rotation.y = f.rot;
-}
-scene.onBeforeRenderObservable.add(() => { const dt = Math.min(.05, engine.getDeltaTime() / 1000);
-  for (const f of foams) { if (f.left <= 0) continue; f.left -= dt; const k = 1 - f.left / f.life;
-    if (f.left <= 0) { f.m.isVisible = false; continue; }
-    const r = f.r0 + (f.r1 - f.r0) * (1 - (1 - k) * (1 - k)); f.m.scaling.set(r * 2, 1, r * 2);
-    f.m.position.set(f.x, waveHeight(f.x, f.z, t) + .06, f.z); f.m.material.alpha = f.a0 * (1 - k) * Math.min(1, k * 8); } });
-/** A ball meets the sea at p with velocity v. kind: 'plunge' (goes in), 'skip' (ricochets on), 'grape' (a small ball). */
-export function waterSplash(p, v, kind) {
-  const hv = Math.hypot(v.x, v.z) || 1, fx_ = v.x / hv, fz_ = v.z / hv, wind = windTo.scale(WINDS[windIdx].ms * .5);
-  if (kind === 'grape') { burst(jet, p, 3, () => new V3(rnd(.6), 3 + Math.random() * 3, rnd(.6))); burst(drops, p, 8, () => new V3(rnd(1.5), 2 + Math.random() * 4, rnd(1.5))); return; }
-  if (kind === 'skip') {
-    // a low fan thrown forward along the ball's path
-    burst(jet, p, 16, () => new V3(fx_ * (4 + Math.random() * 7) + rnd(1.5), 2.5 + Math.random() * 4, fz_ * (4 + Math.random() * 7) + rnd(1.5)));
-    burst(drops, p, 30, () => new V3(fx_ * (3 + Math.random() * 8) + rnd(2.5), 1.5 + Math.random() * 5, fz_ * (3 + Math.random() * 8) + rnd(2.5)));
-    burst(mist, p, 2, () => new V3(fx_ * 3, 1.5, fz_ * 3).add(wind));
-    foamAt(p, .6, 2.6, 3, .5); return; }
-  // plunge: a tall narrow column, a crown of sheets around it, a fall of droplets, mist and a foam ring
-  const H = 9 + Math.random() * 4; // initial speed of the column: 4-9 m high
-  burst(jet, p, 30, () => new V3(rnd(.9), H * (.55 + Math.random() * .5), rnd(.9)));
-  burst(jet, p, 16, i => { const a = i / 16 * Math.PI * 2 + rnd(.2), o = 2 + Math.random() * 2.5; return new V3(Math.cos(a) * o, 3.5 + Math.random() * 3, Math.sin(a) * o); });
-  burst(drops, p, 46, () => new V3(rnd(2.2), 4 + Math.random() * H * .9, rnd(2.2)));
-  burst(mist, p.add(new V3(0, 1.5, 0)), 5, () => new V3(rnd(1.5), 2 + Math.random() * 3, rnd(1.5)).add(wind));
-  foamAt(p, .8, 4.5, 5 + Math.random() * 2, .75);
-}
 /* ================= sound: cannon, splash, splinter (delayed by distance) ================= */
 export let actx = null, noise = null, soundOn = true;
 // recorded cannon (public/sounds): four takes each heard from aboard the firing ship ('near'), from close by ('mid')
@@ -243,16 +281,17 @@ function playTake(buf, at, v, lpHz) { if (!buf || v <= .001 || takesOn >= MAX_TA
   takesOn++; src.onended = () => { takesOn--; };
   const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = lpHz;
   const g = actx.createGain(); g.gain.setValueAtTime(v, at); src.connect(lp).connect(g).connect(master); src.start(at); }
-function cannon(at, d, vol) {
-  const aboard = (scene.activeCamera?.name === 'gunCam' && d < 45) || d < 22;
+function cannon(at, d, vol, ears) {
+  const aboard = (ears?.name === 'gunCam' && d < 45) || d < 22;
   const v = Math.min(.35, vol * 1.3) * GAIN, air = 900 + 17000 * Math.pow(Math.max(0, 1 - Math.max(0, d - 500) / 1200), 2);
   if (aboard) { playTake(take('near'), at, v, 20000); return; }
   const f = Math.min(1, Math.max(0, (d - 250) / 150)); // 0 close, 1 far
   if (f < 1) playTake(take('mid'), at, v * Math.cos(f * Math.PI / 2), air);
   if (f > 0) playTake(take('far'), at, v * Math.sin(f * Math.PI / 2), air); }
-export function sound(kind, pos, gain = 1) { if (!actx || !soundOn) return;
-  const d = V3.Distance(pos, scene.activeCamera.globalPosition), at = actx.currentTime + d / 343, vol = gain * Math.min(1, 70 / (d + 40));
-  if (kind === 'boom' && cannonBuf) { cannon(at, d, vol); return; }
+/** ears: the camera that hears it (the raid passes its own). */
+export function sound(kind, pos, gain = 1, ears = scene.activeCamera) { if (!actx || !soundOn) return;
+  const d = V3.Distance(pos, ears.globalPosition), at = actx.currentTime + d / 343, vol = gain * Math.min(1, 70 / (d + 40));
+  if (kind === 'boom' && cannonBuf) { cannon(at, d, vol, ears); return; }
   const src = actx.createBufferSource(); src.buffer = noise; const f = actx.createBiquadFilter(), g = actx.createGain();
   const S = { boom: ['lowpass', 520, 1.3, 1.4], splash: ['bandpass', 900, .55, .5], crack: ['highpass', 1300, .7, .16] }[kind];
   f.type = S[0]; f.frequency.value = S[1]; g.gain.setValueAtTime(vol * S[2], at); g.gain.exponentialRampToValueAtTime(.0001, at + S[3]);

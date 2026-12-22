@@ -4,6 +4,7 @@
 // No rendering here: the view reads W and drains W.events for smoke, sound and news.
 import { enterBuilding, stepDoorways } from './doorway';
 import { RS } from './vessel';
+import { ragged, hangFire, layShot } from '../sim/broadside';
 import { pathFor } from './nav';
 import { stepSquads, setDest, orderGroupMove, orderStop, initSquad, doorSpot, free } from './squad';
 import { setupSkiffs, stepBoats } from './boats';
@@ -486,8 +487,9 @@ export function setShot(a) { W.ship.ammo = a; }
 export const targetPoint = t => !t ? null : t.men ? (live(t) ? { x: t.cx, z: t.cz } : null) : t.w !== undefined && t.d !== undefined && !t.pile ? { x: t.x, z: t.z } : { x: t.x, z: t.z };
 function shipStep(dt) {
   const S = W.ship; if (!S) return;
-  for (let i = S.balls.length - 1; i >= 0; i--) { const b = S.balls[i]; if (!b.atShip) continue; b.t += dt; if (b.t >= b.tf) { S.balls.splice(i, 1); land(b); } }
-  if (S.sunk) { S.spd = 0; S.target = null; S.goal = null; for (let i = S.balls.length - 1; i >= 0; i--) { const b = S.balls[i]; if (b.atShip) continue; b.t += dt; if (b.t >= b.tf) { S.balls.splice(i, 1); land(b); } } return; }
+  // guns waiting their turn, and shot in flight (a gun fires when its shot's t passes 0)
+  for (let i = S.balls.length - 1; i >= 0; i--) { const b = S.balls[i]; b.t += dt; if (!b.fly) { if (b.t < 0) continue; leave(b); } if (b.t >= b.tf) { S.balls.splice(i, 1); land(b); } }
+  if (S.sunk) { S.spd = 0; S.target = null; S.goal = null; return; }
   for (let i = 0; i < 2; i++) S.load[i] = Math.min(1, S.load[i] + dt / SHIP.reload);
   let wantHdg = null, want = 0;
   const tp = targetPoint(S.target); if (S.target && !tp) S.target = null;
@@ -510,8 +512,6 @@ function shipStep(dt) {
   // held fast for 8 s with nowhere better to go, she gives up the order
   if (hullDeep(nx, nz, S.hdg) || hullDepth(nx, nz, S.hdg) >= hullDepth(S.x, S.z, S.hdg) - 1e-3) { S.x = nx; S.z = nz; S.stuckT = 0; }
   else { if (S.spd > .5) S.why = 'shoal'; S.spd = 0; S.stuckT = (S.stuckT || 0) + dt; if (S.goal && S.stuckT > 8) { S.goal = null; S.stuckT = 0; } }
-  // shot in flight
-  for (let i = S.balls.length - 1; i >= 0; i--) { const b = S.balls[i]; if (b.atShip) continue; b.t += dt; if (b.t >= b.tf) { S.balls.splice(i, 1); land(b); } }
 }
 /** Does a ball coming down at (x, z) strike her? The sloop as always (within 8 m of her middle); a bigger ship within her
  *  own outline, a metre or so to spare (her side and the boats alongside). */
@@ -519,28 +519,40 @@ function onHull(S, x, z) { if (RS.kind === 'sloop') return Math.hypot(S.x - x, S
   const dx = x - S.x, dz = z - S.z, c = Math.cos(S.hdg), s = Math.sin(S.hdg), lx = dx * c - dz * s, lz = dx * s + dz * c;
   return lz > RS.Z0 - 1.5 && lz < RS.Z1 + 1.5 && Math.abs(lx) < RS.halfW(lz) + 1.5; }
 function broadside(side, tp, d) {
-  const S = W.ship, sg = side ? 1 : -1, fx = Math.sin(S.hdg), fz = Math.cos(S.hdg), rx = fz, rz = -fx, grape = S.ammo === 'grape';
+  const S = W.ship, sg = side ? 1 : -1, grape = S.ammo === 'grape';
   S.load[side] = 0; S.fired++; if (!W.alarm) raiseAlarm('guns');
-  const muzzles = [];
-  SHIP.guns.forEach((gz, g) => { const mx = S.x + rx * sg * (RS.halfW(gz) + .9) + fx * gz, mz = S.z + rz * sg * (RS.halfW(gz) + .9) + fz * gz; muzzles.push({ x: mx, z: mz });
-    const delay = g * Math.min(.18, 2.4 / SHIP.guns.length) + Math.random() * .1;
-    for (let k = 0; k < (grape ? 7 : 1); k++) { const sd = grape ? .07 * d + 2 : .016 * d + 1.5;
-      const tx = tp.x + gauss() * sd, tz = tp.z + gauss() * sd, L = Math.hypot(tx - mx, tz - mz);
-      S.balls.push({ x0: mx, z0: mz, x1: tx, z1: tz, t: -delay, tf: L / (grape ? 260 : 330) + .05, grape, dx: (tx - mx) / L, dz: (tz - mz) / L, L }); } });
-  W.events.push({ kind: 'broadside', side: sg, muzzles, rx: rx * sg, rz: rz * sg, grape, target: S.target });
+  // the guns go off as raggedly as in the naval battles (sim/broadside.ts): each is laid as it fires (leave)
+  const { times, dur, order } = ragged(RS.battery, g => (RS.Z1 - g.z) / RS.L), sd = grape ? .07 * d + 2 : .016 * d + 1.5;
+  order.forEach((g, i) => { const wait = Math.min(dur, times[i] + hangFire());
+    for (let k = 0; k < (grape ? 7 : 1); k++) S.balls.push({ gun: g, n: i, lead: !k, sg, lb: g.lb, grape, t: -wait, tf: 1e9, tgt: S.target, tx: tp.x, tz: tp.z, ox: gauss() * sd, oz: gauss() * sd }); });
+}
+/** A gun goes off: from where its muzzle is now, at where its target is now (give or take its aim, ox and oz), by the naval
+ *  guns' own ballistics, over whatever stands between. */
+function leave(b) {
+  const S = W.ship;
+  if (b.atShip) { const d = Math.hypot(S.x - b.from.x, S.z - b.from.z); b.x1 = S.x + Math.sin(S.hdg) * S.spd * (d / 300) + b.ox; b.z1 = S.z + Math.cos(S.hdg) * S.spd * (d / 300) + b.oz; b.y1 = onHull(S, b.x1, b.z1) ? 1.5 : 0; }
+  else { const fx = Math.sin(S.hdg), fz = Math.cos(S.hdg), g = b.gun, tp = targetPoint(b.tgt) || { x: b.tx, z: b.tz };
+    b.x0 = S.x + fz * b.sg * g.x + fx * g.z; b.z0 = S.z - fx * b.sg * g.x + fz * g.z; b.y0 = g.y; b.x1 = tp.x + b.ox; b.z1 = tp.z + b.oz; }
+  const wall = b.atShip ? null : inside(b.x1, b.z1, .4);
+  if (!b.atShip) b.y1 = Math.max(0, hAt(b.x1, b.z1)) + (wall && !wall.pile ? wall.h * .45 : 0);
+  b.L = Math.hypot(b.x1 - b.x0, b.z1 - b.z0) || 1; b.dx = (b.x1 - b.x0) / b.L; b.dz = (b.z1 - b.z0) / b.L;
+  const clear = (s, y) => { const x = b.x0 + b.dx * s, z = b.z0 + b.dz * s, g = Math.max(0, hAt(x, z)); if (y < g + 1) return false;
+    const w = inside(x, z, 1); return !w || w === wall || w === b.from || w.pile || y > hAt(w.x, w.z) + w.h + 2; };
+  b.fly = layShot(b.grape ? 'grape' : 'round', b.L, b.y0, b.y1, clear); b.tf = b.fly.tf;
+  W.events.push({ kind: 'gun', b });
 }
 /** Where a ball comes down: a wall, the water, or the ground and whoever stands on it (and on, if it skips). */
 function land(b) {
   const x = b.x1, z = b.z1;
   if (b.atShip) { const S = W.ship; // a fort's shot at the sloop: a hit if it falls within her length
-    if (!S.sunk && onHull(S, x, z)) { S.hull = Math.max(0, S.hull - (2.5 + Math.random() * 2) / RS.tough); W.events.push({ kind: 'shiphit', x, z, from: b.from });
+    if (!S.sunk && onHull(S, x, z)) { S.hull = Math.max(0, S.hull - (2.5 + Math.random() * 2) / RS.tough); W.events.push({ kind: 'shiphit', x, z, from: b.from, b });
       if (S.hull <= 0) { S.sunk = true; W.events.push({ kind: 'sunk' }); } }
-    else W.events.push({ kind: 'splash', x, z, grape: false });
+    else W.events.push({ kind: 'splash', x, z, grape: false, b });
     return; }
   const hit = inside(x, z, .4);
   const near = (px, pz, r) => { for (const u of W.units) if (live(u) && Math.hypot(u.cx - px, u.cz - pz) < r) u.shock += b.grape ? .6 : 2.5; };
-  if (hit && !hit.pile) { hit.breach = Math.min(1, (hit.breach || 0) + (hit.kind === 'fort' ? .05 : .12)); near(x, z, 18); W.events.push({ kind: 'impact', x, z, wall: hit, grape: b.grape }); return; }
-  if (hAt(x, z) < -.3) { W.events.push({ kind: 'splash', x, z, grape: b.grape }); return; }
+  if (hit && !hit.pile) { hit.breach = Math.min(1, (hit.breach || 0) + (hit.kind === 'fort' ? .05 : .12)); near(x, z, 18); W.events.push({ kind: 'impact', x, z, wall: hit, grape: b.grape, b }); return; }
+  if (hAt(x, z) < -.3) { W.events.push({ kind: 'splash', x, z, grape: b.grape, b }); return; }
   // round shot skips on for twenty-odd metres at a man's height; grape stops where it falls
   const len = b.grape ? 1.5 : 32, rad = b.grape ? 1 : 1.35, killed = [];
   for (const u of W.units) { if (!live(u) || Math.hypot(u.cx - (x + b.dx * len / 2), u.cz - (z + b.dz * len / 2)) > len / 2 + 25) continue;
@@ -549,13 +561,15 @@ function land(b) {
       if (ex * ex + ez * ez < rad * rad && Math.random() < (b.grape ? .6 : .8)) { killed.push(m); } } }
   for (const m of killed) kill(m);
   near(x, z, b.grape ? 10 : 20);
-  W.events.push({ kind: 'impact', x, z, grape: b.grape, dx: b.dx, dz: b.dz, len, killed });
+  W.events.push({ kind: 'impact', x, z, grape: b.grape, dx: b.dx, dz: b.dz, len, killed, b });
 }
 
 /* ---------- the forts' guns ----------
  Each fort's guns look out over the water. Once the town is up they fire at the sloop whenever she is in reach (castle 320 m,
  Santiago 300, the battery 260), a few guns every half minute. Stove-in walls (her shot) or the gate forced and the fort
  stripped (her crews) silence them. */
+/** The forts' guns are drawn as long 24-pounders: the size of their shot and the weight of their report (not the harm they do). */
+const FORT_LB = 24;
 function forts(dt) {
   const S = W.ship;
   for (const f of FORTS) {
@@ -564,10 +578,10 @@ function forts(dt) {
     f.load = Math.min(1, f.load + dt / 28);
     if (!W.alarm || !S || S.sunk || f.load < 1) continue;
     const d = Math.hypot(S.x - f.x, S.z - f.z); if (d > f.range) continue;
-    f.load = 0; const muzzles = [];
-    for (let g = 0; g < f.guns; g++) { const a = Math.atan2(S.x - f.x, S.z - f.z), mx = f.x + Math.sin(a) * (f.w / 2 + 1) + Math.cos(a) * (g - f.guns / 2) * 3, mz = f.z + Math.cos(a) * (f.d / 2 + 1) - Math.sin(a) * (g - f.guns / 2) * 3;
-      muzzles.push({ x: mx, z: mz }); const sd = .04 * d + 5, tx = S.x + Math.sin(S.hdg) * S.spd * (d / 300) + gauss() * sd, tz = S.z + Math.cos(S.hdg) * S.spd * (d / 300) + gauss() * sd, L = Math.hypot(tx - mx, tz - mz);
-      W.ship.balls.push({ x0: mx, z0: mz, x1: tx, z1: tz, t: -g * .3 - Math.random() * .2, tf: L / 300 + .05, grape: false, dx: (tx - mx) / L, dz: (tz - mz) / L, L, atShip: true, from: f, y0: hAt(f.x, f.z) + f.h }); }
-    W.events.push({ kind: 'fortfire', f, muzzles, rx: Math.sin(Math.atan2(S.x - f.x, S.z - f.z)), rz: Math.cos(Math.atan2(S.x - f.x, S.z - f.z)) });
+    f.load = 0; const a = Math.atan2(S.x - f.x, S.z - f.z), sd = .04 * d + 5, balls = [];
+    const { times, dur, order } = ragged(Array.from({ length: f.guns }, (_, g) => g), g => g / f.guns);   // as raggedly as a ship's
+    order.forEach((g, i) => { const mx = f.x + Math.sin(a) * (f.w / 2 + 1) + Math.cos(a) * (g - f.guns / 2) * 3, mz = f.z + Math.cos(a) * (f.d / 2 + 1) - Math.sin(a) * (g - f.guns / 2) * 3;
+      balls.push({ lead: true, n: i, x0: mx, z0: mz, y0: hAt(f.x, f.z) + f.h, t: -Math.min(dur, times[i] + hangFire()), tf: 1e9, grape: false, atShip: true, from: f, lb: FORT_LB, ox: gauss() * sd, oz: gauss() * sd }); });
+    S.balls.push(...balls); W.events.push({ kind: 'fortfire', f, balls, rx: Math.sin(a), rz: Math.cos(a) });
   }
 }

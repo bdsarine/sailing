@@ -14,7 +14,10 @@ export const RS: any = { range: { round: 480, grape: 170 } };
 export function setRaidShip(kind = 'sloop') {
   const C = CLASSES[kind] || CLASSES.sloop; kind = C.kind;
   // one broadside: every gun down one side, on every deck (the class lists one side's)
-  const guns = (C.GUN_LIST ? C.GUN_LIST.map(g => g.z) : C.GUN_Z).slice().sort((a, b) => b - a);
+  // where each one's muzzle is in her own frame (x: out from her middle), and its shot: as game/ship.ts makeShip has them
+  const battery = (C.GUN_LIST ? C.GUN_LIST.map(g => ({ z: g.z, y: g.y, lb: g.lb, x: C.sideX(g.z, g.y) + .1 + (g.tier === 'lower' || g.tier === 'upper' ? .7 : .4) }))
+    : C.GUN_Z.map(z => ({ z, y: C.topY(C.sAt(z)) - .2, lb: C.gunLb, x: C.halfW(C.sAt(z)) + 1.2 }))).sort((a, b) => b.z - a.z);
+  const guns = battery.map(g => g.z);
   Object.assign(RS, {
     kind, C, name: NAME[kind] || kind, model: C.model,
     Z0: C.Z0, Z1: C.Z1, L: C.L, BEAM: C.BEAM, mid: (C.Z0 + C.Z1) / 2,
@@ -22,7 +25,7 @@ export function setRaidShip(kind = 'sloop') {
     halfW: lz => C.halfW(Math.max(-1, Math.min(1, C.sAt(lz)))),
     /** Her deck's height at lz above the waterline (the land view sets every hull .1 m down). */
     deckAt: lz => C.deckAt(Math.max(C.Z0 + .3, Math.min(C.Z1 - .3, lz))) - .1,
-    guns, beam: C.BEAM,
+    guns, battery, beam: C.BEAM,
     // a broadside reloads in the raid's own time (24 s for the sloop's 6-pounders), heavier batteries slower
     reload: 24 * (C.reload || 15) / 15,
     speed: 3 * (C.speed || 1), turn: .12 * (C.turn || 1),

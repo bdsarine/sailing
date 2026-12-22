@@ -24,6 +24,7 @@ export function townData(M, opt = {}) {
   seed = 11; const FAR = !!opt.far;
   const { BUILDINGS, FORTS, hAt, coastD, QUAY, PIERS, SEAWALL, STREETS, BRIDGES, PLAZA, riverAt } = M;
   let PL = batch(), TL = batch(), WD = batch(), ST = batch(), RB = batch(), CB = batch(), TH = batch(), IR = batch(), DK = batch(), GL = batch(), CL = batch();
+  const GW = batch(), GI = batch();   // the forts' guns, apart from the rest so that they can recoil (buildings.ts); far: with the rest
   // far: a batch that keeps nothing, and a way to run a prop with every batch swapped for it (so its random draws still happen)
   const NUL = (() => { const a = { push() { return 0; }, length: 0 }; return { p: a, n: a, c: a, u: a, i: a }; })();
   const mute = fn => (...a) => { const sv = [PL, TL, WD, ST, RB, CB, TH, IR, DK, GL, CL]; PL = TL = WD = ST = RB = CB = TH = IR = DK = GL = CL = NUL;
@@ -847,14 +848,15 @@ export function townData(M, opt = {}) {
         for (const s of [-1, 1]) { const gp = Fp(s * 1.15, fo + 1.1); posts.push({ x: gp[0], y: floor + (yE - floor) * 1.1 / Lr, z: gp[1], yaw: ry, role: 'guard', fort: f }); } } }
     // the guns: a carriage (cheeks, axletrees, trucks) on its platform, a tapered barrel run out through the
     // embrasure with its muzzle beyond the wall, shot piled by it, a rammer, a gunner or two at each
-    for (const g of guns) { const ry = Math.atan2(g.nx, g.nz), F = rot(g.x, g.z, ry), y = walk + .1, CAR = [.46, .25, .16];
-      for (const s of [-1, 1]) { const ch = F(s * .34, y + .42, -.05); box(WD, ch[0], ch[1], ch[2], .12, .46, 1.5, CAR, ry, 1, ''); const c2 = F(s * .34, y + .72, .35); box(WD, c2[0], c2[1], c2[2], .12, .2, .6, CAR, ry, 1, ''); }
-      { const tr = F(0, y + .5, -.75); box(WD, tr[0], tr[1], tr[2], .6, .12, .14, CAR, ry, 1, ''); }
-      if (!FAR) for (const zz of [-.55, .5]) { const A = F(-.55, y + .2, zz), Bq = F(.55, y + .2, zz); rod(WD, A, Bq, .06, 4, WOODD); for (const s of [-1, 1]) { const c = F(s * .5, y + .2, zz); rod(WD, [c[0] - Math.cos(ry) * .06, c[1], c[2] + Math.sin(ry) * .06], [c[0] + Math.cos(ry) * .06, c[1], c[2] - Math.sin(ry) * .06], .2, 8, WOODD); } }
-      if (FAR) rod(IR, F(0, y + .8, -.95), F(0, y + .85, 2.62), .22, 5, IRON);                                                         // the barrel, run out
-      else { rod(IR, F(0, y + .8, -.95), F(0, y + .82, 0), .23, 8, IRON); rod(IR, F(0, y + .82, 0), F(0, y + .84, 2.3), .18, 8, IRON);          // reinforce and chase
-      rod(IR, F(0, y + .84, 2.3), F(0, y + .85, 2.62), .23, 8, IRON); rod(IR, F(0, y + .82, -.05), F(0, y + .82, .08), .26, 8, IRON);     // the muzzle swell, a ring
-      { const cb = F(0, y + .8, -1.1); ball(IR, cb[0], cb[1], cb[2], .1, IRON, 6, 3); } { const tn = F(0, y + .74, .2); rod(IR, [tn[0] - Math.cos(ry) * .4, tn[1], tn[2] + Math.sin(ry) * .4], [tn[0] + Math.cos(ry) * .4, tn[1], tn[2] - Math.sin(ry) * .4], .07, 5, IRON); }
+    for (const g of guns) { const ry = Math.atan2(g.nx, g.nz), F = rot(g.x, g.z, ry), y = walk + .1, CAR = [.46, .25, .16], WG = FAR ? WD : GW, IG = FAR ? IR : GI; g.vw = [WG.p.length, 0]; g.vi = [IG.p.length, 0];
+      for (const s of [-1, 1]) { const ch = F(s * .34, y + .42, -.05); box(WG, ch[0], ch[1], ch[2], .12, .46, 1.5, CAR, ry, 1, ''); const c2 = F(s * .34, y + .72, .35); box(WG, c2[0], c2[1], c2[2], .12, .2, .6, CAR, ry, 1, ''); }
+      { const tr = F(0, y + .5, -.75); box(WG, tr[0], tr[1], tr[2], .6, .12, .14, CAR, ry, 1, ''); }
+      if (!FAR) for (const zz of [-.55, .5]) { const A = F(-.55, y + .2, zz), Bq = F(.55, y + .2, zz); rod(WG, A, Bq, .06, 4, WOODD); for (const s of [-1, 1]) { const c = F(s * .5, y + .2, zz); rod(WG, [c[0] - Math.cos(ry) * .06, c[1], c[2] + Math.sin(ry) * .06], [c[0] + Math.cos(ry) * .06, c[1], c[2] - Math.sin(ry) * .06], .2, 8, WOODD); } }
+      if (FAR) rod(IG, F(0, y + .8, -.95), F(0, y + .85, 2.62), .22, 5, IRON);                                                         // the barrel, run out
+      else { rod(IG, F(0, y + .8, -.95), F(0, y + .82, 0), .23, 8, IRON); rod(IG, F(0, y + .82, 0), F(0, y + .84, 2.3), .18, 8, IRON);          // reinforce and chase
+      rod(IG, F(0, y + .84, 2.3), F(0, y + .85, 2.62), .23, 8, IRON); rod(IG, F(0, y + .82, -.05), F(0, y + .82, .08), .26, 8, IRON);     // the muzzle swell, a ring
+      { const cb = F(0, y + .8, -1.1); ball(IG, cb[0], cb[1], cb[2], .1, IRON, 6, 3); } { const tn = F(0, y + .74, .2); rod(IG, [tn[0] - Math.cos(ry) * .4, tn[1], tn[2] + Math.sin(ry) * .4], [tn[0] + Math.cos(ry) * .4, tn[1], tn[2] - Math.sin(ry) * .4], .07, 5, IRON); }
+      g.vw[1] = WG.p.length; g.vi[1] = IG.p.length;
       { const sp = F(1.74, 0, -.9); shotPile(sp[0], walk, sp[2], ry); }
       { const r0 = F(-1.05, y, -.2), r1 = F(-1.05, y + 2.3, .55); rod(WD, r0, r1, .035, 4, WOOD); const hd = F(-1.05, y + 2.32, .56); cyl(WD, hd[0], hd[1] - .15, hd[2], .1, .1, .3, 6, WOODD); } }
       crews.push({ F, ry, pair: r() < .7 });
@@ -1156,7 +1158,7 @@ export function townData(M, opt = {}) {
   for (const b of BUILDINGS) { if (b.kind === 'fort') fort(b); else if (b.kind === 'church') church(b); else if (b.kind === 'row') rowHouses(b); else house(b); }
   waterfront(); streets(); for (const bd of BRIDGES) bridge(bd);
 
-  const batches: Record<string, Record<string, Float32Array | Uint32Array>> = { PL, TL, WD, ST, RB, CB, TH, IR, DK, GL, CL };
+  const batches: Record<string, Record<string, Float32Array | Uint32Array>> = { PL, TL, WD, ST, RB, CB, TH, IR, DK, GL, CL, ...(FAR ? {} : { GW, GI }) };
   for (const batch of Object.values(batches)) {
     for (const key of ['p','n','c','u']) batch[key] = new Float32Array(batch[key]);
     batch.i = new Uint32Array(batch.i);
