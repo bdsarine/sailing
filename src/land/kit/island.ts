@@ -6,7 +6,9 @@
 // Everything is in the raid map's own coordinates (x east, z south, the sea to the north); port.ts places and turns it.
 //   ISLE.hAt(x, z), ISLE.coastD(x, z), ISLE.kindAt(x, z), ISLE.splatAt(x, z): as terrain.ts, over the whole island
 //   ISLE.RING: the closed shoreline; ISLE.BOX: the rectangle the island's ground mesh covers; islandGrid(n): that mesh
+//   cliffAt(x, z): how a point lies to the nearest cliff's brink; cutBrinks: the ground mesh cut along the brinks
 //   ISLE.CLIFFS, ISLE.CRAGS, ISLE.cliffHere, ISLE.cliffNear: the raid's cliffs and crags and the back shore's (for kit/coast.ts)
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import * as MAP from '../terrain';
 import { splatAt as raidSplat, grid } from './grid';
 import { planAt } from './cliffShape';
@@ -66,7 +68,7 @@ const CB = CLIFFS.map(c => { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (
 function cliffQ(x, z, r = 1e9) { let best = null;
   for (let k = 0; k < CLIFFS.length; k++) { const b = CB[k], lim = best ? Math.min(best.d, r) : r; if (x < b.x0 - lim || x > b.x1 + lim || z < b.z0 - lim || z > b.z1 + lim) continue;
     const c = CLIFFS[k], P = c.line; for (let i = 0; i < P.length - 1; i++) { const a = P[i], q = P[i + 1], dx = q.x - a.x, dz = q.z - a.z, L2 = dx * dx + dz * dz, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2));
-      const d = Math.hypot(x - a.x - dx * t, z - a.z - dz * t); if (!best || d < best.d) best = { d, c, s: c.len[i] + t * Math.sqrt(L2) }; } }
+      const d = Math.hypot(x - a.x - dx * t, z - a.z - dz * t); if (!best || d < best.d) best = { d, c, s: c.len[i] + t * Math.sqrt(L2), px: a.x + dx * t, pz: a.z + dz * t }; } }
   return best && best.d <= r ? best : null; }
 const cliffH = MAP.cliffH;
 /** The height of the cliff at a point on (or within 8 m of) a cliff's line, else 0 (terrain.ts cliffHere, over all of them). */
@@ -105,13 +107,12 @@ function backH(x, z, d) {
     for (const g of BCRAGS) { const dx = x - g.x, dz = z - g.z, along = dx * Math.cos(g.ang) - dz * Math.sin(g.ang), back = -(dx * Math.sin(g.ang) + dz * Math.cos(g.ang));
       if (Math.abs(along) < g.w / 2 + 10 && back > -2 && back < 30) h += g.h * .7 * smooth(-1, 3, back) * (1 - smooth(8, 30, back)) * (1 - smooth(g.w / 2 - 4, g.w / 2 + 10, Math.abs(along))); } }
   // a cliff: sea floor in front of the face, the clifftop behind it, rolling back into the hills (terrain.ts, the same rule;
-  // but the ground keeps low for a few metres more behind the face before it climbs, so the island's coarser ground mesh
-  // never slopes out in front of the rock: the face's top and its lip hide the climb)
+  // but straight up at the brink: islandGrid cuts the ground there, and a slope would only pull its edge down)
   const cq = cliffQ(x, z, 120);
-  if (cq) { const H = cliffH(cq.c, cq.s); if (H > .5) { const set = d - CLIFF_SET - planAt(cq.c, cq.s, 'rim'), E = 6 * smooth(2, 6, H);
-    if (d > -30 && set < 1.5 + E && cq.d < 30) h = Math.min(h, -2.5 - Math.max(0, -d) * .25);
+  if (cq) { const H = cliffH(cq.c, cq.s); if (H > .5) { const set = d - CLIFF_SET - planAt(cq.c, cq.s, 'rim');
+    if (d > -30 && set < 1.5 && cq.d < 30) h = Math.min(h, -2.5 - Math.max(0, -d) * .25);
     else if (d < 0) { const deep = -2.5 + d * .25; if (deep < h) h += (deep - h) * (1 - smooth(25, 90, cq.d)) * smooth(2, 8, H); }   // deep water on out from the foot (no shelf rising again 30 m off)
-    else if (set >= 1.5) { const tf = planAt(cq.c, cq.s, 'top'), top = H * (tf + (1 - tf) * smooth(4, 32, set)) + .5 + vn(x * .08, z * .08) * 1.5 - smooth(10, 110, set) * H * .55; if (top > h) h += (top - h) * smooth(1.5 + E, 4 + E, set) * (1 - smooth(40, 120, cq.d)); } } }
+    else if (set >= 1.5) { const tf = planAt(cq.c, cq.s, 'top'), top = H * (tf + (1 - tf) * smooth(4, 32, set)) + .5 + vn(x * .08, z * .08) * 1.5 - smooth(10, 110, set) * H * .55; if (top > h) h += (top - h) * smooth(1.5, 2.2, set) * (1 - smooth(40, 120, cq.d)); } } }
   return h; }
 
 /* ---------- the island: the raid map inside its grid, the back country beyond, blended across a band ---------- */
@@ -168,13 +169,54 @@ export function splatAt(x, z) {
     dry += beach * .4 + (1 - smooth(18, 50, d)) * .25 + smooth(4, 30, h) * .2;
     litter = (k === 3 ? 1 : 0) * (.3 + .45 * smooth(.3, .7, n3));
     const n4 = vn(x * .07 + 21, z * .07 - 8); earth = (k === 2 ? 1 : .5 * (k === 3 ? 1 : 0)) * smooth(.62, .85, n4) * .7;
-    const sl = Math.hypot(hAt(x + 2, z) - hAt(x - 2, z), hAt(x, z + 2) - hAt(x, z - 2)) / 4;
-    rock = Math.max(k === 8 ? .8 : 0, smooth(.95, 1.6, sl) * (.1 + .9 * smooth(.5, .75, vn(x * .03 + 3, z * .03))));
+    // rock: a cliff's bare brink; and steep hillsides, coming in by degrees and in patches (a plain limit on the slope made a
+    // saw's edge of it, tooth by tooth along the ground's triangles)
+    const sl = Math.hypot(hAt(x + 4, z) - hAt(x - 4, z), hAt(x, z + 4) - hAt(x, z - 4)) / 8, cq = k === 8 && d < 40 ? cliffAt(x, z) : null;
+    rock = Math.max(cq && cq.set < 4.5 ? .8 : 0, smooth(.85, 1.55, sl + .7 * (n3 - .5) + .3 * (n2 - .5)) * (.25 + .6 * smooth(.35, .7, vn(x * .03 + 3, z * .03))));
+    earth = Math.max(earth, smooth(.7, 1.2, sl) * .5 * smooth(.35, .65, n2));
+    { const flat = 1 - smooth(.3, .6, sl); sand *= flat; wet *= .3 + .7 * flat; }   // (no beach climbs a bank)
     rock = Math.min(1, rock); earth *= 1 - rock; litter = Math.max(0, litter * (1 - rock - earth));
     const tot = wet + sand + earth + rock + litter; if (tot > 1) { wet /= tot; sand /= tot; earth /= tot; rock /= tot; litter /= tot; } }
   const o = [wet, sand, earth, mud, rock, litter, Math.min(1, Math.max(0, dry)), dark];
   if (w <= 0) return o;
   const r = raidSplat(x, z); return o.map((v, i) => v + (r[i] - v) * w); }
+
+/* ---------- the brinks: where the ground stops and the rock begins ---------- */
+/** How a point lies to the nearest cliff: { c, s, H, set (metres back from the brink; negative out over the sea), px, pz (the
+ *  shore beside it) }, or null more than r metres from any, or where the cliff is too low to need more than a slope. */
+export function cliffAt(x, z, r = 34) { const q = cliffQ(x, z, r); if (!q) return null; const H = cliffH(q.c, q.s); if (H < 2) return null;
+  q.H = H; q.set = (raidW(x, z) >= 1 ? MAP.coastD(x, z) : at(x, z).coastD) - CLIFF_SET - planAt(q.c, q.s, 'rim'); return q; }
+/** The clifftop's height at a point near the brink: read TOPB metres behind the brink, as the rock's own top is
+ *  (kit/coastData.ts topBack), where the height grids know nothing of the drop. */
+const TOPB = 7;
+function topAt(x, z, q) { if (q.set < TOPB) { const dx = x - q.px, dz = z - q.pz, l = Math.hypot(dx, dz) || 1, k = (TOPB - q.set) / l; x += dx * k; z += dz * k; } return raidW(x, z) >= 1 ? MAP.hAt(x, z) : at(x, z).hAt; }
+// The ground's triangles are 3 to 5 m across, so one with a corner on the clifftop and another at the sea floor is a green
+// ramp that stands out through a sheer face, or leaves a slot behind the brink. Instead every such triangle is cut along
+// the brink itself (EDGE metres behind it, under the lip of the rock's cap) and only its part on the clifftop kept, level
+// out to the cut; so the ground follows whatever plan the cliffs have (cliffShape.ts), and never shows on the face.
+const EDGE = .8;
+function cutBrinks(g, uvAt) {
+  const { p, uv, A, Bw, indices: I } = g, nv = p.length / 3, S = new Float32Array(nv).fill(99), V = { p: [], uv: [], A: [], Bw: [] }, seen = new Map(), out = []; let n = nv, cut = 0;
+  for (let v = 0; v < nv; v++) { const x = p[v * 3], z = p[v * 3 + 2], q = cliffAt(x, z); if (!q) continue; S[v] = q.set - EDGE;
+    if (S[v] < 0) p[v * 3 + 1] = Math.min(p[v * 3 + 1], -2.5); else if (q.set < TOPB) p[v * 3 + 1] = topAt(x, z, q); }
+  // the brink's place along an edge from a clifftop corner a to one out over the sea b
+  const put = (x, z, q, y) => { const w = splatAt(x, z); V.p.push(x, q ? topAt(x, z, q) : y, z); V.uv.push(...uvAt(x, z)); for (let i = 0; i < 4; i++) { V.A.push(w[i]); V.Bw.push(w[i + 4]); } return n++; };
+  const edge = (a, b) => { const k = a * nv + b; if (seen.has(k)) return seen.get(k); let lo = 0, hi = 1, x = p[a * 3], z = p[a * 3 + 2], q = null; const ax = x, az = z, bx = p[b * 3], bz = p[b * 3 + 2];
+    for (let i = 0; i < 6; i++) { const t = (lo + hi) / 2, x1 = ax + (bx - ax) * t, z1 = az + (bz - az) * t, q1 = cliffAt(x1, z1); if (q1 && q1.set < EDGE) hi = t; else { lo = t; x = x1; z = z1; q = q1; } }
+    const v = put(x, z, q || cliffAt(x, z), p[a * 3 + 1]); seen.set(k, v); return v; };
+  // and once more between two such places, where the brink bends in or out between them
+  const bend = (a, b) => { const i = (a - nv) * 3, j = (b - nv) * 3; let x = (V.p[i] + V.p[j]) / 2, z = (V.p[i + 2] + V.p[j + 2]) / 2, q = cliffAt(x, z); if (!q || Math.abs(q.set - EDGE) < .4) return -1;
+    for (let k = 0; k < 2 && q; k++) { const m = Math.max(-2, Math.min(4, EDGE - q.set)), dx = x - q.px, dz = z - q.pz, l = Math.hypot(dx, dz) || 1; x += dx / l * m; z += dz / l * m; q = cliffAt(x, z); }
+    return q && q.set > -.5 ? put(x, z, q, 0) : -1; };
+  for (let t = 0; t < I.length; t += 3) { let T = [I[t], I[t + 1], I[t + 2]]; const low = T.filter(v => S[v] < 0).length;
+    if (low === 0 || low === 3) { out.push(...T); continue; } cut++;
+    while (low === 2 ? S[T[0]] < 0 : S[T[2]] >= 0) T = [T[1], T[2], T[0]];   // (turned so its last corner, or last two, are out over the sea)
+    const [a, b, c] = T, e = edge(low === 2 ? a : b, low === 2 ? b : c), f = edge(a, c), m = bend(e, f), R = low === 2 ? [a, e] : [a, b, e]; if (m >= 0) R.push(m); R.push(f);
+    const o = m >= 0 ? R.indexOf(m) : 0; for (let i = 1; i < R.length - 1; i++) out.push(R[o], R[(o + i) % R.length], R[(o + i + 1) % R.length]); }
+  const add = (a, b) => { const o = new Float32Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
+  g.p = add(p, V.p); g.uv = add(uv, V.uv); g.A = add(A, V.A); g.Bw = add(Bw, V.Bw); g.indices = new Uint32Array(out); g.cut = cut;
+  g.nm = new Float32Array(g.p.length); VertexData.ComputeNormals(g.p, g.indices, g.nm);   // (again: the clifftop's edge is not a slope any more)
+}
 
 /** The island's ground mesh data (kit/ground.ts buildGround's `prepared`): an even grid over BOX, its rows and columns
  *  drawn in closer over the town and the bay (where a ship comes nearest) and spread out over the back country. */
@@ -187,6 +229,7 @@ export function islandGrid(subdivisions) {
   // (and a little closer again along the back shore's east, west and south sides, where its cliffs stand)
   const WX = warp(GX, GW, [[-260, 240, 1.6], [-640, 260, .5], [-800, -700, .7], [640, 760, .7]]), WZ = warp(GZ, GH, [[-560, 120, 1.4], [120, 400, .3], [660, 830, .7]]);
   const g = grid({ x: GX, z: GZ, w: GW, h: GH, subdivisions, warp: [WX, WZ], hAt, splatAt });
+  cutBrinks(g, (x, z) => [(x - GX) / GW + .5, (z - GZ) / GH + .5]);
   // drop the triangles wholly out under deep water (the sea there is drawn by the battle's own ocean) and keep the
   // shallows' floor from rising through it
   const keep = []; const I = g.indices, P = g.p;

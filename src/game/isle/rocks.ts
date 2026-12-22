@@ -7,11 +7,12 @@ import { scene } from '../core';
 import { ISLE } from '../../land/kit/island';
 import { scatterRocks } from '../../land/kit/rocks';
 import { rockSpots } from './rockSpots';
+import { shade } from './shade';
 export { rockSpots };
 
 export function drawRocks(ctx) {
   const spots = ctx.prepared?.rocks || rockSpots();
   const RK = scatterRocks(scene, 'isleRocks', spots, { kinds: 4, seed: 7, col: [.72, .68, .58], tex: ctx.KM.textures.rock });
   RK.meshes.forEach(m => { m.receiveShadows = true; });
-  return { meshes: RK.meshes, spots: spots.length };
+  return { meshes: RK.meshes, update: shade([RK.mat], { k: 1.9 }), spots: spots.length };
 }
