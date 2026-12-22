@@ -15,7 +15,7 @@ export function prepareBoarders() {
       for (const m of f.meshes) addShadow(m);
       if (!f.groups.crew?.length || !f.groups.soldier?.length) throw new Error('Missing crew metadata');
       f.uniforms = ['crew', 'soldier'].map(group => f.groups[group].filter(k => k !== 'officer' && k !== 'pirate_capt'));
-      gaits = gaitTable(f.clips); figures = f;
+      gaits = { crew: gaitTable(f.clips), drill: gaitTable(f.clips, 'd') }; figures = f;
     }).catch(e => { loading = null; console.warn('Boarding figures unavailable, keeping markers', e); });
 }
 export function clearBoarders() { figures?.flush(); }
@@ -31,7 +31,7 @@ function dress(man, board, i) {
   const name = looks[i % looks.length];
   man.look = name;
   man.build = figures.build(name, i + 1);
-  man.A = new Anim(figures.clips, gaits);
+  man.A = new Anim(figures.clips, man.team ? gaits.drill : gaits.crew);
   man.A.s = man.build.s * man.build.w;
   man.yaw = (man.team ? 1 : -1) * board.bs * Math.PI / 2;
   man.nextStroke = 0;

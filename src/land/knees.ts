@@ -12,10 +12,10 @@ export function settleKnees(mesh: Mesh, data: Float32Array, per: number,
       mesh.skeleton.bones.find(b => b.name === name + '.' + side));
     if (leg.some(b => !b)) continue;
     const rest = leg.map(b => b.getAbsoluteInverseBindMatrix().clone().invert().getTranslation());
-    const gaits = ['walk','jog','run','back'];
+    const gaits = ['back'];   // (the recorded moves, tools/blender/mocap.py, have their own knees)
     // Only upright moves have a consistent forward knee direction. A fallen
     // character can roll onto his back, so leave the death clips alone.
-    const combat = ['guard','cut1','cut2','cut3','cut4','stab','parry','block',
+    const combat = ['parry','block',
       'bayonet','fire','reload','hit','hit2','hit3','crouch'];
     for (const name of [...gaits, ...combat]) {
       const clip = clips[name];
