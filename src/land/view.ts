@@ -264,7 +264,7 @@ function create() {
     const steep = (x, z) => Math.hypot(hAt(x + 1.5, z) - hAt(x - 1.5, z), hAt(x, z + 1.5) - hAt(x, z - 1.5)) / 3;   // (no tree stands on a rock face)
     const n = { palm: 0, tree: 0, under: 0, bush: 0, man: 0, tuft: 0 };
     for (let i = 0; i < 90000; i++) { const x = rx0 + q() * rxw, z = rz0 + q() * rzw, k = kindAt(x, z);
-      if (k === 0) continue; const d = coastD(x, z);
+      if (k === 0 || k === 1 && MAP.trackD(x, z) < 3.5) continue; const d = coastD(x, z);   // (nor where a track crosses a beach)
       if (k === 5) continue;   // the town's ground: its trees are laid out with the houses (kit/gardens.ts planTown)
       if ((k === 1 && d > 5 && q() < .35 || k === 2 && q() < .03) && n.palm < 560 && clearOf(x, z, 4) && steep(x, z) < .95 && MAP.trackD(x, z) > 4.2) { putPalm(TK.palm[Math.floor(q() * 3)], x, z, .75 + q() * .4, d); n.palm++; continue; }
       // the jungle: a broken canopy of round-headed and spreading trees, one in seven an emergent silk-cotton above it
@@ -572,8 +572,9 @@ function create() {
   /* ---------- shadows ---------- */
   const sg = new B.CascadedShadowGenerator(QL.cur.shadow, sun);
   // Include casters beyond the camera slice (low sun, tall walls), with a
-  // small depth bias now that each slice spans the island toward the sun.
-  Object.assign(sg, { depthClamp: false, numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .00012, normalBias: .07, darkness: .19 });
+  // small depth bias now that each slice spans the island toward the sun. (Under .001 the
+  // low sun, nearly in line with the town's north walls, striped them with their own shadow.)
+  Object.assign(sg, { depthClamp: false, numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .0012, normalBias: .07, darkness: .19 });
   bindShadows(scene, sg, { cascades: false });   // map size live; the cascade count at the next raid's start (build)
   for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, boat, shipped, oarMesh, ...PLANT_CASTERS, ...TOWN.casters, ...ROCKS, ...(coast.cliffs ? [coast.cliffs] : [])]) sg.addShadowCaster(m, false);
   /* compile every plant's shaders (and their shadow casters') now, while the raid loads, rather than the first time a level

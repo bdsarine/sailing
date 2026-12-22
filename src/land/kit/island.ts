@@ -108,7 +108,7 @@ function backH(x, z, d) {
   // never slopes out in front of the rock: the face's top and its lip hide the climb)
   const cq = cliffQ(x, z, 120);
   if (cq) { const H = cliffH(cq.c, cq.s); if (H > .5) { const set = d - CLIFF_SET, E = 6 * smooth(2, 6, H);
-    if (d > -30 && set < 1.5 + E && cq.d < 30) h = Math.min(h, -2.5 - Math.max(0, -d) * .25);
+    if (d > -30 && set < 1.5 + E && cq.d < 30) h = Math.min(h, h + (-2.5 - Math.max(0, -d) * .25 - h) * Math.max(smooth(.5, 2.5, H) * (1 - smooth(12, 30, Math.max(-d, cq.d))), d < 0 ? (1 - smooth(25, 90, cq.d)) * smooth(2, 8, H) : 0));
     else if (d < 0) { const deep = -2.5 + d * .25; if (deep < h) h += (deep - h) * (1 - smooth(25, 90, cq.d)) * smooth(2, 8, H); }   // deep water on out from the foot (no shelf rising again 30 m off)
     else if (set >= 1.5) { const top = H + .5 + vn(x * .08, z * .08) * 1.5 - smooth(10, 110, set) * H * .55; if (top > h) h += (top - h) * smooth(1.5 + E, 4 + E, set) * (1 - smooth(40, 120, cq.d)); } } }
   return h; }
@@ -143,7 +143,10 @@ function sample(which, x, z) { if (!BH) bake(); const A = which ? BD : BH, fx = 
   return (A[k] * (1 - u) + A[k + 1] * u) * (1 - v) + (A[k + BNX] * (1 - u) + A[k + BNX + 1] * u) * v; }
 const outside = (x, z) => x < BOX.x0 || x > BOX.x1 || z < BOX.z0 || z > BOX.z1;
 /** Ground height (m above the sea) anywhere on or round the island; deep water away from it. */
-export function hAt(x, z) { if (raidW(x, z) >= 1) return MAP.hAt(x, z); if (outside(x, z)) return -30; return sample(0, x, z); }
+export function hAt(x, z) {
+  // (the reefs lie a little deeper than in the raid: the sea battle's swell bared their tops in its troughs, dark as oil)
+  if (raidW(x, z) >= 1) { const h = MAP.hAt(x, z); return h > -1.7 && h < 0 && MAP.coastD(x, z) < -20 ? -1.7 : h; }
+  if (outside(x, z)) return -30; return sample(0, x, z); }
 /** Signed distance to the island's shore (+ on land). Away from the island, a rough figure (always well out at sea). */
 export function coastD(x, z) { if (raidW(x, z) >= 1) return MAP.coastD(x, z);
   if (outside(x, z)) { const cx = Math.max(BOX.x0, Math.min(BOX.x1, x)), cz = Math.max(BOX.z0, Math.min(BOX.z1, z)); return sample(1, cx, cz) - Math.hypot(x - cx, z - cz); }

@@ -6,7 +6,7 @@ import { enterBuilding, stepDoorways } from './doorway';
 import { RS } from './vessel';
 import { ragged, hangFire, layShot } from '../sim/broadside';
 import { pathFor, walkable, clearance, corridorAhead, paceFor, lineClear } from './nav';
-import { stepSquads, setDest, orderGroupMove, orderStop, initSquad, doorSpot, free, route, reach, onWay } from './squad';
+import { stepSquads, setDest, orderGroupMove, orderStop, initSquad, doorSpot, free, route, reach, onWay, sees, passed } from './squad';
 import { setupSkiffs, stepBoats } from './boats';
 import { coverAt, BOUNDS, BUILDINGS, COVE, PLAZA, QUAY, ROAD, LANE, LOOKOUT, FORTS, pushAshore, hAt, inside } from './terrain';
 /** Where the crews stand to load the boats: the sand at the head of the cove. */
@@ -52,6 +52,8 @@ export function slot(u, i, x = u.x, z = u.z) {
 }
 export const live = u => u.state !== 'gone' && u.n > 0;
 export const fighting = u => live(u) && u.state !== 'rout';
+/** Out of reach on foot: in a boat or on the ship's deck. */
+const afloat = u => !!(u.boat || u.onShip);
 const dist = (a, b) => Math.hypot(a.cx - b.cx, a.cz - b.cz);
 const foesOf = u => W.units.filter(o => o.team !== u.team && fighting(o));
 
@@ -177,7 +179,7 @@ function moveUnit(u, dt) {
     if (!u.goal) { const exit = u.team === 0 ? { x: LANDING.x + rnd(10), z: LANDING.z } : { x: ROAD_END.x, z: ROAD_END.z + 20 }; goTo(u, exit.x, exit.z); } }
   else if (u.melee.size) { u.speed = 0; u.x += (u.cx - u.x) * Math.min(1, dt); u.z += (u.cz - u.z) * Math.min(1, dt); return; }
   else if (u.target && !u.hold) { const tg = u.target;
-    if (!live(tg) || (tg.state === 'rout' && u.team === 0)) { u.target = null; u.charge = false; if (u.team === 0 && u.stance === 'rush') u.stance = 'loose'; u.goal = null; u.way = [];
+    if (!live(tg) || (tg.state === 'rout' && u.team === 0) || u.team && afloat(tg)) { u.target = null; u.charge = false; if (u.team === 0 && u.stance === 'rush') u.stance = 'loose'; u.goal = null; u.way = [];
       const r = u.resume; u.resume = null; if (r && r.kind === 'raid' && !r.b.taken) orderRaid(u, r.b); else if (r && r.kind === 'boats') orderBoats(u); }
     else { const d = dist(u, tg), want = u.charge ? 0 : u.T.range * (u.team ? .38 : .6);
       if (d > want + (u.goal || u.charge ? 4 : 16)) { if ((u.repath -= dt) < 0 || !u.goal) { u.repath = 1.5; close(u, tg, want, d); } }
@@ -187,7 +189,7 @@ function moveUnit(u, dt) {
   if (u.muster) { if (u.men.some(m => m.alive && m.passage)) { u.speed = 0; return; } u.muster = false; }   // still coming out of the house
   if (!u.march) setOff(u);
   const wp = u.way[0], dx = wp.x - u.x, dz = wp.z - u.z, d = Math.hypot(dx, dz);
-  if (d < 1.5) { u.way.shift(); if (!u.way.length) { u.goal = null; u.speed = 0; } return; }
+  if (passed(u.way, u.x, u.z, 1.5)) { u.way.shift(); if (!u.way.length) { u.goal = null; u.speed = 0; } return; }
   u.face = turn(u.face, Math.atan2(dx, dz), dt * 8);
   // wait for stragglers; plunder is heavy
   let lag = 0, n = 0; for (const m of u.men) if (m.alive && !m.aboard && !m.passage && m.tx != null) { lag += Math.hypot(m.tx - m.x, m.tz - m.z); n++; }
@@ -424,14 +426,18 @@ function moveMen(u, dt) {
     if (m.foe && m.foe.alive && u.state !== 'rout') { const p = duelSpot(m, m.foe); tx = p.x; tz = p.z; chase = duel = true; }
     else if ((u.melee.size || chargeAt) && u.state !== 'rout') { FB = null; FD = 14 * 14;
       if (u.melee.size) for (const f of u.melee.keys()) nearestOf(m, f); else nearestOf(m, chargeAt);
+      if (FB && !u.melee.size && !sees(m, FB)) FB = null;   // a wall between them: he keeps with his company, which goes round
       if (FB) { const d = Math.sqrt(FD), k2 = Math.max(0, d - 1.4) / (d || 1); tx = m.x + (FB.x - m.x) * k2; tz = m.z + (FB.z - m.z) * k2; chase = true; } }
     if (!chase) { tx = m.sx ?? ax; tz = m.sz ?? az;
+      // standing, and he can't get to his spot (somebody has it): he stands where he got to
+      if ((m.setT = (m.setT || 0) - dt) < 0) { m.setT = .5; const d = Math.hypot(tx - m.x, tz - m.z);
+        if (u.march || m.sx == null || d < .3) m.setN = 0; else { if (!m.setN || d < m.setD - .5) { m.setN = 0; m.setD = d; } if (++m.setN >= (m.way ? 10 : 4)) { m.setN = 0; m.sx = tx = m.x; m.sz = tz = m.z; m.way = null; } } }
       // a wall in the way: find a way round it (a path of his own, worked out now and then, a few men a step)
       if ((m.seeT = (m.seeT || 0) - dt) < 0) { m.seeT = .25 + Math.random() * .15;
         if (Math.hypot(tx - m.x, tz - m.z) > 2.5 && !lineClear(m.x, m.z, tx, tz)) {
           if ((!m.way || !m.way.length || Math.hypot(m.wayTo.x - tx, m.wayTo.z - tz) > 5) && pathBudget-- > 0) { m.way = pathFor(m.x, m.z, tx, tz); m.wayTo = { x: tx, z: tz }; } }
         else m.way = null; }
-      if (m.way && m.way.length) { const w = m.way[0]; if (Math.hypot(w.x - m.x, w.z - m.z) < 1.2) m.way.shift(); else { tx = w.x; tz = w.z; } } }
+      if (m.way && m.way.length) { const w = m.way[0]; if (passed(m.way, m.x, m.z, 1.2)) m.way.shift(); else { tx = w.x; tz = w.z; } } }
     m.tx = tx; m.tz = tz;
     const dx = tx - m.x, dz = tz - m.z, d = Math.hypot(dx, dz);
     // keep pace with the crew from the first step, close up quickly, ease into place
@@ -494,9 +500,10 @@ function moveFolk(dt) {
     let dx = f.tx - f.x, dz = f.tz - f.z, d = Math.hypot(dx, dz); const last = f.wi >= f.way.length - 1;
     if (last && f.to.b && d < 1.6) {   // at the door: in, one after another
       const b = f.to.b; if (pirates(b.doorX, b.doorZ, 9)) { if (paths > 0) { paths--; hide(f, pirates(b.doorX, b.doorZ, 9)); } }
-      else { if (b.openedAt == null) { b.openedAt = W.t; b.nextFolk = W.t + .45; } if (W.t >= (b.nextFolk || 0)) { b.nextFolk = W.t + .7; f.at = 'in'; f.on = false; } }
+      else { if (b.openedAt == null) { b.openedAt = W.t; b.nextFolk = W.t + .45; } if (b.fT !== W.t) { b.fD0 = b.fT > W.t - .1 ? b.fD : 9; b.fD = 9; b.fT = W.t; } if (d < b.fD) b.fD = d;   // whoever stands nearest it first
+        if (W.t >= (b.nextFolk || 0) && d < b.fD0 + .05) { b.nextFolk = W.t + (b.kind === 'church' ? .5 : .7); f.at = 'in'; f.on = false; } }
       if (d < .5) continue; }
-    else if (d < 1.2 || d < 4 && dx * f.nx + dz * f.nz < 0) { if (last) { if (!f.to.b) { f.gone = true; f.on = false; } continue; } f.wi++; aim(f); dx = f.tx - f.x; dz = f.tz - f.z; d = Math.hypot(dx, dz); }
+    else if (!(last && f.to.b) && (d < 1.2 && (d < .5 || last || lineClear(f.x, f.z, f.way[f.wi + 1].x, f.way[f.wi + 1].z)) || d < 4 && dx * f.nx + dz * f.nz < 0)) { if (last) { if (!f.to.b) { f.gone = true; f.on = false; } continue; } f.wi++; aim(f); dx = f.tx - f.x; dz = f.tz - f.z; d = Math.hypot(dx, dz); }
     if ((f.chk -= dt) < 0) { f.chk = .5; const mv = Math.hypot(f.x - f.lx, f.z - f.lz); f.lx = f.x; f.lz = f.z; f.still = mv < .3 && !(last && f.to.b && d < 6) ? f.still + .5 : 0;
       const e = pirates(f.x + f.nx * 6, f.z + f.nz * 6, 13);
       if (e && !(f.to.b && f.fled) && paths > 0) { paths--; f.fled = hide(f, e); continue; }
@@ -506,14 +513,23 @@ function moveFolk(dt) {
     const v = f.spd * (paceFor(f.x, f.z) || .6) * (last && f.to.b ? clamp(d / 3, .35, 1) : 1); f.pvx = dx / (d || 1) * v; f.pvz = dz / (d || 1) * v; f.vmax = v * 1.15; } }
 
 /* ---------- the defenders ---------- */
+/** No pirate ashore: they march to where a boat is coming in, near enough to fire on the beach, else fall in by the plaza
+ *  (each company its own ground), and never down to the water after a ship. */
+const MUSTER = [[-10, 13], [10, 13], [0, -13], [-13, 0], [13, 0], [0, 15]];
+function meet(u) {
+  if (u.target) { u.target = null; u.charge = false; u.goal = null; u.way = []; }
+  let p = null, bd = 260; for (const s of W.skiffs || []) if (s.goal && s.goal.beach && (s.phase === 'row' || s.phase === 'beaching')) { const d = Math.hypot(s.goal.fx - u.cx, s.goal.fz - u.cz); if (d < bd) { bd = d; p = s.goal; } }
+  if (p) { if (bd < 45) { if (u.goal) { u.goal = null; u.way = []; } u.face = Math.atan2(p.fx - u.cx, p.fz - u.cz); return; }
+    if (u.goal && u.meetX === p.fx && u.meetZ === p.fz) return; u.meetX = p.fx; u.meetZ = p.fz; goTo(u, p.fx, p.fz); return; }
+  const [x, z] = MUSTER[u.id % MUSTER.length]; if (!u.goal && Math.hypot(u.cx - PLAZA.x - x, u.cz - PLAZA.z - z) > 8) { goTo(u, PLAZA.x + x, PLAZA.z + z); u.meetX = null; } }
 function think(u) {
   if (!fighting(u) || u.melee.size) return;
-  if (u.post) { const f = u.post, near = W.units.filter(o => o.team === 0 && fighting(o) && Math.hypot(o.cx - f.x, o.cz - f.z) < 140);
+  if (u.post) { const f = u.post, near = W.units.filter(o => o.team === 0 && fighting(o) && !afloat(o) && Math.hypot(o.cx - f.x, o.cz - f.z) < 140);
     if (!near.length || (!W.alarm && !u.provoked)) { if (u.target) { u.target = null; u.charge = false; u.goal = null; u.way = []; } if (Math.hypot(u.cx - u.base.x, u.cz - u.base.z) > 6) { if (!u.goal) goTo(u, u.base.x, u.base.z); } else if (!u.goal) u.face = Math.atan2(f.dx, f.dz); return; }
     let e = near[0]; for (const o of near) if (dist(u, o) < dist(u, e)) e = o; const ed = dist(u, e);
     if (ed < 35 && u.state === 'ok') { if (u.target !== e || !u.charge) orderAttack(u, e, true); } else if (u.target !== e) { u.target = e; u.charge = false; u.stance = 'loose'; u.repath = 0; } return; }
   if (u.team === 1 && !W.alarm && !u.provoked) return;   // nor do sentries and garrisons before they have raised the alarm
-  const crews = W.units.filter(o => o.team === 0 && fighting(o)); if (!crews.length) { if (!u.goal) goTo(u, PLAZA.x + rnd(10), PLAZA.z + rnd(10)); return; }
+  const crews = W.units.filter(o => o.team === 0 && fighting(o) && !afloat(o)); if (!crews.length) { meet(u); return; }
   // go for whoever is nearest; soldiers favour a crew loaded with plunder
   let e = null, ed = 1e9; for (const c of crews) { const d = dist(u, c) * (u.type === 'soldiers' && c.loot ? .7 : 1) * (c === u.target ? .8 : 1); if (d < ed) { ed = d; e = c; } }
   ed = dist(u, e) - (u.charge && e === u.target ? 12 : 0);   // once at him, not off again for a few steps' difference

@@ -70,7 +70,7 @@ export function islandPlants(o: any = {}) {
   const J = 9.5 / Math.sqrt(dens);
   for (let gz = BX.z0; gz < BX.z1; gz += J) for (let gx = BX.x0; gx < BX.x1; gx += J) {
     const x = gx + (q() - .5) * J * .9, z = gz + (q() - .5) * J * .9, k = kindAt(x, z);
-    if (k === 0 || k === 6 || k === 7 || k === 8) continue;
+    if (k === 0 || k === 6 || k === 7 || k === 8 || k === 1 && MAP.trackD(x, z) < 3.5) continue;
     const d = coastD(x, z); if (d < 1) continue;
     const r = q();
     if (k === 3) {   // the jungle: round-headed and spreading trees, one in seven an emergent silk-cotton above them

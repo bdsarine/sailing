@@ -124,6 +124,8 @@ export const STREETS = [{ main: true, pts: [{ x: 17, z: -54 }, { x: 17, z: 86 }]
   { dirt: true, pts: [{ x: -85, z: 51 }, { x: -80, z: 51 }], w: 6 }, { dirt: true, pts: [{ x: 80, z: 51 }, { x: 85, z: 51 }], w: 6 },
   { dirt: true, pts: [{ x: -88, z: -51 }, { x: -44, z: -51 }], w: 5 }, { dirt: true, pts: [{ x: 51, z: -51 }, { x: 88, z: -51 }], w: 5 },
   { dirt: true, pts: [{ x: 22, z: -40 }, { x: 47, z: -40 }], w: 4 }, { dirt: true, pts: [{ x: 17, z: 86 }, { x: 17, z: 99 }], w: 5 },
+  // the two houses at the town's south-west corner: a lane to each one's door
+  { dirt: true, pts: [{ x: -109, z: 51.2 }, { x: -88, z: 51.2 }], w: 4 }, { dirt: true, pts: [{ x: -109, z: 85 }, { x: -88, z: 85 }], w: 4 },
   // the waterfront road's two ends, out to the ends of the quay, and a path from it to each wharf (PIERS)
   { dirt: true, pts: [{ x: -110, z: -51 }, { x: -88, z: -51 }], w: 5 }, { dirt: true, pts: [{ x: 88, z: -51 }, { x: 110, z: -51 }], w: 5 },
   { dirt: true, pts: [{ x: -92, z: -82 }, { x: -92, z: -51 }], w: 3 }, { dirt: true, pts: [{ x: -62, z: -67 }, { x: -62, z: -51 }], w: 3 },
@@ -309,7 +311,7 @@ function build() {
     // a cliff: sea floor in front of the face, the clifftop behind it, rolling back into the hills
     const cq = cliffQ(x, z); let cliff = 0, ctop = false;
     if (cq && cq.d < 120) { const H = cliffH(cq.c, cq.s); if (H > .5) { const set = d - CLIFF_SET;
-      if (d > -30 && set < 1.5 && cq.d < 30) { cliff = 1; h = Math.min(h, -2.5 - Math.max(0, -d) * .25); }
+      if (d > -30 && set < 1.5 && cq.d < 30) { cliff = 1; const deep = smooth(.5, 2.5, H) * (1 - smooth(12, 30, Math.max(-d, cq.d))); h = Math.min(h, h + (-2.5 - Math.max(0, -d) * .25 - h) * deep); }   // (shelving up again further out and at the cliff's ends, not a step)
       else if (set >= 1.5) { ctop = H > 3 && cq.d < 45; const top = H + .5 + vn(x * .08, z * .08) * 1.5 - smooth(10, 110, set) * H * .55; if (top > h) { h = h + (top - h) * smooth(1.5, 4, set) * (1 - smooth(40, 120, cq.d)); cliff = set < 9 ? 2 : 0; } } } }
     // the river: a channel cut down to its bed, banks sloping up either side
     const rq = riverAt(x, z); let wet = false;
@@ -322,7 +324,7 @@ function build() {
     if (d >= 0) { const tw = townW(x, z), tr = trackD(x, z);
       if (h < 3.4 && MANGROVE.some(m => ell(x, z, m) < 1)) kind = 4;   // (the swamp stops where the bank rises)
       else if (tw > .55 || d < 24 && z < -30 && z > -150 && x > SEAWALL.x0 - 2 && x < SEAWALL.x1 + 2) kind = 5;   // (the quay's made ground is the town's, not beach)
-      else if (tr < 3.5) kind = 6;
+      else if (tr < 3.5 && !(kind === 1 && d < 14)) kind = 6;   // (over a beach a track is lost in the sand, and goes on where it leaves it)
       else if (d > 26 && (h > 5 || vn(x * .025 + 11, z * .025) > .38)) kind = 3; }
     if (d < 0 && d > -6 && MANGROVE.some(m => ell(x, z, m) < 1)) kind = 4;
     if (cliff === 2 && d - CLIFF_SET < 4.5) kind = 8;            // a bare rocky brink along the cliff edge...

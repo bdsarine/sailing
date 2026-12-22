@@ -88,8 +88,8 @@ export function townData(M, opt = {}) {
     if (roofed) { for (const o of [-L / 2 + .1, L / 2 - .1]) rod(WD, [x + tx * o + nx * (D - .05), y, z + tz * o + nz * (D - .05)], [x + tx * o + nx * (D - .05), y + 2.3, z + tz * o + nz * (D - .05)], .07, 5, col);
       const f = rot(x, z, ry), a = L / 2 + .2; quad(TL, f(-a, y + 2.35, D + .35), f(a, y + 2.35, D + .35), f(a, y + 2.9, -.05), f(-a, y + 2.9, -.05), TILE, 1); } }
   function lantern(x, y, z, nx, nz) { if (FAR) { if (hash2(x, z) < .25) box(GL, x + nx * .55, y - .38, z + nz * .55, .42, .55, .42, warm(x, z)); return; }
-    rod(IR, [x, y, z], [x + nx * .55, y, z + nz * .55], .03, 4, IRON); box(IR, x + nx * .55, y - .12, z + nz * .55, .26, .05, .26, IRON);
-    box(GL, x + nx * .55, y - .38, z + nz * .55, .2, .34, .2, [1, .85, .55]); box(IR, x + nx * .55, y - .58, z + nz * .55, .24, .05, .24, IRON); }
+    rod(IR, [x - nx * .22, y, z - nz * .22], [x + nx * .55, y, z + nz * .55], .03, 4, IRON); box(IR, x + nx * .55, y - .085, z + nz * .55, .26, .12, .26, IRON);   // (the bracket from the wall itself)
+    box(GL, x + nx * .55, y - .35, z + nz * .55, .2, .41, .2, [1, .85, .55]); box(IR, x + nx * .55, y - .58, z + nz * .55, .24, .05, .24, IRON); }
   function barrel(x, y, z, s = 1, onSide = false) { if (onSide) { rod(WD, [x - .45 * s, y + .3 * s, z], [x + .45 * s, y + .3 * s, z], .3 * s, 8, [.48, .34, .2]); return; }
     cyl(WD, x, y, z, .27 * s, .32 * s, .45 * s, 8, [.48, .34, .2], false); cyl(WD, x, y + .45 * s, z, .32 * s, .27 * s, .45 * s, 8, [.48, .34, .2]); cyl(IR, x, y + .2 * s, z, .3 * s, .31 * s, .05, 8, IRON, false); cyl(IR, x, y + .7 * s, z, .31 * s, .3 * s, .05, 8, IRON, false); }
   // a deck plank: its top only (the deck's edge is one box under the lot)
@@ -141,7 +141,7 @@ export function townData(M, opt = {}) {
     cyl(IR, x, y, z, .09, .06, 3, 6, IRON); box(IR, x, y + 3.05, z, .34, .06, .34, IRON); box(GL, x, y + 3.3, z, .24, .4, .24, [1, .85, .55]); pyramid(IR, x, y + 3.5, z, .4, .25, IRON); }
   // a painted sign hanging from an iron bracket, square to the wall at (x, z), facing out along (nx, nz)
   function sign(x, y, z, nx, nz, col) { const ry = Math.atan2(nx, nz) + Math.PI / 2;
-    rod(IR, [x, y, z], [x + nx * 1.25, y, z + nz * 1.25], .035, 4, IRON); rod(IR, [x, y - .45, z], [x + nx * .5, y, z + nz * .5], .025, 3, IRON);
+    rod(IR, [x - nx * .22, y, z - nz * .22], [x + nx * 1.25, y, z + nz * 1.25], .035, 4, IRON); rod(IR, [x - nx * .22, y - .45, z - nz * .22], [x + nx * .5, y, z + nz * .5], .025, 3, IRON);
     for (const k of [.45, 1.05]) rod(IR, [x + nx * k, y, z + nz * k], [x + nx * k, y - .16, z + nz * k], .012, 3, IRON);
     box(WD, x + nx * .75, y - .5, z + nz * .75, .9, .66, .06, col, ry, 1, ''); box(WD, x + nx * .75, y - .5, z + nz * .75, .78, .52, .08, col.map(v => v * .55 + .35), ry, 1, ''); }
   // a striped cloth awning over a shop front: from the wall at height y, sloping out d metres, L wide
@@ -333,7 +333,7 @@ export function townData(M, opt = {}) {
         slope(F[i], F[i + 1], R[i + 1], R[i], ss[i], ss[i + 1], lf); slope(Bk[i + 1], Bk[i], R[i], R[i + 1], ss[i + 1] + 7, ss[i] + 7, lb);
         sof(F[i], F[i + 1], Fw[i + 1], Fw[i]); sof(Bk[i + 1], Bk[i], Bw[i], Bw[i + 1]); lip(F[i], F[i + 1]); lip(Bk[i + 1], Bk[i]); ridge(R[i], R[i + 1]); }
       for (const [s, a] of [[s0, vl / (L + vl + vr)], [s1, (L + vl) / (L + vl + vr)]]) { const f = fAt(s);
-        tx3(GT, W(s, f, yw), W(s, tb, yw), W(s, (f + tb) / 2, ye + (tb - f) / 2 * p - sgA(a) * .9), [[0, .3], [(tb - f) / 6, .3], [(tb - f) / 12, .3 + (tb - f) * p / 12]], gcol, outS(s === s0 ? -1 : 1)); }
+        tx3(GT, W(s, f, yw), W(s, tb, yw), W(s, (f + tb) / 2, ye - .05 + (tb - f) / 2 * p - sgA(a) * .9), [[0, .3], [(tb - f) / 6, .3], [(tb - f) / 12, .3 + (tb - f) * p / 12]], gcol, outS(s === s0 ? -1 : 1)); }
     } else if (kind === 'hip') {
       const fm = fAt((s0 + s1) / 2), half = (tb - fm) / 2, rl = Math.min(L / 2 - .05, half * (o.hipK || 1)), yr = ye + half * p, sr = sag * (L - 2 * rl > 2 ? 1 : 0);
       const E = (s, t) => W(s, t, ye - ov * p), FE = [], BE = [], R = [], FW = [], BW = [];
@@ -422,7 +422,7 @@ export function townData(M, opt = {}) {
   let cur = null;   // the building being drawn
   const shutIn = (x, z, y) => BUILDINGS.some(b => b !== cur && b.kind !== 'fort' && Math.abs(x - b.x) < b.w / 2 && Math.abs(z - b.z) < b.d / 2 && y < hAt(b.x, b.z) + 1.6);
   // stone steps from a sill at y down to the ground at g (P: the opening's own frame)
-  function steps(P, y, g, Wd, d, ry) { for (let k = 1; k <= Math.min(5, Math.floor((y - g) / .16)); k++) { const top = y - k * .17; box(ST, ...P(0, (top + g - .15) / 2 - y, d + .1 + k * .3), Wd + .4 + k * .12, top - g + .15, .32, STONE2, ry, 3, 'b'); } }
+  function steps(P, y, g, Wd, d, ry) { for (let k = 1; k <= Math.min(5, Math.floor((y - g) / .16)); k++) { const top = y - k * .17; box(ST, ...P(0, (top + g - .15) / 2 - y, d - .11 + k * .3), Wd + .4 + k * .12, top - g + .15, .32, STONE2, ry, 3, 'b'); } }
 
   // one house: plan s0..s1 along the street, D deep (back at t = D at most), on ground yg, walls h above it.
   // o: { id, main, plaza, row, endL, endR (exposed ends), doorAt (s), grand, hp (neighbour's eave, to differ from), wall, roof }
@@ -493,8 +493,8 @@ export function townData(M, opt = {}) {
     for (const [s, e, on] of [[s0, -1, o.endL], [s1, 1, o.endR]]) if (on) { const q = W(s, (fAt(s) + tb) / 2, 0), sx = -e * tx, sz = -e * tz;   // (the side faces away from the house's middle)
       opening(q[0], q[2], -sx, -sz, yg + 1, .85, 1.3, { kind: 'win', wall, shut, mode: r() < .5 ? 'closed' : 'open', bars: true }); if (two) opening(q[0], q[2], -sx, -sz, yf + .3, .85, 1.3, { kind: 'plain', wall }); }
     // now and then a chimney on the back slope (the kitchen)
-    if (r() < .22 && kind !== 'shedB') { const q = W(s0 + L * (.2 + r() * .6), tb - .6, 0), hh = Math.min(2.8, (tb - fAt(s0)) / 2 * ro.pitch + 1.1); box(PL, q[0], ye + hh / 2, q[2], .7, hh, .6, wall.map(v => v * .95), ry, 4, 'b'); box(TL, q[0], ye + hh + .08, q[2], .95, .14, .85, tile, ry, 1.2, 'b');
-      box(DK, q[0], ye + hh + .02, q[2], .4, .1, .3, DARK, ry); }
+    if (r() < .22 && kind !== 'shedB') { const q = W(s0 + L * (.2 + r() * .6), tb - .6, 0), hh = Math.min(2.8, (tb - fAt(s0)) / 2 * ro.pitch + 1.1); box(PL, q[0], ye + hh / 2, q[2], .7, hh, .6, wall.map(v => v * .95), ry, 4, 'b'); box(TL, q[0], ye + hh + .08, q[2], .95, .14, .85, tile.map(v => v * .8), ry, 1.2, 'b');
+      box(DK, q[0], ye + hh + .13, q[2], .4, .1, .3, DARK, ry); }
     return ye;
   }
 
@@ -511,7 +511,8 @@ export function townData(M, opt = {}) {
     opening(g[0], g[2], nx, nz, yg + .02, gw, 2.3, { kind: 'door', wall, stone: r() < .5, leaf: pick([WOODD, WOOD, [.4, .3, .22]]), depth: .3 });
     { const P = (a, b, c) => [g[0] + ex * a + nx * c, yg + b, g[2] + ez * a + nz * c];
       qn(TL, P(-gw / 2 - .5, 2.75, .8), P(gw / 2 + .5, 2.75, .8), P(gw / 2 + .5, wh + .45, .1), P(-gw / 2 - .5, wh + .45, .1), tile, up3, 1.2);
-      box(PL, ...P(0, (wh + .4 + 2.4) / 2 + .02, .02), gw + 1.2, wh + .4 - 2.4, .5, wall, ry, 6, 'b'); midUV(PL, PL.p.length / 3 - 20); }
+      box(PL, ...P(0, (wh + .4 + 2.4) / 2 + .02, .02), gw + 1.2, wh + .4 - 2.4, .5, wall, ry, 6, 'bt'); midUV(PL, PL.p.length / 3 - 16);
+      gableRoof(TL, ...P(0, wh + .42, .02), gw + 1.2, .5, .2, .1, tile, null, ry, 1.2); }   // its own little coping of tiles
     const W3 = (s, t, y) => W(s, t + D - 2.8, y); townHouse(W3, s0, s1, 2.8, Math.max(yg, frontY(W3, s0, s1)), 3.1, { id: o.id + 7, lo: o.lo, roof: 'shed', endL: o.endL, endR: o.endR, wall: wall.map(v => v * .97) });
     const c = W(s0 + L * (.3 + r() * .4), 1.6 + r() * .6, 0); if (r() < .55) palm(c[0], c[2], .75 + r() * .2); else patioTree(c[0], c[2], .9 + r() * .3);
   }
@@ -525,11 +526,14 @@ export function townData(M, opt = {}) {
     const L = Lf - .5, D = Dp - .5, W = frame(b.x + NX * D / 2 - UX * L / 2, b.z + NZ * D / 2 - UZ * L / 2, UX, UZ, NX, NZ);
     const yg = frontY(W, L / 2 - 1, L / 2 + 1);   // the floor: level with the ground at the door
     if (hut) { const wall = [.62, .5, .34], h = b.h; box(RB, b.x, (y0 + yg + h) / 2, b.z, b.w - .6, yg + h - y0, b.d - .6, wall, tw * 3, 2.5); hipRoof(TH, b.x, yg + h, b.z, b.w - .6, b.d - .6, 3 + r() * .6, .7, jit(THATCH, .1), tw * 3, 1.5);
-      door(b.x + nx * (b.w / 2 - .3), b.z + nz * (b.d / 2 - .3), nx, nz, yg, 1.22, 2.15, WOODD, false, b); return; }
+      door(b.x + nx * (b.w / 2 - .3), b.z + nz * (b.d / 2 - .3), nx, nz, yg, 1.22, 2.15, WOODD, false, b); 
+      if (!FAR) { const px = b.x + nx * (b.w / 2 - .3), pz = b.z + nz * (b.d / 2 - .3); steps((a, q, c) => [px - nz * a + nx * c, yg + q, pz + nx * a + nz * c], yg, hAt(px + nx * .9, pz + nz * .9), 1.1, .03, Math.atan2(nx, nz)); }
+      return; }
     if (ware) { const wall = [.95, .92, .86], ye = yg + b.h, tile = jit([1, .94, .88], .08), k = RB.p.length / 3;
       shell(RB, [W(0, 0, 0), W(L, 0, 0), W(L, D, 0), W(0, D, 0)].map(q => [q[0], q[2]]), y0, yg, ye, wall);
       for (let i = k; i < RB.p.length / 3; i++) { RB.u[i * 2] *= 2.4; RB.u[i * 2 + 1] *= b.h / 2.5; }   // rubble in metres
-      roof(W, 0, L, 0, 0, D, ye, { roof: 'gable', pitch: .45, over: .55, sag: .12, tile, wall, vl: .4, vr: .4, gT: RB });
+      const kg = RB.p.length / 3; roof(W, 0, L, 0, 0, D, ye, { roof: 'gable', pitch: .45, over: .55, sag: .12, tile, wall, vl: .4, vr: .4, gT: RB });
+      for (let i = kg; i < RB.p.length / 3; i++) { RB.u[i * 2] = ((RB.p[i * 3] - b.x) * NX + (RB.p[i * 3 + 2] - b.z) * NZ) / 2.5; RB.u[i * 2 + 1] = (RB.p[i * 3 + 1] - ye) / 2.5; }   // its gables too
       for (const e of [0, 1]) for (let q = .2; q < .85; q += .3) { const p2 = W(L * q, e ? D : 0, 0); opening(p2[0], p2[2], e ? -NX : NX, e ? -NZ : NZ, yg + (q > .4 && q < .6 && !e ? .02 : 2.4), q > .4 && q < .6 && !e ? 3.2 : .9, q > .4 && q < .6 && !e ? 3.2 : .9, q > .4 && q < .6 && !e ? { kind: 'door', building: b, wall: [.8, .76, .7], stone: true, leaf: WOODD } : { kind: 'win', wall: [.8, .76, .7], stone: true, bars: true }); }
       const hb = W(L / 2, -1.4, ye - .4), hb0 = W(L / 2, 0, ye - .4); rod(WD, hb0, hb, .1, 5, WOODD);   // hoist beam
       for (const q of [.12, .88]) { const p2 = W(L * q, D + .4, 0); batter(RB, p2[0], y0, p2[2], .8, yg + b.h * .8 - y0, .9, .2, wall, along(UX, UZ), 2.5); solid(p2[0], p2[2], .8, .9, along(UX, UZ)); }   // buttresses
@@ -546,7 +550,7 @@ export function townData(M, opt = {}) {
         shell(PL, [[p1[0] + px, p1[2] + pz], [p2[0] + px, p2[2] + pz], [p2[0] - px, p2[2] - pz], [p1[0] - px, p1[2] - pz]], y0, yg, yg + 2.4, wc);
         gableRoof(TL, (p1[0] + p2[0]) / 2, yg + 2.4, (p1[2] + p2[2]) / 2, l, .4, .2, .1, tile, null, along(dx / l, dz / l), 1.2); }
       const ym = W(wl ? (ww + L) / 2 : (L - ww) / 2, (deep + D) / 2, 0); if (r() < .6) patioTree(ym[0], ym[2], .8 + r() * .3); }
-    if (tav) { const fx = W(L * .25, -.3, 0); rod(IR, [fx[0], yg + 3.4, fx[2]], [fx[0] + nx * 1.1, yg + 3.4, fx[2] + nz * 1.1], .03, 4, IRON); box(WD, fx[0] + nx * .9, yg + 2.95, fx[2] + nz * .9, nx ? .05 : .8, .55, nz ? .05 : .8, [.55, .2, .14]);
+    if (tav) { const fx = W(L * .25, -.3, 0); rod(IR, [fx[0] - nx * .32, yg + 3.4, fx[2] - nz * .32], [fx[0] + nx * 1.1, yg + 3.4, fx[2] + nz * 1.1], .03, 4, IRON); box(WD, fx[0] + nx * .9, yg + 3.1, fx[2] + nz * .9, nx ? .05 : .8, .55, nz ? .05 : .8, [.55, .2, .14]);
       { const q = W(L * .62 + 1.12, -1.1, 0); solid(q[0], q[2], 2.9, .6, along(UX, UZ)); }
       for (let k = 0; k < 4; k++) { const q = W(L * .62 + k * .75, -1.1, 0); barrel(q[0], hAt(q[0], q[2]), q[2], .9, k === 3); } }
     if (grand) { // an arcade of round arches along the front
@@ -1024,9 +1028,10 @@ export function townData(M, opt = {}) {
     // behind the church across the street from the quay
     for (const x of [-57, -53.4, -49.8, 77, 80.6, 84.2]) { const p = ashore(x, 5.9); stall(p.x, p.z, p.ry, pick(CLOTH)); }
     for (const x of [-3.8, 0, 3.8]) stall(x, SW.z + 6.7, Math.PI, pick(CLOTH));
-    // cargo cranes at the ends of the first pier and the longest of the new ones
-    for (const p of [PIERS[0], PIERS[2]].filter(Boolean)) { const x = p.x - .4, z = p.z0 + 1.5, yd = 1.55; rod(WD, [x, yd, z], [x, yd + 6.5, z], .2, 6, WOODD); rod(WD, [x, yd + 6, z], [x + .2, yd + 6.6, z - 4], .12, 5, WOODD); rod(WD, [x, yd + 3, z], [x + .1, yd + 6.2, z - 2.5], .08, 4, WOODD);
-      rod(WD, [x + .2, yd + 6.6, z - 4], [x + .2, yd + 2.4, z - 4], .02, 3, [.6, .5, .35]); box(WD, x + .2, yd + 2, z - 4, .8, .8, .8, [.6, .45, .28]); }
+    // cargo cranes at the ends of the first pier and the longest of the new ones, each with a slung crate just swung in over the deck
+    for (const p of [PIERS[0], PIERS[2]].filter(Boolean)) { const x = p.x - .4, z = p.z0 + 1.5, yd = 1.55; rod(WD, [x, yd, z], [x, yd + 6.5, z], .2, 6, WOODD); rod(WD, [x, yd + 6, z], [x + .7, yd + 6.6, z + 3.4], .12, 5, WOODD); rod(WD, [x, yd + 3, z], [x + .45, yd + 6.3, z + 2.2], .08, 4, WOODD);
+      const hx = x + .7, hz = z + 3.3, hy = yd + 1.7; rod(WD, [hx, yd + 6.6, hz], [hx, hy + .75, hz], .035, 4, ROPE); box(WD, hx, hy - .4, hz, .8, .8, .8, [.6, .45, .28], 0, 1, '');
+      if (!FAR) for (const a of [-.38, .38]) for (const b of [-.38, .38]) rod(WD, [hx, hy + .75, hz], [hx + a, hy, hz + b], .025, 3, ROPE); }
     // the quay the men use: planking on piles out into the harbour (its top at 1.6, where view.ts stands them), level with the
     // coping it runs in under
     const qE = landing(QUAY.x, QUAY.w / 2), qF = Math.min(cop(QUAY.x - QUAY.w / 2).z, cop(QUAY.x + QUAY.w / 2).z) - .4, qL = qE - QUAY.z0 + 1, qM = (qE + QUAY.z0 - 1) / 2;
@@ -1107,7 +1112,7 @@ export function townData(M, opt = {}) {
     const tone = (x, z) => .93 + .07 * Math.sin(x * .37 + z * .21) * Math.cos(z * .29 - x * .13) + .04 * Math.sin(x * 1.9 + z * 2.7) * Math.sin(z * 1.3 - x * .7);
     const SETT = [.82, .72, .58], DUST = [.7, .6, .46];
     // market stalls with their backs to a blind wall or a garden, facing over the street, and carts drawn up along the edge
-    for (const [x, z, nx, nz] of [[13.85, 24.8, 1, 0], [13.85, 43, 1, 0], [12.9, -31, 1, 0], [20.3, 74, -1, 0], [-27, -47.3, 0, -1], [-36, -52.8, 0, 1]]) stall(x, z, Math.atan2(nx, nz), pick(CLOTH));
+    for (const [x, z, nx, nz] of [[13.85, 24.8, 1, 0], [13.85, 43, 1, 0], [12.9, -31, 1, 0], [20.3, 74, -1, 0], [-27, -47.3, 0, -1], [-34.6, -55.6, 0, 1]]) stall(x, z, Math.atan2(nx, nz), pick(CLOTH));
     for (const [x, z, ry] of [[12.9, -40.5, .05], [12.9, -26.8, -.06], [20.6, 59, .04], [13.4, 64.8, 3.1], [-54.6, -37, .04], [54.6, -35, 3.18]]) cart(x, z, ry);
     // is a spot clear, r metres round, of the doors and galleries and of what already stands there?
     const clear = (x, z, r) => !fronts.some(([X, Z, nx, nz, w, d]) => { const o = (x - X) * nx + (z - Z) * nz, a = Math.abs((x - X) * nz - (z - Z) * nx); return o > -.5 && o < d + r && a < w / 2 + r; })
@@ -1115,7 +1120,8 @@ export function townData(M, opt = {}) {
     // forecourts: paving from the street up to the doors that stand back from it (the tavern, the cabildo's and
     // the governor's arcades, the two warehouses)
     const COURTS = [[-6.2, 21.5, 6.2, 25.1], [-24.3, -7.6, -21.4, 7.6], [21.9, -12.5, 27.5, 12.5], [-70.8, -30.6, -65.2, -21.5], [65.2, -30.6, 70.8, -21.5]];
-    for (const [x0, z0, x1, z1] of COURTS) { const nx = Math.ceil((x1 - x0) / 2), nz = Math.ceil((z1 - z0) / 2), base = CB.p.length / 3;
+    // (the customs house's arcade is flagged behind the street's kerb)
+    for (const [x0, z0, x1, z1] of [...COURTS, [-46, -46.9, -32, -42.4]]) { const nx = Math.ceil((x1 - x0) / 2), nz = Math.ceil((z1 - z0) / 2), base = CB.p.length / 3;
       for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) { const x = x0 + (x1 - x0) * i / nx, z = z0 + (z1 - z0) * j / nz, t = tone(x, z);
         CB.p.push(x, hAt(x, z) + .035, z); CB.n.push(0, 1, 0); CB.c.push(SETT[0] * t, SETT[1] * t, SETT[2] * t, 1); CB.u.push(x, z); }
       for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const a = base + j * (nx + 1) + i, b = a + nx + 1; CB.i.push(a, b, a + 1, a + 1, b, b + 1); } }
@@ -1132,12 +1138,12 @@ export function townData(M, opt = {}) {
         const y = hAt(x, z) + lift - edge * .012, t = tone(x, z) * (.94 + r() * .1), k = open || end ? .75 : edge > .7 ? .25 : 0;
         CB.p.push(x, Math.max(y, .2), z); CB.n.push(0, 1, 0); CB.c.push((SETT[0] + (DUST[0] - SETT[0]) * k) * t, (SETT[1] + (DUST[1] - SETT[1]) * k) * t, (SETT[2] + (DUST[2] - SETT[2]) * k) * t, 1); CB.u.push(x, z); }
       for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const a = base + i * (m + 1) + j, b = a + m + 1; CB.i.push(a, b, a + 1, a + 1, b, b + 1); }
-      // a gutter of laid flags down the middle, and kerb stones where the paving gives onto open ground
-      for (let i = 0; i < n; i++) { const s0 = i / n * L, s1 = (i + 1) / n * L, P = (s, o) => { const x = A.x + ux * s + nx * o, z = A.z + uz * s + nz * o; return [x, Math.max(.2, hAt(x, z) + lift + .012), z]; };
-        const M0 = P((s0 + s1) / 2, 0); if (!FAR && i && i < n - 1 && !onCourt(M0[0], M0[2]) && (lift > .08 || !paved(M0[0], M0[2]))) quad(ST, P(s0, .32), P(s0, -.32), P(s1, -.32), P(s1, .32), [.82, .78, .72].map(v => v * tone(A.x + ux * s0, A.z + uz * s0)), 3);
+      // kerb stones where the paving gives onto open ground
+      for (let i = 0; i < n; i++) { const s0 = i / n * L, s1 = (i + 1) / n * L;
         for (const e of [-1, 1]) { const sm = (s0 + s1) / 2, x = A.x + ux * sm + nx * e * (W / 2 - .15), z = A.z + uz * sm + nz * e * (W / 2 - .15); if (inB(x, z, .3) || coastD(x, z) < 3) continue;
           if (onCourt(x, z) || STREETS.some(T => T !== S && onStreet(T, x, z, .3))) continue;   // no kerb across another street, a forecourt or the square
           { const y = hAt(x, z) + lift + .05, kc = tint(STONE2, .9, .15), P3 = (s, o, yy) => [A.x + ux * s + nx * (e * (W / 2 - .15) + o), yy, A.z + uz * s + nz * (e * (W / 2 - .15) + o)];   // a kerb: its top and its outer face
+            if (z < -53.5 && x > -28) continue;   // (the front street runs straight on into the quay's setts)
             if (!FAR) qn(ST, P3(s0 + .03, -.15, y), P3(s1 - .03, -.15, y), P3(s1 - .03, .15, y), P3(s0 + .03, .15, y), kc, up3, 3); if (!FAR) qn(ST, P3(s0 + .03, e * .15, y), P3(s1 - .03, e * .15, y), P3(s1 - .03, e * .15, y - .25), P3(s0 + .03, e * .15, y - .25), kc.map(v => v * .85), [nx * e, 0, nz * e], 3); } } }
       // lanterns where the paving is open: moved along to the next clear place off a door, a stall or another street's mouth
       if (S.main) for (let s = 6; s < L; s += 14) for (const e of [-1, 1]) for (const ds of [0, 1.5, -1.5, 3, -3, 4.5, -4.5, 6]) { const x = A.x + ux * (s + ds) + nx * e * (S.w / 2 + .6), z = A.z + uz * (s + ds) + nz * e * (S.w / 2 + .6);
@@ -1149,14 +1155,15 @@ export function townData(M, opt = {}) {
       for (let j = 0; j <= rings; j++) for (let i = 0; i <= n; i++) { const rr = Ro * j / rings, a = i / n * Math.PI * 2, x = PLAZA.x + Math.cos(a) * rr, z = PLAZA.z + Math.sin(a) * rr, t = tone(x, z) * (.95 + r() * .08);
         CB.p.push(x, hAt(x, z) + .1, z); CB.n.push(0, 1, 0); CB.c.push(.84 * t, .75 * t, .62 * t, 1); CB.u.push(x, z); }
       for (let j = 0; j < rings; j++) for (let i = 0; i < n; i++) { const a = base + j * (n + 1) + i, b = a + n + 1; CB.i.push(a, a + 1, b, a + 1, b + 1, b); }
+      // the inlays are pebbles too, in the paving's own mesh: that is drawn a hair nearer than it lies, and hid stone ones from 70 m on
+      const PALE = [1.22, 1.12, .86], DUN = [.5, .42, .3];
       const band = (r0, r1, a0, a1, k) => { for (let i = 0; i < k; i++) { const p = t => [PLAZA.x + Math.cos(t), 0, PLAZA.z + Math.sin(t)], b0 = a0 + (a1 - a0) * i / k, b1 = a0 + (a1 - a0) * (i + 1) / k;
-        const Q = [[r0, b0], [r1, b0], [r1, b1], [r0, b1]].map(([rr, t]) => { const x = PLAZA.x + Math.cos(t) * rr, z = PLAZA.z + Math.sin(t) * rr; return [x, hAt(x, z) + .145, z]; }); quad(ST, Q[0], Q[1], Q[2], Q[3], i % 2 ? [.94, .91, .79] : [.63,.56,.45], 3); } };
+        const Q = [[r0, b0], [r1, b0], [r1, b1], [r0, b1]].map(([rr, t]) => { const x = PLAZA.x + Math.cos(t) * rr, z = PLAZA.z + Math.sin(t) * rr; return [x, hAt(x, z) + .145, z]; }); qn(CB, Q[0], Q[1], Q[2], Q[3], i % 2 ? PALE : DUN, up3); } };
       band(3.45, 4.1, 0, Math.PI * 2, 32); band(R - 1.6, R - 1, 0, Math.PI * 2, 48);
       for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2 + Math.PI / 8; { const P2 = (rr, da) => { const x = PLAZA.x + Math.cos(a + da / rr) * rr, z = PLAZA.z + Math.sin(a + da / rr) * rr; return [x, hAt(x, z) + .145, z]; };
         // Inlaid points of a compass rose, one light and one dark half.
         const tip = P2(k % 2 ? 7.15 : 9.6, 0), root = P2(4.12, 0);
-        tri(ST, P2(4.12,-.75), tip, root, [1,.98,.88], 3);
-        tri(ST, root, tip, P2(4.12,.75), [.55,.49,.4], 3); } }
+        for (const [q, col] of [[P2(4.12,-.75), PALE], [P2(4.12,.75), DUN]]) tx3(CB, q, tip, root, [q, tip, root].map(v => [v[0], v[2]]), col, up3); } }
       fountain(PLAZA.x,y,PLAZA.z); solid(PLAZA.x, PLAZA.z, 4.2); solid(PLAZA.x, PLAZA.z, 4.2, 4.2, Math.PI / 4);
       // The square is open ground, no trees: stalls down its two sides and at the foot, benches and lanterns before the church,
       // all facing the fountain, with the church's axis, the governor's and the four corners left clear to walk through.
@@ -1169,7 +1176,7 @@ export function townData(M, opt = {}) {
     for (let bj = -1; bj <= 1; bj++) for (let bi = -2; bi <= 2; bi++) { if (!bi && !bj) continue; const cx = bi * 34, cz = bj * 34;
       for (const [ox, oz] of [[0, 0], [3.5, -3], [-3.5, 3.2]]) { const x = cx + ox + (r() - .5) * 2, z = cz + oz + (r() - .5) * 2; if (inB(x, z, 2) || (ox && r() < .45)) continue;
         patios.push({ x, z }); if (r() < .6) palm(x, z, .8 + r() * .25); else patioTree(x, z, .9 + r() * .3);
-        if (!ox && r() < .5 && !inB(x + 2.6, z, 1.2)) { const y = hAt(x + 2.6, z); cyl(ST, x + 2.6, y - .1, z, .75, .75, .9, 10, STONE2); solid(x + 2.6, z, 1.5); disc(DK, x + 2.6, y + .75, z, .6, 10, [.1, .12, .12]); for (const e of [-1, 1]) rod(WD, [x + 2.6 + e * .7, y + .8, z], [x + 2.6 + e * .7, y + 2.1, z], .06, 4, WOODD); rod(WD, [x + 1.85, y + 2.05, z], [x + 3.35, y + 2.05, z], .06, 4, WOODD); } } }
+        if (!ox && r() < .5 && !inB(x + 2.6, z, 1.2)) { const y = hAt(x + 2.6, z); cyl(ST, x + 2.6, y - .1, z, .75, .75, .9, 10, STONE2); solid(x + 2.6, z, 1.5); disc(DK, x + 2.6, y + .815, z, .55, 10, [.1, .12, .12]); for (const e of [-1, 1]) rod(WD, [x + 2.6 + e * .7, y + .8, z], [x + 2.6 + e * .7, y + 2.1, z], .06, 4, WOODD); rod(WD, [x + 1.85, y + 2.05, z], [x + 3.35, y + 2.05, z], .06, 4, WOODD); } } }
   }
 
   /* ---------- bridges ---------- */

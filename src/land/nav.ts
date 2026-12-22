@@ -65,10 +65,10 @@ function bigPiece(m) { if (!m || PIECE[m]) return PIECE[m]; let best = 0, bn = 0
     let n = 0; for (let q = f; q; q &= q - 1) n++; if (n > bn) { bn = n; best = f; } rem &= ~f; }
   return PIECE[m] = best; }
 
-let solids = [];
+let solids = [], HARD = null, HASH = null;
 /** The town's solid things ([{x, z, w, d, ry}], townData's solids), for the walkers' map: before the grids are built, or
  *  after (they are built again on the next query). Only the first list counts, so the worker and the view may both call. */
-export function addSolids(list) { if (NAV.solids || !list || !list.length) return;
+export function addSolids(list) { if (list && list.length && !HARD) HARD = list; if (NAV.solids || !list || !list.length) return;
   solids = list; NAV.solids = list.length; if (!blk) return;
   blk = null; NAV.built = false; FF_CACHE.length = 0; }
 
@@ -97,7 +97,8 @@ function build() {
     else if (dep[k] > 0 && z < QUAY.z1 + 1) { blk[k] = 3; pace[k] = 0; } }
   // the bridges: the deck is street, and nobody climbs over its parapets where the ground lies well below them
   for (const b of BRIDGES) { eachIn(b.x, b.z, b.w + 3, b.len - 1, b.ang, (k, ac, al) => { if (Math.abs(ac) >= b.w / 2 && H[k] < hAt(b.x + Math.sin(b.ang) * b.len / 2 * Math.sign(al), b.z + Math.cos(b.ang) * b.len / 2 * Math.sign(al)) - .7) { blk[k] = 3; lane[k] = 1; } });
-    eachIn(b.x, b.z, b.w, b.len, b.ang, k => { blk[k] = 0; dep[k] = 0; pace[k] = 100; rc[k] = 0; lane[k] = 1; }); }
+    const rim = b.w / 2 - (b.kind === 'stone' ? .7 : 0);   // (a stone parapet stands on the deck's edge)
+    eachIn(b.x, b.z, b.w, b.len, b.ang, (k, ac) => { const on = Math.abs(ac) < rim; blk[k] = on ? 0 : 3; dep[k] = 0; pace[k] = on ? 100 : 0; rc[k] = 0; lane[k] = 1; }); }
   // buildings (rasterised, with a small pad)
   for (const b of BUILDINGS) eachIn(b.x, b.z, b.w + BPAD * 2, b.d + BPAD * 2, 0, k => { blk[k] = 1; });
   // the town's solid things: small ones and thin ones still take the cell or the row of cells they stand in
@@ -223,6 +224,14 @@ export function clearance(x, z) { B();
   const u = fx - i, w = fz - j, k = j * NX + i;
   if (!clr[k] && blk[k] || !clr[k + 1] && blk[k + 1] || !clr[k + NX] && blk[k + NX] || !clr[k + NX + 1] && blk[k + NX + 1]) { const c = cellOf(x, z); return c < 0 || blk[c] ? 0 : clr[c] / 10; }
   return ((clr[k] * (1 - u) + clr[k + 1] * u) * (1 - w) + (clr[k + NX] * (1 - u) + clr[k + NX + 1] * u) * w) / 10; }
+/** Out of any solid thing he has been pressed into, by its true size and a hand's breadth more (the 1 m cells only follow
+ *  its outline roughly). Things in a gateway or a door's last steps, which the grid leaves open, are let be. */
+export function clearSolids(p) { if (!HARD) return; B();
+  if (!HASH) { HASH = new Map(); for (const s of HARD) { const c = cellOf(s.x, s.z); if (c < 0 || !blk[c]) continue; const co = Math.cos(s.ry || 0), si = Math.sin(s.ry || 0), hx = (Math.abs(co) * s.w + Math.abs(si) * s.d) / 2 + .15, hz = (Math.abs(si) * s.w + Math.abs(co) * s.d) / 2 + .15, q = { x: s.x, z: s.z, w: s.w / 2 + .15, d: s.d / 2 + .15, co, si };
+    for (let j = Math.floor((s.z - hz - Z0) / 4); j <= Math.floor((s.z + hz - Z0) / 4); j++) for (let i = Math.floor((s.x - hx - X0) / 4); i <= Math.floor((s.x + hx - X0) / 4); i++) { const k = j * 4096 + i, l = HASH.get(k); if (l) l.push(q); else HASH.set(k, [q]); } } }
+  const l = HASH.get(Math.floor((p.z - Z0) / 4) * 4096 + Math.floor((p.x - X0) / 4)); if (!l) return;
+  for (const s of l) { const dx = p.x - s.x, dz = p.z - s.z; let a = dx * s.co - dz * s.si, c = dx * s.si + dz * s.co; const ea = s.w - Math.abs(a), ec = s.d - Math.abs(c); if (ea <= 0 || ec <= 0) continue;
+    if (ea < ec) a = a < 0 ? -s.w : s.w; else c = c < 0 ? -s.d : s.d; const nx = s.x + a * s.co + c * s.si, nz = s.z - a * s.si + c * s.co; if (walkable(nx, nz)) { p.x = nx; p.z = nz; } } }
 /** Unit direction away from the nearest obstacle (the clearance gradient), written into out {x, z}; zero in the open. */
 export function clearanceGrad(x, z, out = { x: 0, z: 0 }) { B(); const k = cellOf(x, z); out.x = 0; out.z = 0;
   const i = k % NX, j = (k - i) / NX; if (k < 0 || i < 1 || j < 1 || i >= NX - 1 || j >= NZ - 1 || clr[k] >= 250) return out;
@@ -295,6 +304,7 @@ function stepCost(k, boat) { if (boat) return dep[k] < 10 ? 1.5 : 1;
 export function pathFor(ax, az, bx, bz, opts = {}) {
   B(); const t0 = performance.now(), boat = !!opts.boat, pass = boat ? passBoat : passMan;
   let ks = nearestCell(cellOf(clampX(ax), clampZ(az)), boat ? 20 : 40, boat), kt0 = cellOf(clampX(bx), clampZ(bz)), kt = nearestCell(kt0, boat ? 60 : 20, boat);
+  if (kt < 0 && !boat && kt0 >= 0) kt = nearestCell(kt0, 400, false);   // (out at sea: the shore nearest it, never straight out over the water)
   let ex = bx, ez = bz;                                    // the exact end point
   if (kt < 0 || ks < 0) { PATH_STATS.found = false; return [{ x: bx, z: bz }]; }
   if (kt !== kt0) { if (boat) { const e = beachEnd(kt, bx, bz); ex = e.x; ez = e.z; } else { ex = X0 + kt % NX + .5; ez = Z0 + Math.floor(kt / NX) + .5; } }
@@ -505,6 +515,14 @@ class Field {
     let L = Math.hypot(vx, vz);
     if (dg < 2.5 || L < 1e-6) { vx = dgx; vz = dgz; L = dg || 1; }   // on the goal cell: straight to the point
     const o = out || { x: 0, z: 0 }; o.x = vx / L; o.z = vz / L; return o; }
+  /** The same by whole steps: toward the farthest in sight of the next few cells downhill. Rougher, but always nearer the
+   *  goal, for the few spots where the blended directions cancel out. */
+  stepAt(x, z, out) { if (!this.done) return null; const W = this.w, H = this.h, dist = this.dist; let li = Math.floor(x - X0) - this.x0, lj = Math.floor(z - Z0) - this.z0, bx = 0, bz = 0;
+    if (li < 0 || lj < 0 || li >= W || lj >= H) return null;
+    for (let s = 0; s < 4; s++) { let b = dist[lj * W + li], bd = -1; const gk = (lj + this.z0) * NX + li + this.x0;
+      for (let d = 0; d < 8; d++) { const ni = li + DI[d], nj = lj + DJ[d]; if (ni < 0 || nj < 0 || ni >= W || nj >= H || d >= 4 && (blk[gk + DI[d]] || blk[gk + DJ[d] * NX])) continue; const v = dist[nj * W + ni]; if (v < b) { b = v; bd = d; } }
+      if (bd < 0) break; li += DI[bd]; lj += DJ[bd]; const px = X0 + this.x0 + li + .5, pz = Z0 + this.z0 + lj + .5; if (s && !lineClear(x, z, px, pz)) break; bx = px - x; bz = pz - z; }
+    const L = Math.hypot(bx, bz); if (L < 1e-6) return null; out.x = bx / L; out.z = bz / L; return out; }
 }
 const _c = { x: 0, z: 0 };
 
