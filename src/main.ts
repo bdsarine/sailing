@@ -5,7 +5,6 @@ import { benchmark, resetSeed } from './render/benchmark';
 import { instrument } from './render/metrics';
 import { RESERVE, bench, P3, P4, E3, E4, E5, E6 } from './game/ship';
 import { fleet, benchReserves } from './game/game';
-import { shadowLOD } from './game/lighting';
 import { stepDebris } from './game/debris';
 import { stepWeather, W, setStorm } from './game/weather';
 import { stepWindFx } from './game/windfx';
@@ -86,7 +85,6 @@ function tick(dt, visualDt = dt) {
   // Only the final substep updates the camera, wakes and other presentation.
   dt = visualDt;
   TP('wakes', () => updateWakes(dt));
-  TP('shadowLOD', () => shadowLOD(dt, scene.activeCamera));
   TP('aim', updateAim);
   TP('camera', () => { updateCamera(dt); stepWindFx(dt, SHIPS); seaHear(dt); }); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
   TP('storm', () => { stepRain(dt); stepLightning(dt); stormLight(dt); stepNight(dt); });
