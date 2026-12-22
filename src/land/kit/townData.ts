@@ -1227,11 +1227,14 @@ export function townData(M, opt = {}) {
         for (const o of [-hw - .2, hw + .2]) rod(WD, at(s2 - .6, o, yy - 1.2), at(s2 + .6, o, yy - 1.2), .16, 6, WOODD); } } }
 
   if (FAR) { barrel = mute(barrel); crate = mute(crate); sacks = mute(sacks); cart = mute(cart); stall = mute(stall); sign = mute(sign); awning = mute(awning); shotPile = mute(shotPile); plank = mute(plank); }
+  // ranges: which corners and triangles of each batch are each building's ([corner from, to, index from, to]), so that it can be broken (kit/ruin.ts)
+  const ranges = {}, all = () => ({ PL, TL, WD, ST, RB, TH, IR, DK, GL, CL, GW, GI }), ends = () => Object.fromEntries(Object.entries(all()).map(([k, T]) => [k, [T.p.length / 3, T.i.length]]));
   // Some buildings were moved, turned or left out by hand (terrain.ts): the random stream picks up after each of them where it
   // stood before, so every other house keeps its looks. By place, x,z.
   const KEEP = { '-8,-50': 1433863284, '-39,-39.4': 1433863284, '-68,-36': 958150605, '-95,-7': 1232916298, '-95,27': 24687594, '-95,61': 1731372474, '-95,75': 618873652,
     '-28.9,-24.9': 1801144108, '34,-24.9': 796232599, '-44.4,0': 1610901055 };
-  for (const b of BUILDINGS) { seed = KEEP[+b.x.toFixed(1) + ',' + +b.z.toFixed(1)] || seed; cur = b; if (b.kind === 'fort') fort(b); else if (b.kind === 'church') church(b); else if (b.kind === 'row') rowHouses(b); else house(b); }
+  for (const b of BUILDINGS) { seed = KEEP[+b.x.toFixed(1) + ',' + +b.z.toFixed(1)] || seed; cur = b; const e0 = FAR ? null : ends(); if (b.kind === 'fort') fort(b); else if (b.kind === 'church') church(b); else if (b.kind === 'row') rowHouses(b); else house(b);
+    if (e0) { const e1 = ends(), R = ranges[b.id] = {}; for (const k in e1) if (e1[k][1] > e0[k][1]) R[k] = [e0[k][0], e1[k][0], e0[k][1], e1[k][1]]; } }
   seed = 902942028; waterfront(); streets(); for (const bd of BRIDGES) bridge(bd);
 
   // the gardens, now that the roofs stand: a 1 m grid of the roofs' heights (tiles and thatch) keeps the crowns off them
@@ -1250,5 +1253,5 @@ export function townData(M, opt = {}) {
   // The live forts carry mutable capture and gun state. Never clone those objects.
   for (const post of posts) post.fort = FORTS.indexOf(post.fort);
   for (const flag of flags) flag.f = FORTS.indexOf(flag.f);
-  return FAR ? { batches, posts, flags, towers, patios, far: true } : { batches, posts, flags, towers, patios, plants: garden, fixtures, entrances, solids };
+  return FAR ? { batches, posts, flags, towers, patios, far: true } : { batches, posts, flags, towers, patios, plants: garden, fixtures, entrances, solids, ranges };
 }

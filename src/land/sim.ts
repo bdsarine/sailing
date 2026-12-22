@@ -584,10 +584,10 @@ export function setupRaid(o: any = {}) {
   Object.assign(W, { t: 0, events: [], pending: [], spawns: [], piles: [], folk: [], alarm: false, alarmT: 0, why: '', banked: 0, result: null, soldiersAt: 0, str: 1, fromSea: false, landed: false });   // fromSea: the raid began aboard (boats.ts startAboard); landed: a boat has put men ashore
   W.units = []; uid = 0; W.buildings = BUILDINGS; setupSkiffs();
   for (const b of BUILDINGS) {
-    b.taken = !b.loot; b.prog = 0;
+    b.taken = !b.loot; b.prog = 0; b.breach = 0;
     b.openedAt = null; b.nextEntry = b.nextExit = b.nextFolk = 0;
   }
-  for (const f of FORTS) { f.load = 1; f.breach = 0; f.silenced = false; }
+  for (const f of FORTS) { f.load = 1; f.breach = 0; f.lost = 0; f.silenced = false; }
   // six boats' crews of SQUADS_PER_BOAT squads of five (the captain's, then his mate's); Long Tom's are buccaneers
   // (from the sea: as many squads as her crew spares, nSq; the captains' squads first, then the mates')
   for (let q = 0; q < nSq; q++) { const i = q % 6, h = Math.floor(q / 6), [boat, a, b, ty] = CREWS[i], nm = h ? b : a;
@@ -688,7 +688,7 @@ function land(b) {
     return; }
   const hit = inside(x, z, .4);
   const near = (px, pz, r) => { for (const u of W.units) if (live(u) && Math.hypot(u.cx - px, u.cz - pz) < r) u.shock += b.grape ? .6 : 2.5; };
-  if (hit && !hit.pile) { hit.breach = Math.min(1, (hit.breach || 0) + (hit.kind === 'fort' ? .05 : .12)); near(x, z, 18); W.events.push({ kind: 'impact', x, z, wall: hit, grape: b.grape, b }); return; }
+  if (hit && !hit.pile) { if (!b.grape) hit.breach = Math.min(1, (hit.breach || 0) + (hit.kind === 'fort' ? .05 : .12)); near(x, z, 18); W.events.push({ kind: 'impact', x, z, wall: hit, grape: b.grape, b }); return; }
   if (hAt(x, z) < -.3) { W.events.push({ kind: 'splash', x, z, grape: b.grape, b }); return; }
   // round shot skips on for twenty-odd metres at a man's height; grape stops where it falls
   const len = b.grape ? 1.5 : 32, rad = b.grape ? 1 : 1.35, killed = [];
@@ -716,7 +716,7 @@ function forts(dt) {
     if (!W.alarm || !S || S.sunk || f.load < 1) continue;
     const d = Math.hypot(S.x - f.x, S.z - f.z); if (d > f.range) continue;
     f.load = 0; const a = Math.atan2(S.x - f.x, S.z - f.z), sd = .04 * d + 5, balls = [];
-    const { times, dur, order } = ragged(Array.from({ length: f.guns }, (_, g) => g), g => g / f.guns);   // as raggedly as a ship's
+    const { times, dur, order } = ragged(Array.from({ length: Math.max(1, Math.round(f.guns * (1 - (f.lost || 0)))) }, (_, g) => g), g => g / f.guns);   // as raggedly as a ship's
     order.forEach((g, i) => { const mx = f.x + Math.sin(a) * (f.w / 2 + 1) + Math.cos(a) * (g - f.guns / 2) * 3, mz = f.z + Math.cos(a) * (f.d / 2 + 1) - Math.sin(a) * (g - f.guns / 2) * 3;
       balls.push({ lead: true, n: i, x0: mx, z0: mz, y0: hAt(f.x, f.z) + f.h, t: -Math.min(dur, times[i] + hangFire()), tf: 1e9, grape: false, atShip: true, from: f, lb: FORT_LB, ox: gauss() * sd, oz: gauss() * sd }); });
     S.balls.push(...balls); W.events.push({ kind: 'fortfire', f, balls, rx: Math.sin(a), rz: Math.cos(a) });

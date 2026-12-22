@@ -28,7 +28,7 @@ const SAND = { fresh: [[.62, .50, .39], [.56, .48, .34], [.50, .42, .31]], old: 
 /** Broken planking, white as it shows at sea (debris.ts), in the same odds of splinters and blocks. */
 const PLANK = { fresh: [[.9, .9, .9]], old: [[.9, .9, .9]], chunks: .22, thick: 0 };
 
-export function gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide }) {
+export function gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide, town }) {
   const env = { sun: sunDir, wind: (k, out) => windTo.scaleToRef(AIR * k, out), sea: () => .1, ground: hAt,
     // the light on the smoke and the white water: between the naval battle's Trade wind and its Golden afternoon (light.ts), so that with
     // the raid's own warm grade over it the smoke comes out on screen the colour it is at sea, and the brown dust of a hull hit likewise (always dawn: no gun lights the dark)
@@ -36,7 +36,7 @@ export function gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide }) {
   const F = shotFx(scene, env), D = debrisFor(scene, env, true), LOOK = shotLook(scene);
   const { waterSplash, gunFlame, gunSmoke, hitBurst } = F;
   // the hull hit's dust and chips, in the colours of the shore: dark on pale walls, pale on dark paving, so a hit is plain from above
-  const brick = F.hitDustOf('houseDust', 1200, [.5, .36, .26]), grey = F.hitDustOf('stoneDust', 900, [.37, .34, .3]), pale = F.hitDustOf('sandDust', 1200, [1.05, .94, .76]), soil = F.hitDustOf('soilDust', 1200, [.42, .31, .21]);
+  const brick = F.hitDustOf('houseDust', 1200, [.5, .36, .26]), grey = F.hitDustOf('stoneDust', 900, [.37, .34, .3]), pale = F.hitDustOf('sandDust', 1200, [1.05, .94, .76]), lime = F.hitDustOf('limeDust', 900, [.8, .7, .57], { alpha: .6, thin: 0, paint: .3, edge: .45, haze: 1, disperse: [0, .15], edgeLate: .6, alphaLate: .3 })   /* (what a falling wall raises: a haze, not a burst) */, soil = F.hitDustOf('soilDust', 1200, [.42, .31, .21]);
   const bits = F.chipsOf('stoneChips', 1500, [.5, .45, .38], [.26, .23, .2], [.38, .34, .29]), clods = F.chipsOf('clods', 1500, [.36, .27, .18], [.2, .15, .1], [.28, .21, .14]);
   const STUFF = { stone: { chips: bits, splinter: bits, dust: grey, bits: STONE }, house: { chips: bits, splinter: F.splinter, dust: brick, bits: HOUSE }, roof: { chips: F.chips, splinter: bits, dust: brick, bits: ROOF },
     hut: { chips: F.chips, splinter: F.splinter, dust: F.hitDust, bits: undefined }, earth: { chips: clods, splinter: clods, dust: soil, bits: EARTH }, sand: { chips: bits, splinter: bits, dust: pale, bits: SAND } };
@@ -46,6 +46,8 @@ export function gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide }) {
   for (const ps of [...F.systems, LOOK.trail]) ps.renderingGroupId = 1;
   const rim = new B.StandardMaterial('lholeRim', scene); rim.diffuseColor = new C3(.34, .28, .2); rim.specularColor = new C3(0, 0, 0); rim.emissiveColor = new C3(.05, .04, .025);
   const black = new B.StandardMaterial('lholeBlack', scene); black.diffuseColor = new C3(.03, .03, .03); black.specularColor = new C3(.04, .04, .04);
+  /** The town as the guns leave it (kit/damage.ts): dust where what falls comes down. */
+  const RUIN = town && town(({ x, y, z }, size, b) => burst(b.kind === 'fort' ? (Math.random() < .5 ? grey : lime) : b.kind === 'hut' ? F.hitDust : Math.random() < .25 ? brick : lime, new V3(x, y + .4, z), 1 + Math.round(size), () => new V3(rnd(2.2), .5 + Math.random() * 1.6, rnd(2.2)), () => 1 + size * .8));
   /** The ship as the naval code knows one. */
   const her = { C: null, root: shipNode, holesM: [], gone: false, o: { side: shipSide } };
 
@@ -116,7 +118,7 @@ export function gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide }) {
       const pen = .5 * a.m * v.lengthSquared() * shotK(b) / (dcm * dcm * 46);   // (gunnery.ts hitShip: cm of oak)
       kick(.55); hurtFlash(); if (pen > 14 && her.holesM.length < 80) hullHole(her, lp, scene, rim, black);
       D.shatter(hp, v, nrm, pen > 14, her, Math.min(1.2, .25 + a.m / 3.5), PLANK); hitBurst(hp, v, nrm, a.m); impactSound('hull', hp); return; }
-    if (e.wall) { const M = masonry(b, e.wall); strike(M.hp, M.v, M.nrm, M.stuff, b.grape ? AMMO.grape.m : undefined); impactSound(e.wall.kind === 'fort' ? 'stone' : 'house', M.hp); return; }
+    if (e.wall) { const M = masonry(b, e.wall); strike(M.hp, M.v, M.nrm, M.stuff, b.grape ? AMMO.grape.m : undefined); if (!b.grape) RUIN?.hit(e.wall, M.hp, M.nrm.x, M.nrm.z); impactSound(e.wall.kind === 'fort' ? 'stone' : 'house', M.hp); return; }
     if (b.grape) { const S = ground(e.x, e.z), p = new V3(e.x, hAt(e.x, e.z) + .1, e.z);
       burst(S.chips, p, 8, () => new V3(rnd(1.5), 2 + Math.random() * 4, rnd(1.5))); burst(S.dust, p, 2, () => new V3(rnd(.6), 1 + Math.random() * 1.5, rnd(.6)), () => .5); return; }
     // round shot skims on along the ground (sim.ts land: e.len metres), then buries itself
@@ -146,16 +148,16 @@ export function gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide }) {
 
   const prev = new V3(), was = { C: null };
   return {
-    F, D, LOOK, gun, follow, landed, kick, her, sidePoint,
+    F, D, LOOK, RUIN, gun, follow, landed, kick, her, sidePoint,
     /** Every frame, after the sim's news: the shot in the air (balls: W.ship.balls), what skips on, the pieces, the shake. */
     step(dt, balls) {
       for (const b of balls) { const sh = seen.get(b); if (!sh) continue; prev.copyFrom(sh.p); fly(b, sh, Math.max(0, b.t)); LOOK.place(sh); LOOK.wisps(prev, sh.p, sh.kind, seen.size + loose.length); }
       if (seen.size > balls.length) for (const b of seen.keys()) if (!balls.includes(b)) done(b);
-      if (dt > 0) { stepLoose(dt); D.stepDebris(dt, F.drops); }
+      if (dt > 0) { stepLoose(dt); D.stepDebris(dt, F.drops); RUIN?.step(dt); }
       if (shake > .01) { cam.targetScreenOffset.set(rnd(shake * .9), rnd(shake * .9)); shake *= Math.exp(-(dt || 1 / 60) * 5); }
       else if (shake) { shake = 0; cam.targetScreenOffset.set(0, 0); } },
     /** A new raid: nothing left in the air, on the water or in her side. */
-    clear() { for (const ps of [...F.systems, LOOK.trail]) ps.q.clear(); F.clearFoam(); D.clearDebris(); for (const b of [...seen.keys()]) done(b); for (const sh of loose) LOOK.drop(sh); loose.length = 0;
+    clear() { for (const ps of [...F.systems, LOOK.trail]) ps.q.clear(); F.clearFoam(); D.clearDebris(); RUIN?.clear(); for (const b of [...seen.keys()]) done(b); for (const sh of loose) LOOK.drop(sh); loose.length = 0;
       for (const m of her.holesM) m.dispose(); her.holesM.length = 0; shake = 0; cam.targetScreenOffset.set(0, 0); },
     /** While the raid loads, behind its curtain: draw one of everything out of sight, so that nothing is compiled at the first shot. */
     async warm() {
