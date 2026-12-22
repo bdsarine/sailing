@@ -24,6 +24,7 @@ export function start(o = {}) {
   // her class first (the view loads her model): the battle's own ship from the sea, the sloop from the chart
   setRaidShip(sea && sea.cls || 'sloop');
   const V = initView(), { scene, build, sync } = V;
+  V.loadShip();   // (before the crew are set out along her deck)
   (window as any).__land = { V, W, SIM, introStep: dt => { if (intro) introCam(V.cam, dt); } };   // for headless looks and tests (tools/map/shoot.cjs)
   setupRaid(sea ? { squads: landingSquads(sea.crew) } : {}); if (sea) startAboard(); navWarm(); build(); resetWatch();
   document.body.classList.add('on-land'); setMode('land');

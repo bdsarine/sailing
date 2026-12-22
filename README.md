@@ -133,6 +133,8 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | `src/land/men.ts` | The raid's people: loads `public/models/men.glb`, bakes every clip to a texture, and draws each man as a thin instance at a chosen frame |
 | `tools/blender/build_men.py`, `men_costumes.py`, `build_plants.py` | Build `men.glb` (Quaternius bodies dressed as period figures + KayKit animations, retargeted) and `plants.glb` (Quaternius nature pack); credits in `public/models/*_CREDITS.md` |
 | `src/land/view.ts`, `ui.ts`, `land.ts` | The bay at dawn: town, forts, jungle and mangrove, figures, smoke and the church bell; crew cards, banners, orders and camera; entry and exit |
+| `src/land/raidship.ts` | The player's ship in the raid: the naval battle's own ship (`src/game/ship.ts`, `rig.ts`, `schooner.ts`, `model.ts`) built for the raid's scene, in its light and wind, furled at anchor. Change a ship there and it changes in both |
+| `src/land/kit/rowboat.ts` | Rowing boats and oars, plank by plank: the ship's boats and those moored at the town's piers |
 | `src/sim/*` | Pure simulation: swell, sailing speeds, ballistics |
 | `src/game/lighting.ts` | Sky light for PBR materials (a reflection probe of the sky) and the sun's cascaded shadows |
 | `src/render/hullWater.ts`, `lace.ts` | The froth about a hull, for both seas (GLSL and WGSL): how much foam lies where, and the lace it opens into; the froth material for raised water and wakes |

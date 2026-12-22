@@ -23,6 +23,11 @@ if (wantGPU) try {
 if (!engine && globalThis.__HEADLESS) engine = new B.NullEngine();
 if (!engine) try { engine = new B.Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true, antialias: true }, false); }
 catch (e) { load.textContent = 'This browser cannot run WebGL or WebGPU, which the game needs.'; throw e; }
-export const scene = new B.Scene(engine);
+/** The naval battle's scene, except while onStage() is building something for another. */
+export let scene = new B.Scene(engine);
+/** Build something of the battle's (a ship: ship.ts, rig.ts, model.ts...) for another scene on this engine: whatever
+ *  build() makes, it makes there. build() must finish before it returns (no await inside); what it leaves behind to run
+ *  every frame has to look its scene up from its own mesh. */
+export function onStage(stage, build) { const home = scene; scene = stage; try { return build(); } finally { scene = home; } }
 scene.clearColor = new B.Color4(.85, .8, .7, 1);
 scene.fogMode = B.Scene.FOGMODE_EXP2; scene.fogDensity = .0007; scene.fogColor = new C3(.86, .8, .7);

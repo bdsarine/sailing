@@ -15,6 +15,8 @@ import { kitMaterials } from './kit/materials';
 import { townDamage } from './kit/damage';
 import { buildCoast } from './kit/coast';
 import { buildTown } from './kit/buildings';
+import { batch, toMesh } from './kit/mesh';
+import { rowboat, oar } from './kit/rowboat';
 import { scatterRocks } from './kit/rocks';
 import { footRocks } from './kit/cliffFoot';
 import { takeGrid, wrecker } from './prepare';
@@ -29,6 +31,7 @@ import { Anim, gaitTable, oneGait, manner } from './anim';
 import { newBody, pinBody, stepBody, footing, calmBody } from './motion';
 import { onQuay, addSolids } from './nav';
 import { gunfire } from './gunfire';
+import { raidShip, SET_DOWN } from './raidship';
 import { runOut } from '../sim/broadside';
 /** Resolve a model on demand. The packaged game uses window.<NAME>_LOAD, older pages set <NAME>_URL directly. */
 const assetUrl = (name, file) => Promise.resolve(window[name + '_LOAD'] ? window[name + '_LOAD']() : window[name + '_URL'] || file);
@@ -293,24 +296,19 @@ function create() {
         ms.forEach((m, i) => { if (!m) return; m.receiveShadows = kind !== 'tuft'; if (cast && (i < 2 || part === 'leaf')) PLANT_CASTERS.push(m); }); } }
     if (/[?&]plants\b/.test(location.search)) console.log('plants', JSON.stringify({ ...n, cliff: CLIFFTOP.plants.length, stones: CLIFFTOP.stones.length })); }
   /* ---------- the ship's boats ----------
-     A hull with pointed bow (+z) and square stern, two thwarts; the oars are separate meshes: lying shipped along the
-     thwarts, or out at the rowlocks sweeping with the stroke. Drawn from W.skiffs (boats.ts) once it has entries;
+     Plank by plank (kit/rowboat.ts), bow at +z; the oars are separate meshes: lying shipped along the thwarts, or out at the
+     thole pins sweeping with the stroke. Drawn from W.skiffs (boats.ts) once it has entries;
      until then five boats lie drawn up in the cove. */
   // her frame as boats.ts: 6.6 m long (stern -3.3, stem +3.3), 1.9 m beam, bottom boards .18 and thwarts .5 above the
   // waterline she rests at (s.y); the keel .2 below it
-  const BOAT_MAX = 24, OAR_MAX = BOAT_MAX * 8, SEAT_TOP = .5, OARC = [.55, .45, .3];
-  const boat = (() => { const H = [.34, .23, .15], IN = [.52, .4, .28], RAIL = [.42, .3, .2], parts = [];
-    parts.push(box(1.62, .1, 5.5, 0, -.15, -.55, H), box(.1, .84, 5.4, .9, .21, -.6, H), box(.1, .84, 5.4, -.9, .21, -.6, H), box(1.9, .84, .1, 0, .21, -3.27, H));
-    for (const sd of [1, -1]) { const p = box(.1, .84, 1.52, sd * .45, .21, 2.7, H, Math.atan2(-.9 * sd, 1.2)); parts.push(p); }
-    parts.push(box(.9, .1, 1.1, 0, -.15, 2.6, H), box(.13, .98, .13, 0, .27, 3.28, H));                 // the bottom under her bow, the stem
-    parts.push(box(1.56, .04, 5.2, 0, .16, -.5, IN));                                                       // bottom boards
-    for (const dz of [-1.55, -.5, .55, 1.6]) parts.push(box(1.76, .07, .26, 0, SEAT_TOP - .035, dz, IN)); // thwarts
-    parts.push(box(1.7, .07, .62, 0, SEAT_TOP - .035, -2.85, IN), box(.9, .07, .4, 0, SEAT_TOP - .035, 2.55, IN));   // stern sheets, bow seat
-    parts.push(box(.12, .07, 5.4, .9, .66, -.6, RAIL), box(.12, .07, 5.4, -.9, .66, -.6, RAIL), box(1.9, .07, .12, 0, .66, -3.27, RAIL));   // gunwales, transom cap
-    return solid('lboat', parts, .05); })();
-  const shipped = solid('lboatoars', [box(.08, .06, 4.4, .42, .56, -.3, OARC), box(.08, .06, 4.4, -.42, .56, -.3, OARC), box(.08, .06, 4.4, .2, .62, -.1, OARC)], .05);
-  // one oar, pivoting at its rowlock (the origin): the loom inboard (-x) to the oarsman's hands, the blade outboard (+x)
-  const oarMesh = solid('loar', [box(4.2, .055, .065, .8, 0, 0, OARC), box(.8, .025, .18, 2.55, 0, 0, [.5, .4, .27]), box(.3, .065, .075, -1.15, 0, 0, [.4, .3, .2])], .05);
+  const BOAT_MAX = 24, OAR_MAX = BOAT_MAX * 8, SEAT_TOP = .5;
+  const boat = (() => { const T = batch(); rowboat(T, 0, 0, 0, 0, { len: 6.6, beam: 1.9, seats: [-1.55, -.5, .55, 1.6], paint: [.74, .55, .28] }); return toMesh(T, 'lboat', scene, KM.wood); })();
+  // one oar, pivoting at its thole pin (the origin): the loom inboard (-x) to the oarsman's hands, the blade outboard (+x)
+  const oarT = batch(); oar(oarT); const oarMesh = toMesh(oarT, 'loar', scene, KM.wood);
+  // and three of them lying shipped along the thwarts
+  const shipped = (() => { const T = batch(); for (const [x, y, z] of [[.42, .55, -1.1], [-.42, .55, -1], [.24, .6, -1.25]]) { const k = T.p.length / 3;
+      for (let i = 0; i < oarT.p.length; i += 3) { T.p.push(x - oarT.p[i + 2], y + oarT.p[i + 1], z + oarT.p[i]); T.n.push(-oarT.n[i + 2], oarT.n[i + 1], oarT.n[i]); }
+      T.c.push(...oarT.c); T.u.push(...oarT.u); for (const i of oarT.i) T.i.push(i + k); } return toMesh(T, 'lboatoars', scene, KM.wood); })();
   const HB = new Float32Array(BOAT_MAX * 16), SB = new Float32Array(BOAT_MAX * 16), OB = new Float32Array(OAR_MAX * 16);
   for (const [m, b] of [[boat, HB], [shipped, SB], [oarMesh, OB]]) { m.hasVertexAlpha = false; m.thinInstanceSetBuffer('matrix', b, 16, false); m.thinInstanceCount = 0; m.alwaysSelectAsActiveMesh = true; m.isPickable = false; m.receiveShadows = true; }
   const COVE_BOATS = []; for (let i = 0; i < 5; i++) { const x = COVE.x - 14 + i * 7; let z = COVE.z; while (coastD(x, z) < .4 && z < COVE.z + 80) z += .5; z += r() * 1.5;
@@ -435,113 +433,10 @@ function create() {
       o.connect(g); g.connect(actx.destination); o.start(at); o.stop(at + dec + .1); } }
 
   /* ---------- her: the player's own ship (vessel.ts: the battle's class, or the sloop for a raid from the chart) ---------- */
-  const shipNode = new B.TransformNode('lship', scene), shipParts = [];
-  // all of this is hers, and is made again when a raid brings another class (loadShip, from build)
-  let shipKind = null, shipLoad = 0, RC, SLOOP_, SHIP_K, DECK0, DECK, deckReady = false, herGuns = [], FIN, sails = null, shipFlag = null, sailK = 0, sailOn = false;
-  const deckAt = lz => DECK[Math.max(0, Math.min(DECK.length - 1, Math.floor(lz + DECK0)))];
-  const LOOKS = { hull_side: [.3, .19, .11], wale: [.56, .4, .14], hull_inner: [.3, .2, .13], hull_black: [.07, .06, .05], hull_bottom: [.86, .84, .78],
-    deck: [.78, .7, .6], wood: [.72, .62, .5], spar: [.62, .48, .32], iron: [.08, .08, .09], dark: [.03, .025, .02],
-    gilt: [.7, .55, .3], frieze: [.13, .17, .32], port_red: [.5, .13, .08], glass: [.05, .06, .07], netting: [.66, .62, .53], blue: [.16, .22, .34] };
-  const shipMats = {}; for (const [k, c] of Object.entries(LOOKS)) { const m = new B.StandardMaterial('lsm_' + k, scene); m.diffuseColor = new C3(...c); m.specularColor = new C3(.06, .06, .06); m.backFaceCulling = false; shipMats[k] = m; }
-  // the painted ships (the man-of-war, the c.1760 frigate, 74 and schooner) wear their model's own texture where it is
-  // their final colour (as model.ts dresses them in the battle); the sloop and brigantine are flat colours
-  let ownMats = {}; const matFor = pbr => { const k = pbr?.name || 'wood';
-    if (!FIN || !FIN.has(k) || !pbr?.albedoTexture) return shipMats[k] || shipMats.wood;
-    if (ownMats[k]) return ownMats[k];
-    const m = new B.StandardMaterial('lsm_' + SHIP.kind + '_' + k, scene); m.diffuseTexture = pbr.albedoTexture; m.specularColor = new C3(.06, .06, .06); m.backFaceCulling = false;
-    m.diffuseColor = k === 'hull_side' && RC.era !== 1760 ? new C3(.9, .96, .96) : new C3(1, 1, 1); return (ownMats[k] = m); };
-  const canvas = new B.StandardMaterial('lsail', scene); canvas.diffuseColor = new C3(.93, .89, .8); canvas.backFaceCulling = false; canvas.specularColor = new C3(0, 0, 0); canvas.emissiveColor = new C3(.08, .07, .05);
-  // her sails, all in one mesh: each a 3 x 3 patch between four corners (TL, TR, BR, BL; a triangle repeats a corner),
-  // bellied out along n (square sails fill forward). Set while she is under way, furled (hidden) at anchor.
-  let SP = [], SI = [];
-  const patch = (c, n = [0, 0, 0], belly = 0) => { const b = SP.length / 3;
-    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) { const u = i / 2, v = j / 2, w = Math.sin(Math.PI * u) * Math.sin(Math.PI * Math.min(1, v * .8 + .1)) * belly;
-      for (let a = 0; a < 3; a++) { const top = c[0][a] + (c[1][a] - c[0][a]) * u, bot = c[3][a] + (c[2][a] - c[3][a]) * u; SP.push(top + (bot - top) * v + n[a] * w); } }
-    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const p = b + j * 3 + i; SI.push(p, p + 1, p + 4, p, p + 4, p + 3); } };
-  const square = (z, y, hw, foot, fw) => patch([[-hw, y, z], [hw, y, z], [fw, foot, z + .3], [-fw, foot, z + .3]], [0, 0, 1], Math.min(2.4, (y - foot) * .12));
-  function loadShip() {
-    if (shipKind === SHIP.kind) return; shipKind = SHIP.kind; const my = ++shipLoad;
-    // the last raid's ship goes
-    for (const m of shipParts) { sg?.removeShadowCaster(m); m.dispose(); } shipParts.length = 0; sails?.dispose(); sails = null; shipFlag?.dispose(); shipFlag = null;
-    for (const m of Object.values(ownMats)) { m.diffuseTexture?.dispose(); m.dispose(); } ownMats = {}; SP = []; SI = []; sailK = 0; sailOn = false; herGuns = [];
-    RC = SHIP.C; SLOOP_ = SHIP.kind === 'sloop'; SHIP_K = Math.max(1, SHIP.L / 17.4);   // (her size against the sloop's)
-    // her deck height in her own frame, a metre at a time from DECK0 m abaft her origin (measured from the model when it
-    // loads; until then the class's own deck line)
-    DECK0 = Math.max(10, Math.ceil(-SHIP.Z0) + 2); DECK = new Float32Array(Math.max(24, DECK0 + Math.ceil(SHIP.Z1) + 3)).fill(1.1); deckReady = false;
-    if (!SLOOP_) for (let k = 0; k < DECK.length; k++) DECK[k] = RC.deckAt(Math.max(SHIP.Z0 + .3, Math.min(SHIP.Z1 - .3, k - DECK0 + .5)));
-    FIN = RC.rig === 'ship' ? new Set(['hull_side', 'gilt', 'deck', 'frieze', 'netting', 'blue', ...(RC.era === 1760 ? ['hull_inner'] : [])])
-      : RC.rig === 'schooner' && RC.era === 1760 ? new Set(['hull_side', 'hull_inner', 'deck']) : null;
-    assetUrl(SHIP.model.toUpperCase(), './models/' + SHIP.model + '.glb').then(u => B.LoadAssetContainerAsync(u, scene, { pluginExtension: '.glb' })).then(c => {
-    if (my !== shipLoad) { c.dispose(); return; }   // another raid, another ship, came in while she loaded
-    c.addAllToScene(); const root = c.meshes[0]; root.parent = shipNode;
-    // measure her parts in her own frame: stand her at the origin for a moment
-    const keepP = shipNode.position.clone(), keepR = shipNode.rotation.clone(); shipNode.position.setAll(0); shipNode.rotation.setAll(0); shipNode.computeWorldMatrix(true);
-    const box = {}; let tris = 0; for (const m of c.meshes) m.computeWorldMatrix(true); for (const m of c.meshes) { if (!m.getTotalVertices()) continue; m.isPickable = false; m.material = matFor(m.material); shipParts.push(m); tris += m.getTotalIndices() / 3;
-      const nm = (/_primitive\d+$/.test(m.name) && m.parent ? m.parent.name : m.name); m.computeWorldMatrix(true); const bb = m.getBoundingInfo().boundingBox;
-      const mn = box[nm]?.mn || new V3(1e9, 1e9, 1e9), mx = box[nm]?.mx || new V3(-1e9, -1e9, -1e9); box[nm] = { mn: V3.Minimize(mn, bb.minimumWorld), mx: V3.Maximize(mx, bb.maximumWorld) }; }
-    // her guns, to run in with the recoil: which side each is on (guns_S / guns_P: a great ship's whole battery), and inboard for it
-    for (const nm in box) { if (!/^guns?_[SP]/.test(nm)) continue; const node = c.getNodes().find(n => n.name === nm), side = nm.includes('_S') ? 1 : -1; if (!node) continue;
-      herGuns.push({ node, side, at: node.position.clone(), inb: V3.TransformNormal(new V3(-side, 0, 0), node.parent.computeWorldMatrix(true).clone().invert()) }); }
-    for (const m of c.meshes) { const nm = (/_primitive\d+$/.test(m.name) && m.parent ? m.parent.name : m.name); m.metadata = { ...m.metadata, part: nm }; }   // (gunnery.ts hullHole looks for her hull)
-    // the model's own materials and any texture they bring that she does not wear go now
-    { const used = new Set(Object.values(ownMats).map(m => m.diffuseTexture)); for (const m of c.materials) m.dispose(false, false); for (const t of c.textures) if (!used.has(t)) t.dispose(); }
-    // her deck: the highest upward-facing surface inside the bulwarks, metre by metre along her length (men stand on it);
-    // on the bigger ships only close to her class's own deck line (so a rail, gangway, boat skid or grating is never taken for it)
-    { const got = new Float32Array(DECK.length).fill(-1);
-      for (const m of c.meshes) { const nm = (/_primitive\d+$/.test(m.name) && m.parent ? m.parent.name : m.name); if (nm !== 'hull' || !m.getTotalVertices()) continue;
-        const P = m.getVerticesData(B.VertexBuffer.PositionKind), N = m.getVerticesData(B.VertexBuffer.NormalKind), wm = m.getWorldMatrix(); if (!P || !N) continue;
-        for (let i = 0; i < P.length; i += 3) { V3.TransformNormalFromFloatsToRef(N[i], N[i + 1], N[i + 2], wm, _bv); const L = _bv.length() || 1; if (_bv.y / L < .85) continue;
-          V3.TransformCoordinatesFromFloatsToRef(P[i], P[i + 1], P[i + 2], wm, _bv);
-          if (SLOOP_) { if (Math.abs(_bv.x) > 1.6 || _bv.y > 2) continue; }
-          else { const d0 = RC.deckAt(Math.max(SHIP.Z0 + .3, Math.min(SHIP.Z1 - .3, _bv.z))); if (Math.abs(_bv.x) > SHIP.halfW(_bv.z) - .45 || _bv.y > d0 + .2 || _bv.y < d0 - .5) continue; }   // (her lines are the model's own: the planks lie within a hand of them)
-          const k = Math.floor(_bv.z + DECK0); if (k >= 0 && k < DECK.length && _bv.y > got[k]) got[k] = _bv.y; } }
-      if (SLOOP_) { let last = got.find(v => v > 0) ?? -1; for (let k = 0; k < DECK.length; k++) { if (got[k] > 0) last = got[k]; if (last > 0) DECK[k] = last; } }
-      else for (let k = 0; k < DECK.length; k++) { const z = k - DECK0 + .5; if (got[k] > 0 && z > SHIP.Z0 + .5 && z < SHIP.Z1 - .5) DECK[k] = got[k]; }   // (the class's deck line where none was found)
-      deckReady = got.some(v => v > 0); }
-    // sails set
-    const bs = box.bowsprit, ms = box.mast || box.foremast;
-    if (SLOOP_) {   // the gaff mainsail between boom and gaff, a jib to the bowsprit, the square topsail under its yard (as ever)
-      const bm = box.boom, gf = box.gaff, ty = box.topsail_yard;
-      if (bm && gf && ms) patch([[0, gf.mn.y + .2, gf.mx.z], [0, gf.mx.y - .2, gf.mn.z + .3], [0, bm.mx.y, bm.mn.z + .3], [0, bm.mx.y, bm.mx.z]]);
-      if (bs && ms) patch([[0, ms.mx.y * .78, ms.mx.z + .1], [0, ms.mx.y * .78, ms.mx.z + .1], [0, bs.mx.y, bs.mx.z - .3], [0, (bs.mx.y + 1.2), (ms.mx.z + bs.mx.z) / 2 + 2]]);
-      if (ty) patch([[ty.mn.x + .2, ty.mn.y - .1, ty.mx.z], [ty.mx.x - .2, ty.mn.y - .1, ty.mx.z], [ty.mx.x * 1.15, ty.mn.y - 3.4, ty.mx.z + .2], [ty.mn.x * 1.15, ty.mn.y - 3.4, ty.mx.z + .2]], [0, 0, 1], .5);
-    } else if (RC.rig === 'ship') {   // courses, topsails and topgallants under their yards, the lateen mizzen, spritsail and headsails
-      const J = RC.J || RC;
-      for (const mk of ['fore', 'main', 'mizzen']) { const M = J.MASTS?.[mk]; if (!M) continue;
-        for (const y of M.yards || []) if (y.foot != null) square(M.z + .6, y.y - .25, y.hw * .97, y.foot, y.fw);
-        const L = M.lateen; if (L) patch([L.throat || L.fore, L.peak, L.clew, L.tack]); }
-      const sp = J.BOWSPRIT?.spritsail; if (sp) square(sp.z, sp.y - .2, sp.hw * .97, sp.foot, sp.fw);
-      for (const h of Object.values(J.HEADSAILS || {})) if (h && h.tack) patch([h.head, h.head, h.clew, h.tack]);
-    } else {   // brigantine, schooner: gaff sails between boom and gaff, the square sails on the fore, a jib to the bowsprit
-      for (const [bm, gf] of [[box.boom, box.gaff], [box.fore_boom, box.fore_gaff]]) if (bm && gf) patch([[0, gf.mn.y + .2, gf.mx.z], [0, gf.mx.y - .2, gf.mn.z + .3], [0, bm.mx.y, bm.mn.z + .3], [0, bm.mx.y, bm.mx.z]]);
-      for (const q of RC.SQUARES || []) { if (q.noSail || q.foot == null) continue; const yb = box['yard_' + q.name] || box.yard_fore || box.topsail_yard;
-        square(yb ? (yb.mn.z + yb.mx.z) / 2 : (RC.FORE_Z ?? 0) + .5, q.y - .2, q.hw * .97, q.foot, q.fw); }
-      if (bs && ms) patch([[0, ms.mx.y * .78, ms.mx.z + .1], [0, ms.mx.y * .78, ms.mx.z + .1], [0, bs.mx.y, bs.mx.z - .3], [0, (bs.mx.y + 1.2), (ms.mx.z + bs.mx.z) / 2 + 2]]);
-    }
-    if (SP.length) { const vd = new B.VertexData(), nrm = []; vd.positions = SP; vd.indices = SI; B.VertexData.ComputeNormals(SP, SI, nrm); vd.normals = nrm;
-      sails = new B.Mesh('lsails', scene); vd.applyToMesh(sails); sails.material = canvas; sails.parent = shipNode; sails.isPickable = false; sails.setEnabled(false); tris += SI.length / 3; }
-    // her colours at the main truck
-    const fh = c.transformNodes.find(n => n.name === 'flag_mast_head'), fp = SLOOP_ || !fh ? null : fh.getAbsolutePosition();
-    const flag = shipFlag = B.MeshBuilder.CreatePlane('lshipflag', { width: 1.3 * Math.min(2.2, SHIP_K), height: .9 * Math.min(2.2, SHIP_K) }, scene); flag.material = flagMats[0]; flag.parent = shipNode; flag.rotation.y = Math.PI / 2;
-    if (SLOOP_) flag.position.set(0, (ms ? ms.mx.y : 16) + .5, (ms ? ms.mx.z : 3.6) - .7);
-    else flag.position.set(0, (fp ? fp.y : RC.flagY) + .5 * SHIP_K, (fp ? fp.z : RC.tagZ) - .7 * Math.min(2.2, SHIP_K));
-    // one mesh per material (and vertex layout): a handful of draw calls where she had dozens
-    { const groups = new Map(); for (const m of shipParts) { const key = m.material.name + '|' + m.getVerticesDataKinds().sort().join(','); (groups.get(key) || groups.set(key, []).get(key)).push(m); }
-      const out = []; for (const list of groups.values()) { let mm = null; try { mm = list.length > 1 ? B.Mesh.MergeMeshes(list, true, true) : null; } catch (e) { mm = null; }
-        if (mm) { mm.parent = shipNode; mm.isPickable = false; out.push(mm); } else for (const m of list) { m.setParent(shipNode); out.push(m); } }
-      shipParts.length = 0; shipParts.push(...out); for (const m of shipParts) sg.addShadowCaster(m, false); }
-    // Warm each distinct hull material while the transition still covers the town.
-    const warmed = new Set();
-    for (const m of shipParts) if (m.material && !warmed.has(m.material)) {
-      warmed.add(m.material);
-      m.material.forceCompilationAsync(m).catch(() => {});
-    }
-    console.log(`raid ship: ${SHIP.kind} (${SHIP.model}.glb), ${Math.round(tris)} triangles in ${shipParts.length} meshes; deck ${deckReady ? 'measured' : 'from her lines'}`);
-    for (const n of c.transformNodes) n.dispose(); root.dispose(false, true);   // (her parts are merged and on shipNode now)
-    shipNode.position.copyFrom(keepP); shipNode.rotation.copyFrom(keepR);
-    }).catch(e => console.warn('Raid ship model not loaded:', e));
-  }
-  loadShip();
+  const shipNode = new B.TransformNode('lship', scene);
+  const HER = raidShip({ scene, sky, hemi, node: shipNode, windTo, flat: !ocean, caster: (m, on) => on ? sg.addShadowCaster(m, false) : sg.removeShadowCaster(m, false) });
+  let SHIP_K = 1;   // her size against the sloop's
+  const loadShip = () => { SHIP_K = Math.max(1, SHIP.L / 17.4); HER.load(); };
   // the cannon: flash, smoke, shot, sound and every kind of hit, by the naval battle's own code (gunfire.ts)
   // A fort's guns and their crews go with the rampart they stand on (kit/damage.ts), and it fires the fewer for it.
   const toppling = [];
@@ -550,7 +445,7 @@ function create() {
     if (!loss) { toppling.length = 0; for (const g of T.guns) if (g.down) TOWN.topple(g, 0, 0); b.lost = 0; return; }
     for (const g of T.guns) if (!g.down && loss(g.x + g.nx * 1.5, g.z + g.nz * 1.5) > .34) { g.down = true; toppling.push({ g, k: 0, y: hAt(g.x + g.nx * 5, g.z + g.nz * 5) + .5 }); }
     b.lost = T.guns.filter(g => g.down).length / T.guns.length; }
-  const GUNS = gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide: LOOKS.hull_side, town: dust => townDamage(scene, TOWN, KM, MAP, dust, wrecked) });
+  const GUNS = gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide: [.3, .19, .11], town: dust => townDamage(scene, TOWN, KM, MAP, dust, wrecked) });
   // a cut man's knock of dust; white water where the ship goes down
   const dust = (() => { const ps = new B.ParticleSystem('ldust', 3000, scene); ps.particleTexture = smokeTex;
     Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 7, spriteCellChangeSpeed: 0, spriteRandomStartCell: true,
@@ -590,6 +485,7 @@ function create() {
   Object.assign(sg, { depthClamp: false, numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .0012, normalBias: .07, darkness: .19 });
   bindShadows(scene, sg, { cascades: false });   // map size live; the cascade count at the next raid's start (build)
   for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, boat, shipped, oarMesh, ...PLANT_CASTERS, ...TOWN.casters, ...GUNS.RUIN.casters, ...ROCKS, ...(coast.cliffs ? [coast.cliffs] : [])]) sg.addShadowCaster(m, false);
+  loadShip();
   /* compile every plant's shaders (and their shadow casters') now, while the raid loads, rather than the first time a level
      comes into view: the leaves' alpha-cut shaders are slow to build and would hitch the frame. A level that has no copies
      yet is given one for the compile (it stays switched off), as an empty one would compile without its tint colours. */
@@ -693,7 +589,7 @@ function create() {
   function place(u, m, dt) {
     _mx = m.x; _mz = m.z; const S = W.ship, an = m.anim, A = m.A;
     if (m.onShip && S) { const dx = m.x - S.x, dz = m.z - S.z, c = Math.cos(S.hdg), sn = Math.sin(S.hdg), lx = dx * c - dz * sn, lz = dx * sn + dz * c;
-      V3.TransformCoordinatesFromFloatsToRef(lx, deckReady ? deckAt(lz) : (m.y ?? 1) + .1, lz, shipNode.getWorldMatrix(), _bv);
+      V3.TransformCoordinatesFromFloatsToRef(lx, HER.deckAt(lz, lx) ?? (m.y ?? 1) + .1, lz, shipNode.getWorldMatrix(), _bv);
       _mx = _bv.x; _my = _bv.y; _mz = _bv.z; return; }
     if (an === 'climb' && m.y != null) { _my = m.y + (S ? shipNode.position.y + .1 : 0); return; }     // her side rises and falls with her
     if (m.ride) { _my = (m.y ?? (m.ride.y ?? 0) + SEAT_TOP) + skiffDY(m.ride, m.x, m.z); if (an === 'sit') _my -= SIT_DROP; return; }
@@ -843,10 +739,9 @@ function create() {
     const S = W.ship; if (S) { if (S.sunk) sinkT += dt; else sinkT = 0; const sk = Math.min(1, sinkT / 25);   // she goes down by the head, slowly
       shipNode.position.set(S.x, Math.sin(t * .7) * .25 - .1 - sk * sk * 16 * Math.min(2, SHIP_K), S.z); shipNode.rotation.set(Math.sin(t * .6 + 1) * .015 + sk * .25, S.hdg, Math.sin(t * .5) * .04 + sk * .12); shipNode.setEnabled(sk < 1);
       shipNode.computeWorldMatrix(true);
-      // her sails: set when she gathers way, furled once she lies still (at anchor, aground)
-      const sp = Math.abs(S.spd || 0); if (sp > .3) sailOn = true; else if (sp < .15) sailOn = false;
-      sailK = Math.max(0, Math.min(1, sailK + (sailOn && !S.sunk ? dt : -dt) * 1.5));   // (about two-thirds of a second)
-      if (sails) { sails.setEnabled(sailK > .02); sails.visibility = sailK > .98 ? 1 : sailK; } }
+      HER.step(dt, t, S);
+      // the sea about her hull, and none of it inside her (the battle's sea shader)
+      if (ocean) { if (S.sunk) ocean.setShip(0, 1e6, 1e6, 0, 0); else ocean.setShip(0, S.x, S.z, S.hdg, S.spd || 0, ...SHIP.C.seaK, 0); } }
     drawSkiffs();
     if (FIG) drawPeople(dt);
     drawRipples(dt); if (PV.fade > 0) { PV.age += dt > 0 ? dt : 1 / 60; PV.alpha(Math.max(0, 1 - PV.age / PV.fade)); }
@@ -907,8 +802,7 @@ function create() {
     }
     if (S) GUNS.step(dt, S.balls);
     for (let i = toppling.length - 1; i >= 0; i--) { const q = toppling[i]; q.k = Math.min(1, q.k + dt * 1.1); TOWN.topple(q.g, q.k, q.y); if (q.k >= 1) toppling.splice(i, 1); }
-    // her guns run in as she fires and out again as they are loaded (ship.ts); so do those a fort has fired
-    if (S) for (const g of herGuns) { const k = .9 * (1 - runOut(S.load[g.side < 0 ? 0 : 1])); if (g.k !== k) { g.k = k; g.node.position.copyFrom(g.at).addInPlace(g.inb.scale(k)); } }
+    // a fort's guns run in as they fire and out again as they are loaded, as hers do (ship.ts showShip)
     for (const f of FORTS) { const T = TOWN.towers[f.id]; if (T.fired) TOWN.recoil(T.fired, .9 * (1 - runOut(f.load))); }
     // the King's colours come down when a fort is silenced
     for (const ff of fortFlags) { const down = ff.f.silenced; ff.cloth.position.y += ((down ? -2.4 : 2.6) - ff.cloth.position.y) * Math.min(1, dt * .8); ff.cloth.setEnabled(ff.cloth.position.y > -2.2);
@@ -1039,8 +933,8 @@ function create() {
     if (_sp.z < 0 || _sp.z > 1) return null; return { x: _sp.x * c.clientWidth / w, y: _sp.y * c.clientHeight / h, d: V3.Distance(_o, cam.position) };
   }
   /** Is a screen point on her? (within half her length of her middle, projected) */
-  function shipAt(px, py) { const S = W.ship; if (!S) return false; const fx = Math.sin(S.hdg), fz = Math.cos(S.hdg), m = SLOOP_ ? 0 : SHIP.mid, r0 = SLOOP_ ? 9 : SHIP.L / 2, hy = SLOOP_ ? 4 : SHIP.deckAt(SHIP.mid) + 2;
+  function shipAt(px, py) { const S = W.ship; if (!S) return false; const fx = Math.sin(S.hdg), fz = Math.cos(S.hdg), sloop = SHIP.kind === 'sloop', m = sloop ? 0 : SHIP.mid, r0 = sloop ? 9 : SHIP.L / 2, hy = sloop ? 4 : SHIP.deckAt(SHIP.mid) + 2;
     const a = toScreen(S.x + fx * m, hy, S.z + fz * m), b = toScreen(S.x + fx * (m + r0), hy, S.z + fz * (m + r0)); if (!a || !b) return false;
     const r = Math.max(26, Math.hypot(a.x - b.x, a.y - b.y)); return Math.hypot(px - a.x, py - a.y) < r; }
-  return { scene, cam, sunDir, ocean, build, sync, marks, groundAt, buildingAt, toScreen, highlight, shipAt, preview: PV.preview, guns: GUNS, deckAt: lz => deckReady ? deckAt(lz) - .1 : null };
+  return { scene, cam, sunDir, ocean, build, loadShip, sync, marks, groundAt, buildingAt, toScreen, highlight, shipAt, preview: PV.preview, guns: GUNS, ship: HER, walkAt: HER.walkAt, deckAt: (lz, lx) => { const y = HER.deckAt(lz, lx); return y == null ? null : y - SET_DOWN; } };
 }

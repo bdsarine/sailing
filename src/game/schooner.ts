@@ -13,7 +13,6 @@
 import { B, V3, D2R, scene } from './core';
 import { makeSail, spar } from './ship';
 import { ropeLook, furlSail, SET } from './rig';
-import { t, windTo } from './world';
 
 const WANT = [[0, 0, 0, 0, 0], [.78, 1, 1, 1, 0], [1, 1, 1, 1, 1]];
 const YZ = .5;            // the fore yards hang this far forward of the mast
@@ -162,7 +161,7 @@ function gaffAt(g, node, h, boomY) {
 
 export function stepSchoonerRig(s, dt, k) {
   const RS = s.RS; if (!RS) return;
-  const T0 = performance.now(), C = s.C, H = s.hoist;
+  const T0 = performance.now(), C = s.C, H = s.hoist, { t, windTo } = s.air;
   const { lee, flut, ragged, press, boom, onDeck } = k;
   const wl = V3.TransformNormalToRef(windTo, s.inv, RS.wl); wl.y = 0; wl.normalize();
 
@@ -187,7 +186,7 @@ export function stepSchoonerRig(s, dt, k) {
   RS.bill[2] += (sgn(Math.sin(aT) * wl.x + Math.cos(aT) * wl.z) - RS.bill[2]) * kb;
 
   RS.frame++;
-  const cam = scene.activeCamera, far = cam ? V3.DistanceSquared(cam.globalPosition, s.root.position) : 0, lod = far > 90000 ? 3 : 1;
+  const cam = s.root.getScene().activeCamera, far = cam ? V3.DistanceSquared(cam.globalPosition, s.root.getAbsolutePosition()) : 0, lod = far > 90000 ? 3 : 1;
 
   /* gaff sails: set between boom and gaff; struck, the gaff comes down onto the boom and the canvas is stowed along it */
   if (!s.foreGaff || s.foreGaff.isDisposed?.()) s.foreGaff = s.forePivot.getChildren(n => /_fore_gaff$/.test(n.name), true)[0] || null;

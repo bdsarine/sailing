@@ -87,8 +87,9 @@ function mend(tx) { torn.delete(tx); if (!tx.cloth.holed) return; tx.cloth.holed
 const torn = new Map(), sent = new Map(), GATHER = 125;
 scene.onBeforeRenderObservable.add(() => { if (!torn.size) return; const now = performance.now();
   for (const [tx, q] of torn) { if (now - (sent.get(tx) ?? -1e9) < GATHER) continue; torn.delete(tx); sent.set(tx, now); send(tx, ...q); return; } });
-export function canvasMat(name, base) {
-  const W = CW, tx = clothTexture(name, base);
+/** worn: another ship's sails (canvasMat's own result) to share the cloth of, shot holes and all: the player's ship in the raid. */
+export function canvasMat(name, base, worn = null) {
+  const W = CW, tx = worn ? worn.albedoTexture : clothTexture(name, base);
   const make = (nm, ov, reef) => { const m = new B.PBRMaterial(nm, scene);
     m.metallic = 0; m.roughness = .9; m.backFaceCulling = false; m.twoSidedLighting = true;
     m.subSurface.isTranslucencyEnabled = true; m.subSurface.translucencyIntensity = .75; m.subSurface.tintColor = new C3(1, .9, .76);
@@ -107,13 +108,14 @@ export function canvasMat(name, base) {
     m.emissiveColor = new C3(.02, .017, .012);
     m.sailWrap = new SailWrap(m);
     m._sail0 = { env: m.environmentIntensity, dir: m.directIntensity, tr: m.subSurface.translucencyIntensity };
+    if (worn) return m;   // (lit by the scene she is in, not by the battle's time of day)
     SAIL_MATS.push(m); m.onDisposeObservable.add(() => { const i = SAIL_MATS.indexOf(m); if (i >= 0) SAIL_MATS.splice(i, 1); });
     return m; };
   const m = make(name, null, false);
   m.reef = make(name + 'R', reefOverlay(), true);
   // courses wear the plain cloth: their bonnet's lacing drew a line across the sail, and the sails are to show no seams
   m.course = m;
-  m.redraw = () => mend(tx);
+  m.redraw = () => { if (!worn) mend(tx); };
   m.hole = (big) => { const k = W / 256, x = (20 + Math.random() * 216) * k, y = (20 + Math.random() * 216) * k, r = ((big ? 9 : 4) + Math.random() * (big ? 9 : 5)) * k; cut(tx, x, y, r); };
   return m; }
 export const sparMat = mat('spar', .36, .25, .14), blackMat = mat('black', .06, .06, .07, .25);

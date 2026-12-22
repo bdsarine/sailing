@@ -5,9 +5,8 @@ import { registerHooks } from 'node:module';
 
 const hooks = registerHooks({
   resolve(specifier, context, next) {
-    if (specifier === './view' || specifier === './vessel') {
-      return { shortCircuit: true, url: 'data:text/javascript,export const V={},RS={}' };
-    }
+    if (specifier === './view') return { shortCircuit: true, url: 'data:text/javascript,export const V={}' };
+    if (specifier === './vessel') return { shortCircuit: true, url: new URL('./sloop.mjs', import.meta.url).href };
     return next(specifier.startsWith('.') && !specifier.endsWith('.ts') ? specifier + '.ts' : specifier, context);
   },
 });

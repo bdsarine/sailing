@@ -12,7 +12,6 @@
 import { B, V3, C3, D2R, scene } from './core';
 import { makeSail, spar } from './ship';
 import { mat, burgundyTex } from './materials';
-import { t, windTo } from './world';
 
 // hoist groups: index into s.hoist (resetShip and game.ts set s.hoist as a 5-array). A 6th, our own (R.H[5]), carries the
 // spritsail and sprit topsail of a ship with headsails (1760): set with the 'sprit' group at all plain sail only, as they
@@ -31,7 +30,8 @@ export function ropeLook(m, kind = 'standing') {
   // a line system made without useVertexAlpha draws with blending off, so its alpha (and so every fade below) did nothing
   // and the rig always drew at full strength: a material alpha under 1 turns blending on (the shader uses the line's alpha)
   if (m.material) m.material.alpha = .999;
-  m.onBeforeRenderObservable.add(() => { const cam = scene.activeCamera; if (!cam) return; const k = ropeLight();
+  const stage = scene;
+  m.onBeforeRenderObservable.add(() => { const cam = stage.activeCamera; if (!cam) return; const k = ropeLight(stage);
     m.color.set(L.c.r * k.r, L.c.g * k.g, L.c.b * k.b);
     // a line is a pixel wide at any distance, so a far rig would read as a web far heavier than rope: fade it out by ~450 m
     const d = V3.Distance(cam.globalPosition, m.getAbsolutePosition()), f = Math.max(0, Math.min(1, 1.2 - d / 350));
@@ -42,10 +42,10 @@ export function ropeLook(m, kind = 'standing') {
    sun plus the sky, relative to the day (so by day the ropes are as they were; at dusk, by night, in a storm, they darken
    with the ships instead of glowing; a lightning flash lights them with everything else). Worked out once a frame. */
 const DAY_ROPE = { r: 1 * 2.1 * .5 + .75 * .18, g: .86 * 2.1 * .5 + .85 * .18, b: .66 * 2.1 * .5 + 1 * .18 };
-const RL = { r: 1, g: 1, b: 1, frame: -1 };
-let _rs, _rh;
-function ropeLight() { const f = scene.getFrameId(); if (RL.frame === f) return RL; RL.frame = f;
-  const s = _rs || (_rs = scene.getLightByName('sun')), h = _rh || (_rh = scene.getLightByName('hemi'));
+const LIGHT = new Map();   // (a scene's: the battle's, the raid's, whose lights on her are lsun and lshipfill)
+function ropeLight(stage) { let RL = LIGHT.get(stage); if (!RL) LIGHT.set(stage, RL = { r: 1, g: 1, b: 1, frame: -1 });
+  const f = stage.getFrameId(); if (RL.frame === f) return RL; RL.frame = f;
+  const s = RL.sun ||= stage.getLightByName('sun') || stage.getLightByName('lsun'), h = RL.hemi ||= stage.getLightByName('hemi') || stage.getLightByName('lshipfill');
   if (!s || !h) return RL; const si = s.isEnabled() ? s.intensity * .5 : 0, hi = h.isEnabled() ? h.intensity : 0;
   RL.r = Math.min(1.3, (s.diffuse.r * si + h.diffuse.r * hi) / DAY_ROPE.r); RL.g = Math.min(1.3, (s.diffuse.g * si + h.diffuse.g * hi) / DAY_ROPE.g);
   RL.b = Math.min(1.3, (s.diffuse.b * si + h.diffuse.b * hi) / DAY_ROPE.b); return RL; }
@@ -53,7 +53,7 @@ function ropeLight() { const f = scene.getFrameId(); if (RL.frame === f) return 
 /* ---------- shared materials (made once) ---------- */
 const pennantMats = {};
 function getPennantMat(spanish) {
-  const k = spanish ? 'es' : 'en';
+  const k = (spanish ? 'es' : 'en') + scene.uniqueId;
   if (pennantMats[k]) return pennantMats[k];
   // the long masthead pennant: English, a St George cross on white at the hoist and a long red fly (1650s-60s);
   // Spanish, the red ragged saltire of Burgundy on white at the hoist and a red fly
@@ -73,7 +73,6 @@ function getPennantMat(spanish) {
   return (pennantMats[k] = m);
 }
 
-let _sun = null;
 /** A long tapering streamer (the masthead pennant): our own light ribbon, a wave running down it to the fly. */
 function makeStreamer(name, parent, len, w0, w1, n, spanish = false) {
   const M = (n + 1) * 2, pos = new Float32Array(M * 3), nor = new Float32Array(M * 3), uv = new Float32Array(M * 2), idx = [];
@@ -84,11 +83,12 @@ function makeStreamer(name, parent, len, w0, w1, n, spanish = false) {
   mesh.material = getPennantMat(spanish); mesh.parent = parent; mesh.isPickable = false; mesh.alwaysSelectAsActiveMesh = true; mesh.metadata = { noShadow: true };
   // the glow is the sun coming through the bunting: strong only when we look toward the sun past it, a trace otherwise
   // (set just before this pennant is drawn: the material is shared, and its uniforms are bound per mesh)
-  mesh.onBeforeRenderObservable.add(() => { const cam = scene.activeCamera, sun = _sun || (_sun = scene.getLightByName('sun')), gt = mesh.material.emissiveTexture;
+  const stage = scene;
+  mesh.onBeforeRenderObservable.add(() => { const cam = stage.activeCamera, lit = ropeLight(stage), sun = lit.sun, gt = mesh.material.emissiveTexture;
     if (!cam || !sun || !gt) return; const p = parent.getAbsolutePosition(), c = cam.globalPosition;
     const vx = p.x - c.x, vy = p.y + 40 - c.y, vz = p.z - c.z, l = Math.hypot(vx, vy, vz) || 1, d = sun.direction;
     const k = Math.max(0, Math.min(1, (-(vx * d.x + vy * d.y + vz * d.z) / l + .15) / .85));
-    const lit = ropeLight(); gt.level = (.32 + .85 * k * k * (3 - 2 * k)) * Math.min(1, .05 + 1.1 * (lit.r + lit.g + lit.b) / 3); });   // (and no more than the light there is)
+    gt.level = (.32 + .85 * k * k * (3 - 2 * k)) * Math.min(1, .05 + 1.1 * (lit.r + lit.g + lit.b) / 3); });   // (and no more than the light there is)
   let frame = 0;
   return { mesh, set(base, dir, wind, droop, tt, every) {
     if (++frame % every) return;
@@ -360,7 +360,7 @@ export function furlSail(q, f0, f1, h0, h1, nF, bv, amt, h, ph, lod) {
   const key = Math.round(nF.x * 20) * 3 + nF.z + Math.round(Math.min(amt, 3) * h * h * 20) * 7;
   if (F.h >= 0 && (++F.n % lod || (Math.abs(h - F.h) < .003 && key === F.k))) return true;
   F.h = h; F.k = key;
-  const f = 1 - h, G = Math.pow(h, .8), fp = Math.pow(h, 1.5), sf = Math.sqrt(f), r0 = .42, rr = .04 + .2 * Math.pow(f, .6), bel = amt * h * h;
+  const f = 1 - h, G = Math.pow(h, .8), fp = Math.pow(h, 1.5), sf = Math.sqrt(f), r0 = .42, rr = (.04 + .2 * Math.pow(f, .6)) * (q.fat || 1), bel = amt * h * h;
   const pos = F.pos; _mn.setAll(1e9); _mx.setAll(-1e9);
   for (let i = 0; i <= N; i++) { const u = i / N, su = Math.sin(Math.PI * u);
     const hx = h0.x + (h1.x - h0.x) * u, hy = h0.y + (h1.y - h0.y) * u, hz = h0.z + (h1.z - h0.z) * u;
@@ -397,7 +397,7 @@ export function furlSail(q, f0, f1, h0, h1, nF, bv, amt, h, ph, lod) {
 const sgn = x => x < 0 ? -1 : 1;
 export function stepShipRig(s, dt, ctx) {
   const R = s.R; if (!R) return;
-  const T0 = performance.now(), C = s.C, J = C.J;
+  const T0 = performance.now(), C = s.C, J = C.J, { t, windTo } = s.air;
   const { off, lee, irons, flut, ragged, press, boom, w, onDeck } = ctx;
   // the wind in the ship's own frame (s.inv is fresh: sailShip computed it just before)
   const wl = V3.TransformNormalToRef(windTo, s.inv, R.wl); wl.y = 0; wl.normalize();
@@ -424,7 +424,7 @@ export function stepShipRig(s, dt, ctx) {
   { const a = R.rot[2]; R.bill[3] += (sgn(Math.cos(a) * wl.x - Math.sin(a) * wl.z) - R.bill[3]) * kbill; }
 
   R.frame++;
-  const far = (() => { const cam = scene.activeCamera; return cam ? V3.DistanceSquared(cam.globalPosition, s.root.position) : 0; })();
+  const far = (() => { const cam = s.root.getScene().activeCamera; return cam ? V3.DistanceSquared(cam.globalPosition, s.root.getAbsolutePosition()) : 0; })();
   const lod = far > 90000 ? 3 : 1;
 
   /* square sails (fore, main, mizzen topsail, spritsail, sprit topsail): set, makeSail's cloth; being clewed up or
