@@ -6,6 +6,7 @@
 // Everything is merged into one mesh per material (kit/mesh.ts), so the whole town costs about a dozen draw calls.
 // Generate transferable vertex buffers and placement records without a scene.
 import { batch, quad, tri, box, batter, cyl, rod, rope, hipRoof, gableRoof, pyramid, arch, disc, rot } from './primitives';
+import { rowboat } from './rowboat';
 import { planTown } from './gardens';
 
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -245,19 +246,20 @@ export function townData(M, opt = {}) {
       trail(px + nx*.24,y+.26,pz + nz*.24,nx,nz,.46 + sprout()*.72,color);
     }
   }
-  // a ship's boat moored or drawn up: a lofted hull of planks, thwarts, now and then a stubby mast
+  // a ship's boat moored or drawn up (kit/rowboat.ts; from a ship, a plain lofted hull), now and then with a stubby mast
   function boat(x, y, z, ang, len = 6, mast = false, paint = [.25, .38, .5]) { const W = len * .26, Dp = len * .11, ux = Math.sin(ang), uz = Math.cos(ang), vx = uz, vz = -ux, N = 8, st = [];
     for (let i = 0; i <= N; i++) { const t = i / N, hw = W / 2 * Math.pow(Math.sin(Math.PI * Math.min(.98, .06 + t * .94)), .55) * (t > .5 ? 1 : .92 + t * .16), s = (t - .5) * len, sh = .25 * (2 * t - 1) ** 2;
       // bot: the floor, above the water she lies in; keel: the hull's bottom, under it; w: the floor's half width there
       const top = y + Dp * .55 + sh, bot = y - Dp * .25 + sh * .6, keel = bot - .32; st.push({ s, hw, top, bot, keel, w: hw * (1 - .45 * (top - bot) / (top - keel)) }); }
     const P = (s, o, yy) => [x + ux * s + vx * o, yy, z + uz * s + vz * o];
-    for (let i = 0; i < N; i++) { const a = st[i], b = st[i + 1];
+    if (!FAR) rowboat(WD, x, y - .27, z, ang, { len, beam: W, top: Dp * .55 + .25, paint, stations: 10, strakes: 5, fine: false });
+    else for (let i = 0; i < N; i++) { const a = st[i], b = st[i + 1];
       for (const e of [-1, 1]) { const Q = [P(a.s, e * a.hw, a.top), P(b.s, e * b.hw, b.top), P(b.s, e * b.hw * .55, b.keel), P(a.s, e * a.hw * .55, a.keel)];
         e > 0 ? quad(WD, Q[0], Q[1], Q[2], Q[3], [.5, .36, .22], 1) : quad(WD, Q[1], Q[0], Q[3], Q[2], [.5, .36, .22], 1);
         const sb = [P(a.s, e * a.hw * 1.01, a.top), P(b.s, e * b.hw * 1.01, b.top), P(b.s, e * b.hw * .98, b.top - .14), P(a.s, e * a.hw * .98, a.top - .14)];
         e > 0 ? quad(WD, sb[0], sb[1], sb[2], sb[3], paint, 1) : quad(WD, sb[1], sb[0], sb[3], sb[2], paint, 1); }
       quad(WD, P(a.s, -a.w, a.bot), P(b.s, -b.w, b.bot), P(b.s, b.w, b.bot), P(a.s, a.w, a.bot), [.38, .27, .17], 1); }
-    for (const t of [.3, .55, .78]) { const i = Math.round(t * N), a = st[i]; box(WD, ...P(a.s, 0, a.top - .2), .22, .06, a.hw * 2 - .1, [.56, .42, .27], ang, 1, ''); }
+    if (FAR) for (const t of [.3, .55, .78]) { const i = Math.round(t * N), a = st[i]; box(WD, ...P(a.s, 0, a.top - .2), .22, .06, a.hw * 2 - .1, [.56, .42, .27], ang, 1, ''); }
     if (mast) { const m = P(-len * .22, 0, st[3].bot); rod(WD, m, [m[0], m[1] + len * .9, m[2]], .07, 5, WOODD); rod(WD, [m[0] - ux * .1, m[1] + len * .8, m[2] - uz * .1], [m[0] + ux * len * .45, m[1] + len * .25, m[2] + uz * len * .45], .035, 4, WOODD);
       quad(CL, [m[0], m[1] + len * .8, m[2]], [m[0] + ux * len * .45, m[1] + len * .25, m[2] + uz * len * .45], [m[0] + ux * len * .4, m[1] + .9, m[2] + uz * len * .4], [m[0], m[1] + .9, m[2]], [.9, .86, .74]); } }
   const MAINS = STREETS.filter(s => s.main), onMain = (x, z) => MAINS.some(s => { const [a, c] = s.pts; return x > Math.min(a.x, c.x) - s.w / 2 - 1 && x < Math.max(a.x, c.x) + s.w / 2 + 1 && z > Math.min(a.z, c.z) - s.w / 2 - 1 && z < Math.max(a.z, c.z) + s.w / 2 + 1; });

@@ -93,7 +93,10 @@ async function loadParts(url, C) {
   const c = await B.LoadAssetContainerAsync(url, scene, { pluginExtension: '.glb' });
   c.addAllToScene();
   const out = {};
-  for (const m of c.meshes) m.computeWorldMatrix(true);
+  // like parts (a side's guns, the spars) can come sharing one list of triangles, and baking out the mirror below turns that
+  // list round in place, once for each of them: an even number and they all end inside out. Each has its own first
+  const lists = new Set();
+  for (const m of c.meshes) { m.computeWorldMatrix(true); const ix = m.getTotalVertices() ? m.getIndices() : null; if (ix) { if (lists.has(ix)) m.setIndices(ix.slice()); lists.add(ix); } }
   for (const m of c.meshes) {
     if (!m.getTotalVertices()) continue;
     // multi-material objects arrive as <name>_primitiveN children of a node called <name>
@@ -203,11 +206,16 @@ function materialsFor(s) {
   };
 }
 
+/** A copy of a loaded part's mesh in the scene being built for: the same geometry on the graphics card, whichever scene. */
+function copyOf(m, name, parent) {
+  if (m.getScene() === scene) return m.clone(name, parent);
+  const c = new B.Mesh(name, scene); m.geometry.applyToMesh(c); c.sideOrientation = m.sideOrientation; c.parent = parent; return c;
+}
 function holder(s, name, part, parentNode) {
   const h = new B.TransformNode(s.o.id + '_' + name, scene), matFor = s._matFor;
   h.parent = parentNode;
   for (const m of part.meshes) {
-    const c = m.clone(s.o.id + '_' + m.name, h); c.setEnabled(true); c.material = matFor(m.material); c.isPickable = false; c.metadata = { part: name };
+    const c = copyOf(m, s.o.id + '_' + m.name, h); c.setEnabled(true); c.material = matFor(m.material); c.isPickable = false; c.metadata = { part: name };
   }
   return h;
 }
@@ -255,16 +263,26 @@ function dress(s, parts) {
   s.proc = [...keep];
 }
 
-/** Load the models and dress every ship. Resolves to true when every model is in use; a class whose model is missing
- *  or broken keeps its placeholders (and the loading screen still goes: main.ts waits on this with finally). */
+/** A class's model, loaded once for good (into the battle's scene; dress() copies it into whichever scene a ship is in). */
+export async function loadModel(cls) {
+  const kind = cls.model, K = kind.toUpperCase();
+  if (PARTS[kind]) return PARTS[kind];
+  const url = await (window[K + '_LOAD'] ? window[K + '_LOAD']() : window[K + '_URL'] || `./models/${kind}.glb`);   // _LOAD: the packaged game picks a copy
+  return PARTS[kind] ||= await loadParts(url, cls).then(p => mergeParts(p, kind, cls));
+}
+/** Put the class's model on a ship of another scene (inside core.ts onStage). False if it has not been loaded. */
+export function dressFrom(s) { const parts = PARTS[s.C.model]; if (parts) dress(s, parts); return !!parts; }
+/** The planking of a class's model (its 'hull' part): meshes about the ship's own origin, and that origin. */
+export const hullOf = C => PARTS[C.model]?.hull;
 // window.<KIND>_URL lets a host page supply a model another way (e.g. a data: URL in an artifact): SLOOP_URL,
 // BRIGANTINE_URL, MANOFWAR_URL, SCHOONER_URL, FRIGATE_URL, SEVENTYFOUR_URL
+/** Load the models and dress every ship. Resolves to true when every model is in use; a class whose model is missing
+ *  or broken keeps its placeholders (and the loading screen still goes: main.ts waits on this with finally). */
 export async function useSloopModel(ships) {
   let ok = true;
   for (const kind of [...new Set(ships.map(s => s.C.model))]) {
-    const cls = ships.find(s => s.C.model === kind).C, K = kind.toUpperCase();
-    try { const url = await (window[K + '_LOAD'] ? window[K + '_LOAD']() : window[K + '_URL'] || `./models/${kind}.glb`);   // _LOAD: the packaged game picks a copy
-      PARTS[kind] ||= await loadParts(url, cls).then(p => mergeParts(p, kind, cls)); ships.filter(s => s.C.model === kind).forEach(s => dress(s, PARTS[kind])); }
+    const cls = ships.find(s => s.C.model === kind).C;
+    try { await loadModel(cls); ships.filter(s => s.C.model === kind).forEach(s => dress(s, PARTS[kind])); }
     catch (e) { console.warn(`${kind} model not loaded, keeping placeholder ships:`, e); ok = false; }
   }
   return ok;

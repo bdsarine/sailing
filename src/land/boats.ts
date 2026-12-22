@@ -39,20 +39,32 @@ const SEATS = [[0, -2.55, 0], [-.48, -1.55, 1], [.48, -1.55, 1], [-.48, -.5, 1],
 const NAMES = ['Black Ned\u2019s boat', 'Calico\u2019s boat', 'Long Tom\u2019s boat', 'The Frenchman\u2019s boat', 'Old Sam\u2019s boat', 'The jolly boat', 'The longboat', 'The yawl'];
 const VMAX = 2.3, ACC = .32, DEC = .55, STROKE_HZ = .42;
 const DRAFT = -.45;          // she floats where the bottom is deeper than this; beaches where it rises above it
-/* ---------- the sloop (matches game/hulls.ts SLOOP and the land view, which sets her .1 m down) ---------- */
-const SL = { Z0: -8, L: 17.4, BEAM: 3.05, DROP: .72, Y: -.1 };
-const sS = lz => ((lz - SL.Z0) / SL.L) * 2 - 1;
-const topY = lz => { const s = sS(lz); return 1.75 + .5 * s * s + .35 * Math.pow(Math.max(s, 0), 3); };
-export const deckY = lz => topY(lz) - SL.DROP + SL.Y;
+/* ---------- the ship ("the sloop" below: whichever class she is, vessel.ts RS; the land view sets her .1 m down) ---------- */
+const SET_DOWN = -.1;
+const topY = lz => RS.C.topY(RS.C.sAt(lz));
+export const deckY = lz => RS.C.deckAt(lz) + SET_DOWN;
 /** Her deck where men stand, as the view measured it from her model once it has loaded (so a man coming over the rail
  *  lands on the planks he is then drawn on), else the hull formula. */
-const deckH = lz => { const v = V.deckAt ? V.deckAt(lz) : null; return v ?? deckY(lz); };
-const halfW = lz => { const s = sS(lz); return s > 0 ? SL.BEAM * (1 - Math.pow(s, 2.1)) : SL.BEAM * (1 - .3 * s * s); };
+const deckH = (lz, lx = 0) => { const v = V.deckAt ? V.deckAt(lz, lx) : null; return v ?? deckY(lz); };
+const halfW = lz => RS.C.halfW(RS.C.sAt(lz));
+/** Her half-breadth at a height: the great ships' sides lean in above the water, so a man on the ladder keeps to the planking. */
+const sideW = (lz, y) => RS.C.sideX ? RS.C.sideX(lz, y) : halfW(lz);
+/** How long a man is on her side, against the sloop's: a high-sided ship is a longer climb. */
+const climbK = lz => Math.max(1, Math.min(1.7, Math.sqrt(topY(lz) / 2.2)));
 /** Where men climb her side, in her frame: the battens and man-ropes at the gangway, and the main chains by the mast. */
 const CLIMB = [{ lz: -.7, kind: 'ladder' }, { lz: 3.2, kind: 'chains' }];
 const ALONG_Z = 1.1;                         // the skiff's middle lies abreast this point of her side
 /** Places on her deck where boarders gather (her frame), filled as they come over the side. */
-const DECK = []; for (let lz = 6.6; lz >= -6.2; lz -= .85) for (const k of [-1.75, -.85, .85, 1.75]) { if (Math.abs(lz - 3.6) < .6 && Math.abs(k) < 1) continue; DECK.push({ lx: k * Math.min(1, (halfW(lz) - .7) / 1.75), lz, man: null }); }
+const DECK = [];
+function deckPlaces() {
+  DECK.length = 0;
+  for (let lz = 6.6; lz >= -6.2; lz -= .85) for (const k of [-1.75, -.85, .85, 1.75]) {
+    if (RS.masts.some(z => Math.abs(lz - z) < .6) && Math.abs(k) < 1) continue;
+    const w = sideW(lz, topY(lz)); let lx = k * Math.min(1, (w - .7) / 1.75);
+    // a great ship: along her gangways, and in the waist beside them, clear of the hatches and boats down her middle
+    if (RS.L > 28) { const g = V.walkAt ? V.walkAt(lz) : 99; lx = Math.sign(k) * (g < 90 ? (Math.abs(k) > 1 ? g + .55 : g - .75) : w - (Math.abs(k) > 1 ? 1.9 : 2.8)); }
+    DECK.push({ lx, lz, man: null }); }
+}
 
 const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
 const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -76,7 +88,7 @@ function makeSkiff(name, x, z, hdg) {
 /** The ship's boats for the raid: drawn up on the sand at the head of the cove, bows up the beach, side by side. */
 export function setupSkiffs() {
   W.skiffs = []; sid = 0; inited = false;
-  for (const p of DECK) p.man = null;   // a raid again: her deck is clear (the last raid's men are gone)
+  deckPlaces();   // a raid again: her deck is clear (the last raid's men are gone)
   if (!WC) waterGrid();   // the boats' water map, once per page (~40 ms), so the first row order does not hitch
   const n = 6;   // ten seats each: sixty men, the landing party
   for (let i = 0; i < n; i++) { const sk = placeBeached(NAMES[i], LANDING.x - (n - 1) * 3.4 + i * 6.8 + rnd(.6), LANDING.z - 14); sk.hdg += rnd(.12); settle(sk); W.skiffs.push(sk); }
@@ -218,16 +230,16 @@ export function startAboard() {
   if (!best) best = { sx: -10, sz: -700, gx: -10, gz: -560 };   // (not for this bay: open water off the mouth)
   S.x = best.sx; S.z = best.sz; S.hdg = Math.atan2(best.gx - best.sx, best.gz - best.sz); S.spd = Math.min(2.2, RS.speed * .7);
   S.goal = { x: best.gx, z: best.gz }; S.target = null; S.why = '';
-  for (const p of DECK) p.man = null;
+  deckPlaces();
   let i = 0;
   for (const u of W.units) { if (u.team !== 0) continue;
     for (const m of u.men) { const p = DECK[i++ % DECK.length]; p.man = m;
       Object.assign(m, { onShip: true, bPhase: 'deck', bDeck: p, slx: p.lx, slz: p.lz, ride: null, seat: -1, bIdle: Math.random() * 4, bLook: Math.random() * 6.28, bYaw: 0, v: 0, anim: 'idle' });
-      shipToWorld(p.lx, p.lz, P); m.x = P.x; m.z = P.z; m.y = deckH(p.lz); m.yaw = S.hdg; }
+      shipToWorld(p.lx, p.lz, P); m.x = P.x; m.z = P.z; m.y = deckH(p.lz, p.lx); m.yaw = S.hdg; }
     u.x = u.cx = S.x; u.z = u.cz = S.z; if (u.anchor) { u.anchor.x = S.x; u.anchor.z = S.z; } u.goal = null; if (u.way) u.way.length = 0;
     u.onShip = true; u.home = true; u.bHome = true; }
   W.skiffs.forEach((sk, j) => { Object.assign(sk, { tow: true, towK: j, state: 'alongside', phase: 'idle', way: [], goal: null, speed: S.spd, y: 0, pitch: 0, slot: -1 });
-    shipToWorld((j % 2 ? 1.2 : -1.2), SL.Z0 - 6.5 - j * (LEN + 2), Q); sk.x = Q.x; sk.z = Q.z; sk.hdg = S.hdg; });
+    shipToWorld((j % 2 ? 1.2 : -1.2), RS.Z0 - 6.5 - j * (LEN + 2), Q); sk.x = Q.x; sk.z = Q.z; sk.hdg = S.hdg; });
 }
 /** These squads, from the sloop's deck, go down her side into boats: the one given if it has room, else each squad's own
  *  boat, else any boat towing or alongside with seats. Each boat is hauled up alongside (two a side at a time; the rest
@@ -485,7 +497,7 @@ function steer(sk, tx, tz, dt, vWant, endHdg) {
     sk.speed = 0; sk.jam += dt; sk.hdg = wrapA(sk.hdg + clamp(err, -.18 * dt, .18 * dt));
     if (sk.jam > 3 && sk.way.length) { const g = sk.way[sk.way.length - 1]; sk.way = boatPath(sk.x, sk.z, sk.goal && sk.goal.beach ? sk.goal.ax : g.x, sk.goal && sk.goal.beach ? sk.goal.az : g.z) || []; if (sk.goal && sk.goal.beach) sk.way.push({ x: sk.goal.x, z: sk.goal.z }); sk.jam = 0; }
     nx = sk.x; nz = sk.z; } else sk.jam = 0;
-  const S = W.ship; if (S && !S.sunk && sk.phase !== 'approach') { worldToShip(nx, nz, Q); if (Math.abs(Q.x) < halfW(Q.z) + 1.4 && Q.z > SL.Z0 - 1 && Q.z < SL.Z0 + SL.L + 2) { const lx = (Q.x < 0 ? -1 : 1) * (halfW(Q.z) + 1.4), lz = Q.z; shipToWorld(lx, lz, Q); nx = Q.x; nz = Q.z; sk.speed *= .97; } }
+  const S = W.ship; if (S && !S.sunk && sk.phase !== 'approach') { worldToShip(nx, nz, Q); if (Math.abs(Q.x) < halfW(Q.z) + 1.4 && Q.z > RS.Z0 - 1 && Q.z < RS.Z1 + 2) { const lx = (Q.x < 0 ? -1 : 1) * (halfW(Q.z) + 1.4), lz = Q.z; shipToWorld(lx, lz, Q); nx = Q.x; nz = Q.z; sk.speed *= .97; } }
   sk.x = nx; sk.z = nz; settle(sk);
 }
 /** Lying alongside: her painter fast to the sloop's side, she moves and turns with her. */
@@ -502,7 +514,7 @@ function alongside(sk, dt) {
 function towStep(sk, dt) {
   const S = W.ship; if (!S || S.sunk) { sk.tow = false; sk.state = 'afloat'; return; }
   sk.state = 'alongside';
-  shipToWorld((sk.towK % 2 ? 1.2 : -1.2), SL.Z0 - 6.5 - sk.towK * (LEN + 2), Q);
+  shipToWorld((sk.towK % 2 ? 1.2 : -1.2), RS.Z0 - 6.5 - sk.towK * (LEN + 2), Q);
   const k = Math.min(1, dt * .8); sk.x += (Q.x - sk.x) * k; sk.z += (Q.z - sk.z) * k; sk.hdg = wrapA(sk.hdg + wrapA(S.hdg - sk.hdg) * k * .7); sk.speed = S.spd || 0; settle(sk);
 }
 function keepApart(a, b, dt) {
@@ -591,25 +603,25 @@ function riderStep(sk, st, dt) {
       break; }
     case 'toRail': { // on the sloop's deck: to the rail abreast his boat, and wait his turn to go down
       if (sk.phase !== 'man' && sk.phase !== 'manned') { st.man = null; backToDeck(m); break; }
-      const S = W.ship; if (sk.slot < 0) { m.v = 0; m.anim = 'idle'; shipToWorld(m.slx, m.slz, P); m.x = P.x; m.z = P.z; m.y = deckH(m.slz); break; }
-      const sl = SLOTS[sk.slot], lz = sl.lz + (m.bLane ? 1.35 : -1.35), lx = sl.side * (halfW(lz) - .55);
+      const S = W.ship; if (sk.slot < 0) { m.v = 0; m.anim = 'idle'; shipToWorld(m.slx, m.slz, P); m.x = P.x; m.z = P.z; m.y = deckH(m.slz, m.slx); break; }
+      const sl = SLOTS[sk.slot], lz = sl.lz + (m.bLane ? 1.35 : -1.35), lx = sl.side * (sideW(lz, topY(lz)) - .55);
       const dx = lx - m.slx, dz = lz - m.slz, d = Math.hypot(dx, dz);
       if (d > .03) { const s = Math.min(d, 1.3 * Math.min(1, d / .5 + .3) * dt); m.slx += dx / d * s; m.slz += dz / d * s; m.v = s / dt; m.anim = m.v > .3 ? 'walk' : 'idle'; m.bYaw = Math.atan2(dx, dz); }
       else { m.v = 0; m.anim = 'idle'; m.bYaw = turnTo(m.bYaw ?? 0, sl.side * Math.PI / 2, dt * 4); }
-      shipToWorld(m.slx, m.slz, P); m.x = P.x; m.z = P.z; m.y = deckH(m.slz); m.yaw = wrapA(S.hdg + (m.bYaw || 0));
+      shipToWorld(m.slx, m.slz, P); m.x = P.x; m.z = P.z; m.y = deckH(m.slz, m.slx); m.yaw = wrapA(S.hdg + (m.bYaw || 0));
       const L = m.bLane ? 1 : 0;
       if (d < .1 && sk.ready && !sk.downBusy[L] && W.t >= sk.downNext[L]) {   // over the side
         sk.downBusy[L] = m; if (m.bDeck && m.bDeck.man === m) m.bDeck.man = null; m.bDeck = null; m.onShip = false;
-        m.bPhase = 'down'; m.bT = 0; m.bDur = 1.9 + Math.random() * .5; m.bLz = lz; m.bSide = sl.side; m.bY0 = m.y;
+        m.bPhase = 'down'; m.bT = 0; m.bDur = (1.9 + Math.random() * .5) * climbK(lz); m.bLz = lz; m.bSide = sl.side; m.bY0 = m.y;
         W.events.push({ kind: 'downside', m, skiff: sk }); }
       break; }
     case 'down': { // over the rail, then hand under hand down her side into the boat
-      const S = W.ship, T = m.bDur, k = Math.min(1, m.bT / T), side = m.bSide, lz = m.bLz, rail = topY(lz) + SL.Y + .05, hw = halfW(lz);
+      const S = W.ship, T = m.bDur, k = Math.min(1, m.bT / T), side = m.bSide, lz = m.bLz, rail = topY(lz) + SET_DOWN + .05, hw = sideW(lz, topY(lz));
       worldToShip(sk.x, sk.z, Q); const blz = lz - Q.z;   // where along the boat he comes down (boat and sloop lie parallel)
       const floor = seatY(sk, blz) - SEAT_H + FLOOR_H + .25;
       let lx, y;
       if (k < .25) { const a = smooth01(k / .25); lx = side * (hw - .55 + .83 * a); y = m.bY0 + (rail - .35 - m.bY0) * a + Math.sin(a * Math.PI) * .5; }
-      else { const a = smooth01((k - .25) / .75); lx = side * (hw + .28 - .1 * (1 - a)); y = rail - .35 + (floor - (rail - .35)) * a; }
+      else { const a = smooth01((k - .25) / .75); y = rail - .35 + (floor - (rail - .35)) * a; lx = side * (sideW(lz, y) + .28 - .1 * (1 - a)); }
       shipToWorld(lx, lz, P); m.x = P.x; m.z = P.z; m.y = y; m.v = 0; m.anim = 'climb'; m.yaw = wrapA(S.hdg - side * Math.PI / 2);
       if (k >= 1) { const L = m.bLane ? 1 : 0; sk.downBusy[L] = null; sk.downNext[L] = W.t + .3 + Math.random() * .3;
         m.bPhase = 'aft'; m.bT = 0; m.blz = clamp(blz, -LEN / 2 + .6, LEN / 2 - .6); m.y = undefined; }
@@ -623,13 +635,13 @@ function riderStep(sk, st, dt) {
       const c = CLIMB[m.bC], dzb = c.lz - ALONG_Z, step = Math.min(Math.abs(dzb - m.blz), 1.2 * dt); m.blz += Math.sign(dzb - m.blz) * step;
       toWorld(sk, -sk.side * (BEAM / 2 - .3), m.blz, P); m.x = P.x; m.z = P.z; m.y = seatY(sk, m.blz) - SEAT_H + FLOOR_H + .25;
       m.anim = 'walk'; m.v = step > 1e-4 ? 1.2 : 0; m.yaw = turnTo(m.yaw, wrapA(sk.hdg - sk.side * Math.PI / 2), dt * 6);
-      if (Math.abs(dzb - m.blz) < .02) { m.bPhase = 'climb'; m.bT = 0; m.bDur = 2 + Math.random() * .8; m.bh0 = m.y; } break; }
+      if (Math.abs(dzb - m.blz) < .02) { m.bPhase = 'climb'; m.bT = 0; m.bDur = (2 + Math.random() * .8) * climbK(c.lz); m.bh0 = m.y; } break; }
     case 'climb': { // hand over hand up the hull to the rail, then over it and down on deck
       const c = CLIMB[m.bC], S = W.ship, T = m.bDur, k = Math.min(1, m.bT / T), side = sk.side;
-      const rail = topY(c.lz) + SL.Y + .05, hw = halfW(c.lz);
+      const rail = topY(c.lz) + SET_DOWN + .05, hw = sideW(c.lz, topY(c.lz));
       let lx, y;
-      if (k < .8) { const a = smooth01(k / .8); lx = side * (hw + .28 - .1 * a); y = m.bh0 + (rail - .35 - m.bh0) * a; m.anim = 'climb'; }
-      else { const a = smooth01((k - .8) / .2); lx = side * (hw - .1 - .9 * a); y = rail - .35 + Math.sin(a * Math.PI) * .5 + (deckH(c.lz) - rail + .35) * a; m.anim = 'climb'; }
+      if (k < .8) { const a = smooth01(k / .8); y = m.bh0 + (rail - .35 - m.bh0) * a; lx = side * (sideW(c.lz, y) + .28 - .1 * a); m.anim = 'climb'; }
+      else { const a = smooth01((k - .8) / .2); lx = side * (hw - .1 - .9 * a); y = rail - .35 + Math.sin(a * Math.PI) * .5 + (deckH(c.lz, lx) - rail + .35) * a; m.anim = 'climb'; }
       shipToWorld(lx, c.lz, P); m.x = P.x; m.z = P.z; m.y = y; m.v = 0; m.yaw = wrapA(S.hdg - side * Math.PI / 2);
       if (k >= 1) { st.man = null; onDeck(sk, m, lx, c.lz); } break; }
   }
@@ -692,7 +704,7 @@ function deckStep(dt) {
     else { m.v = 0; m.anim = 'idle';
       if (W.t > m.bIdle) { m.bIdle = W.t + 3 + Math.random() * 6; m.bLook = Math.random() < .6 ? Math.sign(p.lx || 1) * Math.PI / 2 + rnd(.7) : rnd(Math.PI); } // looks out over the side, or about him
       m.bYaw = turnTo(m.bYaw ?? 0, m.bLook, dt * 1.5); }
-    shipToWorld(m.slx, m.slz, P); m.x = P.x; m.z = P.z; m.y = deckH(m.slz); m.yaw = wrapA(S.hdg + (m.bYaw || 0)); } }
+    shipToWorld(m.slx, m.slz, P); m.x = P.x; m.z = P.z; m.y = deckH(m.slz, m.slx); m.yaw = wrapA(S.hdg + (m.bYaw || 0)); } }
 }
 /** The squads: in a boat (every live man seated), landed, or aboard the sloop (bank their plunder there). */
 function squadsStep() {

@@ -66,6 +66,8 @@ const showWind = () => { $('wind').textContent = 'Wind: ' + WINDS[windIdx].name;
 export const sailable = (h, minOff) => { for (let i = 0; i < 36; i++) { if (Math.abs(wrap(WIND_FROM - h)) >= minOff * D2R) return h; h = wrap(h + 10 * D2R); } return h; };
 export let t = 0;
 export const windTo = new V3();
+/** The battle's clock and wind, as a ship's sails and colours read them (s.air): a ship in another scene has her own. */
+export const AIR = { get t() { return t; }, windTo };
 /** Advance the clock, the swell and the gently shifting wind; a storm front brings the gale in (and takes it away). */
 export function advanceWorld(dt) {
   t += dt;

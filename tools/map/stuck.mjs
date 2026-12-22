@@ -17,11 +17,10 @@ import { registerHooks } from 'node:module';
 
 const real = performance.now.bind(performance); let clock = 0; performance.now = () => clock += .01;
 const mode = process.argv[2] || 'orders', first = +(process.argv[3] || 1), minutes = +(process.argv[4] || 12);
-// the sloop as vessel.ts has her, less her model
-const SLOOP = '{kind:"sloop",Z0:-8,Z1:9.4,L:17.4,BEAM:3.05,mid:.7,halfW:()=>2.6,guns:[],battery:[],range:{round:480,grape:170},reload:24,speed:3,turn:.12,draught:-2.2,tough:1,masts:[]}';
 const hooks = registerHooks({
   resolve(specifier, context, next) {
-    if (specifier === './view' || specifier === './vessel') return { shortCircuit: true, url: 'data:text/javascript,export const V={},RS=' + SLOOP };
+    if (specifier === './view') return { shortCircuit: true, url: 'data:text/javascript,export const V={}' };
+    if (specifier === './vessel') return { shortCircuit: true, url: new URL('./sloop.mjs', import.meta.url).href };
     return next(specifier.startsWith('.') && !specifier.endsWith('.ts') ? specifier + '.ts' : specifier, context);
   },
 });
