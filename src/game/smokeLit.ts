@@ -23,7 +23,7 @@ import { B, scene, engine } from './core';
 import { SMOKE, GLOW } from '../render/palette';
 
 // One source for both languages: written in the part of GLSL that turns into WGSL word for word (see wgsl below).
-const VARY = ['vUVs', 'vSide', 'vLit', 'vLife', 'vAt', 'vHot'], UNI = ['smokeSun', 'smokeSky', 'smokeSea', 'smokeDeep', 'smokeRim', 'smokeK'];
+const VARY = ['vUVs', 'vSide', 'vLit', 'vLife', 'vAt', 'vHot'], UNI = ['smokeSun', 'smokeSky', 'smokeSea', 'smokeDeep', 'smokeBody', 'smokeRim', 'smokeK'];
 const VERT = `
 float r0=floor(IN_color.r); float g0=floor(IN_color.g); float b0=floor(IN_color.b); float a0=floor(IN_color.a);
 float q=floor(r0/128.); float flip=floor(q/4.); float row=(q-4.*flip)*2.;
@@ -46,8 +46,8 @@ vec2 wob=(n.gb-.5)*(.0022+.0055*IN_vLife.y);
 vec3 s0=TEX(sheetSampler,IN_vUVs.xy+wob).rgb; vec3 s1=TEX(sheetSampler,IN_vUVs.zw+wob).rgb;
 vec3 s=mix(s0,s1,IN_vLit.w);
 float gone=1.-IN_vLife.x; float soft=IN_vLife.y;
-float wear=gone*(.12+1.05*n.r)+.03;
-float a=smoothstep(0.,mix(.5,1.05,soft),s.b*(1.+.35*(n.g-.5))-wear)*mix(U_smokeK.y,U_smokeK.z,soft)*min(IN_vLife.x*4.,1.);
+float wear=gone*(.12+1.05*n.r)+.03+soft*(.04+.34*n.r);
+float a=smoothstep(0.,mix(.62,1.25,soft),s.b*(1.+.35*(n.g-.5))-wear)*mix(U_smokeK.y,U_smokeK.z,soft*(2.-soft))*min(IN_vLife.x*4.,1.);
 vec2 rim=min(IN_vAt.zw,1.-IN_vAt.zw);
 a=a*smoothstep(IN_vLife.z,IN_vLife.z+.2,IN_vAt.w+(n.r-.5)*.16)*min(min(rim.x,rim.y)*40.,1.);
 if(a<.004){discard;}
@@ -57,11 +57,11 @@ float thin=1.-s.b;
 float direct=dot(IN_vSide,vec4(d.r,d.g,d.b,s.r))+IN_vLit.x*s.g;
 float around=(d.r+d.g+d.b+s.g)*.25;
 direct=mix(direct,around*(IN_vLit.x+dot(IN_vSide,vec4(1.,1.,1.,1.))),.45*soft);
-direct=direct*direct*(1.3-.9*IN_vLit.x*(1.-around));
+direct=direct*direct*(1.12-.85*IN_vLit.x*(1.-around));
 float open=(d.b*.6+s.g*.25+(d.r+d.g)*.075)*(.35+.65*IN_vLit.z)*(.45+.55*s.b); open=mix(open*(.3+.7*open),.42*(.35+.65*IN_vLit.z),.6*soft);
-vec3 col=U_smokeSun.rgb*direct+mix(U_smokeSky.rgb,U_smokeDeep.rgb,(1.-open)*(1.-open))*(.12+open*(1.-.4*direct))+U_smokeSea.rgb*(s.r*s.b);
+vec3 col=U_smokeSun.rgb*direct+mix(U_smokeSky.rgb,U_smokeDeep.rgb,(1.-open)*(1.-open))*(open*(.8-.4*direct))+U_smokeSea.rgb*(s.r*s.b)+U_smokeBody.rgb*((.4+.66*around)*(.74+.26*IN_vLit.z));
 col=col+U_smokeRim.rgb*IN_vLit.y*(.75*around*around+(.4+.8*thin)*thin);
-col=col*((.9+.2*n.b)/(1.+.12*col.r*col.r));
+col=col*((.9+.2*n.b)/(1.+.07*col.r*col.r));
 col=col+vec3(1.,.47,.2)*(IN_vHot.y*(.03+.4*around*around*around)*(.8+.4*n.g));
 float deep=(1.-around)*.85+(n.g-.5)*.28+s.b*.25;
 float fire=smoothstep(1.02-.95*IN_vHot.x,1.5-.9*IN_vHot.x,deep)*min(IN_vHot.x*3.,1.);
@@ -95,7 +95,7 @@ const noise = new B.Texture('./textures/smokeN.png', scene, false, true); noise.
 //   - a very coloured sun (the fire sunset) is drawn halfway to white, as white smoke would show it, never orange paint;
 //   - moonlight is raised, so a bank reads as dim silver against the dark sea and not as a hole in it;
 //   - the lower the sun, the more of the light comes from the sky.
-const LIT = new Float32Array(11);
+const LIT = new Float32Array(12);
 function tint(o, c, g, k, w) { const x = c.x * c.x * g, y = c.y * c.y * g, z = c.z * c.z * g, l = .3 * x + .5 * y + .2 * z; LIT[o] = x + (l - x) * k; LIT[o + 1] = y + (l - y) * k; LIT[o + 2] = z + (l * w - z) * k; }
 function lightNow() {
   const s = SMOKE.sun, a = SMOKE.amb, r = SMOKE.rim, hi = Math.max(s.x, s.y, s.z), lo = Math.min(s.x, s.y, s.z), dim = 1 - Math.min(1, hi), night = dim * dim * dim * dim, up = 1 + 10 * night;
@@ -106,7 +106,7 @@ function lightNow() {
   const g = (up + 4 * night) * (1 + .9 * Math.min(1, Math.max(0, 1 - a.z / .56))); const l = .33 * (a.x * a.x + a.y * a.y + a.z * a.z), e = .8 * night;
   LIT[6] = (a.x * a.x * (1 - e) + l * e) * g * (1 - .25 * k); LIT[7] = (a.y * a.y * (1 - e) + l * e) * g * (1 + .5 * k); LIT[8] = (a.z * a.z * (1 - e) + l * e) * g;
   if (grey > 0) for (let i = 0; i < 9; i++) LIT[i] *= 1 + grey * ((i % 3 === 0 ? GLOW.r * 1.42 : (i % 3 === 1 ? GLOW.g : GLOW.b) * 1.27) - 1);   // (under a storm: as dim as the hour)
-  LIT[9] = 1 + .5 * dim; LIT[10] = b; }
+  LIT[9] = 1 + .5 * dim; LIT[10] = b; LIT[11] = Math.max(.2, 1 - 1.7 * night); }   // (by night only the moon and the guns light it)
 
 /** Put a particle system on the lit shader. o.alpha: how solid a young billow's heart is; o.haze: the same for soft old smoke.
  *  Nothing is left for the first shot to load or compile: once the sheets are in, one empty draw warms everything up. */
@@ -124,10 +124,12 @@ export function litSmoke(ps, o = {}) {
     lightNow();
     ef.setFloat4('smokeSun', LIT[0], LIT[1], LIT[2] * 1.05, 0); ef.setFloat4('smokeRim', LIT[3], LIT[4], LIT[5], 0);
     const b = LIT[10];
-    ef.setFloat4('smokeSky', LIT[6] * (1 - .02 * b), LIT[7] * (.97 + .33 * b), LIT[8] * (.97 + .36 * b), 0);
-    ef.setFloat4('smokeDeep', LIT[6] * (.7 - .14 * b), LIT[7] * (.7 + .46 * b), LIT[8] * (.76 + .84 * b), 0);
+    ef.setFloat4('smokeSky', LIT[6] * (1 - .02 * b), LIT[7] * (.97 + .33 * b), LIT[8] * (.97 + .18 * b), 0);
+    ef.setFloat4('smokeDeep', LIT[6] * (.7 - .14 * b), LIT[7] * (.7 + .42 * b), LIT[8] * (.76 + .4 * b), 0);
+    // powder smoke is white all through: light that has bounced about inside it fills every shadow, however deep in the bank
+    const q = LIT[11]; ef.setFloat4('smokeBody', (LIT[6] * 1.2 + LIT[0] * .12) * q, (LIT[7] * 1.17 + LIT[1] * .12) * q, (LIT[8] * .99 + LIT[2] * .12) * q, 0);
     ef.setFloat4('smokeSea', LIT[6] * .1, LIT[7] * .18, LIT[8] * .21, 0);
-    ef.setFloat4('smokeK', performance.now() / 1000 % 3600, o.alpha ?? .96, o.haze ?? .5, LIT[9]); });
+    ef.setFloat4('smokeK', performance.now() / 1000 % 3600, o.alpha ?? .96, o.haze ?? .24, LIT[9]); });
   const warm = scene.onAfterParticlesRenderingObservable.add(() => {
     if (!sheetB.isReady() || !noise.isReady() || !ps.isReady()) return;
     scene.onAfterParticlesRenderingObservable.remove(warm);
