@@ -10,11 +10,12 @@ const server = await createServer({ configFile:false, server:{ middlewareMode:tr
   optimizeDeps:{ noDiscovery:true }, appType:'custom' });
 try {
   const { raidGrid } = await server.ssrLoadModule('/src/land/kit/grid.ts');
-  const { navFields } = await server.ssrLoadModule('/src/land/nav.ts');
+  const { navFields, addSolids } = await server.ssrLoadModule('/src/land/nav.ts');
   const map = await server.ssrLoadModule('/src/land/terrain.ts');
   const { townData } = await server.ssrLoadModule('/src/land/kit/townData.ts');
   const townStart = performance.now(), directTown = townData(map);
   console.log('direct town ms', Math.round(performance.now()-townStart));
+  addSolids(directTown.solids);
   for (const n of [320, 520]) {
     const worker = new Worker(`
       const { parentPort } = require('node:worker_threads');
