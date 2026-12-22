@@ -116,7 +116,7 @@ export function coastPixels(o = {}) {
 /** Cliffs and crags, shallows, beach sand, wet sand, surf, swash, the foam at the cliffs' feet and the river's water, as
  *  batches ({ p, n, c, u, i }); the sea caves' mouths; the cliffs' feet (for the spray). Options, all for an island seen
  *  only from the sea (the raid's own call gives none and gets the coast as it always was):
- *   o.colStep, o.caveStep: metres between a cliff's columns (1.4), near a cave (.7); o.cragStep (1.1); o.rowScale: rows
+ *   o.colStep, o.caveStep: metres between a cliff's columns (1.15), near a cave (.7); o.cragStep (1.1); o.rowScale: rows
  *   further apart (1); o.relief, o.bays, o.lean: bolder faces (rockFace); o.topBack: how far behind a cliff's face the
  *   ground is read for its top (6.5 m); o.shoreStep: metres between the shore's stations (2.5); o.shallowStep: the shallows' grid (4);
  *   o.bounds: { x0, x1, z0, z1 }, the box the shallows cover and the shore is walked in (map.BOUNDS, 160 m round it);
@@ -124,7 +124,7 @@ export function coastPixels(o = {}) {
 export function coastData(M, o = {}) {
   const { COAST, CLIFFS, CRAGS, RIVER, hAt, coastD, cliffH, riverAt, cliffHere, cliffNear, CLIFF_SET, kindAt, BOUNDS } = M;
   const caveSpots = [], ms = {}; let tp = performance.now(); const lap = k => { const t = performance.now(); ms[k] = Math.round(t - tp); tp = t; };
-  const TB = o.topBack || 6.5, colStep = o.colStep || 1.4, caveStep = o.caveStep || .7, cragStep = o.cragStep || 1.1, rs = o.rowScale || 1, SS = o.shoreStep || 2.5;
+  const TB = o.topBack || 6.5, colStep = o.colStep || 1.15, caveStep = o.caveStep || .7, cragStep = o.cragStep || 1.1, rs = o.rowScale || 1, SS = o.shoreStep || 2.5;
   const LIME = { pal: [[.86, .81, .7], [.72, .7, .64], [.84, .72, .55]], grass: [.33, .42, .17], rs, relief: o.relief, bays: o.bays, lean: o.lean };
   /* cliffs */
   const RF = batch(), cliffFoot = [];
