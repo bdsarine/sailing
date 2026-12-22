@@ -4,9 +4,9 @@
 // stay at the detail used to build the raid until the page is reloaded.
 import { locked, benchmark } from './benchmark';
 export const LEVELS = [
-  { name: 'Low', scale: 1.5, ssao: false, shadow: 512, cascades: 2, ground: 320, lod: 2, cull: .6 },
-  { name: 'Medium', scale: 1.2, ssao: false, shadow: 1024, cascades: 2, ground: 520, lod: 1.4, cull: .8 },
-  { name: 'High', scale: 1, ssao: true, shadow: 1024, cascades: 3, ground: 520, lod: 1, cull: 1 },
+  { name: 'Low', scale: 1.5, ssao: false, shadow: 512, cascades: 2, ground: 320, lod: 2, cull: .6, spray: .45 },
+  { name: 'Medium', scale: 1.2, ssao: false, shadow: 1024, cascades: 2, ground: 520, lod: 1.4, cull: .8, spray: .75 },
+  { name: 'High', scale: 1, ssao: true, shadow: 1024, cascades: 3, ground: 520, lod: 1, cull: 1, spray: 1 },
 ];
 const KEY = 'sailing.quality';
 const presets = new Set(), scales = new Set();

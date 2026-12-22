@@ -69,9 +69,8 @@ export function setLight(which) {
   // unlit white things take the colour of the light
   [GLOW.r, GLOW.g, GLOW.b] = L.glow;
   for (const ps of scene.particleSystems) if (ps.blendMode !== B.ParticleSystem.BLENDMODE_ADD && !ps.painted) tintParticles(ps, L.glow);
-  for (const m of scene.materials) { if (m.name !== 'wakeM' && m.name !== 'foamM') continue;
-    m._em0 ??= [m.emissiveColor.r, m.emissiveColor.g, m.emissiveColor.b]; m.emissiveColor = new C3(m._em0[0] * L.glow[0], m._em0[1] * L.glow[1], m._em0[2] * L.glow[2]);
-    if (m._dc0) { m.diffuseColor.set(...m._dc0); m.alpha = 1; } }
+  for (const m of scene.materials) { if (m.name !== 'foamM') continue;
+    m._em0 ??= [m.emissiveColor.r, m.emissiveColor.g, m.emissiveColor.b]; m.emissiveColor = new C3(m._em0[0] * L.glow[0], m._em0[1] * L.glow[1], m._em0[2] * L.glow[2]); }
   // the ships' ambient light and reflections come from a picture of the sky: take it again
   if (probe) { scene.environmentIntensity = L.env; probe.cubeTexture.resetRefreshCounter(); }
   st.applied = -1; st.probeS = 0; // the storm, if there is one, is laid over this afresh
@@ -196,11 +195,10 @@ export function stormLight(dt) {
     for (let i = 0; i < 3; i++) _glow[i] = lerp(L.glow[i], X.glow[i], s);
     [GLOW.r, GLOW.g, GLOW.b] = _glow;
     for (const ps of scene.particleSystems) if (ps.blendMode !== B.ParticleSystem.BLENDMODE_ADD && !ps.painted) tintParticles(ps, _glow);
-    for (const m of scene.materials) { if (m.name !== 'wakeM' && m.name !== 'foamM') continue;
-      // the wakes and spray lie on dark water under a grey sky: dimmer and greyer than the smoke's tint
-      const wk = m.name === 'wakeM' ? 1 - .55 * s : 1 - .15 * s;
-      m._em0 ??= [m.emissiveColor.r, m.emissiveColor.g, m.emissiveColor.b]; m.emissiveColor.set(m._em0[0] * _glow[0] * wk, m._em0[1] * _glow[1] * wk, m._em0[2] * _glow[2] * wk);
-      if (m.name === 'wakeM') { m._dc0 ??= [m.diffuseColor.r, m.diffuseColor.g, m.diffuseColor.b]; m.diffuseColor.set(m._dc0[0] * wk, m._dc0[1] * wk, m._dc0[2] * wk); m.alpha = 1 - .3 * s; } } }
+    for (const m of scene.materials) { if (m.name !== 'foamM') continue;
+      // foam lies on dark water under a grey sky: dimmer and greyer than the smoke's tint
+      const wk = 1 - .15 * s;
+      m._em0 ??= [m.emissiveColor.r, m.emissiveColor.g, m.emissiveColor.b]; m.emissiveColor.set(m._em0[0] * _glow[0] * wk, m._em0[1] * _glow[1] * wk, m._em0[2] * _glow[2] * wk); } }
   // the ships' ambient light and reflections come from a picture of the sky: take it again when the storm has moved on
   // enough (never during a flash, never more than every 2 s; once more when it settles)
   st.probeT += dt;

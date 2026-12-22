@@ -8,6 +8,7 @@ import { AMMO, RHO, G, RELOAD, cdSphere, dragK, RANGE, rangeFor, elevFor } from 
 import { $, load, B, V3, C3, D2R, canvas, engine, scene, useGPU } from './core';
 import { setHeightProvider } from '../sim/waves';
 import { OceanGPU } from '../render/oceanGPU';
+import { laceTexture } from '../render/hullWater';
 import { PAL, PAL_UNIFORMS, SKY_UNIFORMS, applySky } from '../render/palette';
 import { SKY, SKY_SAMPLERS, initSky } from '../render/sky';
 import { W, veer, stormWanted } from './weather';
@@ -48,13 +49,14 @@ skyMat.backFaceCulling = false; skyMat.disableDepthWrite = true; sky.material = 
 export const SEA = 2600, CELLS = 440;
 export const sea = B.MeshBuilder.CreateGround('sea', { width: SEA, height: SEA, subdivisions: CELLS }, scene);
 export const seaMat = new B.ShaderMaterial('seaM', scene, { vertex: 'sea', fragment: 'sea' },
-  { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', "rainK", ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: SKY_SAMPLERS });
+  { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', "rainK", ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', ...SKY_SAMPLERS] });
+seaMat.setTexture('lace', laceTexture(scene));
 seaMat.backFaceCulling = false; sea.material = seaMat; sea.alwaysSelectAsActiveMesh = true;
 /** WebGPU: the FFT ocean replaces the Gerstner sea (which stays as the WebGL fallback). */
 export const ocean = useGPU ? new OceanGPU(scene, sky, sunDir, PAL, true) : null;
 if (ocean) { sea.dispose(); seaMat.dispose(); skyMat.dispose(); setHeightProvider((x, z) => ocean.heightAt(x, z)); }
 /** Where each hull is, for the sea shader: [x, z, heading, speed] x 4. */
-export function setSeaShips(a, k) { if (ocean) for (let i = 0; i < 4; i++) ocean.setShip(i, a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3], k[i * 4], k[i * 4 + 1], k[i * 4 + 2]);
+export function setSeaShips(a, k) { if (ocean) for (let i = 0; i < 4; i++) ocean.setShip(i, a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3], k[i * 4], k[i * 4 + 1], k[i * 4 + 2], k[i * 4 + 3]);
   else { seaMat.setArray4('ships', Array.from(a)); seaMat.setArray4('shipK', Array.from(k)); } }
 export const POINT_WORDS = { N: 'north', E: 'east', S: 'south', W: 'west' };
 export const pointName = rad => { const c = COMPASS[Math.round((((rad / D2R) % 360) + 360) % 360 / 22.5) % 16];
