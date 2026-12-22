@@ -20,6 +20,9 @@ import { litSmoke, writePuff } from './smokeLit';
 
 let rs = 0x2f6e2b1;
 const R = () => { rs ^= rs << 13; rs ^= rs >>> 17; rs ^= rs << 5; return (rs >>> 0) / 4294967296; };
+/** Take n numbers from combat's random stream and stir them into the smoke's own. The guns' smoke used to draw that many,
+ *  so every shot after it flies as it always did. (They must be put to use: a build drops a Math.random() nobody reads.) */
+export function stir(n) { for (; n > 0; n--) rs = (rs ^ Math.random() * 4294967296) | 0; rs ||= 1; }
 const span = (a, b) => a + (b - a) * R(), pm = a => (R() * 2 - 1) * a;
 const c01 = x => x < 0 ? 0 : x > 1 ? 1 : x, ease = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
 

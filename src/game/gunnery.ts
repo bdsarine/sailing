@@ -11,7 +11,7 @@ import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, 
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
 import { gunFlash } from './night';
-import { gunPuffs, blastPuffs } from './gunSmoke';
+import { gunPuffs, blastPuffs, stir } from './gunSmoke';
 import { dot, stream, fx, rnd, burst, smoke, dust, hitDust, chips, flash, splash, waterSplash, splinter, actx, noise, soundOn, audio, sound, toggleSound, blast } from './fx';
 import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
 import { thinkAI, aiMorale } from './ai';
@@ -107,9 +107,8 @@ export function discharge(s, g, volley) {
   const out = V3.TransformNormal(new V3(g.side, 0, 0), wm).normalize();
   burst(flash, mz.add(out.scale(.6)), 4, i => out.scale(3 + 9 * i).add(new V3(rnd(1), rnd(1), rnd(1))));
   gunFlash(mz, out, g.lb || 6);   // at night: the flash lights the dark (night.ts)
-  // the smoke (gunSmoke.ts) draws its own random numbers; the ones it used to take from combat's stream are still spent, so
-  // every shot after this one flies as it did
-  for (let i = s.guns.length > 32 ? 35 : 49; i > 0; i--) Math.random();
+  // the smoke (gunSmoke.ts) has random numbers of its own, but still takes its old share of combat's
+  stir(s.guns.length > 32 ? 35 : 49);
   gunPuffs(mz, out, g.lb || 6, s.vel, s.guns.length);
   // and every other gun of it is heard: the takes ring for seconds and overlap into one long roll anyway
   if (s.guns.length <= 32 || (volley.sn = (volley.sn || 0) + 1) % 2) sound('boom', mz, g.lb ? Math.min(1.25, .8 + g.lb / 80) : 1);
@@ -212,9 +211,8 @@ export function ammoBlast(s) {
   burst(splinter, hp, 110, () => nrm.scale(2 + Math.random() * 9).add(new V3(rnd(7), 4 + Math.random() * 11, rnd(7))));
   // dust: a faint brown cloud low about her side, many thin puffs overlapping so it has no edges
   burst(dust, hp, 18, () => new V3(rnd(2.2), .2 + Math.random() * .8, rnd(2.2)).add(nrm.scale(.4 + Math.random() * 1.4)), () => .14 + Math.random() * .12, .12);
-  // the smoke: the guns' powder smoke, a tall billow that climbs off her deck and leans away on the wind (and its old
-  // share of combat's random numbers: see discharge)
-  for (let i = 34 * 8; i > 0; i--) Math.random();
+  // the smoke: the guns' powder smoke, a tall billow that climbs off her deck and leans away on the wind
+  stir(34 * 8);
   blastPuffs(hp, nrm);
   kick(V3.Distance(hp, scene.activeCamera.globalPosition) < 150 ? .5 : .15);
   s.hull = Math.max(0, s.hull - 3 / (C.tough || 1)); s.crew = Math.max(0, s.crew - Math.round(2 + Math.random() * 5));
