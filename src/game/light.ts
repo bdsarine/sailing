@@ -62,7 +62,7 @@ export function setLight(which) {
   st.sunLit = false; sailLight(1);
   hemi.diffuse = new C3(...L.hemiD); hemi.groundColor = new C3(...L.hemiG); hemi.intensity = L.hemiI;
   setPal(L.pal); setSmoke(L.smoke); useSky(which);
-  hazeOver(); scene.fogDensity = L.fogD;
+  hazeOver(); st.fogD = L.fogD;
   const ip = pipe.imageProcessing; ip.exposure = L.exp; ip.contrast = L.con; ip.vignetteColor = new B.Color4(...L.vig, 0); ip.vignetteWeight = L.vigW;
   pipe.bloomThreshold = L.bloomT; pipe.bloomWeight = L.bloomW;
   if (shadows) shadows.darkness = L.shadow;
@@ -120,7 +120,7 @@ const lerp = (a, b, f) => a + (b - a) * f;
 const mix3 = (o, a, b, f) => { o.r = a[0] + (b[0] - a[0]) * f; o.g = a[1] + (b[1] - a[1]) * f; o.b = a[2] + (b[2] - a[2]) * f; return o; };
 /** applied: the storm level the light was last laid at (-1: not yet); probeS / probeT: the level the sky probe was
  *  last taken at, and when; glowS: the level the smoke and foam were last tinted at; drift: the clouds' travel. */
-const st = { applied: -1, probeS: 0, probeT: 0, glowS: 0, drift: [0, 0], bearing: 99, sunLit: false, sailK: 1, eyeHook: false, turn: 0 };
+const st = { applied: -1, probeS: 0, probeT: 0, glowS: 0, drift: [0, 0], bearing: 99, sunLit: false, sailK: 1, eyeHook: false, turn: 0, fogD: .0006 };
 const _fd = new V3(), _sd = new V3();
 /** The sails' own light (materials.ts canvasMat: strong sky fill and sun so cloth reads among the lightest things in a
  *  painting) scaled by k: under the overcast there is no sun to make them glow, and the sky is grey. */
@@ -133,11 +133,14 @@ function eyeUpdate() {
   const c = scene.activeCamera, e = PAL.eye; if (!c) return;
   const p = c.globalPosition || c.position;
   e.x = Math.max(.5, p.y); e.y = Math.max(0, (c.radius || 0) - 150);
+  // the sea's haze begins past what the camera looks at (e.y); the ships' and the land's is counted from the camera, so it is
+  // thinned as the camera draws back, or they would turn to flat shapes of haze on clear water
+  scene.fogDensity = st.fogD * 500 / (500 + e.y);
+  if (!st.eyeHook && probe) { st.eyeHook = true; let keep = 0, high = 0;   // (the ships' reflections see the sky from the sea)
+    probe.cubeTexture.onBeforeRenderObservable.add(() => { keep = PAL.eye.z; high = PAL.eye.x; PAL.eye.z = PAL.eye.x = 0; });
+    probe.cubeTexture.onAfterRenderObservable.add(() => { PAL.eye.z = keep; PAL.eye.x = high; }); }
   if (ocean || !sea || sea.isDisposed()) { e.z = 0; return; }
-  const half = 1300 * sea.scaling.x; e.z = Math.max(1, half - Math.max(Math.abs(p.x - sea.position.x), Math.abs(p.z - sea.position.z)));
-  if (!st.eyeHook && probe) { st.eyeHook = true; let keep = 0;
-    probe.cubeTexture.onBeforeRenderObservable.add(() => { keep = PAL.eye.z; PAL.eye.z = 0; });
-    probe.cubeTexture.onAfterRenderObservable.add(() => { PAL.eye.z = keep; }); } }
+  const half = 1300 * sea.scaling.x; e.z = Math.max(1, half - Math.max(Math.abs(p.x - sea.position.x), Math.abs(p.z - sea.position.z))); }
 const FLASH_HEMI = [.93, .95, 1];
 const _glow = [1, 1, 1];
 
@@ -182,7 +185,7 @@ export function stormLight(dt) {
   // the haze over the ships matches the sea's haze: the horizon of the sky
   const fogK = (1 - .22 * dark * s);
   const F = scene.fogColor; F.r = lerp(F.r, PAL.hor.x * fogK, s) + .05 * fl; F.g = lerp(F.g, PAL.hor.y * fogK, s) + .06 * fl; F.b = lerp(F.b, PAL.hor.z * fogK, s) + .08 * fl;
-  scene.fogDensity = lerp(L.fogD, X.fogD, s) * (1 + .25 * dark * s);
+  st.fogD = lerp(L.fogD, X.fogD, s) * (1 + .25 * dark * s);
   const ip = pipe.imageProcessing; ip.exposure = lerp(L.exp, X.exp, s) * (1 - .06 * dark * s) + .08 * fl; ip.contrast = lerp(L.con, X.con, s);
   mix3(ip.vignetteColor, L.vig, X.vig, s); ip.vignetteWeight = lerp(L.vigW, X.vigW, s);
   pipe.bloomThreshold = lerp(L.bloomT, X.bloomT, s); pipe.bloomWeight = lerp(L.bloomW, X.bloomW, s);
