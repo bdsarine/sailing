@@ -52,8 +52,7 @@ function walk(m, x, z, speed, dt) {
 
 export function stepDoorways(units, time, dt) {
   for (const u of units) {
-    if (u.team) continue;
-    for (const m of u.men) {
+    for (const m of u.men) {   // (the militia too, turning out of their houses: sim.ts turnOut)
       const p = m.passage;
       if (!p) continue;
       const b = p.b, d = b.entrance;

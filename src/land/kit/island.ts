@@ -101,8 +101,8 @@ function backH(x, z, d) {
     h += .04 * Math.max(0, Math.min(z, 470) - 120) * smooth(20, 80, d);
     // ridges and spurs as the raid's, a little lower out in the back country (no erosion there to wear them down)
     h += ridges(x, z) * 58 * (1 - .25 * smooth(0, 1, 1 - raidW(x, z) - .0)) * smooth(40, 190, d);
-    for (const g of BCRAGS) { const dx = x - g.x, dz = z - g.z, along = dx * Math.cos(g.ang) - dz * Math.sin(g.ang), back = -(dx * Math.sin(g.ang) + dz * Math.cos(g.ang));
-      if (Math.abs(along) < g.w / 2 + 10 && back > -2 && back < 30) h += g.h * .7 * smooth(-1, 3, back) * (1 - smooth(8, 30, back)) * (1 - smooth(g.w / 2 - 4, g.w / 2 + 10, Math.abs(along))); } }
+    for (const g of BCRAGS) { const dx = x - g.x, dz = z - g.z, along = dx * Math.cos(g.ang) - dz * Math.sin(g.ang), back = MAP.cragBow(g, along) - (dx * Math.sin(g.ang) + dz * Math.cos(g.ang));
+      if (Math.abs(along) < g.w / 2 + 5 && back > 0 && back < 34) h += g.h * .7 * MAP.cragStep(g, along, back) * (1 - smooth(8, 34, back)) * (1 - smooth(g.w / 2 - 7, g.w / 2 + 5, Math.abs(along))); } }
   // a cliff: sea floor in front of the face, the clifftop behind it, rolling back into the hills (terrain.ts, the same rule;
   // but the ground keeps low for a few metres more behind the face before it climbs, so the island's coarser ground mesh
   // never slopes out in front of the rock: the face's top and its lip hide the climb)

@@ -5,7 +5,7 @@ import { townData } from './townData';
 
 /** opt.far: the town as a ship sees it (townData's far version); prepared data must have been made with the same opt. */
 export function buildTown(scene, M, mats, prepared = null, opt = undefined) {
-  const { batches, posts, flags, towers, patios, plants, fixtures, entrances } = prepared || townData(M, opt);
+  const { batches, posts, flags, towers, patios, plants, fixtures, entrances, solids } = prepared || townData(M, opt);
   const { PL, TL, WD, ST, RB, CB, TH, IR, DK, GL, CL } = batches;
   for (const post of posts) post.fort = M.FORTS[post.fort];
   for (const flag of flags) flag.f = M.FORTS[flag.f];
@@ -16,5 +16,5 @@ export function buildTown(scene, M, mats, prepared = null, opt = undefined) {
   const tris = [PL, TL, WD, ST, RB, CB, TH, IR, DK, GL, CL].reduce((s, T) => s + T.i.length / 3, 0);
   const doors = opt?.far ? null : buildDoors(scene, M.BUILDINGS, entrances, mats.wood);
   if (doors) meshes.push(doors.mesh);
-  return { meshes, doors, posts, flags, towers, tris, patios, plants, fixtures, casters: meshes.filter(m => m !== cob) };
+  return { meshes, doors, posts, flags, towers, tris, patios, plants, fixtures, solids, casters: meshes.filter(m => m !== cob) };
 }

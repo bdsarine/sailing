@@ -23,7 +23,7 @@ import { treeKit } from './kit/trees';
 import { W, live, SHIP, SWING, ashore } from './sim';
 import { loadMen } from './men';
 import { Anim, gaitTable } from './anim';
-import { onQuay } from './nav';
+import { onQuay, addSolids } from './nav';
 /** Resolve a model on demand. The packaged game uses window.<NAME>_LOAD, older pages set <NAME>_URL directly. */
 const assetUrl = (name, file) => Promise.resolve(window[name + '_LOAD'] ? window[name + '_LOAD']() : window[name + '_URL'] || file);
 
@@ -104,7 +104,10 @@ function create() {
     for (let i = 0; i < 4000 && L.length < 70; i++) { const x = BOUNDS.x0 + q() * (BOUNDS.x1 - BOUNDS.x0), z = BOUNDS.z0 + q() * (BOUNDS.z1 - BOUNDS.z0), h = hAt(x, z);
       // in the jungle hollows and over the mangrove, not over the landing, the town or open water where the play is
       const low = h > -1 && h < 9 && (kindAt(x, z) === 3 || kindAt(x, z) === 4) && Math.hypot(x - COVE.x, z - COVE.z) > 150 && Math.hypot(x, z) > 160;
-      if (!low) continue; const sc = 60 + q() * 90; L.push({ x, z, y: Math.max(0, h) + 3 + q() * 5, s: sc, a: q() * 6.28 }); }
+      if (!low) continue; const y = Math.max(0, h) + 3 + q() * 5; let sc = 60 + q() * 90; const a = q() * 6.28;
+      // as wide as the hollow it lies in (and drifts along), so it never cuts into a hillside with a hard line
+      const free = R => { for (let d = 0; d <= 40; d += 10) for (let k = 0; k < 8; k++) if (hAt(x + Math.cos(k * .785) * R, z + d + Math.sin(k * .785) * R) > y - .4) return false; return true; };
+      while (sc >= 40 && !(free(sc * .4) && free(sc * .2))) sc -= 12; if (sc >= 40) L.push({ x, z, y, s: sc, a }); }
     const buf = new Float32Array(L.length * 16); plane.thinInstanceSetBuffer('matrix', buf, 16, false); plane.thinInstanceCount = L.length; plane.alwaysSelectAsActiveMesh = true;
     return { plane, m, L, buf }; })();
 
@@ -167,6 +170,7 @@ function create() {
 
   /* ---------- the town: houses, church, forts, waterfront, streets, bridges (kit/buildings.ts) ---------- */
   const TOWN = buildTown(scene, MAP, KM, town);
+  addSolids(TOWN.solids);   // (the raid worker's nav fields have them already: then this does nothing)
   // The combat simulation is horizontal. Project figures and standards onto
   // the same sloping stone surface as the fixed guards, including during a raid.
   function footHeight(m,x,z) {
@@ -220,14 +224,15 @@ function create() {
       for (let k = 0; k < 2; k++) { const o = -MAP.CLIFF_SET + 1 + q() * 9, sc = 1 + q() * 2.6 * (1 - o / 12); spots.push({ x: x + nx * o + (q() - .5) * 3, y: -1.2 + q() * .8, z: z + nz * o + (q() - .5) * 3, s: sc, sy: sc * (.6 + q() * .5), tilt: .5 }); } }
     for (let i = 0; i < COAST.length - 1; i++) { const A = COAST[i], Bq = COAST[i + 1], L = Math.hypot(Bq.x - A.x, Bq.z - A.z);
       for (let s = 0; s < L; s += 9) { if (q() > .35) continue; const x = A.x + (Bq.x - A.x) * s / L + (q() - .5) * 8, z = A.z + (Bq.z - A.z) * s / L + (q() - .5) * 8; if (MAP.cliffHere(x, z) > 1.5 || Math.hypot(x - COVE.x, z - COVE.z) < 30 || (x > -60 && x < 70 && z > -100 && z < -40)) continue;
-        const sc = .5 + q() * 1.6; spots.push({ x, y: hAt(x, z) - .2 * sc, z, s: sc, sy: sc * .6, tilt: .4 }); } }
-    for (let s = 0; s < 640; s += 5) { const r2 = riverAt(0, 0); const P = RIVER.pts; let acc = 0, i = 0; while (i < P.length - 2 && acc + Math.hypot(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z) < s) { acc += Math.hypot(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z); i++; }
+        const sc = .5 + q() * 1.6; if (x > -118 && x < 128 && z > -110 && z < -40) continue;   // (none on the town's quay)
+        spots.push({ x, y: hAt(x, z) - .2 * sc, z, s: sc, sy: sc * .6, tilt: .4 }); } }
+    for (let s = 0, L = riverAt(0, 0).L; s < L; s += 5) { const P = RIVER.pts; let acc = 0, i = 0; while (i < P.length - 2 && acc + Math.hypot(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z) < s) { acc += Math.hypot(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z); i++; }
       const A = P[i], Bq = P[i + 1], L = Math.hypot(Bq.x - A.x, Bq.z - A.z), t = Math.min(1, (s - acc) / L), cx = A.x + (Bq.x - A.x) * t, cz = A.z + (Bq.z - A.z) * t, nx = -(Bq.z - A.z) / L, nz = (Bq.x - A.x) / L;
       if (BRIDGES.some(b => Math.hypot(cx - b.x, cz - b.z) < b.len / 2 + 3) || q() < .4) continue; const rr = riverAt(cx, cz), side = q() < .5 ? -1 : 1, o = side * (rr.hw * (.7 + q() * .5)), x = cx + nx * o, z = cz + nz * o, sc = .4 + q() * 1.1;
       spots.push({ x, y: hAt(x, z) - .15 * sc, z, s: sc, sy: sc * .55, tilt: .3 }); }
     for (let i = 0; i < 20000 && spots.length < 1400; i++) { const x = BOUNDS.x0 - 100 + q() * (BOUNDS.x1 - BOUNDS.x0 + 200), z = BOUNDS.z0 - 100 + q() * (BOUNDS.z1 - BOUNDS.z0 + 200), h = hAt(x, z);
-      if (h < 6 || kindAt(x, z) === 5 || kindAt(x, z) === 6) continue; const sl = Math.hypot(hAt(x + 2, z) - hAt(x - 2, z), hAt(x, z + 2) - hAt(x, z - 2)) / 4; if (sl < .35 && q() > .04) continue;
-      if (BUILDINGS.some(b => Math.abs(x - b.x) < b.w / 2 + 10 && Math.abs(z - b.z) < b.d / 2 + 10)) continue; const sc = .8 + q() * 2.4 * Math.min(1, sl * 1.5); const sy = sc * (.45 + q() * .35); spots.push({ x, y: h - .4 * sy, z, s: sc, sy, tilt: .6, tint: .62 + q() * .2 }); }
+      if (h < 6 || kindAt(x, z) === 5 || MAP.trackD(x, z) < 7 || (rq => rq.d < rq.hw + 4)(riverAt(x, z))) continue; const sl = Math.hypot(hAt(x + 2, z) - hAt(x - 2, z), hAt(x, z + 2) - hAt(x, z - 2)) / 4; if (sl < .35 && q() > .04) continue;
+      if (BUILDINGS.some(b => Math.abs(x - b.x) < b.w / 2 + 10 && Math.abs(z - b.z) < b.d / 2 + 10)) continue; const sc = .8 + q() * 2.4 * Math.min(1, sl * 1.5); const sy = sc * (.45 + q() * .35); spots.push({ x, y: h - .4 * sy - Math.min(1.6, sl) * sc * .4, z, s: sc, sy, tilt: .6, tint: .62 + q() * .2 }); }
     for (const cv of coast.caves) for (let k = 0; k < 5; k++) { const t = (q() - .5) * cv.w * 1.6, o = 3 + q() * 6, sc = .7 + q() * 2.2;   // tumbled blocks at the sea caves' mouths
       spots.push({ x: cv.x - cv.nz * t + cv.nx * o, y: -1 + q() * .7, z: cv.z + cv.nx * t + cv.nz * o, s: sc, sy: sc * (.5 + q() * .5), tilt: .6 }); }
     const RK = scatterRocks(scene, 'kRocks', spots, { kinds: 6, col: [.72, .68, .58], tex: KM.textures.rock }); RK.meshes.forEach(m => { m.receiveShadows = true; }); var ROCKS = RK.meshes; }
@@ -235,7 +240,7 @@ function create() {
   const rock = B.MeshBuilder.CreateIcoSphere('lrock', { radius: 1, subdivisions: 1, flat: true }, scene);
   const rm = new B.StandardMaterial('lrockM', scene); rm.diffuseColor = new C3(.55, .52, .46); rm.specularColor = new C3(.05, .05, .05); rock.material = rm;
   const clearOf = (x, z, pad) => !BUILDINGS.some(b => Math.abs(x - b.x) < b.w / 2 + pad + (b.kind === 'fort' ? 8 : 0) && Math.abs(z - b.z) < b.d / 2 + pad + (b.kind === 'fort' ? 8 : 0))
-    && !COVER.some(c => Math.hypot(x - c.x, z - c.z) < c.r + 2) && Math.hypot(x - LOOKOUT.x, z - LOOKOUT.z) > 14 && Math.hypot(x - COVE.x, z - COVE.z - 18) > 28 && Math.hypot(x - PLAZA.x, z - PLAZA.z) > PLAZA.r + 2
+    && !COVER.some(c => Math.hypot(x - c.x, z - c.z) < c.r + 2) && Math.hypot(x - LOOKOUT.x, z - LOOKOUT.z) > 14 && Math.hypot(x - MAP.WATCH.x, z - MAP.WATCH.z) > 9 + pad && Math.hypot(x - COVE.x, z - COVE.z - 18) > 28 && Math.hypot(x - PLAZA.x, z - PLAZA.z) > PLAZA.r + 2
     && !BRIDGES.some(b => Math.hypot(x - b.x, z - b.z) < b.len / 2 + 12) && (rq => rq.d > rq.hw + 1.5)(riverAt(x, z));   // nothing growing on the bridges or in the river
   const rx0 = BOUNDS.x0 - 120, rxw = BOUNDS.x1 - BOUNDS.x0 + 240, rz0 = BOUNDS.z0 - 120, rzw = BOUNDS.z1 - BOUNDS.z0 + 240;
   { const rl = [];   // boulders heaped in the cover spots
@@ -260,14 +265,14 @@ function create() {
       // the trunk's own curve bends toward +x: turn it to lean the same way as the tilt
       st.L.push(B.Matrix.Scaling(sc, sc, sc).multiply(B.Matrix.RotationY(-Math.atan2(lz, lx))).multiply(B.Matrix.RotationAxis(new V3(lz, 0, -lx), th)).multiply(B.Matrix.Translation(x, hAt(x, z) - .15, z)));
       st.C.push(tint(1.02)); };
-    const n = { palm: 0, tree: 0, under: 0, bush: 0, man: 0, yard: 0, tuft: 0 };
+    const steep = (x, z) => Math.hypot(hAt(x + 1.5, z) - hAt(x - 1.5, z), hAt(x, z + 1.5) - hAt(x, z - 1.5)) / 3;   // (no tree stands on a rock face)
+    const n = { palm: 0, tree: 0, under: 0, bush: 0, man: 0, tuft: 0 };
     for (let i = 0; i < 90000; i++) { const x = rx0 + q() * rxw, z = rz0 + q() * rzw, k = kindAt(x, z);
       if (k === 0) continue; const d = coastD(x, z);
-      // fruit trees in the yards and gardens behind the houses (mango, tamarind, citrus)
-      if (k === 5 && n.yard < 130 && q() < .14 && MAP.streetD(x, z) > 4 && clearOf(x, z, 2.5)) { put(TK.broad[q() < .6 ? 3 : 0], x, z, .8 + q() * .35); n.yard++; continue; }
-      if ((k === 1 && d > 5 && q() < .35 || k === 2 && q() < .03 || k === 5 && q() < .01) && n.palm < 560 && clearOf(x, z, 4)) { putPalm(TK.palm[Math.floor(q() * 3)], x, z, .75 + q() * .4, d); n.palm++; continue; }
+      if (k === 5) continue;   // the town's ground: its trees are laid out with the houses (kit/gardens.ts planTown)
+      if ((k === 1 && d > 5 && q() < .35 || k === 2 && q() < .03) && n.palm < 560 && clearOf(x, z, 4) && steep(x, z) < .95 && MAP.trackD(x, z) > 4.2) { putPalm(TK.palm[Math.floor(q() * 3)], x, z, .75 + q() * .4, d); n.palm++; continue; }
       // the jungle: a broken canopy of round-headed and spreading trees, one in seven an emergent silk-cotton above it
-      if (k === 3 && n.tree < 3300 && (edge(x, z, 3) ? q() < .6 : q() < .5) && clearOf(x, z, 3)) { const e = q(), v = e < .14 ? 2 : e < .45 ? 1 : 0, sc = (v === 2 ? .8 : .85) + q() * .4;
+      if (k === 3 && n.tree < 3300 && (edge(x, z, 3) ? q() < .6 : q() < .5) && clearOf(x, z, 3) && steep(x, z) < .95 && MAP.trackD(x, z) > 4.2) { const e = q(), v = e < .14 ? 2 : e < .45 ? 1 : 0, sc = (v === 2 ? .8 : .85) + q() * .4;
         put(TK.broad[v], x, z, sc, sc * (.88 + q() * .25), .06); n.tree++; continue; }
       if ((k === 3 && edge(x, z, 3, 14) && q() < .5 || k === 2 && q() < .1 && !edge(x, z, 2, 20)) && n.under < 2200 && clearOf(x, z, 2)) { put(TK.under[Math.floor(q() * 2)], x, z, .7 + q() * .7); n.under++; continue; }
       if ((k === 3 && q() < .5 || k === 2 && q() < .05) && n.bush < 3400 && clearOf(x, z, 2)) { const sc = .9 + q() * 1.1; put(TK.bush[Math.floor(q() * 2)], x, z, sc, sc * (.7 + q() * .4), 0, tint(.9), -.1); n.bush++; continue; }
@@ -616,7 +621,7 @@ function create() {
   /* where a man is drawn this frame and how he leans (from animate, then place), in scratch so the hot loop allocates nothing */
   let _pitch = 0, _mx = 0, _my = 0, _mz = 0;
   const SIT_DROP = .55;           // from a thwart's top down to the feet of a figure in the sit clip
-  const QUAY_TOP = 1.28;          // the quay's planking
+  const QUAY_TOP = 1.6;           // the quay's planking
   const WADE_FLOOR = -1.05;       // a wading man stands on the bottom; never deeper than this (waist deep)
   /** One man's figure: what the simulation says he is doing, turned into moves on his animator (see anim.ts).
    *  Dying, fighting and firing come first, then m.anim from the movement system (sit, climb, wade, crouch), then walking,

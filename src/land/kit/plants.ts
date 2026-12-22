@@ -74,8 +74,8 @@ export function islandPlants(o: any = {}) {
     const d = coastD(x, z); if (d < 1) continue;
     const r = q();
     if (k === 3) {   // the jungle: round-headed and spreading trees, one in seven an emergent silk-cotton above them
-      const sl = slope(x, z); if (sl > 1.75) continue;
-      const e = edge(x, z, 3), steep = 1 - Math.max(0, Math.min(1, (sl - 1.1) / .65)) * .6;
+      const sl = slope(x, z); if (sl > 1.2) continue;
+      const e = edge(x, z, 3), steep = 1 - Math.max(0, Math.min(1, (sl - .8) / .4)) * .6;
       if (r < (e ? .5 : .74) * steep && clearOf(x, z, 3, d)) { const v = q(), w = v < .1 ? 2 : v < .48 ? 1 : 0, sc = (w === 2 ? .95 : 1.25) + q() * .45 - Math.min(sl, 1.2) * .15;
         put('broad' + w, x, z, sc, sc * (.88 + q() * .25), .08, tint(.95 + q() * .1)); n.tree++; }
       // the understorey between the trunks: thickets that close the canopy's gaps seen from the sea

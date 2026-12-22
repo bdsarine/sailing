@@ -1,10 +1,8 @@
 // @ts-nocheck
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
-import { BOUNDS, hAt, coastD, kindAt, riverAt, vn, smooth, COVER, FORTS, PLAZA, CRAGS, TRAIL, ROAD, LANE, streetD } from '../terrain';
+import { BOUNDS, hAt, coastD, kindAt, riverAt, vn, smooth, COVER, FORTS, PLAZA, CRAGS, ROAD, trackD, streetD } from '../terrain';
 
 /* ---------- the weights: which layer where ---------- */
-function segD(px, pz, a, b) { const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((px - a.x) * dx + (pz - a.z) * dz) / (dx * dx + dz * dz))); return Math.hypot(px - a.x - dx * t, pz - a.z - dz * t); }
-const lineD = (x, z, L) => { let d = 1e9; for (let i = 0; i < L.length - 1; i++) d = Math.min(d, segD(x, z, L[i], L[i + 1])); return d; };
 /** Splat weights at (x, z): A = (wet sand, dry sand, earth, mud), B = (rock, litter, grass dryness, darkening). */
 export function splatAt(x, z) {
   const d = coastD(x, z), h = hAt(x, z), n = vn(x * .05, z * .05), n2 = vn(x * .21 + 7, z * .21), n3 = vn(x * .11 - 3, z * .11 + 9);
@@ -19,7 +17,7 @@ export function splatAt(x, z) {
     wet = beach * wl; sand = beach * (1 - wl) * (1 - smooth(14, 24, d + n3 * 6) * .55);
     dry += beach * .4 + (1 - smooth(18, 50, d)) * .25;                   // scrub behind the beach burnt pale
     // the town: trodden earth with grass at the edges; tracks: red earth, worn wider than the track
-    const tr = Math.min(lineD(x, z, TRAIL), lineD(x, z, ROAD), lineD(x, z, LANE));
+    const tr = trackD(x, z) - 2 * (1 - smooth(6, 34, Math.hypot(x - ROAD[0].x, z - ROAD[0].z)));   // (all of them; the royal road leaves town as wide as the street)
     // in town: trodden earth along the streets and lanes, and grass, gardens and swept yards in the blocks behind the houses
     const sd = K[5] > 0 ? streetD(x, z) : 99, worn = 1 - smooth(-.5, 3.5 + n2 * 2, sd);
     earth = Math.max(K[5] * (worn * (.75 + .2 * n2) + (1 - worn) * .32 * smooth(.45, .75, n3)), (1 - smooth(1.2, 2.6 + n2 * 1.6, tr)) * (.8 + .2 * n3), K[6] * .6);
@@ -29,7 +27,7 @@ export function splatAt(x, z) {
     // bare red soil showing through the scrub in patches, as on dry Caribbean hillsides
     const n4 = vn(x * .07 + 21, z * .07 - 8); earth = Math.max(earth, (K[2] + K[3] * .5) * smooth(.62, .85, n4) * .7);
     // the river: wet mud and shingle at its banks, mud on its bed
-    const rq = riverAt(x, z); if (rq.d < rq.hw + 7) { const k = 1 - smooth(rq.hw + .5, rq.hw + 7, rq.d); mud = Math.max(mud, k * (.55 + .3 * n2)); wet = Math.max(wet, k * .35 * (1 - n2)); if (rq.d < rq.hw) dark = .45; }
+    const rq = riverAt(x, z); if (rq.d < rq.hw + 7) { const k = 1 - smooth(rq.hw + .5, rq.hw + 7, rq.d); mud = Math.max(mud, k * (.55 + .3 * n2) * (1 - earth)); wet = Math.max(wet, k * .35 * (1 - n2) * (1 - earth)); if (rq.d < rq.hw + 1.5) { earth = 0; mud = .8; } if (rq.d < rq.hw) dark = .45; }
     // rock: the cliff brinks, crag tops and steep hillsides in patches like outcrops
     rock = K[8] * (.75 + .25 * n2);
     const sl = Math.hypot(hAt(x + 2, z) - hAt(x - 2, z), hAt(x, z + 2) - hAt(x, z - 2)) / 4;
@@ -38,7 +36,7 @@ export function splatAt(x, z) {
       if (Math.abs(al) < g.w / 2 + 4 && bk > -2 && bk < 14) rock = Math.max(rock, (1 - smooth(g.w / 2 - 6, g.w / 2 + 4, Math.abs(al))) * (1 - smooth(4, 12, bk)) * (.5 + .5 * smooth(.3, .6, vn(x * .15, z * .15)))); }
     // trodden ground: the plaza, the forts' glacis; stony ground at the cover spots
     earth = Math.max(earth, 1 - smooth(PLAZA.r - 4, PLAZA.r + 2, Math.hypot(x - PLAZA.x, z - PLAZA.z)));
-    for (const fo of FORTS) if (Math.abs(x - fo.x) < fo.w / 2 + 12 && Math.abs(z - fo.z) < fo.d / 2 + 12) earth = Math.max(earth, .55 + .3 * n2);
+    for (const fo of FORTS) { const r = Math.hypot(Math.max(0, Math.abs(x - fo.x) - fo.w / 2), Math.max(0, Math.abs(z - fo.z) - fo.d / 2)); if (r < 18) earth = Math.max(earth, (.55 + .3 * n2) * (1 - smooth(5, 9 + 9 * n3, r))); }
     for (const cv of COVER) { const r = Math.hypot(x - cv.x, z - cv.z) / cv.r; if (r < 1.2) { rock = Math.max(rock, (1 - smooth(.6, 1.2, r)) * .55); earth = Math.max(earth, (1 - smooth(.8, 1.2, r)) * .4); } }
     dry += smooth(4, 30, h) * .2 + (K[5] + K[6]) * .2;
     // the higher layers win over the lower: rock over everything, then tracks, mud, litter, sand

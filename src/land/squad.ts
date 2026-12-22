@@ -22,8 +22,8 @@
 // always shortens the total), so nobody crosses anybody to reach his place; the file keeps the men's order along the
 // path. Everyone (both sides) goes through rvo.rvoStep with a priority, then a cheap overlap pass.
 import { W, fighting, duelSpot, duelPace } from './sim';
-import { hAt, coastD, pushOut, pushAshore } from './terrain';
-import { water, walkable, paceFor, clearance, corridorAhead, pathFor, lineClear, flowField, onQuay, groundClass, depthAt } from './nav';
+import { hAt, coastD, kindAt, streetD, pushOut, pushAshore } from './terrain';
+import { water, walkable, paceFor, clearance, clearanceGrad, corridorAhead, pathFor, lineClear, lineCost, easyLine, nearestWalkable, flowField, onQuay, groundClass, depthAt } from './nav';
 import { rvoStep } from './rvo';
 
 const TAU = Math.PI * 2;
@@ -44,6 +44,42 @@ export function doorSpot(b) {
   return { x: b.doorX + nx * 2.6, z: b.doorZ + nz * 2.6, face: nx || nz ? Math.atan2(-nx, -nz) : null };
 }
 
+/* ---------- the way there ---------- */
+const GR = { x: 0, z: 0 };
+/** pathFor, with its corners moved off the walls and the verge into the middle of the street or track (up to 3 m of room):
+ *  men on the march round a corner in the open crossing, not along the house fronts, and keep to the track round a bend.
+ *  Everybody on foot takes his way from here. */
+export function route(ax, az, bx, bz) {
+  const w = pathFor(ax, az, bx, bz); let px = ax, pz = az;
+  for (let i = 0; i < w.length - 1; i++) { const q = w[i], n = w[i + 1]; let x = q.x, z = q.z, c = clearance(x, z); const p = paceFor(x, z);
+    for (let s = 0; s < 8 && c < 3; s++) { clearanceGrad(x, z, GR); const nx = x + GR.x * .5, nz = z + GR.z * .5, c2 = clearance(nx, nz); if (c2 <= c + .05 || paceFor(nx, nz) < p) break; x = nx; z = nz; c = c2; }
+    if (c >= 3 && x === q.x && z === q.z) { const o = verge(x, z, n.x - px, n.z - pz); if (o) { x = MX0; z = MZ0; } }   // no walls: midway between the verges
+    if ((x !== q.x || z !== q.z) && lineCost(px, pz, x, z) + lineCost(x, z, n.x, n.z) <= (lineCost(px, pz, q.x, q.z) + lineCost(q.x, q.z, n.x, n.z)) * 1.12 + 1) { q.x = x; q.z = z; }
+    px = q.x; pz = q.z; }
+  // long legs down a street or along a bending track: points between, so the way keeps to the middle and off the verge; and
+  // a leg that grazes something in an open place (the fountain) goes round it with room to spare
+  px = ax; pz = az;
+  for (let i = 0; i < w.length && w.length < 120;) { const q = w[i], L = Math.hypot(q.x - px, q.z - pz);
+    if (L > 7) { let lo = 1.3, bx = 0, bz = 0; const n = Math.floor(L / 1.5);
+      for (let k = 2; k < n - 1; k++) { const x = px + (q.x - px) * k / n, z = pz + (q.z - pz) * k / n, c = clearance(x, z); if (c < lo) { lo = c; bx = x; bz = z; } }
+      if (lo < 1.3) { let c = lo; for (let s = 0; s < 6 && c < 2.6; s++) { clearanceGrad(bx, bz, GR); const nx = bx + GR.x * .5, nz = bz + GR.z * .5, c2 = clearance(nx, nz); if (c2 <= c + .05) break; bx = nx; bz = nz; c = c2; }
+        if (c > lo + .7 && Math.min(Math.hypot(bx - px, bz - pz), Math.hypot(bx - q.x, bz - q.z)) > 2 && lineClear(px, pz, bx, bz) && lineClear(bx, bz, q.x, q.z)) { w.splice(i, 0, { x: bx, z: bz }); continue; } } }
+    if (L > 16) { const n = Math.min(4, Math.floor(L / 8)); let k = 1, best = 0, bx = 0, bz = 0, bk = 0;   // the one most off the middle
+      for (; k < n; k++) { const o = verge(px + (q.x - px) * k / n, pz + (q.z - pz) * k / n, q.x - px, q.z - pz); if (Math.abs(o) > Math.max(.7, best)) { best = Math.abs(o); bx = MX0; bz = MZ0; bk = k; } }
+      if (bk && lineClear(px, pz, bx, bz) && lineClear(bx, bz, q.x, q.z)) { w.splice(i, 0, { x: bx, z: bz }); continue; } }
+    px = q.x; pz = q.z; i++; }
+  return w; }
+let MX0 = 0, MZ0 = 0;
+/** How far a point on a way is off the middle of it, across the direction (ex, ez); the middle into MX0/MZ0. 0 where it is
+ *  no way, or an open place. */
+function verge(x, z, ex, ez) { if (!onWay(x, z)) return 0; const L = Math.hypot(ex, ez) || 1; ex /= L; ez /= L; let a = 0, b = 0;
+  while (a < 9 && onWay(x + ez * (a + .5), z - ex * (a + .5))) a += .5; if (a >= 9) return 0; while (b < 9 && onWay(x - ez * (b + .5), z + ex * (b + .5))) b += .5; if (b >= 9) return 0;
+  const o = (a - b) / 2; MX0 = x + ez * o; MZ0 = z - ex * o; return o; }
+/** Can a man at a step straight to b and stand there? */
+export const reach = (ax, az, bx, bz) => walkable(bx, bz) && lineClear(ax, az, bx, bz);
+/** On a street or a track, where men march in a narrow column whatever the yards beside it: true. */
+export const onWay = (x, z) => kindAt(x, z) === 6 || (streetD(x, z) < .5 && x * x + z * z > 196);
+
 /* ---------- scratch (no allocation in the steps) ---------- */
 const MAXK = 16, MEN = new Array(MAXK).fill(null), MX = new Float64Array(MAXK), MZ = new Float64Array(MAXK);
 const SX = new Float64Array(MAXK), SZ = new Float64Array(MAXK), FX = new Float64Array(MAXK), RX = new Float64Array(MAXK);
@@ -52,7 +88,7 @@ const PERM = [];
 for (let k = 1; k <= 5; k++) { const a = [], p = [...Array(k).keys()];
   const rec = i => { if (i === k) { a.push(...p); return; } for (let j = i; j < k; j++) { [p[i], p[j]] = [p[j], p[i]]; rec(i + 1); [p[i], p[j]] = [p[j], p[i]]; } };
   rec(0); PERM[k] = Int8Array.from(a); }
-const DIR = { x: 0, z: 0 };
+const DIR = { x: 0, z: 0 }, DIR2 = { x: 0, z: 0 };
 let PX = 0, PZ = 0, HX = 0, HZ = 1;          // trail sample: point and forward direction
 let PB = 0;                                   // personal paths allowed this step
 
@@ -114,7 +150,7 @@ function assign(u, form) {
 function setForm(u, f, force = false) {
   const sq = u.sq; if (sq.form === f && !force) return;
   if (sq.form !== f) { SQ.stats.forms++; if (sq.moving) note('form', u, { f, x: Math.round(u.x), z: Math.round(u.z) }); }
-  sq.form = f; u.formation = f; if (f === 'file') sq.fileT = W.t;
+  sq.form = f; u.formation = f; sq.formT = W.t; if (f === 'file') sq.fileT = W.t;
   assign(u, f);
 }
 /** Formation for the room there is: c = narrowest clearance along the squad's way (ahead and behind). */
@@ -122,6 +158,8 @@ function pickForm(u, c) {
   const f = u.sq.form;
   if (c < (f === 'file' ? 3.4 : 2.9)) return 'file';
   if (c < (f === 'file' || f === 'column' ? 6.6 : 6)) return 'column';   // streets read ~5.5 m: a column of twos
+  if (W.t - (u.sq.formT || 0) < 3 && (f === 'column' || f === 'line' || f === 'wedge')) return f;   // room either way: no changing about every few steps along a track's edge
+  if (onWay(u.x, u.z)) return 'column';
   return groundClass(u.x, u.z) === 'shore' ? 'line' : 'wedge';
 }
 
@@ -179,8 +217,8 @@ export function setDest(u, x, z, o = {}) {
   if (fresh) startMove(u, o.path ? o.path[0] : u.dest);
   if (o.path) { u.way = o.path.slice(); sq.needPath = false; }
   else if (sq.flow) { u.way = [{ x, z }]; sq.needPath = false; }
-  else if (o.fresh) { u.way = pathFor(u.x, u.z, x, z); sq.needPath = false; }
-  else if (Math.hypot(x - u.x, z - u.z) < 40 && lineClear(u.x, u.z, x, z)) { u.way = [{ x, z }]; sq.needPath = false; }
+  else if (o.fresh) { u.way = route(u.x, u.z, x, z); sq.needPath = false; }
+  else if (Math.hypot(x - u.x, z - u.z) < 40 && easyLine(u.x, u.z, x, z)) { u.way = [{ x, z }]; sq.needPath = false; }
   else { sq.needPath = true; if (!u.way) u.way = []; }
   sq.moving = true; sq.arrived = false;
 }
@@ -228,16 +266,17 @@ function stepAnchor(u, dt) {
     let wx = 0, wz = 0, have = false; const g = u.goal;
     if (sq.flow) { const f = sq.flow, dg = Math.hypot(g.x - u.x, g.z - u.z);
       if (dg < 26 || (!f.ready && W.t - sq.t0 > .6)) { sq.flow = null;
-        if (dg < 40 && lineClear(u.x, u.z, g.x, g.z)) { u.way.length = 0; u.way.push(g); }
+        if (dg < 40 && easyLine(u.x, u.z, g.x, g.z)) { u.way.length = 0; u.way.push(g); }
         else if (!f.ready && sq.shared && sq.shared.length) { u.way = sq.shared.slice(); u.way.push(g); }   // still building: the group's one shared path
         else sq.needPath = true; }
       else if (f.ready) {
         // follow the field as the group's middle would from here (keeping this squad's place in the group), unless that
-        // way is blocked for it; else the field at its own feet
-        let d = sq.fox || sq.foz ? f.dirAt(u.x - sq.fox, u.z - sq.foz, DIR) : null;
-        if (d && !lineClear(u.x, u.z, u.x + d.x * 4, u.z + d.z * 4)) d = null;
-        if (!d) d = f.dirAt(u.x, u.z, DIR);
-        if (d) { wx = u.x + d.x * 3; wz = u.z + d.z * 3; have = true; } else { sq.flow = null; sq.needPath = true; } } }
+        // way is blocked for it or leads another way than its own feet would go (a corner of a street): then the field at its feet
+        const d = f.dirAt(u.x, u.z, DIR), o = d && (sq.fox || sq.foz) ? f.dirAt(u.x - sq.fox, u.z - sq.foz, DIR2) : null;
+        if (o && d.x * o.x + d.z * o.z > .8 && lineClear(u.x, u.z, u.x + o.x * 4, u.z + o.z * 4)) { d.x = o.x; d.z = o.z; }
+        if (d) { let gx = d.x, gz = d.z; const c = clearance(u.x, u.z);   // the field hugs the walls: keep off them, toward the middle of the street
+          if (c < 2.6) { clearanceGrad(u.x, u.z, GR); const k = .7 * (1 - c / 2.6); gx += GR.x * k; gz += GR.z * k; if (gx * d.x + gz * d.z < .3 || !walkable(u.x + gx * 3, u.z + gz * 3)) { gx = d.x; gz = d.z; } }
+          wx = u.x + gx * 3; wz = u.z + gz * 3; have = true; } else { sq.flow = null; sq.needPath = true; } } }
     if (!sq.flow && !have) {
       const thru = u.orders && u.orders.length > 0;   // a queued waypoint is passed through, not stopped at
       while (u.way.length) { const w = u.way[0], d = Math.hypot(w.x - u.x, w.z - u.z); if (d < (u.way.length > 1 || thru ? 1.6 : .4)) u.way.shift(); else break; }
@@ -286,7 +325,7 @@ function stepAnchor(u, dt) {
   if ((sq.blkT -= dt) < 0) { sq.blkT = .5;
     const cm = Math.hypot(u.cx - sq.lcx, u.cz - sq.lcz); sq.lcx = u.cx; sq.lcz = u.cz;
     if (sq.moving && u.goal && !sq.yield && W.t > sq.go + .5 && cm < .25 && Math.hypot(u.x - u.cx, u.z - u.cz) > 4.5) sq.blockT += .5; else sq.blockT = 0;
-    if (sq.blockT >= 2) { sq.blockT = 0; u.x = u.cx; u.z = u.cz; resetTrail(u); sq.flow = null; u.way = pathFor(u.x, u.z, u.goal.x, u.goal.z); sq.needPath = false;
+    if (sq.blockT >= 2) { sq.blockT = 0; u.x = u.cx; u.z = u.cz; resetTrail(u); sq.flow = null; u.way = route(u.x, u.z, u.goal.x, u.goal.z); sq.needPath = false;
       SQ.stats.repath++; note('repath', u, { x: Math.round(u.x), z: Math.round(u.z) }); }
   }
   mirror(u);
@@ -366,13 +405,14 @@ function stepMen(u, dt, k) {
     m.ofx += (m.tox - m.ofx) * a; m.orx += (m.trx - m.orx) * a;
     const b = 1 + m.jsp + .035 * Math.sin(t * .4 + m.ph);   // his own spacing, breathing slowly
     let sx, sz;
-    if (moving) { sampleTrail(u, -m.ofx * b); sx = PX + HZ * m.orx * b; sz = PZ - HX * m.orx * b; }
+    let ox = u.x, oz = u.z;   // the point his place is measured from: he can always get to it
+    if (moving) { sampleTrail(u, -m.ofx * b); sx = PX + HZ * m.orx * b; sz = PZ - HX * m.orx * b; if (walkable(PX, PZ)) { ox = PX; oz = PZ; } }
     else { const fx = m.ofx * b, rx = m.orx * b; sx = u.x + sh * fx + ch * rx; sz = u.z + ch * fx - sh * rx;
       // standing easy: a step this way or that now and then, a look round
       if ((m.idleT -= dt) < 0) { m.idleT = 3 + Math.random() * 7; m.ix = rnd(.45); m.iz = rnd(.45); m.look = Math.random() < .55 ? rnd(.9) : 0; }
       const e = Math.min(1, dt * .8); m.cix += (m.ix - m.cix) * e; m.ciz += (m.iz - m.ciz) * e; sx += m.cix; sz += m.ciz; }
     if (sq.yield) { sx += rhx * 1.4; sz += rhz * 1.4; }
-    if (!walkable(sx, sz)) { const qx = (sx + u.x) * .5, qz = (sz + u.z) * .5; if (walkable(qx, qz)) { sx = qx; sz = qz; } else { sx = u.x; sz = u.z; } }
+    if (!reach(ox, oz, sx, sz)) { const qx = (sx + ox) * .5, qz = (sz + oz) * .5; if (reach(ox, oz, qx, qz)) { sx = qx; sz = qz; } else { sx = ox; sz = oz; } }   // not in a wall, nor on the far side of one
     // a fight: his own man, or the nearest enemy close by (holding: only what comes to him)
     let tx = sx, tz = sz, chase = false, duel = false; const f = m.foe;
     if (f && f.alive && !rout && (!hold || (f.x - sx) ** 2 + (f.z - sz) ** 2 < 16)) {   // fencing: hold the distance along the line to him (sim.ts)
@@ -400,6 +440,8 @@ function stepMen(u, dt, k) {
       const cap = (run || m.sprint ? m.runSpd * (run ? 1.05 : 1) : m.spd * 1.15) * m.pace;
       if ((m.way && m.way.length) || (m.blind && m.crumb)) { if (d > .05) { pvx = dx / d * cap; pvz = dz / d * cap; } }
       else if (moving || d > .15) { pvx = sq.vx + dx * 1.7; pvz = sq.vz + dz * 1.7; }
+      // his place has fallen behind him (the squad closing into a file, or slowing): he eases off, he doesn't turn back for it
+      if (moving && !m.way && !m.blind && dslot < 7) { const hx = Math.sin(sq.hd), hz = Math.cos(sq.hd), f = pvx * hx + pvz * hz; if (f < 0) { pvx -= hx * f; pvz -= hz * f; } }
       const s = Math.hypot(pvx, pvz); if (s > cap) { pvx *= cap / s; pvz *= cap / s; }
       if (s * dt > d && !moving) { const q = d / (s * dt); pvx *= q; pvz *= q; }
       lag += dslot; nl++;
@@ -424,6 +466,9 @@ function integrate(dt) {
       let ag = m.ag; if (!ag) ag = m.ag = { x: 0, z: 0, vx: 0, vz: 0, r: .36, vmax: 5, prio: .5, out: { vx: 0, vz: 0 } };
       ag.x = m.x; ag.z = m.z; ag.vx = m.pvx || 0; ag.vz = m.pvz || 0; ag.vmax = m.vmax || 5; ag.prio = m.prio ?? .5;
       if (n < AG.length) { AG[n] = ag; AM[n] = m; } else { AG.push(ag); AM.push(m); } n++; } }
+  for (const f of W.folk) { if (!f.on) continue;   // the townsfolk out in the streets give way like anybody else (sim.ts moveFolk)
+    const ag = f.ag; ag.x = f.x; ag.z = f.z; ag.vx = f.pvx; ag.vz = f.pvz; ag.vmax = f.vmax; ag.prio = .3;
+    if (n < AG.length) { AG[n] = ag; AM[n] = f; } else { AG.push(ag); AM.push(f); } n++; }
   if (AG.length !== n) { AG.length = n; AM.length = n; }
   if (OX.length < n) { OX = new Float64Array(n * 2); OZ = new Float64Array(n * 2); NEXT = new Int32Array(n * 2); }
   rvoStep(AG, dt);
@@ -435,10 +480,11 @@ function integrate(dt) {
   const t = W.t;
   for (let i = 0; i < n; i++) { const m = AM[i], u = m.unit;
     pushOut(m); if (u.team && u.state !== 'gone') pushAshore(m);
-    const ex = m.x - OX[i], ez = m.z - OZ[i], v = Math.sqrt(ex * ex + ez * ez) / dt; m.v = v;
+    const ex = m.x - OX[i], ez = m.z - OZ[i], v = Math.sqrt(ex * ex + ez * ez) / dt || .001; m.v = v;
     const f = m.foe && m.foe.alive ? m.foe : null;
-    const want = f ? Math.atan2(f.x - m.x, f.z - m.z) : t - (m.shotT || -9) < 1.2 ? m.yaw : v > .4 ? Math.atan2(ex, ez) : (m.faceWant ?? u.face);
-    m.yaw = turn(m.yaw, want, dt * (v > .4 || f ? 10 : 3.5));
+    const go = v > (u.march || u.sq && u.sq.moving ? 1.1 : .4);   // jostled in a press on the march he sidesteps, his face to the way
+    const want = f ? Math.atan2(f.x - m.x, f.z - m.z) : t - (m.shotT || -9) < 1.2 ? m.yaw : go ? Math.atan2(ex, ez) : (m.faceWant ?? u.face);
+    m.yaw = turn(m.yaw, want, dt * (f ? 10 : go ? 7 : 3.5));
     const wet = depthAt(m.x, m.z) > .06;   // shallow water (deep is blocked; the quay deck is dry); allocation-free
     m.anim = wet ? 'wade' : v > .5 && (m.sprint || v > u.T.speed * 1.22) ? 'run' : v > .4 ? 'walk' : 'idle'; }
 }
@@ -465,7 +511,7 @@ export function stepSquads(dt) {
     if (u.boat || u.onShip) { u.sq.vx = u.sq.vz = 0; continue; }          // in a skiff or aboard: boats.ts has them
     const k = gather(u); if (!k) { u.sq.vx = u.sq.vz = 0; continue; }
     if (k !== u.sq.k) { u.sq.k = k; assign(u, u.sq.form || 'spread'); }   // a man down (or back): close up
-    if (u.sq.needPath && u.goal && paths > 0) { paths--; u.way = pathFor(u.x, u.z, u.goal.x, u.goal.z); u.sq.needPath = false; }
+    if (u.sq.needPath && u.goal && paths > 0) { paths--; u.way = route(u.x, u.z, u.goal.x, u.goal.z); u.sq.needPath = false; }
     stepAnchor(u, dt);
     if (gather(u) !== k) continue;
     stepMen(u, dt, k);
@@ -477,9 +523,17 @@ export function stepSquads(dt) {
 /* ---------- orders ---------- */
 function release(u) { u.resume = null; u.task = null; u.target = null; u.charge = false; u.hold = u.holdPos = false; if (u.stance === 'hold') u.stance = 'loose'; }
 const ours = units => (units || []).filter(u => u && u.team === 0 && fighting(u) && !u.onShip);
-function snapWalk(p) { if (walkable(p.x, p.z)) return p;
-  for (let r = 1.5; r <= 14; r += 1.5) for (let a = 0; a < 8; a++) { const x = p.x + Math.sin(a * TAU / 8) * r, z = p.z + Math.cos(a * TAU / 8) * r; if (walkable(x, z)) { p.x = x; p.z = z; return p; } }
-  return p; }
+/** A squad's own spot near p, for a click at (x, z): room to stand, 9 m from the others' (got), on the street like the click
+ *  itself, not over the wall in a yard it would have to go round the block for. */
+function spotNear(p, x, z, got) {
+  const way = onWay(x, z), ok = (px, pz) => walkable(px, pz) && got.every(q => (q.x - px) ** 2 + (q.z - pz) ** 2 > 81);
+  if (ok(p.x, p.z) && lineClear(x, z, p.x, p.z) && (!way || onWay(p.x, p.z)) && clearance(p.x, p.z) > 1) return p;
+  let bs = 1e9, bx = p.x, bz = p.z, any = walkable(p.x, p.z);
+  for (const [ox, oz] of [[p.x, p.z], [x, z]]) for (let r = 0; r <= 40; r += 2) for (let a = 0; a < (r ? 16 : 1); a++) { const px = ox + Math.sin(a * TAU / 16) * r, pz = oz + Math.cos(a * TAU / 16) * r;
+    const sc = Math.hypot(px - p.x, pz - p.z) * .5 + Math.hypot(px - x, pz - z); if (sc >= bs || !ok(px, pz)) continue;
+    const c = sc + (way && !onWay(px, pz) ? 30 : 0) + Math.max(0, 2 - clearance(px, pz)) * 5 + (lineClear(x, z, px, pz) ? 0 : 12); if (c < bs) { bs = c; bx = px; bz = pz; any = true; } }
+  if (!any) { const q = nearestWalkable(p.x, p.z, 20); if (q) { bx = q.x; bz = q.z; } }
+  return { x: bx, z: bz }; }
 /** Each squad's own spot round the click point, keeping their places relative to one another (turned to the drag
  *  facing, if any), at least ~10.5 m apart and on walkable ground; a shared flow field for big moves. */
 function planGroup(units, x, z, o) {
@@ -506,8 +560,8 @@ function planGroup(units, x, z, o) {
   const far = Math.hypot(x - Cx, z - Cz);
   const flow = n >= 4 || far > 180 ? flowField(x, z, { from: base }) : null;
   // one A* from the middle of the group (not one per squad): the preview while the field builds, and the fallback
-  let shared = null; if (flow && !flow.ready) { shared = pathFor(Cx, Cz, x, z); shared.pop(); }
-  return us.map((u, i) => { const p = snapWalk({ x: x + off[i].x, z: z + off[i].z }); return { u, x: p.x, z: p.z, face, flow, shared, from: base[i], path: null }; });
+  let shared = null; if (flow && !flow.ready) { shared = route(Cx, Cz, x, z); shared.pop(); }
+  const got = []; return us.map((u, i) => { const p = spotNear({ x: x + off[i].x, z: z + off[i].z }, x, z, got); got.push(p); return { u, x: p.x, z: p.z, face, flow, shared, from: base[i], path: null }; });
 }
 function traceFlow(e) { const f = e.flow, out = []; if (!f || !f.ready) return e.shared ? [...e.shared, { x: e.x, z: e.z }] : [{ x: e.x, z: e.z }];
   let x = e.from.x, z = e.from.z;
@@ -519,7 +573,7 @@ function endSlots(e, path) {
   const L = path.length, a = L > 1 ? path[L - 2] : e.from, ring = e.face == null;
   const h = ring ? Math.atan2(e.x - a.x, e.z - a.z) : e.face;
   shape(u, 'spread', k, ring); const sh = Math.sin(h), ch = Math.cos(h), out = [];
-  for (let s = 0; s < k; s++) { let x = e.x + sh * FX[s] + ch * RX[s], z = e.z + ch * FX[s] - sh * RX[s]; if (!walkable(x, z)) { x = (x + e.x) / 2; z = (z + e.z) / 2; }
+  for (let s = 0; s < k; s++) { let x = e.x + sh * FX[s] + ch * RX[s], z = e.z + ch * FX[s] - sh * RX[s]; if (!reach(e.x, e.z, x, z)) { x = (x + e.x) / 2; z = (z + e.z) / 2; }
     out.push({ x, z, yaw: ring ? h + Math.atan2(RX[s], FX[s]) : h }); }
   return out;
 }
@@ -530,7 +584,7 @@ const sameUnits = (a, b) => a.length === b.length && a.every((u, i) => u === b[i
  *  orderGroupMove that follows with the same arguments uses it as drawn. */
 export function previewMove(units, x, z, opts = {}) {
   const plan = planGroup(units, x, z, opts);
-  for (const e of plan) if (!e.flow) e.path = pathFor(e.from.x, e.from.z, e.x, e.z);
+  for (const e of plan) if (!e.flow) e.path = route(e.from.x, e.from.z, e.x, e.z);
   PLAN = { units: units.slice(), x, z, face: opts.face ?? null, queue: !!opts.queue, plan, t: performance.now() };
   return plan.map(e => { const p = e.path || traceFlow(e), path = [{ x: e.from.x, z: e.from.z }, ...p]; return { u: e.u, path, slots: endSlots(e, path) }; });
 }

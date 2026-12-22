@@ -4,13 +4,14 @@
 self.onmessage = async ({ data }) => {
   const { subdivisions, fields } = typeof data === 'number' ? { subdivisions: data, fields: null } : data;
   (globalThis as any).__terrainFields = fields;
-  const [map, { townData }, { raidGrid }, { navFields, navWarm }] = await Promise.all([import('./terrain'), import('./kit/townData'), import('./kit/grid'), import('./nav')]);
+  const [map, { townData }, { raidGrid }, { navFields, addSolids, NAV }] = await Promise.all([import('./terrain'), import('./kit/townData'), import('./kit/grid'), import('./nav')]);
   const grid = raidGrid(subdivisions);
-  const ms = navWarm(), fields2 = navFields();
-  const transfer = Object.values({ ...grid, ...fields2 }).map(a => a.buffer);
   const town = townData(map);
+  addSolids(town.solids);   // the town first: its stalls, carts and walls go into the walkers' map
+  const nav = navFields();
+  const transfer = Object.values({ ...grid, ...nav }).map(a => a.buffer);
   for (const batch of Object.values(town.batches)) {
     for (const array of Object.values(batch)) transfer.push(array.buffer);
   }
-  self.postMessage({ grid, fields: fields2, ms, town }, { transfer });
+  self.postMessage({ grid, fields: nav, nav: { ...NAV }, town }, { transfer });
 };

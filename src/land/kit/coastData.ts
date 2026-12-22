@@ -60,9 +60,9 @@ function rockFace(T, cols, caves, o) {
         for (const cv of caves) { const ds = (c.s - cv.s) / (cv.w / 2); if (Math.abs(ds) > 1.5) continue; const ya = cv.floor + cv.h * Math.pow(Math.max(0, 1 - ds * ds), .4);
           if (Math.abs(ds) < 1 && y < ya && y > cv.floor - 3) { const k = smooth(0, .3, 1 - Math.abs(ds)) * smooth(0, 1, ya - y); off -= cv.depth * k; inCave = Math.max(inCave, k * smooth(0, 2.5, ya - y) * (1 - Math.abs(ds) * .5)); }
           else if (y >= ya && y < ya + 2) { rim = Math.max(rim, (1 - (y - ya) / 2) * (1 - smooth(.9, 1.5, Math.abs(ds)))); off += .7 * rim; } } }
-      else if (o.crag) { y = c.y1 + (j === R + 1 ? .6 + 1.2 * vn(c.s * .2, 5) : -.8); off = j === R + 1 ? -2.2 : -7; }   // a crag's rocky lip, sinking back into the shelf
+      else if (o.crag) { y = c.y1 + (j === R + 1 ? .3 * vn(c.s * .2, 5) : -1.6); off = j === R + 1 ? -2.4 : -7.5; }   // a crag's rocky lip, going back in under the shelf's ground
       else { y = c.y1 + (j === R + 1 ? .15 : .05); off = j === R + 1 ? -2.6 : -6; }
-      if (!o.crag) off -= (1 - endK) * 5;
+      off -= (1 - endK) * (o.crag ? 2.5 : 5);
       T.p.push(c.x + c.nx * off, y, c.z + c.nz * off); T.u.push(c.s / 8, y / 8);
       // colour: beds of pale, grey and ochre limestone; soft grey water streaks; green on the ledges; the dark wet foot
       const bedId = Math.floor(y / bed + .4 * vn(c.s * .015, 7) + .45 * vn(c.s * .09, y * .08)), t1 = n3(bedId * .73, 3.1, 1), t2 = vn(c.s * .03 + 9, y * .05);
@@ -77,7 +77,7 @@ function rockFace(T, cols, caves, o) {
         else col = mix(col, [.4, .38, .32], smooth(c.y0 + 2.5, c.y0, y) * .5);
         col = mix(col, o.pal[0].map(v => Math.min(1, v * 1.08)), rim * .5);
       }
-      col = mix(col, o.grass, (cap ? 1 : smooth(c.y1 - 1.8, c.y1, y) * .75) * (o.crag ? smooth(.45, .65, vn(c.s * .2, j)) : 1));   // a crag's top stays mostly bare rock
+      col = mix(col, o.grass, (cap ? 1 : smooth(c.y1 - 1.8, c.y1, y) * .75) * (o.crag ? .6 * smooth(.45, .65, vn(c.s * .2, j)) : 1));   // a crag's top stays mostly bare rock
       if (inCave > 0) col = mix(mix(col, [.16, .15, .13], smooth(0, .25, inCave)), [.012, .012, .016], smooth(.15, .8, inCave));
       T.c.push(col[0], col[1], col[2], 1); T.n.push(0, 0, 0);
     } });
@@ -142,11 +142,12 @@ export function coastData(M, o = {}) {
   lap('cliffs');
   /* crags on the hillsides: rougher, greyer, in thicker beds */
   const CRAG = { pal: [[.74, .71, .62], [.6, .58, .53], [.72, .64, .52]], grass: [.3, .4, .16], crag: true, rs, relief: o.relief };
-  for (const g of CRAGS) { const ax = Math.cos(g.ang), az = -Math.sin(g.ang), fx = Math.sin(g.ang), fz = Math.cos(g.ang), run = [];
-    for (let t = -g.w / 2; t <= g.w / 2; t += cragStep) { const bow = g.w * .12 * (1 - (2 * t / g.w) ** 2) + 1.5 * (vn(t * .15, g.x) - .5), x = g.x + ax * t + fx * bow, z = g.z + az * t + fz * bow;
-      const y0 = hAt(x + fx * 3, z + fz * 3) - 1.5, y1 = hAt(x - fx * 4, z - fz * 4) + .2; if (y1 - y0 < 2.2 && run.length) continue; run.push({ x, z, nx: fx, nz: fz, y0, y1: Math.max(y1, y0 + 2.2), s: t + g.w }); }
+  for (const g of CRAGS) { const ax = Math.cos(g.ang), az = -Math.sin(g.ang), fx = Math.sin(g.ang), fz = Math.cos(g.ang), run = [], BK = g.cave ? 7.5 : 5;
+    for (let t = -g.w / 2; t <= g.w / 2; t += cragStep) { const bow = M.cragBow(g, t), x = g.x + ax * t + fx * bow, z = g.z + az * t + fz * bow;
+      const y0 = hAt(x + fx * 3, z + fz * 3) - 1.5, y1 = y0 + (hAt(x - fx * BK, z - fz * BK) - .1 - y0) * (.4 + .6 * smooth(0, 6, g.w / 2 - Math.abs(t))); if (y1 - y0 < 2.2 && run.length) continue; run.push({ x, z, nx: fx, nz: fz, y0, y1: Math.max(y1, y0 + 2.2), s: t + g.w }); }
+    run.reverse();   // the same way round as the cliffs (their faces to the right going along), or the light falls on the rock's inside
     const mid = run[Math.floor(run.length / 2)];
-    rockFace(RF, run, g.cave && mid ? [{ s: mid.s, w: Math.min(9, g.w * .35), h: Math.min(g.h * .5, 6.5), floor: mid.y0 + 1.3, depth: 2.4, out: 2 }] : [], CRAG); }
+    rockFace(RF, run, g.cave && mid ? [{ s: mid.s, w: Math.min(9, g.w * .35), h: Math.min(g.h * .5, 6.5), floor: Math.max(mid.y0 + 1.3, hAt(mid.x - fx * 1.5, mid.z - fz * 1.5) - .2), depth: 2.4, out: 2 }] : [], CRAG); }
   finish(RF);
   lap('crags');
   /* ---------- the shore: walk the coastline, beach runs and cliff runs ---------- */
@@ -191,7 +192,8 @@ export function coastData(M, o = {}) {
 
   /* sand: a fine overlay along the beaches (the ground's 4 m vertices are too coarse for a wet band): dry and pale above,
      a wrack line of weed and shells, a damp band, wet sand at the water's edge with a sheen, ripples parallel to the shore */
-  const sandOK = (x, z) => { const k = kindAt(x, z); return (k === 0 || k === 1) && cliffHere(x, z) < 1 ? 1 : 0; };
+  const SWL = M.SEAWALL, quay = (x, z) => SWL && x > SWL.x0 - 1 && x < SWL.x1 + 1 && z > SWL.z - 70 && z < SWL.z + 24;   // (no beach along the town's quay wall)
+  const sandOK = (x, z) => { const k = kindAt(x, z); return (k === 0 || k === 1) && !quay(x, z) && cliffHere(x, z) < 1 ? 1 : 0; };
   const SD = batch(), SO = [2.5, 1, 0, -1, -2, -3, -4, -5, -6, -7, -8.5, -10.5, -13, -16.5, -21], SA = SO.map(o => smooth(2.5, 1, o) * smooth(-21, -13, o));
   for (const R of runs) strip(SD, R, SO, SA, (x, z) => Math.max(hAt(x, z), -.4) + .05, (p, o, x, z) => {
     const d = coastD(x, z), nn = vn(x * .12, z * .12), DRY = [.95, .88, .72].map(v => v * (.96 + .08 * nn));
@@ -204,19 +206,21 @@ export function coastData(M, o = {}) {
   lap('sand');
   // surf (none against the town's quay wall: water stands still against a wall in a sheltered harbour; and the sheltered
   // stretches get only a faint swell line, falling off faster than the exposure itself)
-  const SWL = M.SEAWALL, walled = p => SWL && p.x > SWL.x0 - 4 && p.x < SWL.x1 + 4 && p.z > SWL.z - 70 && p.z < SWL.z + 4 ? 0 : 1;
-  const WV = batch(); for (const R of runs) strip(WV, R, [.6, 2.5, 6, 11, 16, 22], [.0, .9, 1, .8, .45, 0], () => .075, p => [1, 1, 1, (.03 + .97 * p.ex * p.ex) * walled(p)], 24, 24);
+  const walled = p => SWL && p.x > SWL.x0 - 4 && p.x < SWL.x1 + 4 && p.z > SWL.z - 70 && p.z < SWL.z + 4 ? 0 : 1;
+  // (fading out at each end of a stretch, where a cliff takes over, not cut off)
+  const ends = R => (p, w) => smooth(0, w, Math.min(p.s - R[0].s, R[R.length - 1].s - p.s));
+  const WV = batch(); for (const R of runs) { const end = ends(R); strip(WV, R, [.6, 2.5, 6, 11, 16, 22], [.0, .9, 1, .8, .45, 0], () => .075, p => [1, 1, 1, (.03 + .97 * p.ex * p.ex) * walled(p) * end(p, 26)], 24, 24); }
   const SW = batch(); for (const R of runs) strip(SW, R, [1.4, .3, -1, -2.4, -3.8], [.0, .95, .8, .45, 0], (x, z) => Math.max(hAt(x, z), 0) + .07, p => [1, 1, 1, (.2 + .8 * p.ex) * walled(p)], 14, 6);
   const CF = batch(); for (const run of cliffFoot) { const R = run.map(c => ({ x: c.x, z: c.z, nx: c.nx, nz: c.nz, s: c.s }));
-    strip(CF, R, [-.4, .8, 2.4, 5, 9, 14], [1, 1, .85, .55, .22, 0], () => .09, () => [1, 1, 1, 1], 12, 8); }
+    const end = ends(R); strip(CF, R, [-.4, .8, 2.4, 5, 9, 14], [1, 1, .85, .55, .22, 0], () => .09, p => [1, 1, 1, end(p, 16)], 12, 8); }
   lap('surf');
   /* ---------- the river's water: clear green over the bed, deeper and darker down the middle, lighter at the edges ---------- */
   const RV = batch(); { const pts = []; const Pp = RIVER.pts; for (let i = 0; i < Pp.length - 1; i++) { const a = Pp[i], b = Pp[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(L / 3);
-      for (let k = 0; k < n; k++) pts.push({ x: a.x + (b.x - a.x) * k / n, z: a.z + (b.z - a.z) * k / n }); } pts.push(Pp[Pp.length - 1]);
+      for (let k = 0; k < n; k++) pts.push({ x: a.x + (b.x - a.x) * k / n, z: a.z + (b.z - a.z) * k / n }); } const E = Pp[Pp.length - 1], F = Pp[Pp.length - 2], EL = Math.hypot(E.x - F.x, E.z - F.z); for (let k = 0; k < 5; k++) pts.push({ x: E.x + (E.x - F.x) / EL * 3 * k, z: E.z + (E.z - F.z) / EL * 3 * k });   // (and a little way out over the sea's edge, thinning out)
     let s = 0; pts.forEach((p, i) => { const q = pts[Math.min(pts.length - 1, i + 1)], o = pts[Math.max(0, i - 1)], tx = q.x - o.x, tz = q.z - o.z, tl = Math.hypot(tx, tz) || 1; if (i) s += Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z);
       const r = riverAt(p.x, p.z), w = r.hw + 1.6, nx = -tz / tl, nz = tx / tl, base = RV.p.length / 3;
-      for (const k of [-1, -.75, -.4, 0, .4, .75, 1]) { const x = p.x + nx * w * k, z = p.z + nz * w * k; RV.p.push(x, r.surf, z); RV.n.push(0, 1, 0);
-        const e = Math.abs(k), c = mix([.15, .33, .31], [.42, .5, .4], smooth(.35, 1, e)); RV.c.push(c[0], c[1], c[2], .8 + .12 * (1 - e)); RV.u.push(s / 12, k * w / 12); }
+      for (const k of [-1, -.75, -.4, 0, .4, .75, 1]) { const x = p.x + nx * w * k, z = p.z + nz * w * k; RV.p.push(x, Math.max(r.surf, .07), z); RV.n.push(0, 1, 0);
+        const e = Math.abs(k), c = mix([.15, .33, .31], [.42, .5, .4], smooth(.35, 1, e)); RV.c.push(c[0], c[1], c[2], (.8 + .12 * (1 - e)) * smooth(-9, 1.5, coastD(x, z))); RV.u.push(s / 12, k * w / 12); }
       if (i) for (let j = 0; j < 6; j++) { const a = base - 7 + j, b = base + j; RV.i.push(a, b, a + 1, a + 1, b, b + 1); } }); }
   lap('river');
   const feet = cliffFoot.flat().filter(c => c.y1 > 4).map(c => ({ x: c.x, z: c.z, nx: c.nx, nz: c.nz }));
