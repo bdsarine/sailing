@@ -16,6 +16,8 @@ const vec3 GUNC=vec3(1.,.5,.2);
 // how much of a flash this direction gets: the whole sky some, toward the bolt most
 float flashW(vec3 d){ if(storm.w>9.) return 1.;
   return .15+1.25*pow(max(dot(normalize(d.xz+1e-5),vec2(sin(storm.w),cos(storm.w)))*.5+.5,0.),4.); }
+// from high up the drawn sea ends below the true horizon (about 7 km off): down to there the sky stays the haze the sea fades into
+float seaEdge(){ return eye.x/5600.; }
 vec3 skyCol(vec3 d){ float y=max(d.y,0.);
   vec3 c=mix(hor,zen,pow(y,.42));
   float s=max(dot(d,sunDir),0.);
@@ -25,7 +27,7 @@ vec3 skyCol(vec3 d){ float y=max(d.y,0.);
   if(storm.x>0.){ // the overcast's low masses darken the sky above the horizon band (what the sea reflects), and the flash
     c=mix(c,cloud*1.15,storm.x*.45*smoothstep(.03,.3,y))*(1.-.15*storm.y);
     c+=FLASH*storm.z*flashW(d)*(.08+.16*smoothstep(0.,.2,y)); }
-  if(d.y<0.) c=mix(c,low,clamp(-d.y*6.,0.,1.));
+  if(d.y<0.) c=mix(c,low,clamp((-d.y-seaEdge())*6.,0.,1.));
   return c; }
 // night: stars, fading toward the horizon's haze (palette.ts nite.x)
 float hash3(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
@@ -42,7 +44,8 @@ float fbm(vec2 p){ float v=0., a=.5; for(int i=0;i<5;i++){ v+=a*noise(p); p*=2.0
 // three octaves, for broad shapes whose fine detail nobody sees (the storm's warps, rifts and scud): cheaper
 float fbm3(vec2 p){ return .5*noise(p)+.25*noise(p*2.03)+.125*noise(p*4.12)+.0625; }
 // the sea's haze (sea shader and far sea alike): it begins past what the camera is looking at (eye.y)
-float seaHaze(float dist, float foc){ return 1.-exp(-pow(max(dist-foc,0.)*.0011*look.x,1.6)); }
+// (thinner as the camera draws back, so that the sea does not dissolve halfway up the picture)
+float seaHaze(float dist, float foc){ return 1.-exp(-pow(max(dist-foc,0.)*(1.1/(1000.+.6*foc))*look.x,1.6)); }
 // the open sea seen in direction d (d.y < 0), as the sea shader draws it but flat and without its foam pattern: for the
 // sea beyond the drawn patch (sky shader) and the patch's last stretch (sea shader), so its edge never shows
 ${baked ? SKY_GLSL : ''}
