@@ -27,7 +27,7 @@ export function fx(name, cap, o) { const ps = new B.ParticleSystem(name, cap, sc
   ps.emitRate = 0; ps.q = new Emissions(ps, () => ({ p: V3.Zero() }));
   bursts.add(ps.q);
   ps.onDisposeObservable.add(() => bursts.delete(ps.q));
-  ps.startPositionFunction = (wm, pos, p) => { const it = ps.q.take(); if (!it) { pos.set(0, -500, 0); return; } pos.copyFrom(it.p); p._qd = it.d; p._a = it.a ?? 1; p._age0 = it.age0 || 0; p._s = it.s; p.direction.copyFrom(it.d); };
+  ps.startPositionFunction = (wm, pos, p) => { const it = ps.q.take(); if (!it) { pos.set(0, -500, 0); return; } pos.copyFrom(it.p); p._qd = it.d; p._a = it.a ?? 1; p._age0 = it.age0 || 0; p._s = it.s; p._z = 0; p.direction.copyFrom(it.d); };
   ps.startDirectionFunction = (wm, dir, p) => { if (p._qd) dir.copyFrom(p._qd); };
   Object.assign(ps, o); ps.start(); return ps; }
 export const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
@@ -147,6 +147,31 @@ drops.particleTexture = sprayTex; drops.billboardMode = B.ParticleSystem.BILLBOA
 export const mist = wet('mist', 1200, { minSize: 1.5, maxSize: 2.5, minLifeTime: 2.5, maxLifeTime: 4.5, gravity: new V3(0, -.3, 0), color1: WATER(.13), color2: WATER(.09), colorDead: WATER(0) });
 mist.addSizeGradient(0, 1.2); mist.addSizeGradient(.3, 4); mist.addSizeGradient(1, 7);
 mist.addLimitVelocityGradient(0, 12); mist.addLimitVelocityGradient(.15, 2); mist.limitVelocityDamping = .85;
+// the sea breaking against a hull (wash.ts): torn sheets of white water that burst, spread and fall back, and the
+// drops flung out of them. The sheet's sprite is a ragged burst of drops and strands with holes in it, not a soft ball
+const sheetTex = new B.DynamicTexture('sheetT', 128, scene, true);
+{ const g = sheetTex.getContext(); g.clearRect(0, 0, 128, 128); let seed = 23; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const lobe = Array.from({ length: 11 }, () => .5 + .5 * r()), reach = a => { const u = (a / 6.2832 * 11 + 11) % 11, i = Math.floor(u), f = u - i; return lobe[i] * (1 - f) + lobe[(i + 1) % 11] * f; };
+  const haze = g.createRadialGradient(64, 64, 4, 64, 64, 46); haze.addColorStop(0, 'rgba(255,255,255,.34)'); haze.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = haze; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 900; i++) { const a = r() * 6.2832, d = Math.pow(r(), .75) * 60 * reach(a), x = 64 + Math.cos(a) * d, y = 64 + Math.sin(a) * d, k = 1 - d / 62, sz = .5 + r() * r() * 3.4 * (.4 + k);
+    g.fillStyle = `rgba(255,255,255,${(.25 + .6 * r()) * (.45 + .55 * k)})`; g.beginPath(); g.ellipse(x, y, sz, sz * (1 + r() * 1.6), a + 1.57, 0, 7); g.fill(); }
+  g.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 26; i++) { const a = r() * 6.2832, d = 10 + r() * 38; g.fillStyle = `rgba(0,0,0,${.3 + .5 * r()})`; g.beginPath(); g.ellipse(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, 2 + r() * 5, 1.5 + r() * 3, r() * 3, 0, 7); g.fill(); }
+  sheetTex.update(); sheetTex.hasAlpha = true; }
+export const hullSheet = wet('hullSheet', 700, { minSize: .85, maxSize: 1.25, minLifeTime: .55, maxLifeTime: 1.05, minInitialRotation: 0, maxInitialRotation: 6.3, minAngularSpeed: -1.4, maxAngularSpeed: 1.4 });
+hullSheet.particleTexture = sheetTex;
+hullSheet.addColorGradient(0, WATER(.5, 1.05)); hullSheet.addColorGradient(.12, WATER(1, 1.05)); hullSheet.addColorGradient(.55, WATER(.75, 1.05)); hullSheet.addColorGradient(1, WATER(0));
+export const hullDrops = wet('hullDrops', 1400, { minSize: .05, maxSize: .15, minLifeTime: .6, maxLifeTime: 1.3, minScaleY: 1.4, maxScaleY: 3, color1: WATER(.9), color2: WATER(.7), colorDead: WATER(.1) });
+hullSheet.painted = hullDrops.painted = true;   // coloured to match the foam on the water (sprayTint), not by light.ts
+hullDrops.particleTexture = sprayTex; hullDrops.billboardMode = B.ParticleSystem.BILLBOARDMODE_STRETCHED;
+let sprayKey = -1;
+/** The spray takes the colour of the sea's foam now (palette foamC, dimmed by k under a storm): only when it changes. */
+export function sprayTint(c, k) { const key = c.x * k + c.y * k * 7 + c.z * k * 31; if (Math.abs(key - sprayKey) < .01) return; sprayKey = key;
+  const put = o => { o.r = c.x * k; o.g = c.y * k; o.b = c.z * k; };
+  for (const g of hullSheet.getColorGradients()) put(g.color1); for (const o of [hullDrops.color1, hullDrops.color2, hullDrops.colorDead]) put(o); }
+// each sheet is born the size its splash was (slot.s) and spreads as it flies
+{ const base = hullSheet.updateFunction;
+  hullSheet.updateFunction = parts => { base(parts); for (let i = 0; i < parts.length; i++) { const p = parts[i], a = Math.min(1, p.age / p.lifeTime); p._z ||= (p._s ?? 1) * p.size; p.size = p._z * (.6 + 1.7 * Math.sqrt(a)); } }; }
 // the foam ring: flat decals that ride the swell, spread and fade
 const foamTex = new B.DynamicTexture('foamT', 256, scene, true);
 { const g = foamTex.getContext(); g.clearRect(0, 0, 256, 256); let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -170,14 +195,6 @@ scene.onBeforeRenderObservable.add(() => { const dt = Math.min(.05, engine.getDe
     if (f.left <= 0) { f.m.isVisible = false; continue; }
     const r = f.r0 + (f.r1 - f.r0) * (1 - (1 - k) * (1 - k)); f.m.scaling.set(r * 2, 1, r * 2);
     f.m.position.set(f.x, waveHeight(f.x, f.z, t) + .06, f.z); f.m.material.alpha = f.a0 * (1 - k) * Math.min(1, k * 8); } });
-/** The bow drives into a crest: sheets of spray thrown out and forward on both bows. strength about 1-2.5. */
-export function slamSpray(p, fwd, side, strength) {
-  const n = Math.round(10 * strength), wind = windTo.scale(WINDS[windIdx].ms * .4);
-  for (const sd of [-1, 1]) {
-    burst(jet, p.add(side.scale(sd * 1.2)), n, () => side.scale(sd * (2 + Math.random() * 3.5)).add(fwd.scale(1 + Math.random() * 2.5)).add(new V3(0, 2.5 + Math.random() * 2.5 * strength, 0)));
-    burst(drops, p.add(side.scale(sd * 1.2)), n * 2, () => side.scale(sd * (1.5 + Math.random() * 4)).add(fwd.scale(Math.random() * 3)).add(new V3(0, 2 + Math.random() * 3 * strength, 0)).add(wind)); }
-  burst(mist, p.add(new V3(0, 1, 0)), Math.round(strength * 2), () => fwd.scale(1.5).add(new V3(0, 1.5, 0)).add(wind));
-}
 /** A ball meets the sea at p with velocity v. kind: 'plunge' (goes in), 'skip' (ricochets on), 'grape' (a small ball). */
 export function waterSplash(p, v, kind) {
   const hv = Math.hypot(v.x, v.z) || 1, fx_ = v.x / hv, fz_ = v.z / hv, wind = windTo.scale(WINDS[windIdx].ms * .5);

@@ -7,6 +7,7 @@ import * as BABYLON from '../babylon';
 import { WavesGenerator } from './fft/wavesGenerator';
 import { WavesSettings } from './fft/wavesSettings';
 import { ComputeHelper } from './fft/computeHelper';
+import { LACE_WGSL, HULL_WGSL, frothWGSL, laceTexture } from './hullWater';
 import { PAL_UNIFORMS, DAY_PAL, applyPal, isV4 } from './palette';
 
 const B = BABYLON;
@@ -47,32 +48,9 @@ fn vnoise(p: vec2f) -> f32 { let i = floor(p); var f = fract(p); f = f * f * (3.
 fn fbm(p0: vec2f) -> f32 { var p = p0; var v = 0.; var a = .5; for (var i = 0; i < 5; i++) { v += a * vnoise(p); p *= 2.03; a *= .5; } return v; }
 // three octaves, for broad shapes whose fine detail nobody sees (the storm's warps, rifts and scud, foam streaks): cheaper
 fn fbm3(p: vec2f) -> f32 { return .5 * vnoise(p) + .25 * vnoise(p * 2.03) + .125 * vnoise(p * 4.12) + .0625; }
-fn halfW(z: f32) -> f32 { let s = clamp((z + 8.) / 17.4 * 2. - 1., -1., 1.); if (s > 0.) { return 3.05 * (1. - pow(s, 2.1)); } return 3.05 * (1. - .3 * s * s); }
 `;
-const HULL = /* wgsl */`
-// one ship: (x, z, heading, speed m/s). Returns foam; sets inside when the point is within the hull's outline.
-fn hullFoam(sh: vec4f, k: vec4f, q: vec2f, t: f32, inside: ptr<function, f32>) -> f32 {
-  let d = q - sh.xy; let sn = sin(sh.z); let cs = cos(sh.z);
-  var lz = d.x * sn + d.y * cs; let lx = d.x * cs - d.y * sn; var ax = abs(lx);
-  if (k.x > 0.) { lz = (lz - k.z) / k.x + .7; ax = ax / k.y; }   // every hull is the sloop's outline, stretched (hulls.ts seaK)
-  if (abs(lz) > 260. || ax > 90.) { return 0.; }
-  let w = halfW(lz); let spd = clamp(sh.w / 4.6, 0., 1.2);
-  // (kept well inside the outline: a great ship's stretched outline overshoots her real stern; see shaders.ts)
-  if (lz > -7.2 && lz < 8.9 && ax < w * .88 - .12) { *inside = 1.; return 0.; }
-  let zc = clamp(lz, -8., 9.4);
-  var dd = ax - w; if (lz != zc) { dd = length(vec2f(max(ax - halfW(zc), 0.), lz - zc)); }
-  let n = vnoise(q * 1.7 + vec2f(t * .6, -t * .4)) * .6 + vnoise(q * 4.1 - t * .9) * .4;
-  var f = exp(-max(dd, 0.) / (.45 + .5 * spd)) * (.25 + .75 * spd) * (.7 + .6 * n);
-  f *= 1. + 1.4 * smoothstep(3., 9.4, lz) * spd;
-  let a = 9.4 - lz;
-  if (a > 0.) { let arm = halfW(max(lz, -8.)) + a * .354; let band = .5 + a * .035;
-    f += exp(-pow((ax - arm) / band, 2.)) * spd * exp(-a / (7. + 12. * spd)) * n * n * 1.3;
-    f += exp(-pow((ax - arm * .62) / (band * 1.5), 2.)) * spd * exp(-a / 10.) * .35 * n; }
-  // (soft, ragged and wandering at its edges: a ruled hard edge read as a straight white band astern)
-  let b = -8. - lz; if (b > 0.) { let wd = (1.6 + b * .12) * (.8 + .5 * n); let cx = sin(b * .31 + t * .35 + sh.x * .1) * .35 * min(1., b / 5.);
-    f += (1. - smoothstep(wd * .35, wd, abs(sign(lx) * ax - cx))) * smoothstep(0., 2.5, b) * exp(-b / (5. + 7. * spd)) * spd * (.25 + .95 * n * n); }
-  return f;
-}`;
+/** The froth material's fragment shader (hullWater.ts), with this sea's sky and haze. */
+export const FROTH_WGSL = frothWGSL(PALU, COMMON);
 
 /* ---------- the storm's clouds (sky only) ---------- */
 // After Backhuysen's and van de Velde's gales: heavy rolling masses of slate with umber and olive in them, darker
@@ -194,7 +172,8 @@ var turb2: texture_2d<f32>; var turb2Sampler: sampler;
 varying vWorld: vec3f;
 varying vLod: vec4f;
 ${COMMON}
-${HULL}
+${LACE_WGSL}
+${HULL_WGSL}
 
 fn rainHash(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453); }
 // rain on the sea (rain.ts sets rainK: x how hard it rains 0..1, y a clock): rings spreading from drops close to the
@@ -223,17 +202,21 @@ fn rainRings(q: vec2f, dist: f32) -> vec3f {
   let jac = textureSample(turb0, turb0Sampler, uv0).x + textureSample(turb1, turb1Sampler, uv1).x + textureSample(turb2, turb2Sampler, uv2).x;
   let calm = textureSample(shore, shoreSampler, (q - uniforms.shoreB.xy) * uniforms.shoreB.zw).r;   // as in the vertex shader
   var inside = 0.;
-  var hf = hullFoam(uniforms.ship0, uniforms.shipK0, q, t, &inside) + hullFoam(uniforms.ship1, uniforms.shipK1, q, t, &inside) + hullFoam(uniforms.ship2, uniforms.shipK2, q, t, &inside) + hullFoam(uniforms.ship3, uniforms.shipK3, q, t, &inside);
-  if (inside > .5) { discard; } // never draw the sea inside a hull
+  let gx = dpdx(q); let gy = dpdy(q); var lc = vec3f(0.); var hd = 0.; var hf = 0.; let dist = length(uniforms.camPos - p);
+  if (hullNear(uniforms.ship0, uniforms.shipK0, q) || hullNear(uniforms.ship1, uniforms.shipK1, q) || hullNear(uniforms.ship2, uniforms.shipK2, q) || hullNear(uniforms.ship3, uniforms.shipK3, q)) {
+    lc = laceAt(q, t, gx, gy);
+    hd = hullFoam(uniforms.ship0, uniforms.shipK0, q, lc.z, &inside) + hullFoam(uniforms.ship1, uniforms.shipK1, q, lc.z, &inside) + hullFoam(uniforms.ship2, uniforms.shipK2, q, lc.z, &inside) + hullFoam(uniforms.ship3, uniforms.shipK3, q, lc.z, &inside);
+    if (inside > .5) { discard; } // never draw the sea inside a hull
+    hf = laceFoam(lc, hd, dist); }
   let slope = vec2f(der.x / (1. + der.z), der.y / (1. + der.w)) * calm;
   var n = normalize(vec3f(-slope.x, 1., -slope.y));
-  let toCam = uniforms.camPos - p; let dist = length(toCam); let v = toCam / dist; let rr = rainRings(q, dist); n = normalize(n + vec3f(rr.x, 0., rr.y));
+  let v = (uniforms.camPos - p) / dist; let rr = rainRings(q, dist); n = normalize(n + vec3f(rr.x, 0., rr.y));
   var foam = clamp((-jac + uniforms.foamBias) * 2.4, 0., 1.) * calm * calm;
   var brk = .55 + .9 * vnoise(q * 1.3 + vec2f(t * .2, 0.));
   if (uniforms.storm.x > 0.) { // a gale tears the breaking crests' foam downwind into streaks (not round blotches)
     let w = uniforms.stormB.zw; let wq = vec2f(dot(q, w), dot(q, vec2f(-w.y, w.x)));
     brk = mix(brk, smoothstep(.3, .75, fbm3(vec2f(wq.x * .28 - t * .3, wq.y * 1.9))) * 1.3, uniforms.storm.x); }
-  foam = clamp(foam * brk + hf * .9, 0., 1.);
+  foam = clamp(foam * brk + hf, 0., 1.);
   // water body: deep blue-green, lit from within where a crest stands up against the sun
   let L = uniforms.sunDir;
   let H = normalize(-n + L);
@@ -256,7 +239,8 @@ fn rainRings(q: vec2f, dist: f32) -> vec3f {
     foam = max(foam, sk * .45 * uniforms.storm.x * exp(-dist * .003)); }
   // foam under the overcast takes its grey light: greyer and dimmer than the sunlit white
   let S = uniforms.storm.x; let fc = mix(uniforms.foamC, vec3f(dot(uniforms.foamC, vec3f(.3, .5, .2))) * vec3f(.96, 1., .99), .5 * S) * (1. - .38 * S) * (1. - .2 * uniforms.storm.y);
-  col = mix(col, fc * fl, foam * (.9 - .15 * S));
+  col = mix(col, uniforms.foamC * vec3f(.34, .62, .64) * (1. - .38 * S), min(hd, 1.) * .55);   // the milky green of the air driven under the froth about a hull
+  col = mix(col, fc * fl * mix(vec3f(1.), frothTone(lc), min(hd, 1.)), foam * (.9 - .15 * S));
   // haze toward the horizon, into the same sky
   col = mix(col, vec3f(dot(col, vec3f(.3, .45, .25))) * 1.08 + .015, uniforms.rainK.x * .35); col = mix(col, uniforms.foamC * .8, rr.z * .45);
   var fd = normalize(p - uniforms.camPos); fd.y = max(fd.y, 0.);
@@ -288,6 +272,9 @@ const WIND_MS = [5.5, 8.5, 11.5];
 /** Target RMS wave height (m) for each wind: about 0.9, 1.5 and 2.2 m significant height. The spectrum is scaled to hit it. */
 const SIGMA = [.22, .38, .55];
 
+/** Every half-float value, by its bits: the read-back map is half floats, and a table is far quicker than decoding each. */
+const HALF = Float32Array.from({ length: 65536 }, (_, i) => B.FromHalfFloat(i));
+
 export class OceanGPU {
   /** pal: the palette to draw with (palette.ts PAL for the battle, changed in place; a fixed one otherwise). */
   constructor(scene, sky, sunDir, pal = DAY_PAL) {
@@ -307,9 +294,10 @@ export class OceanGPU {
     const mat = new B.ShaderMaterial('seaGPU', scene, { vertexSource: SEA_V, fragmentSource: SEA_F }, {
       attributes: ['position'],
       uniforms: ['world', 'viewProjection', 'camPos', 'sunDir', 'time', 'L0', 'L1', 'L2', 'lodScale', 'foamBias', 'shoreB', 'ship0', 'ship1', 'ship2', 'ship3', 'shipK0', 'shipK1', 'shipK2', 'shipK3', 'focus', "rainK", ...PAL_UNIFORMS],
-      samplers: ['disp0', 'disp1', 'disp2', 'der0', 'der1', 'der2', 'turb0', 'turb1', 'turb2', 'shore'],
+      samplers: ['disp0', 'disp1', 'disp2', 'der0', 'der1', 'der2', 'turb0', 'turb1', 'turb2', 'shore', 'lace'],
       shaderLanguage: B.ShaderLanguage.WGSL });
     mat.backFaceCulling = false; this.mat = mat; this.mesh.material = mat;
+    mat.setTexture('lace', laceTexture(scene));
     for (let i = 0; i < 3; i++) { const c = this.gen.getCascade(i); mat.setTexture('disp' + i, c.displacement); mat.setTexture('der' + i, c.derivatives); }
     // no shore until one is given (the battle): a 1 x 1 white texture, the open sea everywhere
     const open = new B.RawTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, B.Constants.TEXTUREFORMAT_RGBA, scene, false, false, B.Texture.NEAREST_SAMPLINGMODE);
@@ -345,7 +333,7 @@ export class OceanGPU {
     Object.assign(this.settings.swell, { scale: .55 * this.gain, windSpeed: ms * .9, windDirection: ang + 20, fetch: 600000, spreadBlend: 1, swell: 1, peakEnhancement: 3.3, shortWavesFade: .02 });
     this.gen.initializeCascades(); this.warm = 0;
   }
-  setShip(i, x, z, hdg, spd, kl = 1, kb = 1, kc = .7) { this.ships[i].set(x, z, hdg, spd); this.shipK[i].set(kl, kb, kc, 0); }
+  setShip(i, x, z, hdg, spd, kl = 1, kb = 1, kc = .7, drive = 0) { this.ships[i].set(x, z, hdg, spd); this.shipK[i].set(kl, kb, kc, drive); }
   /** Once a frame, before drawing. */
   update(time, cam) {
     // compute shaders compile asynchronously and a dispatch before they are ready does nothing: keep building the
@@ -369,21 +357,19 @@ export class OceanGPU {
     this.skyMat.setVector3('sunDir', this.sunDir); this.skyMat.setFloat('time', time);
     applyPal(mat, this.pal); applyPal(this.skyMat, this.pal);
   }
-  /** Water height at (x, z) from the read-back of the largest cascade (horizontal displacement undone by iteration). */
+  /** Water height at (x, z) from the read-back of the largest cascade (horizontal displacement undone by iteration).
+   *  Called a few thousand times a frame (ten ships, their wakes and the water along their sides), so it makes no garbage. */
   heightAt(x, z) {
     const map = this.gen.waterHeightMap; if (!map) return 0;
-    let px = x, pz = z, d = this._disp(px, pz);
-    for (let i = 0; i < 3; i++) { px = x - d[0]; pz = z - d[2]; d = this._disp(px, pz); }
-    return d[1];
-  }
-  _disp(x, z) {
-    const map = this.gen.waterHeightMap, N = this.N, L = this.L[0], H = B.FromHalfFloat;
-    const fx = x / L * N, fz = z / L * N, x0 = Math.floor(fx), z0 = Math.floor(fz), tx = fx - x0, tz = fz - z0;
-    const o = [0, 0, 0];
-    for (const [dx, dz, w] of [[0, 0, (1 - tx) * (1 - tz)], [1, 0, tx * (1 - tz)], [0, 1, (1 - tx) * tz], [1, 1, tx * tz]]) {
-      const i = ((((z0 + dz) % N) + N) % N * N + ((((x0 + dx) % N) + N) % N)) * 4;
-      o[0] += H(map[i]) * w; o[1] += H(map[i + 1]) * w; o[2] += H(map[i + 2]) * w; }
-    return o;
+    const N = this.N, k = N / this.L[0], F = HALF; let px = x, pz = z;
+    for (let it = 0; ; it++) {
+      const fx = px * k, fz = pz * k, x0 = Math.floor(fx), z0 = Math.floor(fz), tx = fx - x0, tz = fz - z0;
+      const i0 = ((x0 % N) + N) % N, j0 = ((z0 % N) + N) % N, i1 = i0 + 1 === N ? 0 : i0 + 1, j1 = j0 + 1 === N ? 0 : j0 + 1;
+      const a = (j0 * N + i0) * 4, b = (j0 * N + i1) * 4, c = (j1 * N + i0) * 4, d = (j1 * N + i1) * 4;
+      const wa = (1 - tx) * (1 - tz), wb = tx * (1 - tz), wc = (1 - tx) * tz, wd = tx * tz;
+      if (it === 3) return F[map[a + 1]] * wa + F[map[b + 1]] * wb + F[map[c + 1]] * wc + F[map[d + 1]] * wd;
+      px = x - (F[map[a]] * wa + F[map[b]] * wb + F[map[c]] * wc + F[map[d]] * wd);
+      pz = z - (F[map[a + 2]] * wa + F[map[b + 2]] * wb + F[map[c + 2]] * wc + F[map[d + 2]] * wd); }
   }
 }
 export { ComputeHelper };

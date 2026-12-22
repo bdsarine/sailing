@@ -22,7 +22,7 @@ globalThis.__autoP = true;
 const out = (...a) => quiet(...a);
 const D2R = Math.PI / 180, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const live = s => !s.struck && !s.sinking && !s.gone;
-const bench = s => { s.benched = true; s.gone = true; s.root.setEnabled(false); s.wake.stop(); s.spray.stop(); };
+const bench = s => { s.benched = true; s.gone = true; s.root.setEnabled(false); };
 // is B inside A's loaded broadside arc (within 26 degrees of A's beam, inside range)?
 const inArc = (A, B, range = 260) => { const d = Math.hypot(B.x - A.x, B.z - A.z); if (d > range) return false;
   const rb = wrap(Math.atan2(B.x - A.x, B.z - A.z) - A.hdg) / D2R, si = rb > 0 ? 1 : 0; return A.load[si] >= 1 && Math.abs(Math.abs(rb) - 90) < 26; };

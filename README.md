@@ -98,7 +98,8 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | `src/game/materials.ts` | Materials and procedural textures |
 | `src/game/fx.ts` | Particles (smoke, splashes, splinters, trails) and sound |
 | `src/game/ship.ts` | Hull, sails and rigging, building the ships (yours, your consorts, the Spaniards), sailing, buoyancy, flooding, collisions; `E` is your current target |
-| `src/game/wakes.ts` | Foam trails on the sea, hull positions for the sea shader (no water inside hulls, waterline foam, bow wave), bow-slam spray |
+| `src/game/wash.ts` | The sea against the ships: the water a bow lifts and throws aside, splashes that climb and run along the planking, and their spray, all from how fast the water rises up each side |
+| `src/game/wakes.ts` | Foam trails astern (ribbons on the swell), and the hulls the sea shader is told about |
 | `src/game/hulls.ts` | Ship classes: the sloop and brigantine (the sloop's lines, scaled), the man-of-war, and the c.1760 schooner, frigate and 74 (hull size, guns, masts, sail plan, hit boxes, how she sails, reload and toughness) |
 | `src/game/manofwar.json`, `frigate.json`, `seventyfour.json`, `schooner.json` | The bigger ships' lines, decks, gun ports, masts, yards and sails as tables, shared with their Blender builds |
 | `src/game/rig.ts`, `src/game/schooner.ts` | The ship rig (three masts, square sails, lateen mizzen; the 1760 ships' jib-boom and headsails) and the schooner's rig |
@@ -120,6 +121,7 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | `src/land/view.ts`, `ui.ts`, `land.ts` | The bay at dawn: town, forts, jungle and mangrove, figures, smoke and the church bell; crew cards, banners, orders and camera; entry and exit |
 | `src/sim/*` | Pure simulation: swell, sailing speeds, ballistics |
 | `src/game/lighting.ts` | Sky light for PBR materials (a reflection probe of the sky) and the sun's cascaded shadows |
+| `src/render/hullWater.ts`, `lace.ts` | The froth about a hull, for both seas (GLSL and WGSL): how much foam lies where, and the lace it opens into; the froth material for raised water and wakes |
 | `src/render/oceanGPU.ts` | WebGPU sky and FFT sea: three wave cascades, foam from wave folding, hull masking, heights read back for buoyancy |
 | `src/render/fft/` | The FFT wave simulation in WGSL compute shaders, from [OceanDemo](https://github.com/Popov72/OceanDemo) (MIT, see its `LICENSE.md`) |
 | `src/render/shaders.ts` | WebGL sky and sea shaders (the fallback) |
