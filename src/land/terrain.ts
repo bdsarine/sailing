@@ -141,7 +141,7 @@ export const CLIFF_SET = 2.6;
 /** The height of the cliff at a point on (or within 8 m of) a cliff's line, else 0. */
 export function cliffHere(x, z) { const q = cliffQ(x, z); return q && q.d < 8 ? cliffH(q.c, q.s) : 0; }
 /** The nearest cliff: how far its line is from (x, z) and its height there (for colouring the sea deep beneath it). */
-export function cliffNear(x, z) { const q = cliffQ(x, z); return q ? { d: q.d, H: cliffH(q.c, q.s) } : { d: 1e9, H: 0 }; }
+export function cliffNear(x, z) { const q = cliffQ(x, z); return q ? { d: q.d, H: cliffH(q.c, q.s), c: q.c, s: q.s } : { d: 1e9, H: 0 }; }
 let RB = null; // the river bed's height, sampled every 4 m along it (never rising downstream)
 
 /* ---------- the ground, sampled every 2 m ---------- */

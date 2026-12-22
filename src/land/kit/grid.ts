@@ -1,6 +1,8 @@
 // @ts-nocheck
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
-import { BOUNDS, hAt, coastD, kindAt, riverAt, vn, smooth, COVER, FORTS, PLAZA, CRAGS, TRAIL, ROAD, LANE, streetD } from '../terrain';
+import { brinkLook } from './brink';
+import { planAt } from './cliffShape';
+import { BOUNDS, hAt, cliffNear, CLIFF_SET, coastD, kindAt, riverAt, vn, smooth, COVER, FORTS, PLAZA, CRAGS, TRAIL, ROAD, LANE, streetD } from '../terrain';
 
 /* ---------- the weights: which layer where ---------- */
 function segD(px, pz, a, b) { const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((px - a.x) * dx + (pz - a.z) * dz) / (dx * dx + dz * dz))); return Math.hypot(px - a.x - dx * t, pz - a.z - dz * t); }
@@ -30,20 +32,24 @@ export function splatAt(x, z) {
     const n4 = vn(x * .07 + 21, z * .07 - 8); earth = Math.max(earth, (K[2] + K[3] * .5) * smooth(.62, .85, n4) * .7);
     // the river: wet mud and shingle at its banks, mud on its bed
     const rq = riverAt(x, z); if (rq.d < rq.hw + 7) { const k = 1 - smooth(rq.hw + .5, rq.hw + 7, rq.d); mud = Math.max(mud, k * (.55 + .3 * n2)); wet = Math.max(wet, k * .35 * (1 - n2)); if (rq.d < rq.hw) dark = .45; }
+    // the clifftops: bare rock, soil and turf by the metre back from the brink (kit/brink.ts, shared with the rock's own cap)
+    const cq = d < 48 ? cliffNear(x, z) : null, bk0 = cq && cq.d < 50 && cq.H > 1.8 ? Math.max(0, d - CLIFF_SET - planAt(cq.c, cq.s, 'rim')) : 99, bw = bk0 < 22 ? (1 - smooth(11, 22, bk0)) * smooth(1.8, 4, cq.H) : 0;
+    const bl = bw > 0 ? brinkLook(cq.c, cq.s, bk0, x, z) : null;
+    if (bl) { earth += (Math.max(earth * .5, bl.soil) - earth) * bw; litter *= 1 - bw; wet *= 1 - bw; sand *= 1 - bw; mud *= 1 - bw; }
     // rock: the cliff brinks, crag tops and steep hillsides in patches like outcrops
-    rock = K[8] * (.75 + .25 * n2);
+    rock = K[8] * (.75 + .25 * n2) * (1 - bw) + (bl ? bl.rock * bw : 0);
     const sl = Math.hypot(hAt(x + 2, z) - hAt(x - 2, z), hAt(x, z + 2) - hAt(x, z - 2)) / 4;
     // steep ground has shed most of its soil: rock comes through in beds along the slope and in ragged patches, never quite
     // covering it (the shader's height blend breaks the edges up), with red scree and scrub between; no beach climbs a hillside
-    const st = smooth(.72, 1.45, sl), beds = vn(x * .012 + z * .008 + 40, (h + 9 * vn(x * .018, z * .018)) * .16), rag = .45 * beds + .3 * vn(x * .055 + 3, z * .055) + .25 * n2;
+    const st = smooth(.72, 1.45, sl) * (1 - bw), beds = vn(x * .012 + z * .008 + 40, (h + 9 * vn(x * .018, z * .018)) * .16), rag = .45 * beds + .3 * vn(x * .055 + 3, z * .055) + .25 * n2;
     rock = Math.max(rock, st * (.1 + .46 * smooth(.42, .62, rag))); earth = Math.max(earth, st * .75 * smooth(.5, .36, rag + .12 * (n3 - .5))); dry += st * .15; dark = st * .5 * smooth(.45, .75, vn(x * .07 + 60, (z + h) * .05));
-    { const k = 1 - smooth(.3, .6, sl); sand *= k; wet *= .3 + .7 * k; }
+    { const k = 1 - smooth(.3, .6, sl) * (1 - bw); sand *= k; wet *= .3 + .7 * k; }
     // stones and scoured soil round a crag's rock (kit/cragFace.ts), thinning out down the slope
     for (const g of CRAGS) { const dx = x - g.x, dz = z - g.z, al = Math.abs(dx * Math.cos(g.ang) - dz * Math.sin(g.ang)), bk = -(dx * Math.sin(g.ang) + dz * Math.cos(g.ang)); if (al > g.w / 2 + 8 || bk < -18 || bk > 14) continue;
       const k = (1 - smooth(g.w / 2 - 7, g.w / 2 + 6, al)) * (1 - smooth(3, 12, bk)) * smooth(-17, -5, bk); rock = Math.max(rock, k * .7 * smooth(.35, .7, n2 * .6 + n3 * .4 + .12)); earth = Math.max(earth, k * .55 * smooth(.6, .35, n3)); }
     // trodden ground: the plaza, the forts' glacis; stony ground at the cover spots
     earth = Math.max(earth, 1 - smooth(PLAZA.r - 4, PLAZA.r + 2, Math.hypot(x - PLAZA.x, z - PLAZA.z)));
-    for (const fo of FORTS) if (Math.abs(x - fo.x) < fo.w / 2 + 12 && Math.abs(z - fo.z) < fo.d / 2 + 12) earth = Math.max(earth, .55 + .3 * n2);
+    for (const fo of FORTS) { const o = Math.max(Math.abs(x - fo.x) - fo.w / 2, Math.abs(z - fo.z) - fo.d / 2); if (o < 15) earth = Math.max(earth, (.55 + .3 * n2) * (1 - smooth(6, 12, o + 6 * (n3 - .5)))); }   // (worn away raggedly, never a square)
     for (const cv of COVER) { const r = Math.hypot(x - cv.x, z - cv.z) / cv.r; if (r < 1.2) { rock = Math.max(rock, (1 - smooth(.6, 1.2, r)) * .55); earth = Math.max(earth, (1 - smooth(.8, 1.2, r)) * .4); } }
     dry += smooth(4, 30, h) * .2 + (K[5] + K[6]) * .2;
     // the higher layers win over the lower: rock over everything, then tracks, mud, litter, sand

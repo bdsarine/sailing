@@ -75,7 +75,7 @@ const cliffH = MAP.cliffH;
 /** The height of the cliff at a point on (or within 8 m of) a cliff's line, else 0 (terrain.ts cliffHere, over all of them). */
 export function cliffHere(x, z) { const q = cliffQ(x, z, 8); return q ? cliffH(q.c, q.s) : 0; }
 /** The nearest cliff: how far its line is and its height there (terrain.ts cliffNear, over all of them). */
-export function cliffNear(x, z) { const q = cliffQ(x, z); return q ? { d: q.d, H: cliffH(q.c, q.s) } : { d: 1e9, H: 0 }; }
+export function cliffNear(x, z) { const q = cliffQ(x, z); return q ? { d: q.d, H: cliffH(q.c, q.s), c: q.c, s: q.s } : { d: 1e9, H: 0 }; }
 
 /* ---------- the back country: hills and ridges going on from the raid's own ---------- */
 const ell = (x, z, e) => ((x - e.x) / e.rx) ** 2 + ((z - e.z) / e.rz) ** 2;

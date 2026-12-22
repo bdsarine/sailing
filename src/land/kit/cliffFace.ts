@@ -7,6 +7,7 @@
 // faces meet at a sharp angle, so they stay sharp. Then the colours. Pure arrays, so a worker can build it.
 import { h3 } from './noise';
 import { cliffPlan, faceOut, planAt } from './cliffShape';
+import { brinkColor, brinkLook, CAP, capAt } from './brink';
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mix = (a, b, k) => k <= 0 ? a : [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
@@ -59,7 +60,7 @@ export function cliffFace(T, c, cols, caves, M, o) {
   /* the rows: the notch the waves have cut, then every bed's foot, face and lip */
   const rows = [{ t: -4.5 }, { t: -1.1 }, { t: -.1 }, { t: .8 }, { t: LO }]; const TB = blocks({ y: 0, th: 5, thin: false, id: 77 }, S, c.L, step, masters.map(m => ({ ...m, a: m.a < 0 ? -9 : 99 }))), TR = { th: 3, thin: false, out: .3, id: 77, y: 0, bl: TB, buff: 0, tone: .95 };
   beds.forEach(b => { if (b.y + b.th < LO - DIP) return; b.bl = blocks(b, S, c.L, step, masters); const n = b.thin ? 1 : Math.max(1, Math.round(b.th / (1.05 * (.6 + .4 * rs)))); for (let i = 0; i <= n; i++) rows.push({ b, f: i / n, lip: i === n }); });
-  rows.push({ top: true }); const R = rows.length - 1, CAP = 3, W = R + 1 + CAP;
+  rows.push({ top: true }); const R = rows.length - 1, W = R + 1 + CAP;
   /* where each column stands in each bed: slid to the nearest joint, one either side of it (three to a chimney) */
   const slide = bl => { if (bl.at) return bl.at; const at = Float32Array.from(cols, q => q.s), used = new Uint8Array(NC), s0 = cols[0].s, find = s => { let a = 0, b = NC - 1; while (b - a > 1) { const m = (a + b) >> 1; if (cols[m].s <= s) a = m; else b = m; } return a; };
     for (const j of bl.A) { if (!j.w || j.s < s0) continue; let i = find(j.s); if (i + 1 < NC && cols[i + 1].s - j.s < j.s - cols[i].s) i++; if (i < 2 || i > NC - 3 || used[i - 1] || used[i] || used[i + 1]) continue; const g = Math.min(j.w / 2, (cols[i + 1].s - cols[i].s) * 1.3); used[i - 1] = used[i + 1] = 1; used[i] = 2; at[i - 1] = j.s - g; at[i] = j.s; at[i + 1] = j.s + g; }
@@ -104,7 +105,7 @@ export function cliffFace(T, c, cols, caves, M, o) {
           off -= (1 - endK) * 5; Object.assign(nfo, { b, q: Q, fan, cave, scar, chim, y1: Math.min(y1, Hs) });
           const A = cols[i0], Bq = cols[i1]; x = L(A.x, Bq.x) + L(A.nx, Bq.nx) * off; z = L(A.z, Bq.z) + L(A.nz, Bq.nz) * off; if (fan > .3 && w.b) y += .7 * (one(ci, j, 13) - .5) * fan;
           SS[k] = at; if (w.t === LO) q.foot = off + (1 - endK) * 5 + (cave ? 5 : 0); } }
-      else { off = brink - [1.6, 3.8, 7.5][j - R - 1] - (1 - endK) * 5; x = q.x + q.nx * off; z = q.z + q.nz * off; y = Math.max(H - 1.2, M.hAt(x, z)) + [.12, .08, -.25][j - R - 1]; SS[k] = q.s; }
+      else { const t = capAt(M, c, q, j - R - 1, brink, H, endK); ({ x, y, z } = t); off = brink - t.b; SS[k] = q.s; nfo.top = t; }
       X[k] = x; Y[k] = y; Z[k] = z; O[k] = off; I[k] = nfo;
     }
     // rows below the notch's lip or above the brink have run out: they close up on it
@@ -122,7 +123,7 @@ export function cliffFace(T, c, cols, caves, M, o) {
   /* the colour of a spot k whose face looks along (nx, ny, nz) */
   const colour = (k, nx, ny, nz) => { const i = Math.floor(k / W), j = k - i * W, q = cols[i], H = q.y1, y = Y[k], s = SS[k], f = I[k], b = f.b, id = b ? b.id : 3, Q = f.q, up = smooth(.5, .85, ny);
     let col = mix(GREY, BUFF, clamp(.9 * smooth(.35, .7, vn(s * .028 + 40, y * .05)) + (b ? b.buff : 0), 0, 1)); col = col.map(v => v * (b ? b.tone : 1) * (Q ? .95 + .1 * Q.tone : 1) * (b && b.thin ? .86 : 1));
-    if (j > R) return mix(col, o.grass, .9);
+    if (f.top) return brinkColor(f.top.L, col, f.top.b, X[k], Z[k]);
     // where rock has come away lately it is still raw
     const raw = Math.max(Q ? Q.fresh * .7 : 0, f.scar * .6) * (1 - f.fan) * (.55 + .7 * vn(s * .5, y * .5)); col = mix(col, OCHRE, clamp(raw, 0, .85));
     // rain runs down from the brink and off every ledge, and leaves dark streaks
@@ -137,7 +138,7 @@ export function cliffFace(T, c, cols, caves, M, o) {
     const a = Math.max(.4, ao[k] * (1 - .12 * gully[i]) * (f.chim ? .6 : 1)), side = 1 + .13 * (nx * .97 - nz * .24); col = [col[0] * a * side, col[1] * (a * .97 + .03) * side, col[2] * (a * .93 + .07) * side];
     // the tide: always dark and wet below, a line of weed, splashed above
     col = mix(col, WET, smooth(3.6 + 1.6 * vn(s * .2, 3), 1.6, y) * .78); col = mix(col, ALGAE, .4 * smooth(.3, .7, y) * smooth(1.2, .8, y));
-    col = mix(col, o.grass, smooth(H - 1.2, H, y) * .55 * smooth(.35, .6, vn(s * .35, 17)));
+    if (H - y < 16) { const b = (y - H) * .8; col = brinkColor(brinkLook(c, s, b, X[k], Z[k]), col, b, X[k], Z[k]); }   // turf and soil slumping over the edge
     if (f.cave > 0) col = mix(mix(col, WET, smooth(0, .3, f.cave) * .7), [.016, .02, .024], smooth(.45, 1, f.cave));
     return col.map(v => clamp(v, 0, 1)); };
   /* split the vertices where faces meet sharply: every group of faces that lie nearly in one plane gets its own */
