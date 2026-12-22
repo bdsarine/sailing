@@ -110,7 +110,8 @@ function backH(x, z, d) {
   // but straight up at the brink: islandGrid cuts the ground there, and a slope would only pull its edge down)
   const cq = cliffQ(x, z, 120);
   if (cq) { const H = cliffH(cq.c, cq.s); if (H > .5) { const set = d - CLIFF_SET - planAt(cq.c, cq.s, 'rim');
-    if (d > -30 && set < 1.5 && cq.d < 30) h = Math.min(h, -2.5 - Math.max(0, -d) * .25);
+    if (d >= 0 && H < 1.7 && set < 1.5) ;   // (past the end of the rock: the beach runs on)
+    else if (d > -30 && set < 1.5 && cq.d < 30) h = Math.min(h, -2.5 - Math.max(0, -d) * .25);
     else if (d < 0) { const deep = -2.5 + d * .25; if (deep < h) h += (deep - h) * (1 - smooth(25, 90, cq.d)) * smooth(2, 8, H); }   // deep water on out from the foot (no shelf rising again 30 m off)
     else if (set >= 1.5) { const tf = planAt(cq.c, cq.s, 'top'), top = H * (tf + (1 - tf) * smooth(4, 32, set)) + .5 + vn(x * .08, z * .08) * 1.5 - smooth(10, 110, set) * H * .55; if (top > h) h += (top - h) * smooth(1.5, 2.2, set) * (1 - smooth(40, 120, cq.d)); } } }
   return h; }

@@ -142,6 +142,10 @@ export const CLIFF_SET = 2.6;
 export function cliffHere(x, z) { const q = cliffQ(x, z); return q && q.d < 8 ? cliffH(q.c, q.s) : 0; }
 /** The nearest cliff: how far its line is from (x, z) and its height there (for colouring the sea deep beneath it). */
 export function cliffNear(x, z) { const q = cliffQ(x, z); return q ? { d: q.d, H: cliffH(q.c, q.s), c: q.c, s: q.s } : { d: 1e9, H: 0 }; }
+/** Is (x, z) inside a cliff's rock: from where it stands in the water back to `back` metres behind its brink? Nobody walks or
+ *  rows there (nav.ts); what the ground's height says there is only what lies hidden under the face. */
+export function inCliff(x, z, back = 4) { const q = cliffQ(x, z); if (!q || q.d > 34 || cliffH(q.c, q.s) < 1.8) return false;
+  const o = coastD(x, z) - CLIFF_SET; return o > -Math.max(.5, planAt(q.c, q.s, 'foot')) - .4 && o < planAt(q.c, q.s, 'rim') + back; }
 let RB = null; // the river bed's height, sampled every 4 m along it (never rising downstream)
 
 /* ---------- the ground, sampled every 2 m ---------- */
@@ -214,7 +218,8 @@ function build() {
     // a cliff: sea floor in front of the face, the clifftop behind it, rolling back into the hills
     const cq = cliffQ(x, z); let cliff = 0, ctop = false, brink = 99;
     if (cq && cq.d < 120) { const H = cliffH(cq.c, cq.s); if (H > .5) { const set = d - CLIFF_SET - planAt(cq.c, cq.s, 'rim') + Math.min(1.2, .35 * Math.abs(planAt(cq.c, cq.s + 1, 'rim') - planAt(cq.c, cq.s - 1, 'rim')));   // (a little nearer on the flank of a point, where this grid is coarse)
-      brink = set; if (d > -30 && set < 1.5 && cq.d < 30) { cliff = 1; h = Math.min(h, -2.5 - Math.max(0, -d) * .25); }
+      brink = set; if (d > -30 && set < 1.5 && cq.d < 30 && d >= 0 && H < 1.7) ;   // (past the end of the rock: the beach runs on)
+      else if (d > -30 && set < 1.5 && cq.d < 30) { cliff = 1; h = Math.min(h, -2.5 - Math.max(0, -d) * .25); }
       else if (set >= 1.5) { ctop = H > 3 && cq.d < 45; const s2 = cq.s + (vn(x * .045 + 3, z * .045) - .5) * 16 * smooth(4, 20, set), tf = 1 + (planAt(cq.c, s2, 'top') - 1) * FORTS0.reduce((m, f) => m * smooth(33, 48, Math.hypot(x - f.x, z - f.z)), 1), top = H * (tf + (1 - tf) * smooth(4, 30 + 22 * planAt(cq.c, s2, 'gully'), set)) + .5 + vn(x * .08, z * .08) * 1.5 - smooth(10, 110, set) * H * .55; if (top > h) { h = h + (top - h) * smooth(1.5, 4, set) * (1 - smooth(40, 120, cq.d)); cliff = set < 9 ? 2 : 0; } } } }
     // the river: a channel cut down to its bed, banks sloping up either side
     const rq = riverAt(x, z); let wet = false;

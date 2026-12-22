@@ -114,11 +114,11 @@ function create() {
 
   /* ---------- the land ---------- */
   const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
-  const { grid, town } = takeGrid(QL.cur.ground);
+  const { grid, town, coast: rockAndShore } = takeGrid(QL.cur.ground);
   const { mesh: ground } = buildGround(scene, { prepared: grid, lite: QL.level === 0 });
   /* ---------- the coast: cliffs, caves, crags, shallows, surf, swash, the river (kit/coast.ts) ---------- */
   const KM = kitMaterials(scene);
-  const coast = buildCoast(scene, MAP, KM);
+  const coast = buildCoast(scene, MAP, KM, { prepared: rockAndShore });
   ground.receiveShadows = true; ground.isPickable = false;
 
   /* ---------- helpers ---------- */

@@ -209,5 +209,10 @@ export function coastData(M, o = {}) {
   return { RF, SH, SD, WS, WV, SW, CF, RV, caves: caveSpots, ledges: CRAG.ledges, feet, ms };
 }
 
+/** The same data with its long lists as typed arrays, for a worker to hand over without copying: [data, buffers]. */
+export function packCoast(D) { const out = { ...D }, bufs = [];
+  for (const k in D) { const T = D[k]; if (!T || !T.p || !T.i) continue; const q = out[k] = { p: Float32Array.from(T.p), n: Float32Array.from(T.n), c: Float32Array.from(T.c), u: Float32Array.from(T.u), i: Uint32Array.from(T.i) }; for (const a of Object.values(q)) bufs.push(a.buffer); }
+  return [out, bufs]; }
+
 /** The coast's meshes, from coastData's batches and coastPixels' pixels (worked out here unless o.prepared / o.pixels
  *  bring them). o.spray: false for none; o.frame: the node the coast hangs under (its spray is thrown in world space). */

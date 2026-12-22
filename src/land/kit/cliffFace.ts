@@ -68,7 +68,7 @@ export function cliffFace(T, c, cols, caves, M, o) {
     bl.used = used; return (bl.at = at); };
   const blockAt = (bl, s) => { let a = 0, b = bl.Q.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (bl.Q[m].a <= s) a = m; else b = m - 1; } return bl.Q[a]; };
   // the big shape, tabled up each column
-  const K = 64, prof = cols.map(q => { const P = new Float32Array(K + 1), H = q.y1; for (let k = 0; k <= K; k++) P[k] = faceOut(c, q.s, k / K, H); return P; }), F0 = cols.map(q => faceOut(c, q.s, -4.5 / q.y1, q.y1));
+  const K = rs > 1 ? 32 : 64, prof = cols.map(q => { const P = new Float32Array(K + 1), H = q.y1; for (let k = 0; k <= K; k++) P[k] = faceOut(c, q.s, k / K, H); return P; }), F0 = cols.map(q => faceOut(c, q.s, -4.5 / q.y1, q.y1));
   const shape = (i, y) => { const H = cols[i].y1; if (y < 0) return prof[i][0] + (F0[i] - prof[i][0]) * Math.min(1, -y / 4.5); const f = clamp(y / H, 0, 1) * K, k = Math.min(K - 1, Math.floor(f)); return prof[i][k] + (prof[i][k + 1] - prof[i][k]) * (f - k); };
   const X = new Float32Array(NC * W), Y = new Float32Array(NC * W), Z = new Float32Array(NC * W), O = new Float32Array(NC * W), SS = new Float32Array(NC * W), I = new Array(NC * W);
   const brinks = new Float32Array(NC), talus = cols.map(q => planAt(c, q.s, 'talus')), gully = cols.map(q => planAt(c, q.s, 'gully')), calm = cols.map(q => planAt(c, q.s, 'calm'));

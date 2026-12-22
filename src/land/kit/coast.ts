@@ -37,12 +37,12 @@ ${F}fSw = .5 + .5 * sin(${t}.z + fuv.x * 2.1 + 1.7 * sin(fuv.x * .63));
 ${F}fL = ${T(`fuv + ${V2}(${t}.x, -${t}.y * .5)`)}.r;
 ${F}fS = ${T(`fuv * ${V2}(1.3, .8) + ${V2}(.37 - ${t}.x * .4, -${t}.y)`)}.g;
 ${F}fB = ${T(`fuv * .43 + ${V2}(-${t}.x * .3, .21 - ${t}.y * .25)`)}.b;
-${F}fD = min(.86, ${col} * (.8 + .34 * fSw) * (.45 + 1.15 * smoothstep(.28, .7, fB)));
+${F}fD = min(.69, ${col} * (.8 + .34 * fSw) * (.45 + 1.15 * smoothstep(.28, .7, fB)));
 ${F}fH = fL * .5 + smoothstep(.25, .75, fS) * .42 + fB * .2;
 ${F}fA = smoothstep(1.02 - fD, 1.3 - fD, fH) * min(1., fD * 4.);
 ${F}fM = smoothstep(.12, .85, fD) * .42;
 ${F}fZ = fA + fM * (1. - fA);
-color = ${w ? 'vec4f' : 'vec4'}(color.rgb * mix(${V3}(.42, .74, .74), ${V3}(1.), fA / max(fZ, .001)) * (.66 + .3 * fL + .14 * fS), fZ * .96);
+color = ${w ? 'vec4f' : 'vec4'}(color.rgb * mix(${V3}(.42, .74, .74), ${V3}(1.), fA / max(fZ, .001)) * (.6 + .3 * fL + .12 * fS), fZ * .94);
 #endif
 ` }; }
 }

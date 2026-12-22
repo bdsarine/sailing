@@ -5,14 +5,14 @@
 //
 // Everything runs on one 1 m grid over the map (BOUNDS + a 20 m margin, ~890 x 956 cells), built once, lazily, on the
 // first query (or navWarm() at load: ~50-100 ms on a desktop). Per cell, typed arrays only:
-//   blk  0 walkable, 1 building (+ a .35 m pad), 2 deep water, 3 quay piles / edge (water beside the deck), 4 map edge
+//   blk  0 walkable, 1 building (+ a .35 m pad) or a sea cliff's rock, 2 deep water, 3 quay piles / edge (water beside the deck), 4 map edge
 //   dep  water depth in decimetres (0 dry; the quay deck is dry)
 //   pace walking pace x100 (terrain pace x wading .45), 0 = blocked
 //   clr  clearance in decimetres (exact Euclidean distance transform to the nearest blocked cell; capped at 25.5 m)
 // Paths: A* over the grid with pace costs (typed-array heap, generation stamps: no per-call clearing or big allocations),
 // then string-pulled with line of sight (keeping ~.45 m off walls and never cutting into slower going).
 // Flow fields: Dijkstra over a box round the goal (and the squads, if given), time-sliced across frames.
-import { hAt, coastD, kindAt, PACE, QUAY, BOUNDS, BUILDINGS } from './terrain';
+import { hAt, coastD, kindAt, PACE, QUAY, BOUNDS, BUILDINGS, inCliff } from './terrain';
 
 /* ---------- the grid ---------- */
 const MARGIN = 20;
@@ -48,6 +48,9 @@ function build() {
     const j0 = Math.max(0, Math.floor(b.z - b.d / 2 - BPAD - Z0 - .5)), j1 = Math.min(NZ - 1, Math.ceil(b.z + b.d / 2 + BPAD - Z0 - .5));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = X0 + i + .5, z = Z0 + j + .5;
       if (Math.abs(x - b.x) < b.w / 2 + BPAD && Math.abs(z - b.z) < b.d / 2 + BPAD) { const k = j * NX + i; blk[k] = 1; pace[k] = 0; } } }
+  // the sea cliffs: solid rock from the water back to just behind the brink, for men and boats alike
+  for (let j = 1; j < NZ - 1; j++) for (let i = 1; i < NX - 1; i++) { const x = X0 + i + .5, z = Z0 + j + .5, d = coastD(x, z);
+    if (d > -13 && d < 26 && inCliff(x, z)) { const k = j * NX + i; blk[k] = 1; pace[k] = 0; } }
   distanceTransform(); buildCoarse();
   NAV.built = true; NAV.buildMs = performance.now() - t0;
 }
