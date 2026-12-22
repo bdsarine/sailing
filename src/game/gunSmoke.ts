@@ -93,8 +93,8 @@ function born(s, pos, p) {
 function plain(s) {
   const a = s.a ?? 1, d = s.d, faint = a < .5, sp = d ? Math.hypot(d.x, d.y, d.z) : 0, m = sp || 1;
   s.dx = d ? d.x / m : 0; s.dy = d ? d.y / m : 0; s.dz = d ? d.z / m : 0; s.drag = faint ? 1.2 : 2.5; s.reach = sp / s.drag;
-  s.vx = s.vy = s.vz = 0; s.age0 = 0; s.heat = 0; s.shed = 0; s.f0 = faint ? 3 : 1;
-  if (faint) { s.seq = R() < .6 ? WISP : BILLOW; s.size = span(4, 6); s.sz0 = .35; s.sw = .7; s.grow = 1.2; s.in = 1.2; s.pace = 7; s.s0 = 0; s.s1 = 8; s.soft0 = .45; s.vis = Math.min(.8, .25 + a * 1.6); s.life = span(9, 14); s.rise = .7; }
+  s.vx = s.vy = s.vz = 0; s.age0 = 0; s.heat = 0; s.shed = 0; s.f0 = faint ? 7 : 1;
+  if (faint) { s.seq = R() < .25 ? WISP : R() < .5 ? 0 : 1; s.size = span(8, 11); s.sz0 = .35; s.sw = 1; s.grow = 1.1; s.in = .8; s.pace = 7; s.s0 = 0; s.s1 = 9; s.soft0 = .65; s.vis = Math.min(.95, .55 + a * 2); s.life = span(10, 16); s.rise = 1.4; }
   else { s.seq = R() < .5 ? 0 : 1; s.size = span(3.2, 5); s.sz0 = .3; s.sw = 2; s.grow = .8; s.in = .08; s.pace = 4; s.s0 = 2; s.s1 = 8; s.soft0 = 0; s.vis = a; s.life = span(7, 11); s.rise = .5; }
 }
 
@@ -183,8 +183,8 @@ function step(parts) {
   o.sunTurn = roll - Math.floor(roll);
   for (let q = 0; q < n; q++) { const p = parts[q], i = p._i, t = T[i], size = NOW[i], dx = cp.x - PX[i], dy = cp.y - PY[i], dz = cp.z - PZ[i], d = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-3;
     SUN[i] += (SUN1[i] - SUN[i]) * settle; SKY[i] += (SKY1[i] - SKY[i]) * settle;
-    // a puff right around the camera wears thin, so you can see out of your own smoke
-    const vis = LEFT[i] * (.25 + .75 * ease((d / size - .3) / .9));
+    // a puff right around the camera wears away, so you can see out of your own smoke (and it does not fill the screen for nothing)
+    const vis = LEFT[i] * ease((d / size - .2) / 1.1);
     if (vis < .004 || KEY[i] < -size) { p.size = 0; p.color.a = 0; continue; }
     p.size = size;
     o.frame = F0[i] + (15 - F0[i]) * (1 - Math.exp(-t / PACE[i])); o.seq = SEQ[i]; o.flip = FLIP[i]; o.lz = (sunDir.x * dx + sunDir.y * dy + sunDir.z * dz) / d;
