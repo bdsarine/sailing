@@ -23,7 +23,7 @@ import { B, scene, engine } from './core';
 import { SMOKE } from '../render/palette';
 
 // One source for both languages: written in the part of GLSL that turns into WGSL word for word (see wgsl below).
-const VARY = ['vUVs', 'vSide', 'vLit', 'vLife', 'vAt', 'vHot'], UNI = ['smokeSun', 'smokeSky', 'smokeSea', 'smokeRim', 'smokeK'];
+const VARY = ['vUVs', 'vSide', 'vLit', 'vLife', 'vAt', 'vHot'], UNI = ['smokeSun', 'smokeSky', 'smokeSea', 'smokeDeep', 'smokeRim', 'smokeK'];
 const VERT = `
 float r0=floor(IN_color.r); float g0=floor(IN_color.g); float b0=floor(IN_color.b); float a0=floor(IN_color.a);
 float q=floor(r0/128.); float flip=floor(q/4.); float row=(q-4.*flip)*2.;
@@ -41,8 +41,8 @@ OUT_vAt=vec4((c.x*cos(ta)-c.y*sin(ta))*1.35+seed*7.13+t.x,(c.x*sin(ta)+c.y*cos(t
 OUT_vHot=vec4(heat/31.,glow/15.,0.,0.);
 `;
 const FRAG = `
-vec3 n=TEX(noiseSampler,IN_vAt.xy).rgb;
-vec2 wob=(n.gb-.5)*(.0035+.004*IN_vLife.y);
+vec3 n=TEXB(noiseSampler,IN_vAt.xy,.8).rgb;
+vec2 wob=(n.gb-.5)*(.0022+.0055*IN_vLife.y);
 vec3 s0=TEX(sheetSampler,IN_vUVs.xy+wob).rgb; vec3 s1=TEX(sheetSampler,IN_vUVs.zw+wob).rgb;
 vec3 s=mix(s0,s1,IN_vLit.w);
 float gone=1.-IN_vLife.x; float soft=IN_vLife.y;
@@ -57,20 +57,22 @@ float thin=1.-s.b;
 float direct=dot(IN_vSide,vec4(d.r,d.g,d.b,s.r))+IN_vLit.x*s.g;
 float around=(d.r+d.g+d.b+s.g)*.25;
 direct=mix(direct,around*(IN_vLit.x+dot(IN_vSide,vec4(1.,1.,1.,1.))),.45*soft);
+direct=direct*(.45+.55*direct);
 float open=(d.b*.6+s.g*.25+(d.r+d.g)*.075)*(.35+.65*IN_vLit.z);
-vec3 col=U_smokeSun.rgb*direct+U_smokeSky.rgb*(.1+open)+U_smokeSea.rgb*s.r;
-col=col+U_smokeRim.rgb*IN_vLit.y*(.05+thin*thin*1.3);
-col=col*(.93+.14*n.b);
-col=col+vec3(1.,.36,.1)*(IN_vHot.y*(.25+.75*around)*(.7+.6*n.g));
-float fire=IN_vHot.x*smoothstep(.28,.8,s.b*(.45+.4*IN_vHot.x)+(n.g-.5)*.7);
-vec3 flame=mix(vec3(1.,.2,.025),vec3(1.,.66,.26)*2.6,smoothstep(.35,.95,fire))*U_smokeK.w;
-col=mix(mix(col,col*vec3(.6,.47,.36),IN_vHot.x*.7),flame,smoothstep(.08,.5,fire));
+vec3 col=U_smokeSun.rgb*direct+mix(U_smokeSky.rgb,U_smokeDeep.rgb,(1.-open)*(1.-open))*(.12+open)+U_smokeSea.rgb*s.r;
+col=col+U_smokeRim.rgb*IN_vLit.y*(.55*around*around+(.5+1.5*thin)*thin);
+col=col*(.9+.2*n.b);
+col=col+vec3(1.,.47,.2)*(IN_vHot.y*(.015+.24*around*around*around)*(.8+.4*n.g));
+float deep=(1.-around)*.85+(n.g-.5)*.28+s.b*.25;
+float fire=smoothstep(1.02-.95*IN_vHot.x,1.5-.9*IN_vHot.x,deep)*min(IN_vHot.x*3.,1.);
+vec3 flame=mix(vec3(1.,.21,.03),vec3(1.,.62,.24)*2.3,fire*fire*IN_vHot.x*(1.25-.95*around*around))*U_smokeK.w;
+col=mix(mix(col,col*vec3(.62,.5,.4),IN_vHot.x),flame,fire);
 vec4 baseColor=vec4(sqrt(col),a);
 `;
-const wgsl = s => s.replace(/TEX\((\w+),/g, 'textureSample($1,$1Sampler,').replace(/\b(float|vec[234]) (\w+)=/g, (m, t, v) => `var ${v}: ${t === 'float' ? 'f32' : t + 'f'}=`)
+const wgsl = s => s.replace(/TEXB\((\w+),/g, 'textureSampleBias($1,$1Sampler,').replace(/TEX\((\w+),/g, 'textureSample($1,$1Sampler,').replace(/\b(float|vec[234]) (\w+)=/g, (m, t, v) => `var ${v}: ${t === 'float' ? 'f32' : t + 'f'}=`)
   .replace(/\bvec([234])\(/g, 'vec$1f(').replace(/U_/g, 'uniforms.');
 const vertW = s => wgsl(s).replace(/IN_/g, 'vertexInputs.').replace(/OUT_/g, 'vertexOutputs.'), fragW = s => wgsl(s).replace(/IN_/g, 'input.');
-const glsl = s => s.replace(/TEX\(/g, 'texture2D(').replace(/IN_|OUT_|U_/g, '');
+const glsl = s => s.replace(/TEXB?\(/g, 'texture2D(').replace(/IN_|OUT_|U_/g, '');
 const put = (src, ...swaps) => { for (const [line, by] of swaps) { if (!src.includes(line)) throw new Error('smokeLit: the particle shader has changed'); src = src.replace(line, () => by); } return src; };
 const varyG = VARY.map(v => `varying vec4 ${v};`).join(''), varyW = VARY.map(v => `varying ${v}: vec4f;`).join('');
 const uniG = UNI.map(v => `uniform vec4 ${v};`).join(''), uniW = UNI.map(v => `uniform ${v}: vec4f;`).join('');
@@ -88,6 +90,20 @@ const sheet = f => { const x = new B.Texture('./textures/' + f, scene, false, tr
 const sheetA = sheet('gunsmoke_a.webp'), sheetB = sheet('gunsmoke_b.webp');
 const noise = new B.Texture('./textures/smokeN.png', scene, false, true); noise.wrapU = noise.wrapV = B.Texture.WRAP_ADDRESSMODE;
 
+// The light's colours (palette.ts SMOKE, blended live under a storm) as light to add up: sun, light through the edges, sky.
+// The palette was picked for the older painted smoke, which dust and hit smoke still use; from it, here:
+//   - a very coloured sun (the fire sunset) is drawn halfway to white, as white smoke would show it, never orange paint;
+//   - moonlight is raised, so a bank reads as dim silver against the dark sea and not as a hole in it;
+//   - the lower the sun, the more of the light comes from the sky.
+const LIT = new Float32Array(10);
+function tint(o, c, g, k, w) { const x = c.x * c.x * g, y = c.y * c.y * g, z = c.z * c.z * g, l = .3 * x + .5 * y + .2 * z; LIT[o] = x + (l - x) * k; LIT[o + 1] = y + (l - y) * k; LIT[o + 2] = z + (l * w - z) * k; }
+function lightNow() {
+  const s = SMOKE.sun, a = SMOKE.amb, r = SMOKE.rim, hi = Math.max(s.x, s.y, s.z), lo = Math.min(s.x, s.y, s.z), dim = 1 - Math.min(1, hi), night = dim * dim * dim * dim, up = 1 + 16 * night;
+  let k = Math.min(1, Math.max(0, (1 - lo * lo / (hi * hi) - .55) / .35)); k = s.x > s.z ? .55 * k * k * (3 - 2 * k) : 0;   // how much a fiery sun is drawn to white
+  const m = k + night, w = k ? .74 : 1;
+  tint(0, s, 1.44 * up * (1 + .35 * k), m, w); tint(3, r, 1.6 * up * (1 + .35 * k), m, w);
+  const g = (up + 14 * night) * (1 + .9 * Math.min(1, Math.max(0, 1 - a.z / .56))); LIT[6] = a.x * a.x * g * (1 - .25 * k); LIT[7] = a.y * a.y * g * (1 + .5 * k); LIT[8] = a.z * a.z * g; LIT[9] = 1 + .5 * dim; }
+
 /** Put a particle system on the lit shader. o.alpha: how solid a young billow's heart is; o.haze: the same for soft old smoke.
  *  Nothing is left for the first shot to load or compile: once the sheets are in, one empty draw warms everything up. */
 export function litSmoke(ps, o = {}) {
@@ -99,12 +115,11 @@ export function litSmoke(ps, o = {}) {
   ps.setCustomEffect(effect, 0);
   ps.onBeforeDrawParticlesObservable.add(ef => { if (!ef) return;
     ef.setTexture('sheetSampler', sheetB); ef.setTexture('noiseSampler', noise);
-    const s = SMOKE.sun, a = SMOKE.amb, r = SMOKE.rim;   // (the palette's colours are as seen; light adds up in linear light)
-    ef.setFloat4('smokeSun', s.x * s.x * 1.15, s.y * s.y * 1.15, s.z * s.z * 1.15, 0);
-    ef.setFloat4('smokeSky', a.x * a.x * 1.1, a.y * a.y * 1.1, a.z * a.z * 1.1, 0);
-    ef.setFloat4('smokeSea', a.x * a.x * .16, a.y * a.y * .3, a.z * a.z * .32, 0);
-    ef.setFloat4('smokeRim', r.x * r.x, r.y * r.y, r.z * r.z, 0);
-    ef.setFloat4('smokeK', performance.now() / 1000 % 3600, o.alpha ?? .96, o.haze ?? .5, 1.5); });
+    lightNow();
+    ef.setFloat4('smokeSun', LIT[0] * 1.02, LIT[1], LIT[2] * .95, 0); ef.setFloat4('smokeRim', LIT[3], LIT[4], LIT[5], 0);
+    ef.setFloat4('smokeSky', LIT[6] * .86, LIT[7] * 1.07, LIT[8] * 1.1, 0); ef.setFloat4('smokeDeep', LIT[6] * .5, LIT[7] * .96, LIT[8] * 1.24, 0);
+    ef.setFloat4('smokeSea', LIT[6] * .1, LIT[7] * .18, LIT[8] * .21, 0);
+    ef.setFloat4('smokeK', performance.now() / 1000 % 3600, o.alpha ?? .96, o.haze ?? .5, LIT[9]); });
   const warm = scene.onAfterParticlesRenderingObservable.add(() => {
     if (!sheetB.isReady() || !noise.isReady() || !ps.isReady()) return;
     scene.onAfterParticlesRenderingObservable.remove(warm);
