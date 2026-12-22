@@ -21,12 +21,15 @@ Sources (put them all in $MEN_SRC, default /tmp/men):
       (github.com/trebeljahr/quaternius-showcase, public/glb/modular_men/)
   KayKit animations: Rig_Medium_General, _MovementBasic, _MovementAdvanced, _CombatMelee, _CombatRanged, _Simulation
       (github.com/NoLimitNexus/game-models, library/animations/)
+  Motion capture (walks, runs, starts, stops, turns, swordplay): the CMU library, fetched by mocap.py into $CMU_SRC (see there)
   Universal Animation Library, standard: AnimationLibrary_Godot_Standard.gltf and .bin
       (github.com/J-Ponzo/gltf-universal-animation-library, glTF/)
 
 Run: .bvenv/bin/python tools/blender/build_men.py -- public/models/men.glb
 """
 import bpy, bmesh, math, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mocap
 from mathutils import Matrix, Quaternion, Vector
 
 SRC = os.environ.get('MEN_SRC', '/tmp/men')
@@ -55,12 +58,15 @@ def base(name):
 #   UAL: Quaternius's Universal Animation Library (realistic proportions): locomotion, the sword stance and stroke, hits, a death.
 #   KAY: KayKit Character Animations (Kay Lousberg): the rest of the fencing (cuts, block, parry), the step back, deaths, muskets.
 UAL = os.environ.get('UAL_SRC', f'{SRC}/AnimationLibrary_Godot_Standard.gltf')
+#   CMU: real performers, from the Carnegie Mellon motion capture library (mocap.py cuts the clips): how the men move about, and
+#        the swordplay.
 CLIPS = [  # ours, rig, source clip, loops
-    ('idle', 'UAL', 'Idle_Loop', True), ('guard', 'UAL', 'Sword_Idle', True),
-    ('walk', 'UAL', 'Walk_Loop', True), ('jog', 'UAL', 'Jog_Fwd_Loop', True), ('run', 'UAL', 'Sprint_Loop', True),
+    ('idle', 'CMU', 'idle', True), ('guard', 'CMU', 'guard', True),
+    *[(k, 'CMU', k, True) for k in ('walk', 'trot', 'jog', 'run', 'charge', 'didle', 'dwalk', 'dtrot', 'djog', 'drun')],     # d...: the drilled soldiers'
+    *[(k, 'CMU', k, False) for k in ('startL', 'startR', 'stopL', 'stopR', 'dstartL', 'dstartR', 'dstopL', 'dstopR', 'dturnL', 'dturnR')],
+    ('turnL', 'CMU', 'turnL', False), ('turnR', 'CMU', 'turnR', False),
     ('back', 'KAY', 'Walking_Backwards', True),
-    ('cut1', 'UAL', 'Sword_Attack', False), ('cut2', 'KAY', 'Melee_1H_Attack_Slice_Diagonal', False),
-    ('cut3', 'KAY', 'Melee_1H_Attack_Chop', False), ('cut4', 'KAY', 'Melee_1H_Attack_Slice_Horizontal', False), ('stab', 'KAY', 'Melee_1H_Attack_Stab', False),
+    ('cut1', 'CMU', 'cut1', False), ('cut2', 'CMU', 'cut2', False), ('cut3', 'CMU', 'cut3', False), ('cut4', 'CMU', 'cut4', False), ('stab', 'CMU', 'stab', False),
     ('parry', 'KAY', 'Melee_Block_Hit', False), ('block', 'KAY', 'Melee_Block', False),
     ('hit', 'UAL', 'Hit_Chest', False), ('hit2', 'UAL', 'Hit_Head', False), ('hit3', 'KAY', 'Hit_A', False),
     ('die1', 'UAL', 'Death01', False), ('die2', 'KAY', 'Death_A', False), ('die3', 'KAY', 'Death_B', False),
@@ -423,6 +429,36 @@ def reference(kind):
 
 reference('KAY'); reference('UAL')
 
+TAKES = {}      # ours -> the cut take, as our clip was made from it
+
+
+def cmu_frames(ours):
+    """A clip of the motion capture library as retarget() wants it: the rig's rest (its T-pose) and, frame by frame, where every
+    mapped bone is. No Blender armature: mocap.py works the bones out itself."""
+    t, extra = mocap.clip(ours); TAKES[ours] = t; P = t.points(); I = t.idx; n = len(P)
+    rest = object.__new__(mocap.Take); rest.__dict__.update(t.__dict__); rest.H = P[:1, 0] * 0; rest.R = t.R[:1] * 0 + mocap.np.eye(3); T = rest.points()[0]
+    # his ankle's height standing: read where the clip has him standing, else from about the lowest his feet come
+    ank = P[:, [I['LeftFoot'], I['RightFoot']], 2].min(1); still = {'st': ank[:6], 'so': ank[-8:]}.get({'start': 'st', 'stop': 'so'}.get(ours.lstrip('d')[:-1]), ank if mocap.MOCAP[ours]['how'] in ('hold', 'turn') else None)
+    sole = float(mocap.np.median(still)) if still is not None else mocap.np.percentile(ank, 8)
+    lift = sole - (T[I['LeftFoot']][2] + T[I['RightFoot']][2]) / 2; T = T + [0, 0, lift]
+    M4 = lambda q, p: Matrix.LocRotScale(Vector(p), Matrix(q.tolist()).to_quaternion(), None)
+    MP = {k: v for k, v in mocap.MAP.items()}; inv = {v: k for k, v in MP.items()}; ref = {}
+    LIMB = {**SEG, 'UpperLeg.L': 'LowerLeg.L', 'LowerLeg.L': 'Foot.L', 'UpperLeg.R': 'LowerLeg.R', 'LowerLeg.R': 'Foot.R'}      # the library's T-pose stands with its legs splayed: copy the legs' directions too
+    for k, v in MP.items():
+        q = Quaternion()
+        if v in LIMB:
+            sd = Vector(T[I[inv[LIMB[v]]]] - T[I[k]]).normalized(); td = (tgt_head[LIMB[v]] - tgt_head[v]).normalized()
+            q = td.rotation_difference(sd).inverted()
+        ref[k] = q
+    ratio = tgt_head['Hips'].z / T[0][2]; ankle0, toe0 = {}, {}
+    for s in 'LR':     # so a foot is put where his was, measured from the hips, and not from where that splayed T-pose has it
+        a0 = Vector(T[I[inv[f'Foot.{s}']]]); rest = (tgt_head[f'Foot.{s}'] - tgt_head['Hips']) / ratio; ankle0[s] = Vector((T[0][0] + rest.x, T[0][1] + rest.y, a0.z))
+        toe0[s] = Vector(T[I[f"{'Left' if s == 'L' else 'Right'}ToeBase"]]) + ankle0[s] - a0
+    R = dict(MAP=MP, inv=inv, ref=ref, hips0=Vector(T[0]), ankle0=ankle0, toe={'L': 'LeftToeBase', 'R': 'RightToeBase'}, toe0=toe0, ratio=ratio)
+    R_, P = mocap.posture(ours, t, P)
+    out = [(i, {k: M4(R_[i, I[k]], P[i, I[k]]) for k in list(MP) + ['LeftToeBase', 'RightToeBase']}) for i in range(n)]
+    return R, out, extra
+
 
 def two_bone(H, A, K0, L1, L2):
     d = A - H; dist = max(abs(L1 - L2) + 1e-4, min(L1 + L2 - 1e-4, d.length)); dn = d.normalized()
@@ -430,6 +466,18 @@ def two_bone(H, A, K0, L1, L2):
     pn = p.normalized() if p.length > 1e-6 else Vector((0, -1, 0))
     a = (L1 * L1 - L2 * L2 + dist * dist) / (2 * dist); h = math.sqrt(max(0, L1 * L1 - a * a))
     return H + dn * a + pn * h
+
+
+KNEE_IN, KNEE_OUT = math.radians(6), math.radians(34)
+
+
+def knee_ahead(H, A, K0, inv, side):
+    """Where this knee may point. A leg all but straight in the recording can give any direction at all, so it is drawn towards the way he faces
+    and then held between a little inward and a good way outward: a knee never folds backwards."""
+    d = (A - H).normalized(); flat = lambda v: v - d * v.dot(d)
+    ahead = flat(inv @ Vector((0, -1, 0))).normalized(); out = flat(inv @ Vector((1 if side == 'L' else -1, 0, 0))); out = (out - ahead * out.dot(ahead)).normalized()
+    p = flat(K0 - H) + ahead * .16; a = math.atan2(p.dot(out), p.dot(ahead)); a = max(-KNEE_IN, min(KNEE_OUT, a))
+    return H + ahead * math.cos(a) + out * math.sin(a)
 
 
 def child_head(M, b, c):   # armature-space head of bone c given its parent b's matrix M
@@ -463,22 +511,75 @@ def even_stride(pts, fps, scale=1.):
     return [x - m for x in d], V * fps
 
 
-# gaits whose stride is shortened (or lengthened) to a pace, m/s: the jog is drawn with a sprinter's stride
-PACE = {'jog': 3.1, 'back': -1.2}
+# gaits whose stride is shortened (or lengthened) to a pace, m/s
+PACE = {'back': -1.2, 'walk': 1.0, 'trot': 2.3, 'jog': 3.4, 'run': 4.9, 'charge': 4.9, 'dtrot': 2.3, 'djog': 3.25, 'drun': 4.15}
+
+
+# The recordings know little of the wrist: where the blade itself points, through each stroke. (time, s: ahead, to his left, up)
+GUARD = (.38, .12, .92)
+CARRY = (.80, -.42, -.12)
+BLADE = {
+    **{k: [(0, CARRY)] for k in ('trot', 'jog', 'run', 'startL', 'startR', 'stopL', 'stopR')},
+    'walk': [(0, (.72, -.3, -.55))], 'idle': [(0, (.62, -.3, -.66))], 'turnL': [(0, (.62, -.3, -.66))], 'turnR': [(0, (.62, -.3, -.66))], 'charge': [(0, (-.12, -.25, .95))],
+    'guard': [(0, GUARD)],
+    'stab': [(0, GUARD), (.2, (.85, .1, .5)), (.34, (1, .02, .1)), (.55, (1, 0, .06)), (.95, (.6, .1, .8)), (1.2, GUARD)],
+    'cut1': [(0, (.6, .05, .8)), (.18, (.85, -.1, .25)), (.34, (1, 0, .1)), (.58, (1, 0, .14)), (.95, (.6, .1, .8)), (1.2, GUARD)],
+    'cut2': [(0, (-.45, .15, .9)), (.2, (-.2, .1, 1)), (.33, (.55, .05, .85)), (.42, (.98, 0, .1)), (.54, (.75, .2, -.65)), (.72, (.6, .3, -.7)), (1.1, GUARD)],
+    'cut3': [(0, GUARD), (.3, (.1, -.75, .3)), (.5, (.35, -.8, -.45)), (.65, (.97, -.05, .15)), (.82, (.35, .65, .65)), (1.0, (0, .6, .8)), (1.4, GUARD)],
+    'cut4': [(0, (-.1, -.75, .65)), (.13, (.35, -.92, .2)), (.25, (.98, -.1, .08)), (.38, (.35, .92, .05)), (.55, (-.05, .95, .3)), (1.0, GUARD)],
+}
+BLADE_REST = slot_q @ GRIP_FIX @ Vector((0, 0, 1))
+
+
+# Footwork. The recorded swordsman kept to his marks; a man boarding wants a wide, low guard, and steps in and sinks as he
+# strikes. Added to the recording and solved into the legs below: (time, s: his fore foot ahead, his hips ahead, his hips down), metres.
+LEGS = {
+    'guard': [(0, 0, 0, 0)],
+    'stab': [(0, 0, 0, 0), (.12, -.02, -.06, .02), (.37, .36, .25, .10), (.62, .36, .27, .11), (1.1, 0, 0, 0)],
+    'cut1': [(0, 0, 0, 0), (.12, -.03, -.12, .05), (.38, .50, .36, .15), (.68, .50, .38, .17), (1.2, 0, 0, 0)],
+    'cut2': [(0, 0, 0, 0), (.18, .0, -.07, -.03), (.42, .22, .16, .06), (.70, .22, .20, .11), (1.1, 0, 0, 0)],
+    'cut3': [(0, 0, 0, 0), (.32, 0, -.06, .10), (.65, .30, .22, .03), (.90, .30, .22, .01), (1.4, 0, 0, 0)],
+    'cut4': [(0, 0, 0, 0), (.08, .02, -.04, .02), (.25, .24, .16, .07), (.50, .24, .20, .08), (1.0, 0, 0, 0)],
+}
+WIDE, BEHIND, LOW = .045, .10, .06      # the guard itself: each foot out to its side, the back foot further back, the hips lower
+
+
+def legs(ours, t):
+    """(feet {side: offset}, hips offset) at time t."""
+    keys = LEGS[ours]; i = 0
+    while i < len(keys) - 1 and t >= keys[i + 1][0]: i += 1
+    a, b = keys[i], keys[min(i + 1, len(keys) - 1)]; u = (t - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 0; e = u * u * (3 - 2 * u)
+    fore, hip, down = (a[k] + (b[k] - a[k]) * e for k in (1, 2, 3)); lift = .07 * math.sin(math.pi * u) * min(1, abs(b[1] - a[1]) / .2)
+    return {'L': Vector((WIDE, -fore, lift)), 'R': Vector((-WIDE, BEHIND, 0))}, Vector((0, -hip + BEHIND * .45, -down - LOW))
+
+
+def blade_dir(ours, t):
+    keys = BLADE[ours]; a = [Vector((l, -f, u)).normalized() for _, (f, l, u) in keys]      # ahead is -Y, his left +X
+    for i in range(len(keys) - 1):
+        if t < keys[i + 1][0]:
+            u = (t - keys[i][0]) / (keys[i + 1][0] - keys[i][0]); u = u * u * (3 - 2 * u)
+            return Quaternion().slerp(a[i].rotation_difference(a[i + 1]), u) @ a[i]
+    return a[-1]
 
 
 def retarget(ours, kind, src_name, loop=False):
-    R = RIGS[kind]; arm, MAP, inv, ref = R['arm'], R['MAP'], R['inv'], R['ref']; ratio = R['ratio']
-    act = R['acts'].get(src_name)
-    if not act:
-        print('missing clip', src_name); return None
-    set_action(arm, act)
-    f0, f1 = int(act.frame_range[0]), int(math.ceil(act.frame_range[1]))
+    if kind == 'CMU':
+        R, taken, EXTRA[ours] = cmu_frames(ours); arm = None; f0, f1 = 0, len(taken) - 1
+    else:
+        R = RIGS[kind]; arm = R['arm']; act = R['acts'].get(src_name)
+        if not act:
+            print('missing clip', src_name); return None
+        set_action(arm, act)
+        f0, f1 = int(act.frame_range[0]), int(math.ceil(act.frame_range[1]))
+    MAP, inv, ref, ratio = R['MAP'], R['inv'], R['ref'], R['ratio']
     new = bpy.data.actions.new(ours); tad.action = new
     frames = []
     for f in range(f0, f1 + 1):
-        scn.frame_set(f)
-        SW = {k: src_world(arm, k).copy() for k in MAP}
+        if arm:
+            scn.frame_set(f)
+            SW = {k: src_world(arm, k).copy() for k in MAP}
+        else:
+            SW = taken[f][1]
         # where each ankle should be (world): our rest ankle + the source's move from its rest, scaled by leg length
         ankw = {}
         for s in 'LR':
@@ -486,18 +587,18 @@ def retarget(ours, kind, src_name, loop=False):
             w.z = max(w.z, tgt_head[f'Foot.{s}'].z - .01)
             ankw[s] = w
         hipw = tgt_head['Hips'] + (SW[inv['Hips']].translation - R['hips0']) * ratio
-        ballw = {s: (tgt_head[f'Foot.{s}'] + (src_world(arm, R['toe'][s]).translation - R['ankle0'][s]) * ratio) if R['toe'][s] else ankw[s] for s in 'LR'}
+        ballw = {s: (tgt_head[f'Foot.{s}'] + ((src_world(arm, R['toe'][s]) if arm else SW[R['toe'][s]]).translation - R['ankle0'][s]) * ratio) if R['toe'][s] else ankw[s] for s in 'LR'}
         frames.append((f, SW, ankw, ballw, hipw))
     shift = [0.] * len(frames); k = 1.
     if loop and ours in GAITS:
         pts = [{s: (a[s], bl[s]) for s in 'LR'} for _, _, a, bl, _ in frames]
-        _, V0 = even_stride(pts, scn.render.fps)
+        _, V0 = even_stride(pts, scn.render.fps); known = TAKES[ours].pace * ratio if kind == 'CMU' else None; V0 = known or V0     # a recording's pace is known, and its planted feet are planted already
         if ours in PACE and V0:   # draw the feet nearer the hips along the line of travel: a shorter stride at the same cadence
             k = abs(PACE[ours] / V0)
             for _, _, a, bl, h in frames:
                 for s in 'LR':
                     a[s].y = h.y + (a[s].y - h.y) * k; bl[s].y = h.y + (bl[s].y - h.y) * k
-        shift, V = even_stride(pts, scn.render.fps); GROUND[ours] = V
+        shift, V = even_stride(pts, scn.render.fps) if not known else ([0.] * len(frames), known * k); GROUND[ours] = V
         print('even stride', ours, 'stride x', round(k, 2), 'shift range cm', round(100 * (max(shift) - min(shift)), 1), 'ground speed', V and round(V, 3))
     # the ball of our foot, at rest, in each foot bone's own space: placed as the source's toe joint, scaled
     ball_local = {s: (TB[f'Foot.{s}'].matrix_local.inverted() @ (At_inv @ (tgt_head[f'Foot.{s}'] + (R['toe0'][s] - R['ankle0'][s]) * ratio)))
@@ -529,7 +630,8 @@ def retarget(ours, kind, src_name, loop=False):
     # one-offs of the fight start (and, but for the falls, end) with the feet where the guard stance has them, so fading into
     # and out of the guard moves no planted foot; a foot is carried to its new place only while it is off the ground
     fix = None
-    if ours in MATCH and 'guard' in STANCE:
+    pose = 'guard' if ours in LEGS or ours not in ON_FEET else 'didle' if ours[0] == 'd' else 'idle'
+    if ours in MATCH and pose in STANCE:
         fix = {}
         for s in 'LR':
             loc = [Vector((a[s].x - r.x, a[s].y + dy - r.y, 0)) for (_, _, a, _, _), dy, r in zip(frames, shift, rootxy)]
@@ -537,16 +639,19 @@ def retarget(ours, kind, src_name, loop=False):
             air = [0.]
             for _, _, a, _, _ in frames[1:]:
                 air.append(air[-1] + (1. if a[s].z > z0 + .02 else 0.))
-            G = STANCE['guard'][s]; d0 = Vector((G.x - loc[0].x, G.y - loc[0].y, 0))
-            d1 = Vector((G.x - loc[-1].x, G.y - loc[-1].y, 0)) if MATCH[ours] == 'both' else Vector((0, 0, 0))
+            G = STANCE[pose][s]; d0 = Vector((G.x - loc[0].x, G.y - loc[0].y, 0)) if MATCH[ours] != 'end' else Vector((0, 0, 0))
+            d1 = Vector((G.x - loc[-1].x, G.y - loc[-1].y, 0)) if MATCH[ours] in ('both', 'end') else Vector((0, 0, 0))
             n = len(frames)
             fix[s] = [d0 + (d1 - d0) * (air[i] / air[-1] if air[-1] > 0 else i / max(1, n - 1)) for i in range(n)]
     for i, ((f, SW, ankw, ballw, _), dy, rxy) in enumerate(zip(frames, shift, rootxy)):
         off = Vector((0, dy, 0)) - rxy
         if fix:
             ankw = {s: ankw[s] + fix[s][i] for s in 'LR'}; ballw = {s: ballw[s] + fix[s][i] for s in 'LR'}
-        if i == 0 and ours == 'guard':
-            STANCE['guard'] = {s: ankw[s] + off for s in 'LR'}
+        if i == 0 and ours in ('guard', 'idle', 'didle'):
+            STANCE[ours] = {s: ankw[s] + off for s in 'LR'}; print('stance', ours, STANCE[ours])
+        hip_add = Vector((0, 0, 0))
+        if ours in LEGS:
+            foot, hip_add = legs(ours, i / scn.render.fps); ankw = {s: ankw[s] + foot[s] for s in 'LR'}; ballw = {s: ballw[s] + foot[s] for s in 'LR'}
         ank = {s: At_inv @ (ankw[s] + off) for s in 'LR'}
         ball = {}
         for s in 'LR':
@@ -558,15 +663,18 @@ def retarget(ours, kind, src_name, loop=False):
             if b.name in inv:
                 k = inv[b.name]
                 q_w = SW[k].to_quaternion() @ ref[k].inverted() @ tgt_rest_q[b.name]
+                if b.name == 'Hand.R' and ours in BLADE:
+                    turn = (q_w @ tgt_rest_q[b.name].inverted() @ BLADE_REST).rotation_difference(blade_dir(ours, i / scn.render.fps)); q_w = Quaternion().slerp(turn, 1 if ours in LEGS else .78) @ q_w
                 q_a = At_q.inverted() @ q_w
                 loc = basem.translation
                 if b.name == 'Hips':
-                    loc = At_inv @ (tgt_head['Hips'] + (SW[k].translation - R['hips0']) * ratio + off)
+                    loc = At_inv @ (tgt_head['Hips'] + (SW[k].translation - R['hips0']) * ratio + off + hip_add)
                 want = Matrix.LocRotScale(loc, q_a, basem.to_scale())
                 side = b.name[-1]
                 if b.name.startswith('UpperLeg'):
                     H = want.translation; K0 = child_head(want, b.name, LEG[side][1])
-                    K = two_bone(H, ank[side], K0, *leg_len[side])
+                    Kh = knee_ahead(H, ank[side], K0, At_inv.to_3x3(), side) if kind == 'CMU' else K0
+                    K = two_bone(H, ank[side], Kh, *leg_len[side])
                     q_a = (K0 - H).normalized().rotation_difference((K - H).normalized()) @ q_a
                     want = Matrix.LocRotScale(loc, q_a, basem.to_scale())
                 elif b.name.startswith('LowerLeg'):
@@ -578,6 +686,10 @@ def retarget(ours, kind, src_name, loop=False):
                     # pivots there instead of pushing a rigid shoe through the ground
                     A0 = want.translation; cur = want @ ball_local[side]
                     q_a = (cur - A0).normalized().rotation_difference((ball[side] - A0).normalized()) @ q_a
+                    if kind == 'CMU':      # an ankle has its limits: toes pointed no further back than a runner's as he pushes off, nor pulled up further than in a deep lunge
+                        shin = (A0 - M[LEG[side][1]].translation).normalized(); toes = (q_a @ rest.to_quaternion().inverted() @ (At_inv.to_3x3() @ Vector((0, -1, 0)))).normalized()
+                        n_ = shin.angle(toes); n1 = max(math.radians(50), min(math.radians(130), n_))
+                        if abs(n1 - n_) > 1e-4: q_a = Quaternion(shin.cross(toes).normalized(), n1 - n_) @ q_a
                     want = Matrix.LocRotScale(loc, q_a, basem.to_scale())
             else:
                 want = basem
@@ -596,9 +708,11 @@ def retarget(ours, kind, src_name, loop=False):
 
 
 made_acts = {}
-GAITS = {'walk', 'jog', 'run', 'back'}; GROUND = {}; ROOT = {}; STANCE = {}
+ON_FEET = {'startL': 'start', 'startR': 'start', 'stopL': 'end', 'stopR': 'end', 'turnL': 'both', 'turnR': 'both',
+           'dstartL': 'start', 'dstartR': 'start', 'dstopL': 'end', 'dstopR': 'end', 'dturnL': 'both', 'dturnR': 'both'}     # these begin or end as he stands idle
+GAITS = {'walk', 'trot', 'jog', 'run', 'charge', 'back', 'dwalk', 'dtrot', 'djog', 'drun'}; GROUND = {}; ROOT = {}; STANCE = {}; EXTRA = {}
 MATCH = {**{k: 'both' for k in ('cut1', 'cut2', 'cut3', 'cut4', 'stab', 'parry', 'block', 'hit', 'hit2', 'hit3')},
-         **{k: 'start' for k in ('die1', 'die2', 'die3')}}
+         **{k: 'start' for k in ('die1', 'die2', 'die3')}, **ON_FEET}
 for ours, kind, src_name, loop in CLIPS:
     a = retarget(ours, kind, src_name, loop)
     if a:
@@ -640,6 +754,10 @@ for ours, (a, loop) in made_acts.items():
         d['hit'] = round((pk + .5) / FPS, 3); d['hand_peak'] = round(sp[pk], 2)
         if ours in ROOT:
             d['root'] = ROOT[ours]; d['moveF'], d['moveL'] = ROOT[ours][-1]
+    d.update(EXTRA.get(ours, {}))
+    if ours.lstrip('d')[:-1] in ('start', 'stop'):     # which moment of a run he ends (or begins) in, so that the stride goes on unbroken
+        for g in ('jog', 'run'):
+            d[g] = [round(x, 3) for x in mocap.nearest_phase(TAKES[ours], -1 if 'start' in ours else 0, TAKES[('d' if ours[0] == 'd' else '') + g])]
     meta[ours] = d
     print('meta', ours, {k: v for k, v in d.items() if k != 'root'})
 import json
