@@ -273,7 +273,8 @@ ${baked ? `  rd = normalize(vec3f(rd.x, max(rd.y, .02) + .02, rd.z)); let sky = 
   if (uniforms.gunP.w > 0.) { let gv = uniforms.gunP.xyz - p; let gd = dot(gv, gv);   // night: a gun's flash lights the sea around her
     col += GUNC * uniforms.gunP.w * (.25 + .75 * max(dot(n, normalize(gv)), 0.)) * (.35 + 1.2 * foam + fres * 1.5) / (1. + gd * .004); }
   let fg = 1. - exp(-pow(max(dist - uniforms.focus, 0.) * .00085 * uniforms.look.x, 1.5));   // haze begins past what the camera is looking at
-  fragmentOutputs.color = vec4f(mix(col, ${baked ? 'skyHaze' : 'skyCol'}(fd, L), fg), 1.);
+  ${baked ? 'if (fg > .002) { col = mix(col, skyHaze(fd, L), fg); }' : 'col = mix(col, skyCol(fd, L), fg);'}
+  fragmentOutputs.color = vec4f(col, 1.);
 }`;
 
 /** A disc of rings around the camera: 0.6 m apart close to, growing 4% per ring out to about 8 km. */

@@ -204,5 +204,6 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
   float ef=smoothstep(.82,.98,max(abs(vLoc.x),abs(vLoc.y))/1300.);
   if(ef>0.&&eye.z>0.){ vec3 dd=normalize(vPos-camPos); dd.y=min(dd.y,-1e-4); col=mix(col,farSea(dd),ef); }
   float fg=seaHaze(dist,focus);   // haze begins past what the camera is looking at
-  gl_FragColor=vec4(mix(col,skyHaze(fd),fg),1.); }`;
+  if(fg>.002) col=mix(col,skyHaze(fd),fg);
+  gl_FragColor=vec4(col,1.); }`;
 }
