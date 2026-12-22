@@ -93,9 +93,9 @@ export function predict(s, side, kind, elev, tgt = E, az = 0) {
 export let aimTick = 0;
 let flow = 0, lastNow = 0;
 const lerp = (a, b, k) => a + (b - a) * k;
-// an enemy is "on the broadside" within ARC_FULL of the beam (the guns can be trained onto her: TRAIN); the guide fades
+// an enemy is "on the broadside" within ARC_FULL of the beam; the guide fades
 // out quickly as she draws off, gone by ARC_GONE, or beyond the guns' reach
-const TRAIN = 12, ARC_FULL = 12 * D2R, ARC_GONE = 26 * D2R, AIM_RANGE = 1000, foes = [];
+const ARC_FULL = 12 * D2R, ARC_GONE = 26 * D2R, AIM_RANGE = 1000, foes = [];
 const pickSide = (side) => { let best = null, bestErr = 9, bestRb = 0;
   for (const f of foes) { const rb = wrap(Math.atan2(f.x - P.x, f.z - P.z) - P.hdg); if ((rb > 0 ? 1 : -1) !== side) continue;
     const err = Math.abs(Math.abs(rb) - Math.PI / 2) - (f === E ? 3 * D2R : 0); if (err < bestErr) { bestErr = err; best = f; bestRb = rb; } }
@@ -104,13 +104,9 @@ export function updateAim() {
   const now = performance.now() / 1000, dt = lastNow ? Math.min(.1, now - lastNow) : 0; lastNow = now;
   foes.length = 0;
   for (const f of foesOf(P)) { if (f.gone || f.sinking || f.struck || f.benched) continue; if (Math.hypot(f.x - P.x, f.z - P.z) <= AIM_RANGE) foes.push(f); }
-  // the gun captains train their guns with handspikes onto the nearest enemy on each side (up to 12 degrees fore or aft,
-  // as the enemy's do); square out when there is none. The guide below follows the guns.
-  P.trainS ||= [0, 0];
+  // your guns always point square out from her side: nothing trains them onto an enemy, you aim by turning the ship.
+  // The nearest enemy on each side only decides whether that side's guide is shown.
   const picks = [pickSide(-1), pickSide(1)];
-  for (let i = 0; i < 2; i++) { const side = i ? 1 : -1, pk = picks[i]; let want = 0;
-    if (pk.best) { const errD = pk.rb / D2R - side * 90; want = Math.max(-TRAIN, Math.min(TRAIN, -side * errD)) * D2R; }
-    P.trainS[i] = lerp(P.trainS[i], want, Math.min(1, dt * 2)); }
   const show = aimOn && !P.sinking && !ended && !board;
   if (!show) { for (const g of guides) { g.ribbon.setEnabled(false); g.ring.setEnabled(false); g.vis = 0; g.fade = 0; } $('aimtxt').textContent = ''; return; }
   flow = (flow + dt * .5) % 1; pathTex.uOffset = -flow;
@@ -124,7 +120,7 @@ export function updateAim() {
 }
 function drawGuide(G_, T, cp, dt, now) {
   const { side, si, K, rPos, rUV, rCol } = G_;
-  const kind = P.load[si] >= 1 ? P.loaded[si] : P.ammo, r = predict(P, side, kind, P.elev, foes, P.trainS[si]), n = r.pts.length;
+  const kind = P.load[si] >= 1 ? P.loaded[si] : P.ammo, r = predict(P, side, kind, P.elev, foes), n = r.pts.length;
   const on = r.hit === 'hull';
   // how near the fall of shot is to her: full strength laid on, fading toward a faint trace well off
   let target = 1;
