@@ -132,8 +132,8 @@ function peel() {
   if (!ps) return; scene.activeCamera?.getDirectionToRef(V3.Right(), right);
   for (let n = 0; n < shedN; n++) { const j = n * 5, z = shed[j + 3];
     const s = puff(WISP, shed[j], shed[j + 1], shed[j + 2], 0, 0, 0, 0, z, span(17, 29)); if (!s) break;
-    s.vx = AX[shed[j + 4]]; s.vy = AY[shed[j + 4]] + .3; s.vz = AZ[shed[j + 4]];
-    s.sz0 = .7; s.sw = .35; s.grow = .9; s.in = 3; s.pace = 9; s.s0 = 0; s.s1 = 12; s.soft0 = .3; s.vis = .85; s.rise = .75; }
+    s.vx = AX[shed[j + 4]]; s.vy = AY[shed[j + 4]]; s.vz = AZ[shed[j + 4]];
+    s.sz0 = .75; s.sw = .35; s.grow = .8; s.in = 4; s.pace = 11; s.f0 = 2; s.s0 = 0; s.s1 = 10; s.soft0 = .6; s.vis = .7; s.rise = .4; }
   shedN = 0;
 }
 
@@ -169,7 +169,7 @@ function step(parts) {
     const a1 = t / LIFE[i], vis = VIS[i] * ease(t / IN[i]) * (1 - ease((a1 - .35) / .65)), soft = SOFT0[i] + (1 - SOFT0[i]) * ease((t - S0[i]) / (S1[i] - S0[i]));
     LEFT[i] = vis; SOFT[i] = soft; MASS[i] = vis * (1 - .7 * soft) * (SEQ[i] === WISP ? .4 : 1);
     if (SHED[i] && t > S0[i] + 1 && shedN < 64) { SHED[i] = 0; const j = shedN++ * 5;
-      shed[j] = P.x + windTo.x * size * .2; shed[j + 1] = P.y + size * .25; shed[j + 2] = P.z + windTo.z * size * .2; shed[j + 3] = size * span(.85, 1.1); shed[j + 4] = i; }
+      shed[j] = P.x + windTo.x * size * .15; shed[j + 1] = P.y + size * .14; shed[j + 2] = P.z + windTo.z * size * .15; shed[j + 3] = size * span(1, 1.3); shed[j + 4] = i; }
     // keep the living in order at the front (the dead go to the back, and are handed back below)
     if (live !== q) { parts[q] = parts[live]; parts[live] = p; } live++; }
   while (n > live) ps.recycleParticle(parts[--n]);
@@ -208,7 +208,7 @@ function shade(i) {
     const dx = PX[j] - x, dy = PY[j] - y, dz = PZ[j] - z, r = NOW[j] * .45 + own, r2 = r * r, d2 = dx * dx + dy * dy + dz * dz, on = dx * sx + dy * sy + dz * sz;
     if (on > 0) { const off = d2 - on * on; if (off < r2) sun += MASS[j] * (1 - off / r2) * Math.min(1, on / (r * .6)); }
     if (dy > 0) { const off = d2 - dy * dy; if (off < r2) sky += MASS[j] * (1 - off / r2) * Math.min(1, dy / (r * .6)); } }
-  SUN1[i] = .2 + .8 * Math.exp(-sun * .5); SKY1[i] = .28 + .72 * Math.exp(-sky * .55);
+  SUN1[i] = .25 + .75 * Math.exp(-sun * .5); SKY1[i] = .28 + .72 * Math.exp(-sky * .55);
   return pairs;
 }
 if (import.meta.env?.DEV) window.__smoke = { T, LIFE, SUN, SKY, NOW, SEQ, PAIRS };
