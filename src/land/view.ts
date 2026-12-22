@@ -20,6 +20,7 @@ import { buildGround } from './kit/ground';
 import { addSway, setSwayTime, setSwayWind } from './kit/sway';
 import { plantTown } from './kit/gardens';
 import { treeKit } from './kit/trees';
+import { cliffPlants } from './kit/cliffPlants';
 import { W, live, SHIP, SWING, ashore } from './sim';
 import { loadMen } from './men';
 import { Anim, gaitTable } from './anim';
@@ -238,11 +239,13 @@ function create() {
     && !COVER.some(c => Math.hypot(x - c.x, z - c.z) < c.r + 2) && Math.hypot(x - LOOKOUT.x, z - LOOKOUT.z) > 14 && Math.hypot(x - COVE.x, z - COVE.z - 18) > 28 && Math.hypot(x - PLAZA.x, z - PLAZA.z) > PLAZA.r + 2
     && !BRIDGES.some(b => Math.hypot(x - b.x, z - b.z) < b.len / 2 + 12) && (rq => rq.d > rq.hw + 1.5)(riverAt(x, z));   // nothing growing on the bridges or in the river
   const rx0 = BOUNDS.x0 - 120, rxw = BOUNDS.x1 - BOUNDS.x0 + 240, rz0 = BOUNDS.z0 - 120, rzw = BOUNDS.z1 - BOUNDS.z0 + 240;
-  { const rl = [];   // boulders heaped in the cover spots
+  const CLIFFTOP = cliffPlants(MAP);   // what grows on the sea cliffs, and the loose stones along their brinks
+  { const rl = [], rc = [];   // boulders heaped in the cover spots
     for (const cv of COVER) { const n = Math.round(cv.r * cv.r * .09);
       for (let i = 0; i < n; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * cv.r, x = cv.x + Math.cos(a) * d, z = cv.z + Math.sin(a) * d, y = hAt(x, z), s = .6 + r() * 1.6;
-        rl.push(B.Matrix.Compose(new V3(s * (1 + r()), s * (.5 + r() * .5), s * (1 + r())), B.Quaternion.FromEulerAngles(0, r() * 6, 0), new V3(x, y - .2 * s, z))); } }
-    instances(rock, rl); }
+        rl.push(B.Matrix.Compose(new V3(s * (1 + r()), s * (.5 + r() * .5), s * (1 + r())), B.Quaternion.FromEulerAngles(0, r() * 6, 0), new V3(x, y - .2 * s, z))); rc.push([1, 1, 1, 1]); } }
+    for (const p of CLIFFTOP.stones) rc.push(p.col), rl.push(B.Matrix.Compose(new V3(p.sx, p.sy, p.sz), B.Quaternion.FromEulerAngles(.3, p.ry, 0), new V3(p.x, p.y, p.z)));
+    instances(rock, rl, rc); }
   const TK = treeKit(scene, { low: QL.level === 0 }), PLANT_CASTERS = [];
   { let s2 = 99; const q = () => (s2 = (s2 * 16807) % 2147483647) / 2147483647;
     const edge = (x, z, k, d = 9) => [[d, 0], [-d, 0], [0, d], [0, -d]].some(([a, b]) => kindAt(x + a, z + b) !== k);
@@ -256,10 +259,11 @@ function create() {
     // a palm leans out over the sand toward the water (down the slope of the distance to the shore), more near the edge
     const putPalm = (lv, x, z, sc, d) => { const gx = coastD(x + 3, z) - coastD(x - 3, z), gz = coastD(x, z + 3) - coastD(x, z - 3), gl = Math.hypot(gx, gz) || 1;
       let lx = -gx / gl, lz = -gz / gl; const near = Math.max(0, 1 - d / 40), wob = (q() - .5) * 1.1, c = Math.cos(wob), sn = Math.sin(wob); [lx, lz] = [lx * c - lz * sn, lx * sn + lz * c];
-      const th = near > 0 ? .06 + near * (.12 + q() * .16) : q() * .1, st = S(lv);
+      const th = near > 0 ? .06 + near * (.12 + q() * .16) : q() * .1, st = S(lv), col = tint(1.02);
+      if (hAt(x, z) < -1) return;   // (not on the sea floor inside a cliff, its crown sticking out of the rock)
       // the trunk's own curve bends toward +x: turn it to lean the same way as the tilt
       st.L.push(B.Matrix.Scaling(sc, sc, sc).multiply(B.Matrix.RotationY(-Math.atan2(lz, lx))).multiply(B.Matrix.RotationAxis(new V3(lz, 0, -lx), th)).multiply(B.Matrix.Translation(x, hAt(x, z) - .15, z)));
-      st.C.push(tint(1.02)); };
+      st.C.push(col); };
     const n = { palm: 0, tree: 0, under: 0, bush: 0, man: 0, yard: 0, tuft: 0 };
     for (let i = 0; i < 90000; i++) { const x = rx0 + q() * rxw, z = rz0 + q() * rzw, k = kindAt(x, z);
       if (k === 0) continue; const d = coastD(x, z);
@@ -274,6 +278,7 @@ function create() {
       if (k === 4 && n.man < 650) { const sc = .75 + q() * .5; put(TK.mangrove[0], x, z, sc, sc, 0, tint(.85), Math.max(hAt(x, z), -.4) - hAt(x, z) - .1); n.man++; continue; }
       // grass and sedge on the open ground and the back of the beaches
       if ((k === 2 || k === 1 && d > 9) && n.tuft < 12000 && q() < .7 && MAP.streetD(x, z) > 2 && clearOf(x, z, .5)) { const sc = .7 + q() * .8; put(TK.tuft[0], x, z, sc, sc * (.7 + q() * .6), .2, [1, 1, 1, 1], -.04); n.tuft++; } }
+    for (const p of CLIFFTOP.plants) { const st = S(TK[p.kind][p.v]); st.L.push(B.Matrix.FromArray(p.m)); st.C.push(p.col); }
     // Append after the wild scatter so garden edits never move the jungle.
     plantTown(MAP, TOWN, TK, put);
     const DIST = { broad: [45, 150], palm: [50, 170], under: [30], bush: [30], mangrove: [45], tuft: [] }, FAR = { under: 230, bush: 300, tuft: 120 };
@@ -284,7 +289,7 @@ function create() {
         const cast = kind === 'broad' || kind === 'palm' || kind === 'mangrove';
         lodSet(ms.map((m, i) => ({ m, to: DIST[kind][i] ?? 1e9 })), st.L, part === 'leaf' ? st.C : null, { far: FAR[kind] || 0, cast });
         ms.forEach((m, i) => { if (!m) return; m.receiveShadows = kind !== 'tuft'; if (cast && (i < 2 || part === 'leaf')) PLANT_CASTERS.push(m); }); } }
-    if (/[?&]plants\b/.test(location.search)) console.log('plants', JSON.stringify(n)); }
+    if (/[?&]plants\b/.test(location.search)) console.log('plants', JSON.stringify({ ...n, cliff: CLIFFTOP.plants.length, stones: CLIFFTOP.stones.length })); }
   /* ---------- the ship's boats ----------
      A hull with pointed bow (+z) and square stern, two thwarts; the oars are separate meshes: lying shipped along the
      thwarts, or out at the rowlocks sweeping with the stroke. Drawn from W.skiffs (boats.ts) once it has entries;
