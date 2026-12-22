@@ -3,11 +3,16 @@
 Built by `tools/blender/build_men.py` (clip notes in `men.json`).
 
 - Bodies, heads, legs, feet: **Ultimate Modular Men** by Quaternius (quaternius.com), CC0 1.0.
-- Walking, jogging, running, the sword stance and first cut, two hits and a death: **Universal Animation Library** by
+- Walking, jogging, running, starting, stopping, turning, standing, the sword stance and the cutlass strokes: real performers from the
+  **Carnegie Mellon University Graphics Lab Motion Capture Database** (mocap.cs.cmu.edu), free for research and commercial use, in Bruce
+  Hahne's BVH edition (github.com/una-dinosauria/cmu-mocap). `tools/blender/mocap.py` names the takes (subjects 2, 9, 69, 104 and 127) and
+  cuts the clips; the footwork of the strokes and the angle of the blade are added in `build_men.py`. The data used in this project was
+  obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+- Two hits and a death: **Universal Animation Library** by
   Quaternius (quaternius.com), CC0 1.0, from the glTF copy at github.com/J-Ponzo/gltf-universal-animation-library, retargeted.
-- The other cuts, stab, parry, block, a hit, two deaths, the backward walk, the musket and the work loop:
+- Parry, block, a hit, two deaths, the backward walk, the musket and the work loop:
   **KayKit Character Animations** by Kay Lousberg (www.kaylousberg.com), CC0 1.0, retargeted.
 - Costumes (coats, sashes, belts, boots, hair, beards, hats) and weapons: original designs modelled in the build scripts
   (`build_men.py`, `men_costumes.py`), no outside assets.
 
-CC0 means no permission or credit is needed, in a free or a paid game; the credit is kept here as a courtesy.
+The CMU data may be used in free or paid products but not sold on by itself as motion data. CC0 means no permission or credit is needed, in a free or a paid game; the credit is kept here as a courtesy.

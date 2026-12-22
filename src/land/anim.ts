@@ -45,7 +45,7 @@ export class Anim {
     this.cur = this.base;       // what is showing
     this.prev = null; this.fadeT = 0; this.fadeDur = .2;
     this.phase = Math.random();
-    this.out = { a: 'idle', ta: 0, la: true, b: 'idle', tb: 0, lb: true, w: 0 };
+    this.out = { a: 'idle', ta: 0, la: true, b: 'idle', tb: 0, lb: true, w: 0, twist: 0, bend: 0, side: 0, roll: 0 };
     this.moveF = 0; this.moveL = 0;   // ground travel from one-offs not yet taken by the game
     this.s = 1;                 // horizontal scale of the figure, for stride and root travel
   }
@@ -55,8 +55,14 @@ export class Anim {
     this.moveF += (p1[0] - p0[0]) * this.s; this.moveL += (p1[1] - p0[1]) * this.s; }
   /** Stand in a looping clip (idle, guard, work...). */
   stand(clip, rate = 1) {
-    if (this.base.kind === 'clip' && this.base.clip === clip) { this.base.rate = rate; return; }
+    if (this.base.kind === 'clip' && this.base.clip === clip && !this.base.driven) { this.base.rate = rate; return; }
     this._switchBase({ kind: 'clip', clip, loop: true, t: Math.random() * 2, rate });
+  }
+  /** Show a clip at a moment of the caller's choosing (motion.ts: a start or a stop, played by the ground covered). */
+  drive(clip, t, fade = .15) {
+    if (this.act?.clip === 'idle2') this.act = null;
+    if (this.base.kind !== 'clip' || this.base.clip !== clip || !this.base.driven) this._switchBase({ kind: 'clip', clip, loop: false, t, rate: 0, driven: true }, fade);
+    this.base.t = t; if (!this.act && this.cur !== this.base) this._show(this.base, fade);
   }
   /** Move at speed v (m/s); backward when stepping back while facing ahead. */
   move(v, backward = false) {
