@@ -22,7 +22,8 @@ const YZ = .6; // yards hang this far forward of their mast
 // rope as a painter sees it: standing rigging tarred hemp (dark warm brown-grey, not black), running rigging untarred
 // (a lighter buff-brown), ratlines thin and light. Lines are 1 px whatever the distance, so they fade with it: at 150 m
 // and beyond the rig is a soft web, as in the paintings, not a hard black net. a: alpha up close; ropeLook below.
-const ROPE = { standing: { c: new C3(.2, .165, .125), a: .9 }, running: { c: new C3(.36, .3, .22), a: .85 }, ratline: { c: new C3(.27, .23, .175), a: .42 } };
+// (the battle draws into a linear picture, so these are linear light: as painted colours they came out as pale string)
+const ROPE = { standing: { c: new C3(.034, .024, .015), a: .92 }, running: { c: new C3(.13, .09, .05), a: .85 }, ratline: { c: new C3(.05, .036, .024), a: .5 } };
 /** Colour a rope line system and fade it with the camera's distance (per frame, only while it is drawn). Also used by
  *  ship.ts for the brigantine's and the sloop's rigging. */
 export function ropeLook(m, kind = 'standing') {

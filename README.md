@@ -138,7 +138,7 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | `src/sim/*` | Pure simulation: swell, sailing speeds, ballistics |
 | `src/game/lighting.ts` | Sky light for PBR materials (a reflection probe of the sky) and the sun's cascaded shadows |
 | `src/render/hullWater.ts`, `lace.ts` | The froth about a hull, for both seas (GLSL and WGSL): how much foam lies where, and the lace it opens into; the froth material for raised water and wakes |
-| `src/render/oceanGPU.ts` | WebGPU sky and FFT sea: three wave cascades, foam from wave folding, hull masking, heights read back for buoyancy |
+| `src/render/oceanGPU.ts` | WebGPU sky and FFT sea: three wave cascades, foam from wave folding, a few whitecaps in the battle, hull masking, heights read back for buoyancy |
 | `src/render/fft/` | The FFT wave simulation in WGSL compute shaders, from [OceanDemo](https://github.com/Popov72/OceanDemo) (MIT, see its `LICENSE.md`) |
 | `src/render/shaders.ts` | WebGL sky and sea shaders (the fallback) |
 | `dev/fft.html` | A test page for the FFT simulation alone (`npm run dev`, then open `/dev/fft.html`) |

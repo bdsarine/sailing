@@ -28,6 +28,8 @@ fn flashW(d: vec3f) -> f32 { let b = uniforms.storm.w; if (b > 9.) { return 1.; 
 // the sea's haze: it begins past what the camera is looking at (foc), thinner as the camera draws back, so that the sea does
 // not dissolve halfway up the picture; whole before the drawn sea ends
 fn seaHaze(dist: f32, foc: f32) -> f32 { let h = 1. - exp(-pow(max(dist - foc, 0.) * (.85 / (1000. + .6 * foc)) * uniforms.look.x, 1.5)); return max(h, smoothstep(4200., 6600., dist)); }
+// how much of the sea the haze may take in fair weather (the battle): never all of it, so the sea still meets the sky in a line
+fn hazeTop() -> f32 { return mix(.74, 1., uniforms.storm.x); }
 fn seaEdge() -> f32 { return uniforms.eye.x / 5600.; }
 fn skyCol(d: vec3f, sunDir: vec3f) -> vec3f { let y = max(d.y, 0.);
   var c = mix(uniforms.hor, uniforms.zen, pow(y, .42));
@@ -168,7 +170,7 @@ uniform camPos: vec3f;
 uniform sunDir: vec3f;
 uniform time: f32;
 uniform L0: f32; uniform L1: f32; uniform L2: f32;
-uniform foamBias: f32;
+uniform foamBias: f32; uniform capAt: f32;
 uniform ship0: vec4f; uniform ship1: vec4f; uniform ship2: vec4f; uniform ship3: vec4f;
 uniform shipK0: vec4f; uniform shipK1: vec4f; uniform shipK2: vec4f; uniform shipK3: vec4f;
 uniform focus: f32; uniform rainK: vec4f;
@@ -230,6 +232,14 @@ fn rainRings(q: vec2f, dist: f32) -> vec3f {
     let w = uniforms.stormB.zw; let wq = vec2f(dot(q, w), dot(q, vec2f(-w.y, w.x)));
     brk = mix(brk, smoothstep(.3, .75, fbm3(vec2f(wq.x * .28 - t * .3, wq.y * 1.9))) * 1.3, uniforms.storm.x); }
   foam = clamp(foam * brk + hf, 0., 1.);
+${baked ? `  // whitecaps: only the few crests that fold hardest, and thin and full of holes: the water shows through, or they look like
+  // ice. How hard the sea folds changes with the wind, the detail and the moment, so the bar is set against its own average
+  // (the last mip), capAt times its spread. turb0.y remembers a break briefly, so a cap thins and fades instead of blinking
+  // out. (The gale has its own foam.)
+  let tb = textureSample(turb0, turb0Sampler, uv0).y; let ta = textureSampleLevel(turb0, turb0Sampler, vec2f(.5), 12.).yz;
+  let ts = sqrt(max(ta.y - (1. - ta.x) * (1. - ta.x), 1e-5));
+  let cap = clamp((ta.x - tb) / ts - uniforms.capAt, 0., 1.) * calm * calm * (1. - uniforms.storm.x);
+  if (cap > .01) { let l = laceAt(q, t, gx, gy); foam = max(foam, .5 * smoothstep(.6, 1.08, l.x * .62 + l.z * .16 + cap * .5)); }` : ''}
   // water body: deep blue-green, lit from within where a crest stands up against the sun
   let L = uniforms.sunDir;
   let H = normalize(-n + L);
@@ -254,6 +264,7 @@ ${baked ? `  rd = normalize(vec3f(rd.x, max(rd.y, .02) + .02, rd.z)); let sky = 
   // foam under the overcast takes its grey light: greyer and dimmer than the sunlit white
   let S = uniforms.storm.x; let fc = mix(uniforms.foamC, vec3f(dot(uniforms.foamC, vec3f(.3, .5, .2))) * vec3f(.96, 1., .99), .5 * S) * (1. - .38 * S) * (1. - .2 * uniforms.storm.y);
   col = mix(col, uniforms.foamC * vec3f(.34, .62, .64) * (1. - .38 * S), min(hd, 1.) * .55);   // the milky green of the air driven under the froth about a hull
+${baked ? '  col = mix(col, uniforms.foamC * vec3f(.3, .6, .62), cap * .22);   // and the air beaten under them' : ''}
   col = mix(col, fc * fl * mix(vec3f(1.), frothTone(lc), min(hd, 1.)), foam * (.9 - .15 * S));
   // haze toward the horizon, into the same sky
   col = mix(col, vec3f(dot(col, vec3f(.3, .45, .25))) * 1.08 + .015, uniforms.rainK.x * .35); col = mix(col, uniforms.foamC * .8, rr.z * .45);
@@ -261,7 +272,7 @@ ${baked ? `  rd = normalize(vec3f(rd.x, max(rd.y, .02) + .02, rd.z)); let sky = 
   col += FLASH * uniforms.storm.z * flashW(fd) * (.04 + .4 * foam);   // the flash on the water and its foam
   if (uniforms.gunP.w > 0.) { let gv = uniforms.gunP.xyz - p; let gd = dot(gv, gv);   // night: a gun's flash lights the sea around her
     col += GUNC * uniforms.gunP.w * (.25 + .75 * max(dot(n, normalize(gv)), 0.)) * (.35 + 1.2 * foam + fres * 1.5) / (1. + gd * .004); }
-  let fg = seaHaze(dist, uniforms.focus);   // haze begins past what the camera is looking at
+  let fg = seaHaze(dist, uniforms.focus)${baked ? ' * hazeTop()' : ''};   // haze begins past what the camera is looking at
   ${baked ? 'if (fg > .002) { col = mix(col, skyHaze(fd, L), fg); }' : 'col = mix(col, skyCol(fd, L), fg);'}
   fragmentOutputs.color = vec4f(col, 1.);
 }`;
@@ -290,6 +301,10 @@ const SIGMA = [.22, .38, .55];
 /** Every half-float value, by its bits: the read-back map is half floats, and a table is far quicker than decoding each. */
 const HALF = Float32Array.from({ length: 65536 }, (_, i) => B.FromHalfFloat(i));
 
+/** How far past its average the big swell must fold to break into a whitecap, for each wind: in spreads (standard
+ *  deviations) of the folding, so it holds at any ocean size. Very few crests in a trade wind, a few more in a fresh one. */
+const CAP_AT = [9, 2.5, 2];
+
 export class OceanGPU {
   /** pal: the palette to draw with (palette.ts PAL for the battle, changed in place; a fixed one otherwise).
    *  baked: draw with the pictured skies (sky.ts); the raid does not. */
@@ -309,7 +324,7 @@ export class OceanGPU {
     this.mesh = radialMesh(scene);
     const mat = new B.ShaderMaterial('seaGPU', scene, { vertexSource: SEA_V, fragmentSource: SEA_F(baked) }, {
       attributes: ['position'],
-      uniforms: ['world', 'viewProjection', 'camPos', 'sunDir', 'time', 'L0', 'L1', 'L2', 'lodScale', 'foamBias', 'shoreB', 'ship0', 'ship1', 'ship2', 'ship3', 'shipK0', 'shipK1', 'shipK2', 'shipK3', 'focus', "rainK", ...PAL_UNIFORMS, ...more],
+      uniforms: ['world', 'viewProjection', 'camPos', 'sunDir', 'time', 'L0', 'L1', 'L2', 'lodScale', 'foamBias', 'capAt', 'shoreB', 'ship0', 'ship1', 'ship2', 'ship3', 'shipK0', 'shipK1', 'shipK2', 'shipK3', 'focus', "rainK", ...PAL_UNIFORMS, ...more],
       samplers: ['disp0', 'disp1', 'disp2', 'der0', 'der1', 'der2', 'turb0', 'turb1', 'turb2', 'shore', 'lace', ...tex],
       shaderLanguage: B.ShaderLanguage.WGSL });
     mat.backFaceCulling = false; this.mat = mat; this.mesh.material = mat;
@@ -318,7 +333,7 @@ export class OceanGPU {
     // no shore until one is given (the battle): a 1 x 1 white texture, the open sea everywhere
     const open = new B.RawTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, B.Constants.TEXTUREFORMAT_RGBA, scene, false, false, B.Texture.NEAREST_SAMPLINGMODE);
     mat.setTexture('shore', open); mat.setVector4('shoreB', new B.Vector4(0, 0, 0, 0));
-    mat.setFloat('L0', this.L[0]); mat.setFloat('L1', this.L[1]); mat.setFloat('L2', this.L[2]); mat.setFloat('lodScale', 7.13); mat.setFloat('foamBias', 2.72);
+    mat.setFloat('L0', this.L[0]); mat.setFloat('L1', this.L[1]); mat.setFloat('L2', this.L[2]); mat.setFloat('lodScale', 7.13); mat.setFloat('foamBias', 2.72); mat.setFloat('capAt', 0);
     this.ships = [0, 1, 2, 3].map(() => new B.Vector4(1e6, 1e6, 0, 0)); this.shipK = [0, 1, 2, 3].map(() => new B.Vector4(1, 1, .7, 0));
     this.wind = { idx: -1, from: 1e9 };
     this.waveMul = 1; // the test slider's multiplier on the wind's wave height
@@ -342,7 +357,7 @@ export class OceanGPU {
     const ang = Math.atan2(windTo.z, windTo.x) * 180 / Math.PI;
     if (idx === this.wind.idx && Math.abs(ang - this.wind.from) < 1) return;
     this.wind = { idx, from: ang };
-    const ms = WIND_MS[idx];
+    const ms = WIND_MS[idx]; this.mat.setFloat('capAt', CAP_AT[idx]);
     if (!recalibrating) { this.calib = 0; this.gain = Math.pow(SIGMA[idx] * this.waveMul / 2.5, 2); } this.readAt = this.gen.reads || 0; // first guess at the gain, refined by measurement below
     Object.assign(this.settings.local, { scale: this.gain, windSpeed: ms, windDirection: ang, fetch: 150000, spreadBlend: .9, swell: .3, peakEnhancement: 3.3, shortWavesFade: .02 });
     // a long swell from a little off the wind, left by weather far to windward

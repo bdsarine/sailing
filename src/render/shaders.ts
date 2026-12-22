@@ -45,7 +45,7 @@ float fbm(vec2 p){ float v=0., a=.5; for(int i=0;i<5;i++){ v+=a*noise(p); p*=2.0
 float fbm3(vec2 p){ return .5*noise(p)+.25*noise(p*2.03)+.125*noise(p*4.12)+.0625; }
 // the sea's haze (sea shader and far sea alike): it begins past what the camera is looking at (eye.y)
 // (thinner as the camera draws back, so that the sea does not dissolve halfway up the picture)
-float seaHaze(float dist, float foc){ return 1.-exp(-pow(max(dist-foc,0.)*(1.1/(1000.+.6*foc))*look.x,1.6)); }
+float seaHaze(float dist, float foc){ return (1.-exp(-pow(max(dist-foc,0.)*(1.1/(1000.+.6*foc))*look.x,1.6)))${baked ? '*mix(.74,1.,storm.x)' : ''}; }   // (in fair weather never all of it: the sea still meets the sky in a line)
 // the open sea seen in direction d (d.y < 0), as the sea shader draws it but flat and without its foam pattern: for the
 // sea beyond the drawn patch (sky shader) and the patch's last stretch (sea shader), so its edge never shows
 ${baked ? SKY_GLSL : ''}

@@ -9,7 +9,7 @@
 import { B, V3, C3, D2R, scene } from './core';
 import { sunDir, sea, ocean } from './world';
 import { SAIL_MATS } from './materials';
-import { hemi, sun, pipe } from './camera';
+import { hemi, sun, pipe, grade } from './camera';
 import { probe, shadows } from './lighting';
 import { SKY, useSky, skyScale, hazeColor } from '../render/sky';
 import { DAY, GOLDEN, DUSK, AFTERGLOW, NIGHT, STORM, STORM_DUSK, STORM_NIGHT, PAL, setPal, mixPal, GLOW, SMOKE, SMOKE_DAY, SMOKE_GOLDEN, SMOKE_DUSK, SMOKE_AFTERGLOW, SMOKE_NIGHT, SMOKE_STORM, SMOKE_STORM_NIGHT, setSmoke } from '../render/palette';
@@ -40,6 +40,20 @@ const STORM_LIGHTS = {
   night: { pal: STORM_NIGHT, sun: [.5, .55, .66], sunI: .08, hemiD: [.3, .34, .42], hemiG: [.01, .01, .013], hemiI: .1, env: 1.2,
     fogD: .0016, exp: 1.6, con: 1.06, vig: [0, .01, .02], vigW: 2.6, bloomT: .9, bloomW: .2, glow: [.1, .11, .13], shadow: .9, smoke: SMOKE_STORM_NIGHT },
 };
+/** The grade laid over the picture, as film is graded: colours a little quieter, mid tones and shadows leaned off blue and
+ *  pink, and the lights lifted (sails, cloud and foam read as white, not grey). sat: colour, -100..100; mid, low: [hue in
+ *  degrees, how much] for the mid tones and the shadows; hi, midX: the lift of the lights and the mid tones. A storm has
+ *  none of it: its light is grey already. */
+const GRADES = {
+  day: { sat: -6, mid: [58, 24], low: [58, 24], hi: 50, midX: 10 },
+  golden: { sat: -8, mid: [62, 24], low: [150, 28], hi: 55, midX: 18 },
+  dusk: { sat: -20, mid: [65, 30], low: [165, 38], hi: 45, midX: 15 },
+  afterglow: { sat: -10, mid: [65, 16], low: [165, 20], hi: 25, midX: 8 },
+  night: { sat: 0, mid: [0, 0], low: [0, 0], hi: 0, midX: 0 },
+};
+function setGrade(which, k = 1) { const g = GRADES[which];
+  grade.globalSaturation = g.sat * k; grade.midtonesHue = g.mid[0]; grade.midtonesDensity = g.mid[1] * k; grade.shadowsHue = g.low[0]; grade.shadowsDensity = g.low[1] * k;
+  grade.highlightsExposure = g.hi * k; grade.midtonesExposure = g.midX * k; }
 export let light = 'day';
 /** Multiply a particle system's colours (and its colour gradients) by the light's tint, from the colours it was made with. */
 function tintParticles(ps, g) {
@@ -64,7 +78,7 @@ export function setLight(which) {
   setPal(L.pal); setSmoke(L.smoke); useSky(which);
   hazeOver(); st.fogD = L.fogD;
   const ip = pipe.imageProcessing; ip.exposure = L.exp; ip.contrast = L.con; ip.vignetteColor = new B.Color4(...L.vig, 0); ip.vignetteWeight = L.vigW;
-  pipe.bloomThreshold = L.bloomT; pipe.bloomWeight = L.bloomW;
+  pipe.bloomThreshold = L.bloomT; pipe.bloomWeight = L.bloomW; setGrade(which);
   if (shadows) shadows.darkness = L.shadow;
   // unlit white things take the colour of the light
   [GLOW.r, GLOW.g, GLOW.b] = L.glow;
@@ -188,7 +202,7 @@ export function stormLight(dt) {
   st.fogD = lerp(L.fogD, X.fogD, s) * (1 + .25 * dark * s);
   const ip = pipe.imageProcessing; ip.exposure = lerp(L.exp, X.exp, s) * (1 - .06 * dark * s) + .08 * fl; ip.contrast = lerp(L.con, X.con, s);
   mix3(ip.vignetteColor, L.vig, X.vig, s); ip.vignetteWeight = lerp(L.vigW, X.vigW, s);
-  pipe.bloomThreshold = lerp(L.bloomT, X.bloomT, s); pipe.bloomWeight = lerp(L.bloomW, X.bloomW, s);
+  pipe.bloomThreshold = lerp(L.bloomT, X.bloomT, s); pipe.bloomWeight = lerp(L.bloomW, X.bloomW, s); setGrade(light, 1 - s);
   if (shadows) shadows.darkness = Math.max(0, lerp(L.shadow, X.shadow, s) - .4 * Math.min(1, fl));   // the flash throws shadows
   if (probe) scene.environmentIntensity = lerp(L.env, X.env, s) * dk + .25 * fl;
   sailLight(1 - .55 * s * (1 + .2 * dark));

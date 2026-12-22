@@ -99,7 +99,9 @@ export function canvasMat(name, base, worn = null) {
     // canvas takes the sun strongly (the lit sails are among the lightest things in a marine painting) without
     // changing the scene's light for anything else
     m.directIntensity = 1.9;
-    m.sheen.isEnabled = true; m.sheen.intensity = .35; m.sheen.color = new C3(1, .94, .84); m.sheen.roughness = .55;
+    // unbleached linen, and matt: no shine off the cloth (it read as vinyl), only a breath of sheen at grazing angles
+    m.albedoColor = new C3(1, .955, .86); m.specularIntensity = .15;
+    m.sheen.isEnabled = true; m.sheen.intensity = .14; m.sheen.color = new C3(1, .94, .84); m.sheen.roughness = .55;
     m.albedoTexture = tx; m.useAlphaFromAlbedoTexture = false; m.transparencyMode = B.PBRMaterial.PBRMATERIAL_ALPHATEST; m.alphaCutOff = .5;
     m.bumpTexture = canvasNormal(reef);
     m.detailMap.texture = canvasWeave(); m.detailMap.isEnabled = true; m.detailMap.texture.uScale = 90; m.detailMap.texture.vScale = 90;
