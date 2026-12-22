@@ -67,7 +67,7 @@ function puff(seq, x, y, z, dx, dy, dz, reach, size, life) {
   const s = ps.q.reserve(); if (!s) return;
   s.k = 1; s.p.set(x, y, z); s.d = s.age0 = undefined;
   s.dx = dx; s.dy = dy; s.dz = dz; s.reach = reach; s.size = size; s.life = life; s.seq = seq;
-  s.vx = s.vy = s.vz = 0; s.drag = 7; s.sz0 = .2; s.sw = 3.4; s.grow = .8; s.in = .04; s.pace = 6; s.f0 = 0; s.s0 = 3.5; s.s1 = 19; s.soft0 = 0; s.vis = 1; s.heat = 0; s.rise = .45; s.shed = 0;
+  s.vx = s.vy = s.vz = 0; s.drag = 7; s.sz0 = .2; s.sw = 3.4; s.grow = .35; s.in = .04; s.pace = 5; s.f0 = 0; s.s0 = 2.2; s.s1 = 11; s.soft0 = 0; s.vis = 1; s.heat = 0; s.rise = .45; s.shed = 0;
   return s;
 }
 
@@ -103,40 +103,40 @@ function plain(s) {
 let nth = 0;
 /** A gun fires: m its muzzle, d the line of fire (unit), lb its shot, vel the ship's velocity, guns in her whole battery. */
 export function gunPuffs(m, d, lb, vel, guns) {
-  const k = Math.pow(lb / 6, .24) * span(.88, 1.12), spray = Q.cur.spray, great = guns > 32, few = guns < 18, c = scene.activeCamera?.globalPosition;
+  const k = Math.pow(lb / 6, .24) * span(.75, .98), spray = Q.cur.spray, great = guns > 32, few = guns < 18, c = scene.activeCamera?.globalPosition;
   const far = c ? (c.x - m.x) ** 2 + (c.z - m.z) ** 2 > 360000 : false, lean = !(spray > .5) || far;
   const throwOut = (seq, at, reach, size, life, jit) => {
     const s = puff(seq, m.x + d.x * at, m.y + d.y * at, m.z + d.z * at, d.x + pm(jit), d.y + pm(jit * .5) + .03, d.z + pm(jit), reach * k, size * k, life); if (!s) return;
     s.vx = vel.x; s.vy = 0; s.vz = vel.z; s.f0 = R() * 2; return s; };
   const take = R() < .5 ? 0 : 1; let s; nth++;
   // the rolling head
-  if (s = throwOut(take, .8, span(6.5, 9), span(10, 12), span(20, 30), .07)) { s.shed = R() < .9 * spray ? 2 : spray > .5 ? 1 : 0; s.heat = .5; s.rise = .55; }
+  if (s = throwOut(take, .8, span(6, 8), span(7.6, 9.4), span(12, 18), .07)) { s.shed = R() < .9 * spray ? 2 : spray > .5 ? 1 : 0; s.heat = .5; s.rise = .55; }
   // behind it, the body of the jet
-  if (s = throwOut(1 - take, .6, span(3.8, 5.4), span(8, 9.8), span(12, 17), .08)) { s.heat = .9; s.sw = 3; s.s0 = 3; s.s1 = 14; }
-  if (!lean && (!great || nth % 2) && (s = throwOut(take, .4, span(1.7, 2.6), span(6, 7.4), span(7, 11), .1))) { s.heat = 1; s.sw = 2.6; s.s0 = 2.5; s.s1 = 9; }
+  if (s = throwOut(1 - take, .6, span(3.4, 4.8), span(6, 7.6), span(8, 12), .08)) { s.heat = .9; s.sw = 3; s.s0 = 1.8; s.s1 = 8; }
+  if (!lean && (!great || nth % 2) && (s = throwOut(take, .4, span(1.7, 2.6), span(4.6, 5.8), span(5, 8), .1))) { s.heat = 1; s.sw = 2.6; s.s0 = 1.5; s.s1 = 6; }
   // the tuft at the port
   if (!lean && (s = throwOut(1 - take, .25, span(.5, 1.1), span(3, 4), span(3, 5), .12))) { s.heat = 1; s.sz0 = .25; s.sw = 2.2; s.grow = .5; s.pace = 3.5; s.s0 = 1.4; s.s1 = 4; }
   // the bank they all sink into
-  if ((few || nth % (great ? 3 : 2) === 0) && (s = throwOut(BANK, 3 * k, span(1.5, 3), span(15, 19), span(20, 30), .3))) {
-    s.p.y = Math.max(2.5, m.y - .5); s.in = 2.6; s.sz0 = .55; s.sw = .7; s.drag = 2; s.grow = .8; s.pace = 9; s.s0 = 4.5; s.s1 = 20; s.vis = .92; s.rise = .2; s.shed = R() < .6 * spray ? 1 : 0; }
+  if ((few || nth % (great ? 3 : 2) === 0) && (s = throwOut(BANK, 3 * k, span(1.5, 3), span(10, 12.5), span(12, 18), .3))) {
+    s.p.y = Math.max(2.5, m.y - .5); s.in = 2.6; s.sz0 = .55; s.sw = .7; s.drag = 2; s.grow = .4; s.pace = 7; s.s0 = 2.5; s.s1 = 11; s.vis = .8; s.rise = .2; s.shed = R() < .6 * spray ? 1 : 0; }
 }
 
 /** A powder explosion on deck: no fire, a tall soft billow that climbs off her and leans away on the wind. */
 export function blastPuffs(m, side, vel) {
   const n = Q.cur.spray > .5 ? 11 : 8;
   for (let i = 0; i < n; i++) { const u = i / (n - 1);
-    const s = puff(i & 1, m.x + pm(1.2), m.y + pm(.4), m.z + pm(1.2), side.x * .45 + pm(.5), 1 + pm(.2), side.z * .45 + pm(.5), 1 + 8 * u, span(6, 8) + 4 * u, span(4, 6) + 16 * u); if (!s) return;
+    const s = puff(i & 1, m.x + pm(1.2), m.y + pm(.4), m.z + pm(1.2), side.x * .45 + pm(.5), 1 + pm(.2), side.z * .45 + pm(.5), 1 + 8 * u, span(5, 6.5) + 3 * u, span(4, 6) + 11 * u); if (!s) return;
     s.vx = vel.x * .8; s.vz = vel.z * .8;
-    s.drag = 3.2; s.sw = 2.2; s.sz0 = .22; s.grow = .8; s.s0 = .8 + u; s.s1 = 5 + 6 * u; s.f0 = R() * 4; s.rise = .9; s.shed = u > .5 && R() < .8 ? 1 : 0; s.in = .06; s.heat = 0; }
+    s.drag = 3.2; s.sw = 2.2; s.sz0 = .22; s.grow = .4; s.s0 = .8 + u; s.s1 = 5 + 6 * u; s.f0 = R() * 4; s.rise = .9; s.shed = u > .5 && R() < .8 ? 1 : 0; s.in = .06; s.heat = 0; }
 }
 
 /** The wisps that came off this frame's billows (outside the update: the queue is being read during it). */
 function peel() {
   if (!ps) return; scene.activeCamera?.getDirectionToRef(V3.Right(), right);
   for (let n = 0; n < shedN; n++) { const j = n * 5, z = shed[j + 3];
-    const s = puff(WISP, shed[j], shed[j + 1], shed[j + 2], 0, 0, 0, 0, z, span(17, 29)); if (!s) break;
+    const s = puff(WISP, shed[j], shed[j + 1], shed[j + 2], 0, 0, 0, 0, z, span(10, 16)); if (!s) break;
     s.vx = AX[shed[j + 4]]; s.vy = AY[shed[j + 4]]; s.vz = AZ[shed[j + 4]];
-    s.sz0 = .75; s.sw = .35; s.grow = .8; s.in = 2.5; s.pace = 11; s.f0 = 1; s.s0 = 0; s.s1 = 12; s.soft0 = .35; s.vis = .85; s.rise = .75; }
+    s.sz0 = .75; s.sw = .35; s.grow = .5; s.in = 1.6; s.pace = 8; s.f0 = 1; s.s0 = 0; s.s1 = 12; s.soft0 = .35; s.vis = .85; s.rise = .75; }
   shedN = 0;
 }
 

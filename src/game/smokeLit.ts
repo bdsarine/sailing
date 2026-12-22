@@ -130,7 +130,7 @@ export function litSmoke(ps, o = {}) {
     // powder smoke is white all through: light that has bounced about inside it fills every shadow, however deep in the bank
     const q = LIT[11] * .78; ef.setFloat4('smokeBody', (LIT[6] * 1.15 + LIT[0] * .08) * q, (LIT[7] * (1.08 + .09 * b) + LIT[1] * .08) * q, (LIT[8] * 1.08 + LIT[2] * .08) * q, 0);
     ef.setFloat4('smokeSea', LIT[6] * .1, LIT[7] * .18, LIT[8] * .21, 0);
-    ef.setFloat4('smokeK', performance.now() / 1000 % 3600, o.alpha ?? .96, o.haze ?? .42, LIT[9]); });
+    ef.setFloat4('smokeK', performance.now() / 1000 % 3600, o.alpha ?? .74, o.haze ?? .28, LIT[9]); });
   const warm = scene.onAfterParticlesRenderingObservable.add(() => {
     if (!sheetB.isReady() || !noise.isReady() || !ps.isReady()) return;
     scene.onAfterParticlesRenderingObservable.remove(warm);
