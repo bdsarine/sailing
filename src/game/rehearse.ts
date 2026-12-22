@@ -22,7 +22,7 @@ export async function rehearse() {
   const night = NIGHT.on, roots = SHIPS.map(s => [s.root, s.root.isEnabled(false)]), tmp = [], thin = [], systems = [];
   try {
     for (const [r] of roots) r.setEnabled(true);
-    allCast();
+    allCast(true);
     // shot and their streaks are drawn as copies, which takes a program of its own
     for (const n of ['ball', 'streak']) { const m = scene.getMeshByName(n); if (m) tmp.push(m.createInstance(n)); }
     const ships = SHIPS.flatMap(s => s.root.getChildMeshes(false)).filter(m => m.material && m.getTotalVertices());
@@ -42,6 +42,7 @@ export async function rehearse() {
       await warm(pass ? [...ships, ...props] : props, () => t0 + LIMIT);
     }
   } finally {
+    allCast(false);
     for (const [ps, n, on] of systems) { ps.manualEmitCount = n; if (!on) ps.stop(); ps.reset(); }
     clearBursts();
     for (const [m, n] of thin) m.thinInstanceCount = n;

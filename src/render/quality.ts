@@ -3,10 +3,11 @@
 // A preset change updates both cached scenes. Ground topology and tree meshes
 // stay at the detail used to build the raid until the page is reloaded.
 import { locked, benchmark } from './benchmark';
+// seaShadow: the battle's shadow map, larger than the raid's: one of its pictures holds every ship in the fight.
 export const LEVELS = [
-  { name: 'Low', scale: 1.5, ssao: false, shadow: 512, cascades: 2, ground: 320, lod: 2, cull: .6, spray: .45 },
-  { name: 'Medium', scale: 1.2, ssao: false, shadow: 1024, cascades: 2, ground: 520, lod: 1.4, cull: .8, spray: .75 },
-  { name: 'High', scale: 1, ssao: true, shadow: 1024, cascades: 3, ground: 520, lod: 1, cull: 1, spray: 1 },
+  { name: 'Low', scale: 1.5, ssao: false, shadow: 512, seaShadow: 1024, cascades: 2, ground: 320, lod: 2, cull: .6, spray: .45 },
+  { name: 'Medium', scale: 1.2, ssao: false, shadow: 1024, seaShadow: 2048, cascades: 2, ground: 520, lod: 1.4, cull: .8, spray: .75 },
+  { name: 'High', scale: 1, ssao: true, shadow: 1024, seaShadow: 2048, cascades: 3, ground: 520, lod: 1, cull: 1, spray: 1 },
 ];
 const KEY = 'sailing.quality';
 const presets = new Set(), scales = new Set();
@@ -93,9 +94,9 @@ export function bindResolution(engine) {
  *  material's shader, and the raid's alpha-cut foliage takes long to rebuild: it would hitch the very frame the game
  *  dropped quality to stop hitching. The raid takes the new count when it is next built. */
 export function bindShadows(scene, generator, o: any = {}) {
-  const live = o.cascades !== false;
+  const live = o.cascades !== false, size = o.size ?? 'shadow';   // (o.size: which of the level's map sizes)
   const off = Q.onChange(c => {
-    if (generator.mapSize !== c.shadow) generator.mapSize = c.shadow;
+    if (generator.mapSize !== c[size]) generator.mapSize = c[size];
     if (live && generator.numCascades !== c.cascades) generator.numCascades = c.cascades;
   });
   scene.onDisposeObservable.add(off);
