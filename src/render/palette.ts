@@ -8,8 +8,8 @@ import { Vector3 as V3, Vector4 as V4 } from '../babylon';
  *  foamC: foam and white water. look: x haze thickness, y depth of the water's colour, z glow about the sun,
  *  w the band of light along the horizon under the sun. */
 /** The raid's morning (land/view.ts draws with this one, by the plain sky of skyCol; the battle's lights are below). */
-export const DAWN = { zen: [.13, .32, .58], hor: [.93, .82, .66], sunC: [1, .72, .42], disc: [3, 2.4, 1.6], cloud: [.96, .9, .82], cloudLit: [1, .86, .66],
-  low: [.32, .42, .48], foamC: [.86, .9, .9], look: [1, 1, 1, 0], nite: [0, 0, 0, 0] };
+export const DAWN = { zen: [.14, .28, .48], hor: [.86, .81, .71], sunC: [1, .72, .42], disc: [3, 2.4, 1.6], cloud: [.96, .9, .82], cloudLit: [1, .86, .66],
+  low: [.24, .33, .38], foamC: [.86, .9, .9], look: [1, 1, 1, 0], nite: [0, 0, 0, 0] };
 /** The battle's lights. Their skies are pictures (render/sky.ts): here is what goes with each. disc is the disc's own
  *  light, low and foamC as above, and
  *  discK: the disc's size (radians), 1 for the moon, how many stars show, how broad the light lies on the water.

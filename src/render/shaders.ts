@@ -4,7 +4,7 @@ import { SKY_GLSL, SKY_DOME_GLSL } from './sky';
 import { LACE_GLSL, HULL_GLSL, FROTH_V_GLSL, frothGLSL } from './hullWater';
 export function registerShaders(B: any): void {
 // the water's own colour in the troughs and in the crests
-const WATER = (baked: boolean) => baked ? 'vec3 deep=deepC.rgb*1.05, shal=deepC.rgb*vec3(4.,3.,2.1)*(.35+.65*deepC.w);' : 'vec3 deep=vec3(.015,.11,.17)*look.y, shal=vec3(.05,.32,.36)*look.y;';
+const WATER = (baked: boolean) => baked ? 'vec3 deep=deepC.rgb*1.05, shal=deepC.rgb*vec3(4.,3.,2.1)*(.35+.65*deepC.w);' : 'vec3 deep=vec3(.014,.1,.15)*look.y, shal=vec3(.05,.32,.36)*look.y;';
 // baked: the battle draws with the pictured skies (sky.ts); without it (the raid's sky) the sky is skyCol's plain one
 const SKY_FN = (baked: boolean) => `
 uniform vec3 sunDir; uniform vec3 zen; uniform vec3 hor; uniform vec3 sunC; uniform vec3 disc; uniform vec3 cloud; uniform vec3 cloudLit; uniform vec3 low; uniform vec3 foamC; uniform vec4 look;

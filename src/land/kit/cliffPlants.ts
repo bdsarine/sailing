@@ -25,7 +25,7 @@ function frames(M, c, topBack) {
 export function cliffPlants(M, o = {}) {
   const plants = [], stones = [], dens = o.density ?? 1; let seed = 1717; const q = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = a => a[Math.floor(q() * a.length)];
   // salt-burnt olive and yellow-green out on the edge, deeper greens where there is shelter and water
-  const SALT = [[1.3, .96, 3.2], [1.12, .92, 3], [1.42, .98, 2.8], [1.05, .9, 3.8]], LUSH = [[.95, .92, 1.8], [1.1, .96, 1.9], [.86, .88, 2.4]];   // (the photographed leaves have next to no blue)
+  const SALT = [[1.13, .95, 1.4], [1, .91, 1.32], [1.22, .97, 1.24], [.94, .89, 1.6]], LUSH = [[.85, .91, .92], [.98, .95, .96], [.78, .87, 1.14]];   // (salt-greyed on the brow: the leaves have little blue of their own)
   const tint = (P, k = 1) => { const g = (.8 + q() * .3) * k, p = Array.isArray(P[0]) ? pick(P) : P; return [p[0] * g, p[1] * g, p[2] * g, 1]; };
   // upright, turned at random, its crown sheared over by the wind; sink: how much of the foot is in the ground
   const stand = (kind, v, x, y, z, sc, sy, bend, sink, col) => { const a = q() * 6.283, cs = Math.cos(a) * sc, sn = Math.sin(a) * sc;
