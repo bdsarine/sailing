@@ -25,8 +25,8 @@
 // until it is ordered away, or rows off at once to the beach it was given (orderLandFromShip).
 import { W, LANDING, live } from './sim';
 import { hAt, coastD, BOUNDS, pushAshore, inside } from './terrain';
-import { pathFor } from './nav';
-import { orderGroupMove, formUp } from './squad';
+import { pathFor, lineClear } from './nav';
+import { orderGroupMove, formUp, route, passed } from './squad';
 import { V } from './view';
 import { RS } from './vessel';
 import { cliffHere, kindAt, COAST, SEAWALL } from './terrain';
@@ -131,14 +131,15 @@ export function orderEmbark(units, skiff = null) {
     const cands = W.skiffs.filter(sk => canLoad(sk) && freeSeats(sk) > 0)
       .sort((a, b) => (a === skiff ? -1e6 : 0) + (freeSeats(a) >= left.length ? 0 : 500) + Math.hypot(a.x - u.cx, a.z - u.cz)
                     - ((b === skiff ? -1e6 : 0) + (freeSeats(b) >= left.length ? 0 : 500) + Math.hypot(b.x - u.cx, b.z - u.cz)));
-    let first = true;
-    for (const sk of cands) { if (!left.length) break; const k = Math.min(freeSeats(sk), left.length); if (k <= 0) continue;
+    let first = null;
+    for (const sk of cands) { if (!left.length) break; if (first && Math.hypot(sk.x - first.x, sk.z - first.z) > 60) continue;   // (those left over: only a boat close by)
+      const k = Math.min(freeSeats(sk), left.length); if (k <= 0) continue;
       // nearest men to this boat go in her
       left.sort((a, b) => Math.hypot(a.x - sk.x, a.z - sk.z) - Math.hypot(b.x - sk.x, b.z - sk.z));
       const go = left.splice(0, k);
-      for (const m of go) { m.bWait = sk; m.bWaitT = W.t; sk.wait.push(m); }
+      for (const m of go) { m.bWait = sk; m.bWaitT = W.t; m.bAlone = !!first; sk.wait.push(m); }
       if (!used.includes(sk)) used.push(sk);
-      if (first) { first = false; // the squad walks up to her bow; a second squad for the same boat stands off to one side
+      if (!first) { first = sk; // the squad walks up to her bow; a second squad for the same boat stands off to one side
         const side = (sk.wait.length + sk.queue.length > go.length ? 1 : 0) + (sk.seats.some(s => s.man) ? 1 : 0);
         toWorld(sk, (side % 2 ? 1 : -1) * (side ? 2.6 : 0), LEN / 2 + 3.2, P); pushAshore(P, 1);
         u.bDest = { x: P.x, z: P.z }; orderGroupMove([u], P.x, P.z, { face: wrapA(sk.hdg + Math.PI) }); } }
@@ -525,7 +526,7 @@ function loadStep(sk, dt) {
     if (!canLoad(sk)) { m.bWait = null; sk.wait[i] = sk.wait[sk.wait.length - 1]; sk.wait.length--; continue; }
     const d = Math.hypot(m.x - sk.x, m.z - sk.z);
     if (m.passage) continue;
-    if (d < 9 || W.t - m.bWaitT > 6) { sk.wait[i] = sk.wait[sk.wait.length - 1]; sk.wait.length--; m.bWait = null; take(m, sk, 'queue'); m.bQ = sk.queue.length; sk.queue.push(m); } }
+    if (d < 9 && lineClear(m.x, m.z, m.x + (sk.x - m.x) * .5, m.z + (sk.z - m.z) * .5) || W.t - m.bWaitT > 6 && (m.bAlone || !m.unit.goal)) { sk.wait[i] = sk.wait[sk.wait.length - 1]; sk.wait.length--; m.bWait = null; take(m, sk, 'queue'); m.bQ = sk.queue.length; sk.queue.push(m); } }
   if (!sk.queue.length || W.t < sk.nextT) return;
   if (!canLoad(sk) && sk.phase !== 'idle') return;
   // the next man in: leader first among those at the bow, then whoever is nearest it
@@ -538,14 +539,18 @@ function loadStep(sk, dt) {
   sk.nextT = W.t + .4 + Math.random() * .4;
   W.events.push({ kind: 'board', m, skiff: sk, seat });
 }
-function take(m, sk, phase) { m.bpx = m.x; m.bpz = m.z; m.ride = sk; m.bPhase = phase; m.bT = 0; m.seat = -1; m.way = null; m.foe = null; m.fireAt = -1; }
+function take(m, sk, phase) { m.bpx = m.x; m.bpz = m.z; m.ride = sk; m.bPhase = phase; m.bT = 0; m.seat = -1; m.way = null; m.bWay = null; m.foe = null; m.fireAt = -1; }
 function release(m) { m.ride = null; m.bPhase = null; m.seat = -1; m.hop = undefined; m.rowing = false; m.y = undefined; m.anim = 'idle'; }
 /** A man in the line at the bow: a loose knot beside her stem, every man waiting his turn. */
 function queueStep(sk, m, k, dt) {
   if (!m.alive) { pullOrdered(sk.queue, m); release(m); return; }
   const side = k % 2 ? 1 : -1, row = Math.floor(k / 2);
   toWorld(sk, side * (.9 + row * .55 + (m.i % 3) * .15), LEN / 2 + 1.1 + row * .9, P);
-  walkTo(m, P.x, P.z, dt, Math.hypot(P.x - m.x, P.z - m.z) > 8 ? 3.2 : 1.5);
+  const d = Math.hypot(P.x - m.x, P.z - m.z);
+  if (d > 6 && !m.bWay && !lineClear(m.x, m.z, m.x + (P.x - m.x) * .8, m.z + (P.z - m.z) * .8)) m.bWay = route(m.x, m.z, P.x, P.z);   // some way off, and not in sight of her: round by the way, not through the houses
+  while (m.bWay && m.bWay.length && passed(m.bWay, m.x, m.z, 1.2)) m.bWay.shift();
+  if (m.bWay && m.bWay.length > 1) { P.x = m.bWay[0].x; P.z = m.bWay[0].z; }
+  walkTo(m, P.x, P.z, dt, d > 8 ? 3.2 : 1.5);
   if (m.v < .2) m.yaw = turnTo(m.yaw, Math.atan2(sk.x - m.x, sk.z - m.z), dt * 3);
 }
 /** A man the boats code owns walks: his own position (m.bpx, m.bpz) is the truth, so nothing else drags him about. */

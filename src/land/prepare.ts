@@ -22,7 +22,7 @@ export function prepareRaid(n: number) {
     worker.onmessage = ({ data }) => {
       if (pending !== worker) return;
       pending = null;   // (it goes on working for the town: kit/damage.ts)
-      adoptFields(data.fields, data.ms);
+      adoptFields(data.fields, data.nav);
       ready = { grid: data.grid, town: Object.assign(data.town, { worker }), coast: data.coast };
     };
     worker.onmessageerror = worker.onerror = () => { if (pending === worker) stop(); };

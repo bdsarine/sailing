@@ -69,7 +69,8 @@ export function gableRoof(T, x, y, z, w, d, h, o, col, gc, ry = 0, ts = 1) {
   const A = f(-a, y, -e), Bq = f(a, y, -e), C = f(a, y, e), D = f(-a, y, e), R1 = f(-a, y + h, 0), R2 = f(a, y + h, 0);
   quad(T, A, Bq, R2, R1, col, ts); quad(T, C, D, R1, R2, col, ts);
   if (gc) { const ai = w / 2, ei = d / 2; tri(T, f(ai, y, -ei), f(ai, y, ei), f(ai, y + h * ei / e, 0), gc, ts); tri(T, f(-ai, y, ei), f(-ai, y, -ei), f(-ai, y + h * ei / e, 0), gc, ts); }
-  quad(T, D, C, Bq, A, col.map(v => v * .45), ts); }
+  // the underside, dark, close under each slope (one flat sheet across would stick out past the gable walls as a black shelf)
+  const u = col.map(v => v * .45), lo = q => [q[0], q[1] - .05, q[2]]; quad(T, lo(R1), lo(R2), lo(Bq), lo(A), u, ts); quad(T, lo(R2), lo(R1), lo(D), lo(C), u, ts); }
 /** A pyramid cap (a tower's tiled roof, a sentry box's cap): square base s at y, height h. */
 export function pyramid(T, x, y, z, s, h, col, ry = 0, ts = 1) { const f = rot(x, z, ry), a = s / 2, P = [f(-a, y, -a), f(a, y, -a), f(a, y, a), f(-a, y, a)], top = f(0, y + h, 0);
   for (let i = 0; i < 4; i++) tri(T, P[i], P[(i + 1) % 4], top, col, ts); }
