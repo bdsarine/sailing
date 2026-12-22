@@ -81,7 +81,10 @@ function shipWash(s, i, dt, dist) {
       if (hit > 0 && up > -.75) E[k] = Math.min(1.5, E[k] + hit * dt * 3.2);
       if (spray && hit > .12 && up > -.7) { const n = hit * dt * (f < .2 ? 20 : 15) * spray * Math.sqrt(Kx);
         for (let c = n; c > 0 && rnd() < c; c--) { const ff = clamp(f + (rnd() - .5) * END / (K - 1), .02, .98), z = C.Z1 - ff * L, kk = clamp(hit * .7 + .2 * v, .25, 1.3), w = sd * (beamAt(C, ff) + .15 + .35 * kk);
-          at.set(s.x + fx * z + sx * w, h0[k] + .15 + .35 * kk, s.z + fz * z + sz * w); throwSpray(at, kk, sx * sd, sz * sd, s, dist < 160, f < .2 ? 1 : .8); } }
+          at.set(s.x + fx * z + sx * w, h0[k] + .15 + .35 * kk, s.z + fz * z + sz * w);
+          // under open gunports it is thrown outward and falls back before it reaches the sills
+          const room = C.PORTS && z < C.PORTS.z1 + 1 && z > C.PORTS.z0 - 1 ? m[1] * w + m[5] * C.PORTS.sill + m[9] * z + m[13] - at.y : 9;
+          throwSpray(at, kk, sx * sd, sz * sd, s, dist < 160, Math.min(f < .2 ? 1 : .8, clamp(.2 + .45 * room, .2, 1))); } }
     }
     // the bow wave stands higher as she drives into a sea and sinks as her forefoot lifts out of it
     const H = base * clamp(.95 + S.up0 * .45 || .95, .3, 1.35) * (1 + .5 * S.drive);
@@ -99,6 +102,8 @@ function shipWash(s, i, dt, dist) {
       const D = Math.min(1, .5 * v + e * .8 + 1.2 * v * Math.exp(-f / .25)), Dc = Math.min(1, v * v * 1.25 * (1 + .4 * S.drive) * Math.exp(-f / .33));
       // never above her deck, where it would show inside the bulwarks (the spray goes higher)
       const rail = m[1] * sd * hw + m[5] * C.topY(C.sAt(clamp(lz, C.Z0, C.Z1))) + m[9] * lz + m[13] - hn; wall = Math.min(wall, rail - C.DECK_DROP - .05);
+      // nor up to the gunports of her lowest tier: it breaks under the sills (before and abaft the guns it climbs freely)
+      if (C.PORTS) wall = Math.min(wall, Math.max(.05, m[1] * sd * hw + m[5] * C.PORTS.sill + m[9] * lz + m[13] - hn - .3 + .7 * Math.max(0, lz - C.PORTS.z1 - .8, C.PORTS.z0 - .8 - lz)));
       const flare = .27 * clamp((wall + hn - (m[1] * sd * hw + m[9] * lz + m[13])) / 1.1, 0, 1);   // her side leans out above the water
       const X = [hw - .3, hw + .04 + flare, broad + arm * .42, broad + arm * .82, broad + arm, broad + arm + band * .7, broad + arm + band * 1.8];
       const Y = [Math.min(wall, rail - 1.3), wall, Math.max(crest * .5, wall * .3) + .1 * rise * fade, crest * .86, crest, crest * .38, -.04], Dn = [D, D, D * .6 + Dc * .25, Dc * .95, Dc, Dc * .8, Dc * .35];
