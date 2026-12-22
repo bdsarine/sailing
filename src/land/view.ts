@@ -26,6 +26,8 @@ import { W, live, SHIP, SWING, ashore } from './sim';
 import { loadMen } from './men';
 import { Anim, gaitTable } from './anim';
 import { onQuay } from './nav';
+import { gunfire } from './gunfire';
+import { runOut } from '../sim/broadside';
 /** Resolve a model on demand. The packaged game uses window.<NAME>_LOAD, older pages set <NAME>_URL directly. */
 const assetUrl = (name, file) => Promise.resolve(window[name + '_LOAD'] ? window[name + '_LOAD']() : window[name + '_URL'] || file);
 
@@ -193,20 +195,14 @@ function create() {
   };
   // Select different physical barrels for each volley. Keep this visual offset
   // local to the renderer so range, accuracy, impact time and damage stay intact.
-  const fortOrigins = new WeakMap();
-  function fortVolley(event, ship) {
-    const tower = TOWN.towers[event.f.id], free = tower.guns.slice();
-    event.muzzles.forEach((mz, i) => {
-      const score = g => (g.nx * event.rx + g.nz * event.rz) * 16 - Math.hypot(mz.x - g.x, mz.z - g.z);
+  function fortVolley(event) {
+    const tower = TOWN.towers[event.f.id], free = tower.guns.slice(); tower.fired = [];
+    for (const ball of event.balls) {
+      const score = g => (g.nx * event.rx + g.nz * event.rz) * 16 - Math.hypot(ball.x0 - g.x, ball.z0 - g.z);
       const best = free.reduce((a,b) => score(a) > score(b) ? a : b);
-      free.splice(free.indexOf(best), 1);
-      const { nx, nz } = best, x = best.x + nx * 2.62, z = best.z + nz * 2.62, y = tower.walk + .95;
-      const shot = ship?.balls.find(b => b.from === event.f && b.x0 === mz.x && b.z0 === mz.z && !fortOrigins.has(b));
-      if (shot) fortOrigins.set(shot, { x, y, z });
-      for (let k = 0; k < 6; k++) emit(smoke, x + nx*k*.5, y + Math.random()*.6, z + nz*k*.5, nx*1.6, nz*1.6);
-      emit(flash, x, y, z);
-      boom(x, z, i*.3, .8);
-    });
+      free.splice(free.indexOf(best), 1); tower.fired.push(best);
+      ball.muzzle = new V3(best.x + best.nx * 2.62, tower.walk + .95, best.z + best.nz * 2.62); ball.out = new V3(best.nx, 0, best.nz);
+    }
   }
   const fortFlags = [];
   for (const fl of TOWN.flags) { const pole = B.MeshBuilder.CreateCylinder('fpole', { height: 8, diameter: .14, tessellation: 5 }, scene); pole.material = poleMat; pole.isPickable = false; pole.position.set(fl.x, fl.y + 4, fl.z);
@@ -434,7 +430,7 @@ function create() {
   /* ---------- her: the player's own ship (vessel.ts: the battle's class, or the sloop for a raid from the chart) ---------- */
   const shipNode = new B.TransformNode('lship', scene), shipParts = [];
   // all of this is hers, and is made again when a raid brings another class (loadShip, from build)
-  let shipKind = null, shipLoad = 0, RC, SLOOP_, SHIP_K, DECK0, DECK, deckReady = false, GUN_Y, SHOT_Y, HIT_Y, FIN, sails = null, shipFlag = null, sailK = 0, sailOn = false;
+  let shipKind = null, shipLoad = 0, RC, SLOOP_, SHIP_K, DECK0, DECK, deckReady = false, herGuns = [], FIN, sails = null, shipFlag = null, sailK = 0, sailOn = false;
   const deckAt = lz => DECK[Math.max(0, Math.min(DECK.length - 1, Math.floor(lz + DECK0)))];
   const LOOKS = { hull_side: [.3, .19, .11], wale: [.56, .4, .14], hull_inner: [.3, .2, .13], hull_black: [.07, .06, .05], hull_bottom: [.86, .84, .78],
     deck: [.78, .7, .6], wood: [.72, .62, .5], spar: [.62, .48, .32], iron: [.08, .08, .09], dark: [.03, .025, .02],
@@ -460,16 +456,12 @@ function create() {
     if (shipKind === SHIP.kind) return; shipKind = SHIP.kind; const my = ++shipLoad;
     // the last raid's ship goes
     for (const m of shipParts) { sg?.removeShadowCaster(m); m.dispose(); } shipParts.length = 0; sails?.dispose(); sails = null; shipFlag?.dispose(); shipFlag = null;
-    for (const m of Object.values(ownMats)) { m.diffuseTexture?.dispose(); m.dispose(); } ownMats = {}; SP = []; SI = []; sailK = 0; sailOn = false;
+    for (const m of Object.values(ownMats)) { m.diffuseTexture?.dispose(); m.dispose(); } ownMats = {}; SP = []; SI = []; sailK = 0; sailOn = false; herGuns = [];
     RC = SHIP.C; SLOOP_ = SHIP.kind === 'sloop'; SHIP_K = Math.max(1, SHIP.L / 17.4);   // (her size against the sloop's)
     // her deck height in her own frame, a metre at a time from DECK0 m abaft her origin (measured from the model when it
     // loads; until then the class's own deck line)
     DECK0 = Math.max(10, Math.ceil(-SHIP.Z0) + 2); DECK = new Float32Array(Math.max(24, DECK0 + Math.ceil(SHIP.Z1) + 3)).fill(1.1); deckReady = false;
     if (!SLOOP_) for (let k = 0; k < DECK.length; k++) DECK[k] = RC.deckAt(Math.max(SHIP.Z0 + .3, Math.min(SHIP.Z1 - .3, k - DECK0 + .5)));
-    // her guns' height (each gun of a broadside, in sim order: SHIP.guns, stem to stern) and her shot's, leaving the muzzle
-    const gl = RC.GUN_LIST ? RC.GUN_LIST.slice().sort((a, b) => b.z - a.z) : null;
-    GUN_Y = SHIP.guns.map((gz, g) => gl && gl[g] ? gl[g].y + .1 : SHIP.deckAt(gz) + .9);
-    SHOT_Y = GUN_Y.reduce((a, b) => a + b, 0) / Math.max(1, GUN_Y.length) - .3; HIT_Y = Math.max(1.5, SHIP.deckAt(SHIP.mid) - .5);
     FIN = RC.rig === 'ship' ? new Set(['hull_side', 'gilt', 'deck', 'frieze', 'netting', 'blue', ...(RC.era === 1760 ? ['hull_inner'] : [])])
       : RC.rig === 'schooner' && RC.era === 1760 ? new Set(['hull_side', 'hull_inner', 'deck']) : null;
     assetUrl(SHIP.model.toUpperCase(), './models/' + SHIP.model + '.glb').then(u => B.LoadAssetContainerAsync(u, scene, { pluginExtension: '.glb' })).then(c => {
@@ -480,6 +472,10 @@ function create() {
     const box = {}; let tris = 0; for (const m of c.meshes) m.computeWorldMatrix(true); for (const m of c.meshes) { if (!m.getTotalVertices()) continue; m.isPickable = false; m.material = matFor(m.material); shipParts.push(m); tris += m.getTotalIndices() / 3;
       const nm = (/_primitive\d+$/.test(m.name) && m.parent ? m.parent.name : m.name); m.computeWorldMatrix(true); const bb = m.getBoundingInfo().boundingBox;
       const mn = box[nm]?.mn || new V3(1e9, 1e9, 1e9), mx = box[nm]?.mx || new V3(-1e9, -1e9, -1e9); box[nm] = { mn: V3.Minimize(mn, bb.minimumWorld), mx: V3.Maximize(mx, bb.maximumWorld) }; }
+    // her guns, to run in with the recoil: which side each is on (guns_S / guns_P: a great ship's whole battery), and inboard for it
+    for (const nm in box) { if (!/^guns?_[SP]/.test(nm)) continue; const node = c.getNodes().find(n => n.name === nm), side = nm.includes('_S') ? 1 : -1; if (!node) continue;
+      herGuns.push({ node, side, at: node.position.clone(), inb: V3.TransformNormal(new V3(-side, 0, 0), node.parent.computeWorldMatrix(true).clone().invert()) }); }
+    for (const m of c.meshes) { const nm = (/_primitive\d+$/.test(m.name) && m.parent ? m.parent.name : m.name); m.metadata = { ...m.metadata, part: nm }; }   // (gunnery.ts hullHole looks for her hull)
     // the model's own materials and any texture they bring that she does not wear go now
     { const used = new Set(Object.values(ownMats).map(m => m.diffuseTexture)); for (const m of c.materials) m.dispose(false, false); for (const t of c.textures) if (!used.has(t)) t.dispose(); }
     // her deck: the highest upward-facing surface inside the bulwarks, metre by metre along her length (men stand on it);
@@ -539,10 +535,9 @@ function create() {
     }).catch(e => console.warn('Raid ship model not loaded:', e));
   }
   loadShip();
-  // round shot and grape in flight
-  const ball = B.MeshBuilder.CreateSphere('lball', { diameter: .3, segments: 4 }, scene); const blm = new B.StandardMaterial('lballM', scene); blm.diffuseColor = new C3(.05, .05, .05); blm.emissiveColor = new C3(.05, .04, .03); ball.material = blm;
-  const BB = new Float32Array(400 * 16); ball.thinInstanceSetBuffer('matrix', BB, 16, false); ball.thinInstanceCount = 0; ball.alwaysSelectAsActiveMesh = true; ball.isPickable = false;
-  // earth and plaster thrown up where shot lands; white water where it falls short
+  // the cannon: flash, smoke, shot, sound and every kind of hit, by the naval battle's own code (gunfire.ts)
+  const GUNS = gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide: LOOKS.hull_side });
+  // a cut man's knock of dust; white water where the ship goes down
   const dust = (() => { const ps = new B.ParticleSystem('ldust', 3000, scene); ps.particleTexture = smokeTex;
     Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 7, spriteCellChangeSpeed: 0, spriteRandomStartCell: true,
       updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD, minLifeTime: 1.5, maxLifeTime: 3.5, minSize: .8, maxSize: 2, emitRate: 0, minEmitPower: 1, maxEmitPower: 1, gravity: new V3(0, -3, 0) });
@@ -572,10 +567,6 @@ function create() {
   function puff(ps, x, y, z, n, extra) {
     for (let i = 0; i < n; i++) emit(ps, x, y, z, 0, 0, !!extra?.water);
   }
-  function boom(x, z, k, far = 1) { if (!actx || !soundOn || !noise) return; const d = ear(x, z), at = actx.currentTime + d / 343 + k, vol = .9 * far * Math.min(1, 160 / (d + 80));
-    const src = actx.createBufferSource(); src.buffer = noise; const f = actx.createBiquadFilter(), g = actx.createGain();
-    f.type = 'lowpass'; f.frequency.value = 420; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol, at + .02); g.gain.exponentialRampToValueAtTime(.001, at + 1.6);
-    src.connect(f); f.connect(g); g.connect(actx.destination); src.start(at, Math.random()); src.stop(at + 1.8); }
 
   /* ---------- shadows ---------- */
   const sg = new B.CascadedShadowGenerator(QL.cur.shadow, sun);
@@ -583,7 +574,7 @@ function create() {
   // small depth bias now that each slice spans the island toward the sun.
   Object.assign(sg, { depthClamp: false, numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .00012, normalBias: .07, darkness: .19 });
   bindShadows(scene, sg, { cascades: false });   // map size live; the cascade count at the next raid's start (build)
-  for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, boat, shipped, oarMesh, ball, ...PLANT_CASTERS, ...TOWN.casters, ...ROCKS, ...(coast.cliffs ? [coast.cliffs] : [])]) sg.addShadowCaster(m, false);
+  for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, boat, shipped, oarMesh, ...PLANT_CASTERS, ...TOWN.casters, ...ROCKS, ...(coast.cliffs ? [coast.cliffs] : [])]) sg.addShadowCaster(m, false);
   /* compile every plant's shaders (and their shadow casters') now, while the raid loads, rather than the first time a level
      comes into view: the leaves' alpha-cut shaders are slow to build and would hitch the frame. A level that has no copies
      yet is given one for the compile (it stays switched off), as an empty one would compile without its tint colours. */
@@ -591,6 +582,7 @@ function create() {
     for (const m of ms) if (!m.isEnabled() && !m.thinInstanceCount) m.thinInstanceCount = 1;
     Promise.all(ms.map(m => m.material.forceCompilationAsync(m, { useInstances: true }).catch(() => {})))
       .then(() => lodUpdate(true)).catch(() => {}); }
+  GUNS.warm();   // and the cannon's, so the first gun is not a hitch
 
   /* ---------- the people: real figures once they have loaded (the block men stand in until then) ---------- */
   let FIG = null, GT = null;
@@ -807,7 +799,7 @@ function create() {
     if (sg.numCascades !== QL.cur.cascades) sg.numCascades = QL.cur.cascades;   // (a quality change takes its cascades here, behind the fade: see bindShadows)
     for (const f of flags) f.dispose(); flags = []; for (const c of chests.values()) c.dispose(); chests.clear();
     for (const F of [MEN, BLADES, FOLK]) { F.n = 0; F.coat.thinInstanceCount = F.kit.thinInstanceCount = 0; if (F.arm) F.arm.thinInstanceCount = F.blade.thinInstanceCount = 0; }
-    for (const ps of [smoke, flash, dust, spray, sparks]) ps.q.clear(); bellT = -1;
+    for (const ps of [smoke, flash, dust, spray, sparks]) ps.q.clear(); bellT = -1; GUNS.clear();
   }
   function dress(F, m, pal) { if (F.n >= F.max) return; const c = pal[(m.i * 7 + (m.unit ? m.unit.id * 3 : 0)) % pal.length], j = .88 + Math.random() * .24;
     F.Cb.set([c[0] * j, c[1] * j, c[2] * j, 1], F.n * 4); m.k = F.n++; m.phase = Math.random() * 6; F.dirty = true; }
@@ -885,22 +877,21 @@ function create() {
         clang(x, z, e.kind === 'cut'); }
     }
     if (bellT >= 0) { if (bellT === 0 || Math.floor((bellT + dt) / 1.7) > Math.floor(bellT / 1.7)) bell(0); bellT += dt; if (bellT > 40) bellT = -1; }
-    // the sloop rides the swell; her shot flies in long arcs
-    if (S) { let n = 0; for (const b of S.balls) { if (b.t < 0 || n >= 400) continue; const k = b.t / b.tf;
-        const start = b.atShip && fortOrigins.get(b), x0 = start?.x ?? b.x0, z0 = start?.z ?? b.z0;
-        const x = x0 + (b.x1 - x0) * k, z = z0 + (b.z1 - z0) * k;
-        const ya = start?.y ?? b.y0 ?? SHOT_Y, yb = b.atShip ? HIT_Y : hAt(b.x1, b.z1), y = (ya + (yb - ya) * k) + b.L * .05 * 4 * k * (1 - k) * (b.grape ? .6 : 1); B.Matrix.TranslationToRef(x, Math.max(y, 0), z, _m); _m.copyToArray(BB, n++ * 16); }
-      ball.thinInstanceCount = n; ball.thinInstanceBufferUpdated('matrix'); }
+    // the cannon (gunfire.ts): each gun as it fires, and where its shot comes down
     for (const e of W.events) {
-      if (e.kind === 'broadside') e.muzzles.forEach((mz, g) => { const y = GUN_Y[g] ?? 1.9;
-        for (let k = 0; k < 6; k++) emit(smoke, mz.x + e.rx * k * .5, y + Math.random() * .6, mz.z + e.rz * k * .5, e.rx * 1.6, e.rz * 1.6);
-        emit(flash, mz.x, y, mz.z); boom(mz.x, mz.z, g * .18); });
-      if (e.kind === 'impact') { puff(dust, e.x, hAt(e.x, e.z) + (e.wall ? 2.5 : .3), e.z, e.grape ? 2 : e.wall ? 10 : 7); if (!e.grape) boom(e.x, e.z, 0, .35); }
-      if (e.kind === 'splash') puff(spray, e.x, 0, e.z, e.grape ? 2 : 8);
-      if (e.kind === 'fortfire') fortVolley(e, S);
-      if (e.kind === 'shiphit') { puff(dust, e.x, HIT_Y + 1, e.z, 6); puff(spray, e.x + rnd(3), 0, e.z + rnd(3), 3); boom(e.x, e.z, 0, .5); }
+      if (e.kind === 'fortfire') fortVolley(e);
+      if (e.kind === 'gun') { const b = e.b, ours = !b.atShip;
+        if (ours) { const wm = shipNode.getWorldMatrix(); b.muzzle = V3.TransformCoordinates(new V3(b.sg * b.gun.x, b.gun.y, b.gun.z), wm); b.out = V3.TransformNormal(new V3(b.sg, 0, 0), wm).normalize(); }
+        if (b.lead && b.muzzle) GUNS.gun(b.muzzle, b.out, b.lb, ours ? SHIP.battery.length * 2 : b.from.guns, ours, b.n + 1);
+        if (b.atShip && b.y1 > 0) b.lp = GUNS.sidePoint(b.x1, b.z1, b.x0, b.z0);
+        if (b.muzzle) GUNS.follow(b, b.muzzle); }
+      if (e.kind === 'impact' || e.kind === 'splash' || e.kind === 'shiphit') GUNS.landed(e);
       if (e.kind === 'sunk') puff(spray, S.x, 0, S.z, 30);
     }
+    if (S) GUNS.step(dt, S.balls);
+    // her guns run in as she fires and out again as they are loaded (ship.ts); so do those a fort has fired
+    if (S) for (const g of herGuns) { const k = .9 * (1 - runOut(S.load[g.side < 0 ? 0 : 1])); if (g.k !== k) { g.k = k; g.node.position.copyFrom(g.at).addInPlace(g.inb.scale(k)); } }
+    for (const f of FORTS) { const T = TOWN.towers[f.id]; if (T.fired) TOWN.recoil(T.fired, .9 * (1 - runOut(f.load))); }
     // the King's colours come down when a fort is silenced
     for (const ff of fortFlags) { const down = ff.f.silenced; ff.cloth.position.y += ((down ? -2.4 : 2.6) - ff.cloth.position.y) * Math.min(1, dt * .8); ff.cloth.setEnabled(ff.cloth.position.y > -2.2);
       ff.pole.rotation.y = Math.atan2(windTo.x, windTo.z) - Math.PI / 2 + Math.sin(t * 1.7 + ff.f.id) * .2; }
@@ -1033,5 +1024,5 @@ function create() {
   function shipAt(px, py) { const S = W.ship; if (!S) return false; const fx = Math.sin(S.hdg), fz = Math.cos(S.hdg), m = SLOOP_ ? 0 : SHIP.mid, r0 = SLOOP_ ? 9 : SHIP.L / 2, hy = SLOOP_ ? 4 : SHIP.deckAt(SHIP.mid) + 2;
     const a = toScreen(S.x + fx * m, hy, S.z + fz * m), b = toScreen(S.x + fx * (m + r0), hy, S.z + fz * (m + r0)); if (!a || !b) return false;
     const r = Math.max(26, Math.hypot(a.x - b.x, a.y - b.y)); return Math.hypot(px - a.x, py - a.y) < r; }
-  return { scene, cam, sunDir, ocean, build, sync, marks, groundAt, buildingAt, toScreen, highlight, shipAt, preview: PV.preview, deckAt: lz => deckReady ? deckAt(lz) - .1 : null };
+  return { scene, cam, sunDir, ocean, build, sync, marks, groundAt, buildingAt, toScreen, highlight, shipAt, preview: PV.preview, guns: GUNS, deckAt: lz => deckReady ? deckAt(lz) - .1 : null };
 }

@@ -177,7 +177,7 @@ button.primary{background:rgba(210,166,74,.28);border-color:rgba(210,166,74,.7)}
 @media(max-width:760px){#chart{grid-template-columns:1fr;grid-template-rows:55% 45%}.cpanel{margin:6px}#encounter,#cnote{left:50%}}
 body.is-touch kbd{display:none}
 /* ================= land battle ================= */
-body.on-land .hud,body.on-land #tags,body.on-land .top,body.on-land #log,body.on-land #help,body.on-land .touch,body.on-land #end,body.on-land #hitfx{display:none!important}
+body.on-land .hud,body.on-land #tags,body.on-land .top,body.on-land #log,body.on-land #help,body.on-land .touch,body.on-land #end{display:none!important}
 #landui{display:none}body.on-land #landui{display:block}
 #landui svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .lstate{position:fixed;left:50%;top:10px;transform:translateX(-50%);display:grid;justify-items:center;gap:3px;text-shadow:0 1px 3px rgba(0,0,0,.75);pointer-events:none}
