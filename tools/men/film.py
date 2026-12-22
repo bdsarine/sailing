@@ -5,7 +5,7 @@ A vite server of the build to film must be running on --port. Several ports (519
 import argparse, base64, json, math, os, subprocess, sys, tempfile
 from playwright.sync_api import sync_playwright
 p = argparse.ArgumentParser(); a = p.add_argument
-a('out'); a('--script', default='move'); a('--port', default='5199'); a('--view', default='side'); a('--secs', type=float, default=15); a('--fps', type=int, default=30); a('--look', default='pirate_jerkin'); a('--size', default='640x360'); a('--names', default='')
+a('out'); a('--script', default='move'); a('--port', default='5199'); a('--view', default='side'); a('--secs', type=float, default=15); a('--fps', type=int, default=30); a('--look', default='pirate_jerkin'); a('--size', default='640x360'); a('--names', default=''); a('--grade', type=float, default=0); a('--cross', type=float, default=0)
 o = p.parse_args(); W, H = map(int, o.size.split('x')); here = os.path.dirname(os.path.abspath(__file__))
 PAGE = f'<!doctype html><body style="margin:0"><div id=load></div><canvas id=c width={W} height={H}></canvas></body>'
 VIEW = {'side': (-math.pi / 2, 1.38, 5.2), 'front': (.15, 1.35, 5.2), 'high': (-math.pi / 2 - .5, .75, 9), 'game': (-math.pi / 2 - .5, .85, 26)}
@@ -15,7 +15,7 @@ with sync_playwright() as pw:
     for port in ports:
         g = b.new_page(viewport=dict(width=W, height=H)); g.on('pageerror', lambda e: print('PE', str(e)[:300])); g.on('console', lambda m: m.type == 'error' and '404' not in m.text and print(m.text[:300]))
         g.route('**/stage.html*', lambda r: r.fulfill(body=PAGE, content_type='text/html')); g.route('**/stage.js', lambda r: r.fulfill(body=open(here + '/stage.js').read(), content_type='text/javascript'))
-        g.goto(f'http://127.0.0.1:{port}/stage.html?webgl&noerode'); g.evaluate("async q => (await import('/stage.js')).stage(q)", dict(look=o.look, script=o.script))
+        g.goto(f'http://127.0.0.1:{port}/stage.html?webgl&noerode'); g.evaluate("async q => (await import('/stage.js')).stage(q)", dict(look=o.look, script=o.script, grade=o.grade, cross=o.cross))
         for i in range(n):
             g.evaluate('([k, dt]) => __st.step(k, dt)', [2, .5 / o.fps])
             for v in views:

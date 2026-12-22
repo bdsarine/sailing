@@ -8,6 +8,8 @@
 //    a death holds its last frame.
 //  - A one-off that carries him over the ground (a lunge, a stagger, a fall) is baked in place with its travel kept as a root
 //    track; take() hands that travel to the game, which moves the man along it, so his feet don't skid.
+//  - A man on the move does it with his arms and body alone (upper): his legs go on with whatever they are doing. A stroke begun
+//    standing passes to his arms if he has to be off before it is done (lift).
 
 /** Where a clip's root has carried him by time t: [forward, left] metres. */
 function rootAt(k, t) {
@@ -46,7 +48,8 @@ export class Anim {
     this.cur = this.base;       // what is showing
     this.prev = null; this.fadeT = 0; this.fadeDur = .2;
     this.phase = Math.random();
-    this.out = { a: 'idle', ta: 0, la: true, b: 'idle', tb: 0, lb: true, w: 0, twist: 0, bend: 0, side: 0, roll: 0 };
+    this.out = { a: 'idle', ta: 0, la: true, b: 'idle', tb: 0, lb: true, w: 0, twist: 0, bend: 0, side: 0, roll: 0, u: 'idle', tu: 0, lu: false, uw: 0, gx: 0, gz: 0, q: 1 };
+    this.up = null; this.upW = 0; // what his arms and body do on their own account, over his legs' business
     this.moveF = 0; this.moveL = 0;   // ground travel from one-offs not yet taken by the game
     this.s = 1;                 // horizontal scale of the figure, for stride and root travel
   }
@@ -83,6 +86,17 @@ export class Anim {
     const k = this.clips[clip]; if (!k) return;
     this.act = { kind: 'clip', clip, loop: false, t: t0, rate, hold, len: k.len }; this._show(this.act, fade);
   }
+  /** The same with his arms and body only, his legs going on as they were. loop: until told otherwise (rest). */
+  upper(clip, { fade = .1, t0 = 0, rate = 1, loop = false } = {}) {
+    const k = this.clips[clip]; if (!k) return; if (loop && this.up?.loop && this.up.clip === clip) return;
+    if (this.up && this.upW > .3 && !loop) this.upW *= .6;    // one stroke on the heels of another
+    this.up = { clip, t: t0, rate, loop, len: k.len, in: 1 / fade, end: false };
+  }
+  /** His arms go back to swinging with his stride. */
+  rest(loopOnly = false) { if (this.up && (!loopOnly || this.up.loop)) this.up.end = true; }
+  /** He has to be off in the middle of a stroke: his arms finish it, his legs are his own again. */
+  lift() { const a = this.act; if (!a || a.hold || a.clip === 'idle2') return false;
+    this.up = { clip: a.clip, t: a.t, rate: a.rate, loop: false, len: a.len, in: 12, end: false }; this.upW = 1; this.act = null; this._show(this.base, .16); return true; }
   cancel() { if (this.act && !this.act.hold) { this.act = null; this._show(this.base, .14); } }
   busy() { return !!this.act && !this.act.hold && this.act.clip !== 'idle2'; }
   dead() { return !!this.act && this.act.hold; }
@@ -111,6 +125,9 @@ export class Anim {
     step(this.cur); if (this.prev && this.prev !== this.cur) step(this.prev);
     if (this.cur !== this.base && this.prev !== this.base) step(this.base);
     if (act && !act.hold && act.t >= act.len) { this.act = null; this._show(this.base, .16); }
+    const up = this.up;
+    if (up) { up.t += dt * up.rate; if (!up.loop && up.t >= up.len - .22) up.end = true;
+      this.upW = up.end ? this.upW - dt / .22 : Math.min(1, this.upW + dt * up.in); if (this.upW <= 0 || this.act?.hold) { this.up = null; this.upW = 0; } }
     this.fadeT += dt; if (this.prev && this.fadeT >= this.fadeDur) this.prev = null;
     return this.pose();
   }
@@ -122,7 +139,8 @@ export class Anim {
     return [g0.clip, s.phase * g0.len, true, g1.clip, s.phase * g1.len, w];
   }
   pose() {
-    const o = this.out, [ca, ta, la, c2, t2, w2] = this._res(this.cur);
+    const o = this.out, up = this.up; if (up) { o.u = up.clip; o.tu = up.loop ? up.t : Math.min(up.t, up.len); o.lu = up.loop; o.uw = smooth(Math.max(0, Math.min(1, this.upW))); } else o.uw = 0;
+    const [ca, ta, la, c2, t2, w2] = this._res(this.cur);
     o.a = ca; o.ta = ta; o.la = la;
     if (this.prev) {   // a cross-fade: the incoming layer (dominant gait if it is a gait) over the outgoing one
       const k = Math.min(1, this.fadeT / this.fadeDur), [cb, tb, lb, d2, u2, x2] = this._res(this.prev);
