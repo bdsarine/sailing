@@ -306,8 +306,9 @@ export const fighting = s => !s.gone && !s.sinking && !s.struck;
 export const foesOf = s => SHIPS.filter(o => o.team !== s.team);
 export const friendsOf = s => SHIPS.filter(o => o.team === s.team && o !== s);
 /** How deep she sits below the waterline she is drawn with (y = 0 on the hull), m: enough that her pale bottom is mostly
- *  under water. The great ships' is painted a little higher. */
-const draught = C => C.rig === 'ship' ? .34 : .18;
+ *  under water. The great ships' is painted a little higher, but a two-decker's lowest guns are so near the water that she
+ *  has to float light to keep it out of the ports. */
+const draught = C => C.rig !== 'ship' ? .18 : Math.max(.08, Math.min(.34, .34 - (2 - C.PORTS.sill) * .36));
 export function sailShip(s, dt, visualDt = dt) {
   if (s.gone) return;
   const C = s.C;

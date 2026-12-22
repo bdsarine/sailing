@@ -59,6 +59,10 @@ export function lerpTable(tab, z) {
   return tab[tab.length - 1][1];
 }
 
+/** Her lowest tier of gunports: the height of their sills, and the stations of the aftermost and foremost. */
+function lowPorts(J) { const g = Object.entries(J.GUNS).filter(([k]) => k[0] !== '_').map(([, g]) => g).reduce((a, b) => b.y < a.y ? b : a);
+  return { sill: g.y - g.h / 2, z0: Math.min(...g.z), z1: Math.max(...g.z) }; }
+
 /** A man-of-war of about 1660: a two-decked third rate of 58 guns (the Speaker class of 1650), ship-rigged (three masts, square sails on the fore
  *  and main, a lateen mizzen, spritsail and sprit topsail under the bowsprit, no jib), with a stepped sheer (forecastle,
  *  waist, quarterdeck, poop), tumblehome and a gilded stern. Her lines and rig are tables in manofwar.json, shared with
@@ -91,6 +95,7 @@ export const MANOFWAR = (() => {
     const yb = J.maxBreadthY; return y <= yb ? pw : pw - (pw - rw) * Math.pow(Math.min(1, (y - yb) / Math.max(.5, ry - yb)), 1.4); };
   // every gun, bow to stern within each tier: { z, y, tier, lb }
   C.GUN_LIST = Object.entries(J.GUNS).filter(([k]) => k[0] !== '_').flatMap(([tier, g]) => g.z.map(z => ({ z, y: g.y, tier, lb: g.lb })));
+  C.PORTS = lowPorts(J);
   return C;
 })();
 
@@ -114,6 +119,7 @@ function ratedClass(J, o) {
   C.sideX = (z, y) => { const pw = lerpTable(J.plan, z), rw = lerpTable(J.railHW, z), ry = lerpTable(J.rail, z);
     const yb = J.maxBreadthY; return y <= yb ? pw : pw - (pw - rw) * Math.pow(Math.min(1, (y - yb) / Math.max(.5, ry - yb)), 1.4); };
   C.GUN_LIST = Object.entries(J.GUNS).filter(([k]) => k[0] !== '_').flatMap(([tier, g]) => g.z.map(z => ({ z, y: g.y, tier, lb: g.lb })));
+  C.PORTS = lowPorts(J);
   return C;
 }
 
