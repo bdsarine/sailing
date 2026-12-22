@@ -36,13 +36,16 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 /** Many small pieces, a few big ones. */
 const sizeRoll = (lo, hi) => lo + (hi - lo) * Math.pow(Math.random(), 2.4);
 
-/** env: as fx.ts shotFx (its wind, sea and ground). */
-export function debrisFor(scene, env) {
+/** env: as fx.ts shotFx (its wind, sea and ground). coloured: draw each piece in its colour. The battle's pieces are all white on screen:
+ *  Babylon leaves the colours out of a thin-instanced material made ready while there are no instances, and in a battle there are none
+ *  until the first hit. coloured keeps one unseen instance, so they are always in. */
+export function debrisFor(scene, env, coloured = false) {
+const least = coloured ? 1 : 0;
 const mat = new B.PBRMaterial('debrisMat', scene); mat.albedoColor = new B.Color3(1, 1, 1); mat.metallic = 0; mat.roughness = .85;
 const kinds = [splinterMesh(scene), chunkMesh(scene)].map(mesh => {
   mesh.material = mat; mesh.alwaysSelectAsActiveMesh = true; mesh.isPickable = false;
   const mats = new Float32Array(MAX * 16), cols = new Float32Array(MAX * 4);
-  mesh.thinInstanceSetBuffer('matrix', mats, 16, false); mesh.thinInstanceSetBuffer('color', cols, 4, false); mesh.thinInstanceCount = 0;
+  mesh.thinInstanceSetBuffer('matrix', mats, 16, false); mesh.thinInstanceSetBuffer('color', cols, 4, false); mesh.thinInstanceCount = least;
   return { mesh, mats, cols, list: [] };
 });
 
@@ -127,10 +130,11 @@ function stepDebris(dt, splashFx) {
       const shrink = d.state >= 2 && d.life < 1 ? Math.max(0, d.life) : 1;
       B.Matrix.ComposeToRef(d.scale.scale(shrink), d.q, d.pos, tmpM); tmpM.copyToArray(K.mats, i * 16);
       K.cols[i * 4] = d.col[0]; K.cols[i * 4 + 1] = d.col[1]; K.cols[i * 4 + 2] = d.col[2]; K.cols[i * 4 + 3] = 1; }
-    K.mesh.thinInstanceCount = L.length; K.mesh.thinInstanceBufferUpdated('matrix'); K.mesh.thinInstanceBufferUpdated('color');
+    if (!L.length) K.mats.fill(0, 0, 16);   // (nothing to see of the one kept)
+    K.mesh.thinInstanceCount = Math.max(least, L.length); K.mesh.thinInstanceBufferUpdated('matrix'); K.mesh.thinInstanceBufferUpdated('color');
   }
 }
-const clearDebris = () => { for (const K of kinds) { K.list.length = 0; K.mesh.thinInstanceCount = 0; } };
+const clearDebris = () => { for (const K of kinds) { K.list.length = 0; K.mats.fill(0, 0, 16); K.mesh.thinInstanceBufferUpdated('matrix'); K.mesh.thinInstanceCount = least; } };
 return { shatter, stepDebris, clearDebris, meshes: kinds.map(K => K.mesh) };
 }
 /** The battle's. */

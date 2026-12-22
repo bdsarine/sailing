@@ -19,19 +19,21 @@ import { SHIP } from './sim';
 /** The air over the bay at dawn, m/s: the lightest the naval battle sails in (world.ts), so smoke hangs and drifts alike. */
 const AIR = 3.5;
 /** Stone, masonry and earth, for the pieces that fly (debris.ts): blocks and clods more than splinters. */
-// (dark, for the sun is strong on them: they come out on screen about twice as light)
-const STONE = { fresh: [[.22, .20, .17], [.25, .23, .20], [.19, .17, .15]], old: [[.14, .13, .11], [.17, .15, .13], [.11, .10, .09]], chunks: .9, thick: .3 };
-const HOUSE = { fresh: [[.27, .24, .20], [.24, .21, .17], [.25, .18, .12]], old: [[.20, .12, .09], [.21, .17, .13], [.14, .10, .07]], chunks: .62, thick: .2 };
-const ROOF = { fresh: [[.25, .12, .07], [.22, .10, .07], [.27, .15, .10]], old: [[.17, .09, .06], [.14, .10, .07], [.20, .11, .07]], chunks: .8, thick: .1 };
-const EARTH = { fresh: [[.12, .09, .06], [.15, .11, .07], [.10, .08, .05]], old: [[.09, .07, .04], [.12, .09, .06], [.07, .06, .04]], chunks: .95, thick: .35 };
-const SAND = { fresh: [[.22, .18, .14], [.20, .17, .12], [.18, .15, .11]], old: [[.17, .14, .10], [.19, .16, .12], [.15, .12, .09]], chunks: .95, thick: .35 };
+const STONE = { fresh: [[.46, .42, .36], [.53, .48, .42], [.40, .36, .32]], old: [[.29, .27, .23], [.36, .32, .27], [.23, .21, .19]], chunks: .9, thick: .3 };
+const HOUSE = { fresh: [[.62, .55, .46], [.55, .48, .39], [.57, .41, .28]], old: [[.46, .28, .21], [.48, .39, .30], [.32, .23, .16]], chunks: .62, thick: .2 };
+const ROOF = { fresh: [[.50, .24, .14], [.44, .20, .14], [.54, .30, .20]], old: [[.34, .18, .12], [.28, .20, .14], [.40, .22, .14]], chunks: .8, thick: .1 };
+const EARTH = { fresh: [[.26, .20, .13], [.33, .24, .15], [.22, .18, .11]], old: [[.20, .15, .09], [.26, .20, .13], [.15, .13, .09]], chunks: .95, thick: .35 };
+const SAND = { fresh: [[.62, .50, .39], [.56, .48, .34], [.50, .42, .31]], old: [[.48, .39, .28], [.53, .45, .34], [.42, .34, .25]], chunks: .95, thick: .35 };
+
+/** Broken planking, white as it shows at sea (debris.ts), in the same odds of splinters and blocks. */
+const PLANK = { fresh: [[.9, .9, .9]], old: [[.9, .9, .9]], chunks: .22, thick: 0 };
 
 export function gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide }) {
   const env = { sun: sunDir, wind: (k, out) => windTo.scaleToRef(AIR * k, out), sea: () => .1, ground: hAt,
     // the light on the smoke and the white water: between the naval battle's Trade wind and its Golden afternoon (light.ts), so that with
     // the raid's own warm grade over it the smoke comes out on screen the colour it is at sea, and the brown dust of a hull hit likewise (always dawn: no gun lights the dark)
     light: Object.fromEntries(Object.keys(SMOKE_DAY).map(k => [k, V3.Lerp(new V3(...SMOKE_DAY[k]), new V3(...SMOKE_GOLDEN[k]), .33)])), glow: { r: 1, g: .98, b: .94 }, woodDust: [.62, .5, .39], hook: { glow: null, active: () => false } };
-  const F = shotFx(scene, env), D = debrisFor(scene, env), LOOK = shotLook(scene);
+  const F = shotFx(scene, env), D = debrisFor(scene, env, true), LOOK = shotLook(scene);
   const { waterSplash, gunFlame, gunSmoke, hitBurst } = F;
   // the hull hit's dust and chips, in the colours of the shore: dark on pale walls, pale on dark paving, so a hit is plain from above
   const brick = F.hitDustOf('houseDust', 1200, [.5, .36, .26]), grey = F.hitDustOf('stoneDust', 900, [.37, .34, .3]), pale = F.hitDustOf('sandDust', 1200, [1.05, .94, .76]), soil = F.hitDustOf('soilDust', 1200, [.42, .31, .21]);
@@ -113,7 +115,7 @@ export function gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide }) {
       her.C = SHIP.C; const nrm = V3.TransformNormal(new V3(Math.sign(lp.x), 0, 0), wm).normalize(), a = AMMO.round, dcm = a.d * 100;
       const pen = .5 * a.m * v.lengthSquared() * shotK(b) / (dcm * dcm * 46);   // (gunnery.ts hitShip: cm of oak)
       kick(.55); hurtFlash(); if (pen > 14 && her.holesM.length < 80) hullHole(her, lp, scene, rim, black);
-      D.shatter(hp, v, nrm, pen > 14, her, Math.min(1.2, .25 + a.m / 3.5)); hitBurst(hp, v, nrm, a.m); impactSound('hull', hp); return; }
+      D.shatter(hp, v, nrm, pen > 14, her, Math.min(1.2, .25 + a.m / 3.5), PLANK); hitBurst(hp, v, nrm, a.m); impactSound('hull', hp); return; }
     if (e.wall) { const M = masonry(b, e.wall); strike(M.hp, M.v, M.nrm, M.stuff, b.grape ? AMMO.grape.m : undefined); impactSound(e.wall.kind === 'fort' ? 'stone' : 'house', M.hp); return; }
     if (b.grape) { const S = ground(e.x, e.z), p = new V3(e.x, hAt(e.x, e.z) + .1, e.z);
       burst(S.chips, p, 8, () => new V3(rnd(1.5), 2 + Math.random() * 4, rnd(1.5))); burst(S.dust, p, 2, () => new V3(rnd(.6), 1 + Math.random() * 1.5, rnd(.6)), () => .5); return; }
@@ -161,7 +163,7 @@ export function gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide }) {
       waterSplash(new V3(0, -500, 0), new V3(0, -1, 0), 'plunge');
       const hole = B.MeshBuilder.CreateDisc('holeWarm', { radius: .1, tessellation: 3, sideOrientation: B.Mesh.DOUBLESIDE }, scene); hole.isVisible = false;
       const jobs = [[LOOK.ballBase, LOOK.ballMat, 1], [LOOK.streakBase, LOOK.streakMat, 1], [hole, rim], [hole, black], [F.foams[0].m, F.foams[0].m.material]];
-      for (const m of D.meshes) { if (!m.thinInstanceCount) m.thinInstanceCount = 1; jobs.push([m, m.material, 1]); }
+      for (const m of D.meshes) jobs.push([m, m.material, 1]);
       await Promise.all(jobs.map(([m, mt, inst]) => mt.forceCompilationAsync(m, { useInstances: !!inst }).catch(() => {}))); hole.dispose(); },
   };
 }
