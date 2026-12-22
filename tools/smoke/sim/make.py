@@ -16,14 +16,14 @@ SEQ=['billow0','billow1','bank','wisp']
 SIM=dict(
  billow0=dict(mode=0,seed=3,tend=9,n=112,R=2,infl=2,inflT=3.2,lump=1.3,turb=1,bk=3,eps=.5,drag=.7,buoy=1.6),
  billow1=dict(mode=0,seed=11,tend=9,n=112,R=2,slugs=7,up=.3,jet=11,infl=2,inflT=3.2,lump=1.3,turb=1,bk=3,eps=.5,drag=.7,buoy=1.6),
- bank=dict(mode=1,seed=5,tend=9,n=160,ay=.6,az=.6,R=2,floor=1,shear=.12,width=9,fill=.84,jet=13,rad=.4,len=6,slugs=20,infl=.7,inflT=3,force=2.2,fscale=1.6,lump=1.3,turb=1,bk=3,eps=.5,drag=.6,buoy=.9,up=.3),
+ bank=dict(mode=1,seed=5,tend=9,n=160,ay=.6,az=.6,R=2,floor=1,floorY=-.35,shear=.12,width=13,fill=.84,jet=12,rad=.58,len=9.5,slugs=30,infl=.6,inflT=3,force=1.6,fscale=1.7,flat=.45,lump=1.3,turb=1,bk=3,eps=.5,drag=.7,buoy=.5,up=.3),
  wisp=dict(mode=2,seed=9,tend=3.6,ratio=1.03,t0=.6,n=112,R=2,force=1.6,fscale=2.4,shear=.0,buoy=.2,infl=.6,width=5,turb=.35,eps=.15,slugs=9,rad=.34,jet=4,ay=.8,az=.7),
 )
 # t: first/last sim time used; tau: optical depth across the half width, first -> last; lo: density cut (tears holes), first -> last
 BAKE=dict(
  billow0=dict(t=(.12,8),tau=(34,5),lo=(.04,.42),hi=(.6,1.15)),
  billow1=dict(t=(.12,8),tau=(34,5),lo=(.04,.42),hi=(.6,1.15)),
- bank=dict(t=(.5,7),tau=(38,5.5),lo=(.04,.42),hi=(.6,1.15)),
+ bank=dict(base=-.4,t=(.5,5.2),tau=(38,5.5),lo=(.04,.42),hi=(.6,1.15)),
  wisp=dict(t=(.9,3.4),tau=(12,2),lo=(.06,.55),hi=(.8,1.2)),
 )
 def sh(*a): subprocess.run([str(x) for x in a],check=True)
@@ -59,7 +59,7 @@ def bake(s):
         a=(np.fromfile(f'{d}/{int(r[0]):03d}.raw','u1')[::7]/255.)**3; ref.append(np.percentile(a[a>.03*a.max()],90))
     ref=np.exp(gaussian_filter1d(np.log(ref),1.5,mode='nearest'))
     def par(v):
-        q=float(np.interp(v,u,ref)); return dict(tau=b['tau'][0]*(b['tau'][1]/b['tau'][0])**v,ph=6*v,noise=f'{T}/noise.bin',lo=q*(b['lo'][0]+(b['lo'][1]-b['lo'][0])*v**1.5),hi=q*(b['hi'][0]+(b['hi'][1]-b['hi'][0])*v))
+        q=float(np.interp(v,u,ref)); return dict(base=b.get('base',-1e9),tau=b['tau'][0]*(b['tau'][1]/b['tau'][0])**v,ph=6*v,noise=f'{T}/noise.bin',lo=q*(b['lo'][0]+(b['lo'][1]-b['lo'][0])*v**1.5),hi=q*(b['hi'][0]+(b['hi'][1]-b['hi'][0])*v))
     M=96; fr=[]
     # 1. quick pass over every dump: where is the smoke, how fast does the picture change
     for r,v in zip(L,u):
@@ -70,14 +70,14 @@ def bake(s):
     C=np.stack([sm(fr[:,0]),sm(fr[:,1]),np.exp(sm(np.log(fr[:,2])))/.84],1)
     ims=np.array([ (lambda im:im[[0,2,4]]*im[5])(one(d,n,r,*c,M,**par(v))) for r,v,c in zip(L,u,C)])
     ch=np.abs(np.diff(ims,axis=0)).mean((1,2,3))/(ims[1:].mean((1,2,3))+1e-6); cu=np.concatenate([[0],np.cumsum(ch)]); cu/=cu[-1]
-    # 2. sixteen moments of even change; light them at 2x
+    # 2. sixteen moments of even change; light them at 1.5x
     pick=[int(np.argmin(np.abs(cu-k/15))) for k in range(16)]
     for k in range(1,16): pick[k]=max(pick[k],pick[k-1]+1)
     for k in range(15,-1,-1): pick[k]=min(pick[k],len(L)-16+k)
-    print(s,'frames',pick,'t',[round(float(L[i,1]),2) for i in pick]); M=256 if Q else 512; res=[]
+    print(s,'frames',pick,'t',[round(float(L[i,1]),2) for i in pick]); M=256 if Q else 384; res=[]
     for i in pick:
         im=one(d,n,L[i],*C[i],M,**par(u[i]))
-        if M>256: im=im.reshape(6,256,M//256,256,M//256).mean((2,4))
+        if M>256: im=np.stack([np.asarray(Image.fromarray(c).resize((256,256),Image.BOX)) for c in im])
         res.append(im)
     np.save(f'{T}/{TAG}_{s}.npy',np.array(res,dtype='f4'))
 def fill(l,a):

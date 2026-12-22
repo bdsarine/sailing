@@ -69,7 +69,7 @@ static void advvel(F dt){F q=dt/h;
   for(int c=0;c<3;c++){F*t=u[c];u[c]=ut[c];ut[c]=t;}}
 static int floorOn;static F floorY;
 static void project(int it){size_t X=nx,Q=(size_t)nx*ny;
-  int jf=1; if(floorOn){jf=(int)ceilf((floorY-oy)/h);if(jf<1)jf=1;for(int k=0;k<nz;k++)for(int j=0;j<=jf;j++)for(int i=0;i<nx;i++)u[1][I(i,j,k)]=0;}
+  int jf=1; if(floorOn){jf=(int)ceilf((floorY-oy)/h);if(jf<1)jf=1;for(int k=0;k<nz;k++)for(int j=0;j<=jf;j++)for(int i=0;i<nx;i++){size_t o=I(i,j,k);u[1][o]=0;if(j<jf)u[0][o]=u[2][o]=0;}}
   F om=1.85f;
   for(int k=1;k<nz-1;k++)for(int j=jf;j<ny-1;j++)for(int i=1;i<nx-1;i++){size_t o=I(i,j,k);rhs[o]=h*(u[0][o+1]-u[0][o]+u[1][o+X]-u[1][o]+u[2][o+Q]-u[2][o]-h*cdt[o]);}
   for(int s=0;s<it*2;s++){F w=s<4?1.2f:om;for(int k=1;k<nz-1;k++)for(int j=jf;j<ny-1;j++){size_t b=I(0,j,k);int fl=floorOn&&j==jf;F iv=fl?.2f:1/6.f;F*p=pr+b,*r=rhs+b;
@@ -130,15 +130,15 @@ int main(int c,char**v){ac=c;av=v;int n=P("n",96);R=P("R",2);nx=n*P("ax",1);ny=n
   noi=al(64*64*64*16);FILE*f=fopen(S("noise","noise.bin"),"rb");if(!f||fread(noi,16,64*64*64,f)!=64*64*64)return 1;fclose(f);
   const char*out=S("out",".");char fn[512];snprintf(fn,512,"%s/log.txt",out);FILE*lg=fopen(fn,"w");fprintf(lg,"# %d %d %d\n",fx,fy,fz);
   int mode=P("mode",0);F w0=P("width",2.2);h=w0/nx;F nseed=P("seed",1);
-  F jet=P("jet",14),rad=P("rad",.42),tb=P("burst",.09),up=P("up",.15),buoy=P("buoy",3),cool=P("cool",.35),turb=P("turb",.5),eps=P("eps",.25),drag=P("drag",.12),infl=P("infl",3),inflT=P("inflT",.35),lump=P("lump",1.2),shear=P("shear",0),force=P("force",0),fscale=P("fscale",1.2),cfl=P("cfl",2.2),tend=P("tend",8),growth=P("fill",.74),fade=P("fade",.0),bk=P("bk",0);
-  floorOn=P("floor",0);floorY=0;
+  F jet=P("jet",14),rad=P("rad",.42),tb=P("burst",.09),up=P("up",.15),buoy=P("buoy",3),cool=P("cool",.35),turb=P("turb",.5),eps=P("eps",.25),drag=P("drag",.12),infl=P("infl",3),inflT=P("inflT",.35),lump=P("lump",1.2),shear=P("shear",0),force=P("force",0),fscale=P("fscale",1.2),cfl=P("cfl",2.2),tend=P("tend",8),growth=P("fill",.74),fade=P("fade",.0),bk=P("bk",0),flat=P("flat",1);
+  floorOn=P("floor",0);floorY=P("floorY",0);
   if(mode==0){ /* one gun: a few overlapping slugs so that the head is never round */
     ox=-w0*.28;oy=-.5f*h*ny;oz=-.5f*h*nz;
     sr[ns++]=(Src){0,0,0,jet,jet*up,0,rad,0,tb};
     int m=P("slugs",5);for(int i=0;i<m;i++){F a=6.2831853f*(i+rn())/m,q=rad*(.45f+.5f*rn()),sp=jet*(.35f+.75f*rn());sr[ns++]=(Src){-.1f+.25f*rn(),q*cosf(a),q*sinf(a),sp,sp*(up+.16f*cosf(a)),sp*.16f*sinf(a),rad*(.35f+.4f*rn()),tb*.4f*rn(),tb*(.6f+.9f*rn())};}
   }else if(mode==1){ /* bank: guns in a line, firing past and towards the viewer */
     int m=P("slugs",9);F L=P("len",6);ox=-.5f*w0;oy=floorOn?-3*h:-.3f*h*ny;oz=-.5f*h*nz;
-    for(int i=0;i<m;i++){F a=(i+.5f+.6f*(rn()-.5f))/m-.5f,sp=jet*(.5f+.7f*rn()),t=tb*.8f*rn();sr[ns++]=(Src){a*L,rad*(1+(1-3*a*a)*1.9f*rn()),(rn()-.5f)*.9f,sp*.8f*(2*rn()-1),sp*up*(.2f+2*rn()),sp*(i&1?.55f:-.55f)*(.4f+rn()),rad*(.6f+.9f*rn()),t,t+tb*(.6f+.9f*rn())};}
+    for(int i=0;i<m;i++){F a=(i+.5f+.6f*(rn()-.5f))/m-.5f,sp=jet*(.5f+.7f*rn()),t=tb*.8f*rn();sr[ns++]=(Src){a*L,rad*(.75f+(1-3*a*a)*2.1f*rn()),(rn()-.5f)*.9f,sp*.8f*(2*rn()-1),sp*up*(.2f+2*rn()),sp*(i&1?.55f:-.55f)*(.4f+rn()),rad*(.6f+.9f*rn()),t,t+tb*(.6f+.9f*rn())};}
   }else{ /* wisp: loose clots that the forcing pulls into veils */
     ox=-.5f*w0;oy=-.5f*h*ny;oz=-.5f*h*nz;int m=P("slugs",7);
     for(int i=0;i<m;i++){F q=w0*.36f*(2*rn()-1),y=w0*.2f*(2*rn()-1),z=w0*.15f*(2*rn()-1),g=.5f*(rn()-.5f),r=rad*(.6f+.8f*rn());int l=2+3*rn();
@@ -154,6 +154,7 @@ int main(int c,char**v){ac=c;av=v;int n=P("n",96);R=P("R",2);nx=n*P("ax",1);ny=n
         F S0=8/(r*1.1f);F m[4]__attribute__((aligned(16)));_mm_store_ps(m,_mm_add_ps(n4(x*S0+nseed*13.7f+t*90,y*S0+s*9.1f,z*S0),_mm_mul_ps(_mm_set1_ps(.5f),n4(x*S0*2.1f+nseed*5.3f,y*S0*2.1f+t*170,z*S0*2.1f))));
         F g=cl((1.f-e+.22f*m[3])*6,0,1);if(g<=0)continue;size_t o=J(i,j,k);if(d[o]<g)d[o]=g;
         if(i%R==0&&j%R==0&&k%R==0){size_t O=I(i/R,j/R,k/R);F w=.6f*g;u[0][O]+=w*(q->vx+.3f*jet*m[0]-u[0][O]);u[1][O]+=w*(q->vy+.3f*jet*m[1]-u[1][O]);u[2][O]+=w*(q->vz+.3f*jet*m[2]-u[2][O]);}}}
+    if(floorOn){int e=cl((floorY-oy)/hf,0,fy);for(int k=0;k<fz;k++)memset(d+J(0,0,k),0,(size_t)e*fx*4);}
     coarse();
     /* forces */
     confine(eps,dt);F bu=buoy*expf(-cool*t)*dt,dk=expf(-drag*dt);
@@ -165,7 +166,7 @@ int main(int c,char**v){ac=c;av=v;int n=P("n",96);R=P("R",2);nx=n*P("ax",1);ny=n
         cdt[o]=q*(infl*ft*(1+lump*(e+es))+bk*es/(t+.25f));  /* swelling, and small lobes that keep budding */
       }else cdt[o]=0;
       if(force>0){F s0=8/fscale;F x=ox+(i+.5f)*h,z=oz+(k+.5f)*h;F m[4]__attribute__((aligned(16)));F D=t*.9f;_mm_store_ps(m,_mm_add_ps(n4(x*s0+D+nseed*7,y*s0,z*s0-D),_mm_mul_ps(_mm_set1_ps(.6f),n4(x*s0*2-D,y*s0*2+nseed*4,z*s0*2+D))));
-        F w=force*dt;u[0][o]+=w*m[0];u[1][o]+=w*m[1];u[2][o]+=w*m[2];}
+        F w=force*dt;u[0][o]+=w*m[0];u[1][o]+=w*m[1]*flat;u[2][o]+=w*m[2];}
       if(shear!=0){F w=1-expf(-dt*.8f);u[0][o]+=w*(shear*cl(y,0,4)-u[0][o])*.5f;}
     }
     for(int q=0;q<3;q++)for(size_t o=0;o<nv;o++)u[q][o]*=dk;

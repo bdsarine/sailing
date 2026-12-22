@@ -50,8 +50,8 @@ int main(int c,char**v){ac=c;av=v;int nx=P("nx",0),ny=P("ny",0),nz=P("nz",0);F h
   /* density curve: soft body (light enters a few pixels deep) + a thin veil from the faintest smoke; small buds (|noise|: round
      bumps, sharp creases) push the skin in and out where the smoke is neither empty nor solid. The noise is tied to the frame
      of the picture and drifts slowly with `ph`, so neighbouring frames share it. */
-  {F il=1/(hi-lo),veil=P("veil",.05),bud=P("bud",.3),ph=P("ph",0),sc=256.f/M*8/P("budsize",15);F*no=malloc(64*64*64*16);f=fopen(S("noise","noise.bin"),"rb");if(!f||fread(no,16,64*64*64,f)!=64*64*64)return 1;fclose(f);
-  for(int k=0;k<D;k++)for(int j=0;j<M;j++){F*o=rho+((size_t)k*M+j)*M;for(int i=0;i<M;i++){F q=o[i];if(q<.02f){o[i]=0;continue;}q=q*q*q;F v=q/hi;q=(q-lo)*il;
+  {F il=1/(hi-lo),veil=P("veil",.05),bud=P("bud",.3),ph=P("ph",0),sc=256.f/M*8/P("budsize",15),base=P("base",-1e9),band=P("band",.2)*half;F*no=malloc(64*64*64*16);f=fopen(S("noise","noise.bin"),"rb");if(!f||fread(no,16,64*64*64,f)!=64*64*64)return 1;fclose(f);
+  for(int k=0;k<D;k++)for(int j=0;j<M;j++){F*o=rho+((size_t)k*M+j)*M;for(int i=0;i<M;i++){F q=o[i];if(q<.02f){o[i]=0;continue;}q=q*q*q;if(base>-1e8f){F y=(cy+(j+.5f-M*.5f)*px-base)/band;if(y<2){y-=.35f*(1+tri(no,i*sc*.35f+ph,j*sc*.5f,k*sc*.35f));y=y<0?0:y>1?1:y;q*=y*y*(3-2*y);}}F v=q/hi;q=(q-lo)*il;
       if(q>-.02f&&q<1.5f&&bud>0){F x=i*sc,y=j*sc,z=k*sc,n=fabsf(tri(no,x+ph,y+.37f*z,z-.31f*y))+.5f*fabsf(tri(no,2.17f*x-.4f*z,2.17f*y+1.6f*ph,2.17f*z+.4f*x))+.28f*fabsf(tri(no,4.3f*y+9,4.3f*z,4.3f*x-2*ph));F s=(q+.02f)*2.8f;s=s<0?0:s>1?1:s;s*=s*(3-2*s);n-=1.05f;q+=bud*s*n;}
       q=q<0?0:q>1?1:q;v=v>1?1:v;o[i]=ds*(q*(.35f+.65f*q)+veil*v*v*(3-2*v));}}
   free(no);}
