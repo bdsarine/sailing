@@ -213,7 +213,7 @@ export function ammoBlast(s) {
   burst(dust, hp, 18, () => new V3(rnd(2.2), .2 + Math.random() * .8, rnd(2.2)).add(nrm.scale(.4 + Math.random() * 1.4)), () => .14 + Math.random() * .12, .12);
   // the smoke: the guns' powder smoke, a tall billow that climbs off her deck and leans away on the wind
   stir(34 * 8);
-  blastPuffs(hp, nrm);
+  blastPuffs(hp, nrm, s.vel);
   kick(V3.Distance(hp, scene.activeCamera.globalPosition) < 150 ? .5 : .15);
   s.hull = Math.max(0, s.hull - 3 / (C.tough || 1)); s.crew = Math.max(0, s.crew - Math.round(2 + Math.random() * 5));
 }

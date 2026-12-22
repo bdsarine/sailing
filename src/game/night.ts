@@ -10,7 +10,7 @@
 // Nothing here runs by day: the lamp is switched off and the sea shader skips it while gunP.w is 0.
 import { B, V3, C3, scene } from './core';
 import { PAL } from '../render/palette';
-import { fx, burst, smokeHook } from './fx';
+import { fx, burst, smokeHook, drawLate } from './fx';
 
 /** on: the battle is fought at night (light.ts setLight). */
 export const NIGHT = { on: false };
@@ -29,6 +29,7 @@ function make() {
   lamp.falloffType = B.Light.FALLOFF_STANDARD;
   glare = fx('glare', 400, { minSize: 4, maxSize: 4, minLifeTime: .09, maxLifeTime: .15, blendMode: B.ParticleSystem.BLENDMODE_ADD,
     color1: new B.Color4(1, .78, .5, 1), color2: new B.Color4(1, .62, .32, 1), colorDead: new B.Color4(1, .35, .08, 0) });
+  drawLate(glare);
   smokeHook.glow = smokeGlow; smokeHook.active = () => NIGHT.on && ACT.length > 0;
 }
 

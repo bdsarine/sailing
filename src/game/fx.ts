@@ -52,10 +52,27 @@ export function burst(ps, pos, n, dirFn, a = 1, age0 = 0) {
 /** night.ts sets glow(position) -> how brightly the gun flashes light a puff there now (0 when nothing is firing in the
  *  dark), and active() -> whether any flash is lighting smoke this frame. */
 export const smokeHook = { glow: null, active: () => false };
+/* The engine draws particles before anything see-through, so a wake's foam or a far beach would be painted over the smoke in
+ * front of it. These systems are drawn instead by a stand-in mesh among the see-through things: after the foam, the wash and
+ * the shallows (alphaIndex 0 to 4), before the rigging and the rain, in the order they were handed over. */
+const late = [];
+let lateNow = false;
+export function drawLate(ps) {
+  if (!late.length) {
+    const m = new B.Mesh('lateSmoke', scene), vd = new B.VertexData(); vd.positions = [0, 0, 0, 0, 0, 0, 0, 0, 0]; vd.indices = [0, 1, 2]; vd.applyToMesh(m);
+    m.material = new B.StandardMaterial('lateSmoke', scene); m.material.alpha = .5; m.material.disableLighting = true;
+    m.alphaIndex = 500; m.isPickable = false; m.alwaysSelectAsActiveMesh = true; m.doNotSyncBoundingInfo = true;
+    m.render = function () { if (lateNow) for (const p of late) p.drawNow(); return this; };
+    // only in the picture itself, not in mirrors or shadow maps
+    scene.onBeforeDrawPhaseObservable.add(() => { lateNow = true; }); scene.onAfterDrawPhaseObservable.add(() => { lateNow = false; });
+  }
+  ps.drawNow = ps.render; ps.render = () => 0; late.push(ps); return ps;
+}
 /* wood dust: the painted smoke shader (smokePaint.ts). Particles run in real units: m, m/s, s. */
 function smokeFx(name, cap, o, paint) { const ps = fx(name, cap, Object.assign({ updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD }, o)); return paintSmoke(ps, paint); }
 // the guns' powder smoke: gunSmoke.ts moves it, smokeLit.ts draws it. burst(smoke, ...) still works, for smaller smokes
 export const smoke = gunSmoke(fx('smoke', CAP, { updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD, jit: .4 }), smokeHook);
+drawLate(smoke);
 // wood dust and a little smoke from a shot striking the hull: a small, brownish plume that drifts off and is gone in seconds
 export const dust = smokeFx('dust', 1500, { minSize: .5, maxSize: 1, minLifeTime: 3, maxLifeTime: 6, jit: .3 },
   { alpha: .7, thin: .4, paint: .3, edge: .16, haze: .6, disperse: [0, .4], edgeLate: .3, alphaLate: .35, tint: [.95, .84, .7] });
@@ -99,6 +116,7 @@ hitDust.vis = a => Math.min(1, a / .035) * (1 - .97 * Math.pow(a, .7));
 export const flash = fx('flash', 400, { updateSpeed: 1 / 60, minSize: .8, maxSize: 1.5, minScaleX: .6, maxScaleX: .9, minScaleY: 1.3, maxScaleY: 1.9, minLifeTime: .05, maxLifeTime: .11, blendMode: B.ParticleSystem.BLENDMODE_ADD,
   color1: new B.Color4(1, .86, .56, 1), color2: new B.Color4(1, .68, .34, 1), colorDead: new B.Color4(1, .46, .12, 0) });
 flash.billboardMode = B.ParticleSystem.BILLBOARDMODE_STRETCHED;
+for (const ps of [dust, hitDust, flash]) drawLate(ps);
 export const splash = fx('splash', 3000, { minSize: .5, maxSize: 1.4, minLifeTime: .9, maxLifeTime: 1.8, gravity: new V3(0, -9.8, 0), jit: .5,
   color1: new B.Color4(1, 1, 1, .8), color2: new B.Color4(.85, .93, .95, .6), colorDead: new B.Color4(1, 1, 1, 0) });
 // chips: a spray of small hard-edged flecks of wood and paint (the big pieces are 3D, in debris.ts)

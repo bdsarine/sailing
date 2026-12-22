@@ -46,6 +46,7 @@ const CELL = 28, HEAD = new Int16Array(4096), NEXT = new Int16Array(CAP);
 const o = { frame: 0, seq: 0, flip: 0, lz: 0, sunTurn: 0, sun: 1, sky: 1, vis: 0, soft: 0, heat: 0, glow: 0, wl: 0, seed: 0, turn: 0 };
 
 let ps = null, hook = null, ids = 0, tick = 0, cursor = 0, blowX = 0, blowZ = 0, clock = 0;
+const was = new V3(), farther = (a, b) => KEY[b._i] - KEY[a._i];
 const fwd = new V3(), right = new V3(), up = new V3();
 // wisps waiting to come off a billow: a small ring of places
 const shed = new Float32Array(64 * 5); let shedN = 0;
@@ -83,7 +84,8 @@ function born(s, pos, p) {
   SEQ[i] = s.seq; 
   // the billows on the sheet are blown towards the right of the picture: mirrored when this one goes left on screen
   const side = JX[i] * right.x + JZ[i] * right.z; FLIP[i] = (Math.abs(side) > v * .15 ? side < 0 : R() < .5) ? 1 : 0;
-  SHED[i] = s.shed; SEED[i] = R(); TURN[i] = pm(s.seq === BANK ? .1 : .3); SPIN[i] = pm(s.seq === BANK ? .008 : .03);
+  SHED[i] = s.shed; SEED[i] = R(); TURN[i] = pm(s.seq === BANK ? .1 : .75);
+  if (s.seq < BANK) p.scale.set(span(.95, 1.35), span(.85, 1.08)); else p.scale.set(span(.95, 1.2), span(.9, 1.2)); SPIN[i] = pm(s.seq === BANK ? .008 : .03);
   SUN[i] = SKY[i] = SUN1[i] = SKY1[i] = 1; LIT[i] = 0; MASS[i] = NOW[i] = 0;
   p.size = 0; p.color.set(0, 0, 0, 0); s.k = 0;
 }
@@ -101,11 +103,11 @@ function plain(s) {
 let nth = 0;
 /** A gun fires: m its muzzle, d the line of fire (unit), lb its shot, vel the ship's velocity, guns in her whole battery. */
 export function gunPuffs(m, d, lb, vel, guns) {
-  const k = Math.pow(lb / 6, .24) * span(.88, 1.12), spray = Q.cur.spray, great = guns > 32, c = scene.activeCamera?.globalPosition;
+  const k = Math.pow(lb / 6, .24) * span(.88, 1.12), spray = Q.cur.spray, great = guns > 32, few = guns < 18, c = scene.activeCamera?.globalPosition;
   const far = c ? (c.x - m.x) ** 2 + (c.z - m.z) ** 2 > 360000 : false, lean = !(spray > .5) || far;
   const throwOut = (seq, at, reach, size, life, jit) => {
     const s = puff(seq, m.x + d.x * at, m.y + d.y * at, m.z + d.z * at, d.x + pm(jit), d.y + pm(jit * .5) + .03, d.z + pm(jit), reach * k, size * k, life); if (!s) return;
-    s.vx = vel.x; s.vy = 0; s.vz = vel.z; return s; };
+    s.vx = vel.x; s.vy = 0; s.vz = vel.z; s.f0 = R() * 2; return s; };
   const take = R() < .5 ? 0 : 1; let s; nth++;
   // the rolling head
   if (s = throwOut(take, .8, span(6.5, 9), span(10, 12), span(20, 30), .07)) { s.shed = R() < .9 * spray ? 2 : spray > .5 ? 1 : 0; s.heat = .5; s.rise = .55; }
@@ -115,16 +117,17 @@ export function gunPuffs(m, d, lb, vel, guns) {
   // the tuft at the port
   if (!lean && (s = throwOut(1 - take, .25, span(.5, 1.1), span(3, 4), span(3, 5), .12))) { s.heat = 1; s.sz0 = .25; s.sw = 2.2; s.grow = .5; s.pace = 3.5; s.s0 = 1.4; s.s1 = 4; }
   // the bank they all sink into
-  if (nth % (great ? 3 : 2) === 0 && (s = throwOut(BANK, 3 * k, span(1.5, 3), span(15, 19), span(20, 30), .3))) {
+  if ((few || nth % (great ? 3 : 2) === 0) && (s = throwOut(BANK, 3 * k, span(1.5, 3), span(15, 19), span(20, 30), .3))) {
     s.p.y = Math.max(2.5, m.y - .5); s.in = 2.6; s.sz0 = .55; s.sw = .7; s.drag = 2; s.grow = .8; s.pace = 9; s.s0 = 4.5; s.s1 = 20; s.vis = .92; s.rise = .2; s.shed = R() < .6 * spray ? 1 : 0; }
 }
 
 /** A powder explosion on deck: no fire, a tall soft billow that climbs off her and leans away on the wind. */
-export function blastPuffs(m, side) {
+export function blastPuffs(m, side, vel) {
   const n = Q.cur.spray > .5 ? 11 : 8;
   for (let i = 0; i < n; i++) { const u = i / (n - 1);
-    const s = puff(i & 1, m.x + pm(1.2), m.y + pm(.4), m.z + pm(1.2), side.x * .35 + pm(.28), 1, side.z * .35 + pm(.28), 1 + 9 * u, span(6, 7.5) + 2.5 * u, span(9, 13) + 6 * u); if (!s) return;
-    s.drag = 3.2; s.sw = 2.2; s.sz0 = .22; s.grow = .8; s.s0 = 2.5; s.s1 = 10; s.rise = .9; s.shed = u > .5 && R() < .8 ? 1 : 0; s.in = .06; s.heat = 0; }
+    const s = puff(i & 1, m.x + pm(1.2), m.y + pm(.4), m.z + pm(1.2), side.x * .35 + pm(.28), 1, side.z * .35 + pm(.28), 1 + 9 * u, span(6, 7.5) + 2.5 * u, span(12, 16) + 8 * u); if (!s) return;
+    s.vx = vel.x * .8; s.vz = vel.z * .8;
+    s.drag = 3.2; s.sw = 2.2; s.sz0 = .22; s.grow = .8; s.s0 = 2; s.s1 = 12; s.rise = .9; s.shed = u > .5 && R() < .8 ? 1 : 0; s.in = .06; s.heat = 0; }
 }
 
 /** The wisps that came off this frame's billows (outside the update: the queue is being read during it). */
@@ -174,6 +177,8 @@ function step(parts) {
     if (live !== q) { parts[q] = parts[live]; parts[live] = p; } live++; }
   while (n > live) ps.recycleParticle(parts[--n]);
   // 2. back to front. The list barely changes from frame to frame, so putting each in its place is cheap
+  // (after a sharp turn of the camera it does not hold: then sort it outright)
+  if (fwd.x * was.x + fwd.y * was.y + fwd.z * was.z < .98) parts.sort(farther); was.copyFrom(fwd);
   for (let q = 1; q < n; q++) { const p = parts[q], key = KEY[p._i]; let r = q - 1; if (KEY[parts[r]._i] >= key) continue;
     do { parts[r + 1] = parts[r]; r--; } while (r >= 0 && KEY[parts[r]._i] < key); parts[r + 1] = p; }
   // 3. light within the cloud
@@ -185,7 +190,7 @@ function step(parts) {
     SUN[i] += (SUN1[i] - SUN[i]) * settle; SKY[i] += (SKY1[i] - SKY[i]) * settle;
     // a puff right around the camera wears away, so you can see out of your own smoke (and it does not fill the screen for nothing)
     const vis = LEFT[i] * ease((d / size - .2) / 1.1);
-    if (vis < .004 || KEY[i] < -size) { p.size = 0; p.color.a = 0; continue; }
+    if (vis < .02 || KEY[i] < -size) { p.size = 0; p.color.a = 0; continue; }
     p.size = size;
     o.frame = F0[i] + (15 - F0[i]) * (1 - Math.exp(-t / PACE[i])); o.seq = SEQ[i]; o.flip = FLIP[i]; o.lz = (sunDir.x * dx + sunDir.y * dy + sunDir.z * dz) / d;
     o.sun = SUN[i]; o.sky = SKY[i]; o.vis = vis; o.soft = SOFT[i]; o.heat = HEAT[i] ? HEAT[i] * c01(1 - t / .13) : 0; o.glow = glowing ? glow(p.position) : 0;
@@ -208,7 +213,7 @@ function shade(i) {
     const dx = PX[j] - x, dy = PY[j] - y, dz = PZ[j] - z, r = NOW[j] * .45 + own, r2 = r * r, d2 = dx * dx + dy * dy + dz * dz, on = dx * sx + dy * sy + dz * sz;
     if (on > 0) { const off = d2 - on * on; if (off < r2) sun += MASS[j] * (1 - off / r2) * Math.min(1, on / (r * .6)); }
     if (dy > 0) { const off = d2 - dy * dy; if (off < r2) sky += MASS[j] * (1 - off / r2) * Math.min(1, dy / (r * .6)); } }
-  const seep = .22 + .3 * SOFT[i]; SUN1[i] = seep + (1 - seep) * Math.exp(-sun * .55); SKY1[i] = .45 + .55 * Math.exp(-sky * .5);   // (light seeps right through smoke that has loosened)
+  const seep = .24 + .4 * SOFT[i]; SUN1[i] = seep + (1 - seep) * Math.exp(-sun * .55); SKY1[i] = .45 + .55 * Math.exp(-sky * .5);   // (light seeps right through smoke that has loosened)
   return pairs;
 }
 if (import.meta.env?.DEV) window.__smoke = { T, LIFE, SUN, SKY, NOW, SEQ, PAIRS };

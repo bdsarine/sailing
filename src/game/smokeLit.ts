@@ -134,7 +134,7 @@ export function litSmoke(ps, o = {}) {
   const warm = scene.onAfterParticlesRenderingObservable.add(() => {
     if (!sheetB.isReady() || !noise.isReady() || !ps.isReady()) return;
     scene.onAfterParticlesRenderingObservable.remove(warm);
-    if (!ps.particles.length) { ps._useFixedCapacityForSnapshot = true; ps.render(); ps._useFixedCapacityForSnapshot = false; } });
+    if (!ps.particles.length) { ps._useFixedCapacityForSnapshot = true; (ps.drawNow ?? ps.render).call(ps); ps._useFixedCapacityForSnapshot = false; } });
   return ps;
 }
 
