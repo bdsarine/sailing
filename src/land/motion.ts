@@ -104,7 +104,7 @@ export function calmBody(b, dt) { b.v = 0; ease(b, 0, 0, 0, 0, dt); }
  *  Leaves the ground and his stride in his pose, and returns how far he leans. */
 export function footing(S, A, base, x, y, z, yaw, pitch, v, dt, alive, feel, at, m) {
   const o = A.out, sn = Math.sin(yaw), cs = Math.cos(yaw), e = .42 * feel; let gz = (at(x + sn * e, z + cs * e, m) - y) / e, gx = (at(x + cs * e, z - sn * e, m) - y) / e;
-  if (Math.abs(gz) > .95) gz = 0; if (Math.abs(gx) > .95) gx = 0;    // the edge of the quay, a step: not a slope
+  if (!(Math.abs(gz) <= .95)) gz = 0; if (!(Math.abs(gx) <= .95)) gx = 0;    // the edge of the quay, a step: not a slope
   const k = S.gz == null ? 1 : 1 - Math.exp(-dt * 9), g = S.gz = (S.gz || 0) + (gz - (S.gz || 0)) * k; S.gx = (S.gx || 0) + (gx - (S.gx || 0)) * k;
   if (alive) { const go = Math.min(1, v / 2); pitch += g * (g > 0 ? .1 + .16 * go : .06 + .12 * go); o.bend += g * (g > 0 ? .3 * go : .1); }
   o.q = alive ? Math.max(.68, 1 - (g > 0 ? .55 : .7) * Math.abs(g)) : 1; A.s = base * o.q;

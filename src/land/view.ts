@@ -182,7 +182,7 @@ function create() {
   function footHeight(m,x,z) {
     const y = walkHeight(x,z);
     if (!m.passage) return y;
-    const b = m.passage.b, d = b.entrance;
+    const b = m.passage.b, d = b.entrance; if (!Number.isFinite(d?.y)) return y;   // a door whose sill isn't known: the ground will do
     const depth = (x-d.x)*d.nx + (z-d.z)*d.nz;
     if (b.kind === 'church') return Math.max(y,d.y + Math.min(.18, .18 - Math.max(0,depth-.75)*.32));
     return depth < .5 ? Math.max(y,d.y) : y;
