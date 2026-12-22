@@ -8,6 +8,8 @@
 //    a death holds its last frame.
 //  - A one-off that carries him over the ground (a lunge, a stagger, a fall) is baked in place with its travel kept as a root
 //    track; take() hands that travel to the game, which moves the man along it, so his feet don't skid.
+//  - A man on the move does it with his arms and body alone (upper): his legs go on with whatever they are doing. A stroke begun
+//    standing passes to his arms if he has to be off before it is done (lift).
 
 /** Where a clip's root has carried him by time t: [forward, left] metres. */
 function rootAt(k, t) {
@@ -17,10 +19,11 @@ function rootAt(k, t) {
 
 const GAITS = ['walk', 'trot', 'jog', 'run'], PACE = { walk: 1, trot: 2.3, jog: 3.4, run: 4.9 };
 
-/** How a company gets about. set: '' the pirates' own way, low and loose; 'd' the drilled soldiers' (their clips are named dwalk, dtrot...).
+/** How a company gets about. set: '' the pirates' own way, low and loose; 'h' and 'q' two more of them, heavy and quick; 'd' the drilled soldiers' with
+ *  their muskets, 'b' the buccaneers' with theirs (the clips are named dwalk, dtrot...; what a set lacks it borrows).
  *  raised: he runs at a man with his cutlass up. */
 export function gaitTable(clips, set = '', raised = false) {
-  const own = n => clips[set + n] ? set + n : n;
+  const own = n => clips[set + n] ? set + n : set === 'b' && clips['d' + n] ? 'd' + n : n;
   const g = GAITS.map(n => own(raised && n === 'run' && clips.charge ? 'charge' : n)).map((n, i) => { const k = clips[n] || {}, v = Math.abs(k.fwd) || PACE[GAITS[i]], len = k.len || 1;
     return { clip: n, v, len, D: v * len }; });   // D: ground covered in one cycle of the clip at its own speed
   const b = clips.back || {}; const bv = Math.abs(b.fwd) || 1.4, bl = b.len || 1;
@@ -28,6 +31,14 @@ export function gaitTable(clips, set = '', raised = false) {
   const bands = g.slice(1).map((q, i) => { const a = g[i].v * (i ? 1.14 : 1.35); return [a, Math.max(a + .25, q.v * (i ? .88 : .8))]; });
   return { fwd: g, back: { clip: 'back', v: bv, len: bl, D: bv * bl }, bands, own };
 }
+
+/** One clip for every pace: people running for their lives. */
+export function oneGait(clips, clip) { const G = gaitTable(clips), k = clips[clip] || {}, v = Math.abs(k.fwd) || 2.6, len = k.len || .7; return { ...G, fwd: [{ clip: clips[clip] ? clip : 'jog', v, len, D: v * len }], bands: [] }; }
+
+/** What sets one man apart from the next, from a number of his own: how long he strides (and so how quick he steps), how far he stoops or
+ *  holds himself back, how his shoulders swing and tip with his steps. loose: 1 for a pirate, less for a drilled man. */
+export function manner(seed, loose = 1) { const h = x => { x = Math.sin(seed * 91.3458 + x * 47.853) * 24634.6345; return x - Math.floor(x); };
+  return { q: 1 + (h(1) - .55) * .2 * loose, bend: (h(2) - .5) * .13 * loose, twist: (h(3) * .13 + .01) * loose, side: (h(4) - .25) * .08 * loose, late: h(5) * .12 }; }
 
 /** The two gaits (and the weight of the second) for a speed. */
 function mixFor(G, v) {
@@ -46,7 +57,8 @@ export class Anim {
     this.cur = this.base;       // what is showing
     this.prev = null; this.fadeT = 0; this.fadeDur = .2;
     this.phase = Math.random();
-    this.out = { a: 'idle', ta: 0, la: true, b: 'idle', tb: 0, lb: true, w: 0, twist: 0, bend: 0, side: 0, roll: 0 };
+    this.out = { a: 'idle', ta: 0, la: true, b: 'idle', tb: 0, lb: true, w: 0, twist: 0, bend: 0, side: 0, roll: 0, u: 'idle', tu: 0, lu: false, uw: 0, gx: 0, gz: 0, q: 1 };
+    this.up = null; this.upW = 0; // what his arms and body do on their own account, over his legs' business
     this.moveF = 0; this.moveL = 0;   // ground travel from one-offs not yet taken by the game
     this.s = 1;                 // horizontal scale of the figure, for stride and root travel
   }
@@ -83,6 +95,17 @@ export class Anim {
     const k = this.clips[clip]; if (!k) return;
     this.act = { kind: 'clip', clip, loop: false, t: t0, rate, hold, len: k.len }; this._show(this.act, fade);
   }
+  /** The same with his arms and body only, his legs going on as they were. loop: until told otherwise (rest). */
+  upper(clip, { fade = .1, t0 = 0, rate = 1, loop = false } = {}) {
+    const k = this.clips[clip]; if (!k) return; if (loop && this.up?.loop && this.up.clip === clip) return;
+    if (this.up && this.upW > .3 && !loop) this.upW *= .6;    // one stroke on the heels of another
+    this.up = { clip, t: t0, rate, loop, len: k.len, in: 1 / fade, end: false };
+  }
+  /** His arms go back to swinging with his stride. */
+  rest(loopOnly = false) { if (this.up && (!loopOnly || this.up.loop)) this.up.end = true; }
+  /** He has to be off in the middle of a stroke: his arms finish it, his legs are his own again. */
+  lift() { const a = this.act; if (!a || a.hold || a.clip === 'idle2') return false;
+    this.up = { clip: a.clip, t: a.t, rate: a.rate, loop: false, len: a.len, in: 12, end: false }; this.upW = 1; this.act = null; this._show(this.base, .16); return true; }
   cancel() { if (this.act && !this.act.hold) { this.act = null; this._show(this.base, .14); } }
   busy() { return !!this.act && !this.act.hold && this.act.clip !== 'idle2'; }
   dead() { return !!this.act && this.act.hold; }
@@ -111,6 +134,9 @@ export class Anim {
     step(this.cur); if (this.prev && this.prev !== this.cur) step(this.prev);
     if (this.cur !== this.base && this.prev !== this.base) step(this.base);
     if (act && !act.hold && act.t >= act.len) { this.act = null; this._show(this.base, .16); }
+    const up = this.up;
+    if (up) { up.t += dt * up.rate; if (!up.loop && up.t >= up.len - .22) up.end = true;
+      this.upW = up.end ? this.upW - dt / .22 : Math.min(1, this.upW + dt * up.in); if (this.upW <= 0 || this.act?.hold) { this.up = null; this.upW = 0; } }
     this.fadeT += dt; if (this.prev && this.fadeT >= this.fadeDur) this.prev = null;
     return this.pose();
   }
@@ -122,7 +148,8 @@ export class Anim {
     return [g0.clip, s.phase * g0.len, true, g1.clip, s.phase * g1.len, w];
   }
   pose() {
-    const o = this.out, [ca, ta, la, c2, t2, w2] = this._res(this.cur);
+    const o = this.out, up = this.up; if (up) { o.u = up.clip; o.tu = up.loop ? up.t : Math.min(up.t, up.len); o.lu = up.loop; o.uw = smooth(Math.max(0, Math.min(1, this.upW))); } else o.uw = 0;
+    const [ca, ta, la, c2, t2, w2] = this._res(this.cur);
     o.a = ca; o.ta = ta; o.la = la;
     if (this.prev) {   // a cross-fade: the incoming layer (dominant gait if it is a gait) over the outgoing one
       const k = Math.min(1, this.fadeT / this.fadeDur), [cb, tb, lb, d2, u2, x2] = this._res(this.prev);

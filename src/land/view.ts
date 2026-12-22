@@ -25,8 +25,8 @@ import { treeKit } from './kit/trees';
 import { cliffPlants } from './kit/cliffPlants';
 import { W, live, SHIP, SWING, ashore } from './sim';
 import { loadMen } from './men';
-import { Anim, gaitTable } from './anim';
-import { newBody, pinBody, stepBody, calmBody } from './motion';
+import { Anim, gaitTable, oneGait, manner } from './anim';
+import { newBody, pinBody, stepBody, footing, calmBody } from './motion';
 import { onQuay, addSolids } from './nav';
 import { gunfire } from './gunfire';
 import { runOut } from '../sim/broadside';
@@ -182,7 +182,7 @@ function create() {
   function footHeight(m,x,z) {
     const y = walkHeight(x,z);
     if (!m.passage) return y;
-    const b = m.passage.b, d = b.entrance;
+    const b = m.passage.b, d = b.entrance; if (!Number.isFinite(d?.y)) return y;   // a door whose sill isn't known: the ground will do
     const depth = (x-d.x)*d.nx + (z-d.z)*d.nz;
     if (b.kind === 'church') return Math.max(y,d.y + Math.min(.18, .18 - Math.max(0,depth-.75)*.32));
     return depth < .5 ? Math.max(y,d.y) : y;
@@ -601,7 +601,7 @@ function create() {
 
   /* ---------- the people: real figures once they have loaded (the block men stand in until then) ---------- */
   let FIG = null, GT = null;
-  assetUrl('MEN', './models/men.glb').then(u => loadMen(scene, u)).then(r => { FIG = r; GT = { crew: gaitTable(r.clips), raised: gaitTable(r.clips, '', true), drill: gaitTable(r.clips, 'd') }; for (const m of r.meshes) { sg.addShadowCaster(m, false); m.receiveShadows = true; } })
+  assetUrl('MEN', './models/men.glb').then(u => loadMen(scene, u)).then(r => { FIG = r; const g = (set, up) => gaitTable(r.clips, set, up); GT = { crew: g(''), raised: g('', true), heavy: g('h'), heavyUp: g('h', true), quick: g('q'), quickUp: g('q', true), drill: g('d'), gun: g('b'), flee: oneGait(r.clips, 'flee') }; for (const m of r.meshes) { sg.addShadowCaster(m, false); m.receiveShadows = true; } })
     .catch(e => console.warn('Figures not loaded for the raid:', e));
   /* which look each man wears: the looks of his company (men.json says which look dresses which), the first man of a
      company of soldiers in the officer's coat and the first of a pirate crew in the captain's; and his own height and build */
@@ -621,8 +621,10 @@ function create() {
     m.figBuild = FIG.build ? FIG.build(m.figLook, i * 31 + id * 7 + 1) : null;
     if (m.A && m.figBuild) m.A.s = m.figBuild.s * m.figBuild.w;
   }
-  /** How he gets about: pirates and the militia low and loose, some of the crew charging with the cutlass up; soldiers as they were drilled. */
-  const gaits = (u, m) => u.type === 'crew' ? (m.i * 7 + u.id * 3) % 5 < 3 ? GT.raised : GT.crew : u.type === 'bucc' || u.type === 'militia' ? GT.crew : GT.drill;
+  /** How he gets about: pirates and the militia each in his own way (low and quick, heavy and rolling, loose and long-legged), some of the crew
+   *  charging with the cutlass up, and never two alike side by side; soldiers as they were drilled. */
+  const WAYS = { crew: ['quickUp', 'raised', 'heavy', 'quick', 'raised', 'heavyUp', 'crew'], bucc: ['gun'], militia: ['heavy', 'crew', 'quick', 'raised', 'crew'] };
+  const gaits = (u, m) => { const w = WAYS[u.type]; return w ? GT[w[(m.i * 3 + u.id * 2) % w.length]] : GT.drill; };
   const GUN = u => u.type !== 'crew' && u.type !== 'militia';
   const DIES = ['die1', 'die2', 'die1', 'die3'], HITS = ['hit', 'hit2', 'hit3'];
   const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -639,22 +641,27 @@ function create() {
    *  skiff, on the sloop, on her side or hopping down he is drawn exactly where the simulation has him. */
   function animate(u, m, dt) {
     let A = m.A;
-    if (!A) { A = m.A = new Anim(FIG.clips, gaits(u, m)); if (m.figBuild) A.s = m.figBuild.s * m.figBuild.w; m.D = newBody(m); m.seenSwing = m.swingT; m.seenShot = m.shotT;
+    if (!A) { A = m.A = new Anim(FIG.clips, gaits(u, m)); if (m.figBuild) A.s = m.figBuild.s * m.figBuild.w; m.D = newBody(m); m.D.manner = manner(m.i * 17 + u.id * 5 + 1, WAYS[u.type] ? 1 : .35); m.seenSwing = m.swingT; m.seenShot = m.shotT;
       if (!m.alive) A.action(DIES[(m.i + u.id) % DIES.length], { hold: true, t0: 9 }); }
     const gun = GUN(u), an = m.anim, aboard = an === 'sit' || an === 'climb' || !!m.ride, pinned = m.alive && (aboard || !!m.onShip || !!m.passage || m.y != null);
+    const D = m.D || (m.D = newBody(m)), going = !pinned && m.alive && (m.v > .9 || D.v > 1.1);   // on the move: what he does with his arms his legs leave alone
+    const act = (clip, fade, t0 = 0) => going ? A.upper(clip, { fade, t0 }) : A.action(clip, { fade, t0 });
     _pitch = 0;
     if (!m.alive) { if (!A.dead()) { if (m.D) m.D.yaw = m.yaw; A.action(DIES[(m.i + u.id) % DIES.length], { hold: true, fade: .08 }); } }
     else {
-      if (m.swingT !== m.seenSwing) { m.seenSwing = m.swingT; if (!aboard) A.action(m.stroke || (gun ? 'bayonet' : 'cut2'), { fade: .1 }); }
+      if (m.swingT !== m.seenSwing) { m.seenSwing = m.swingT; if (!aboard) act(m.stroke || (gun ? 'bayonet' : 'cut2'), .1); }
       const inc = m.inc;   // a blow on its way: the parry goes up in time, a cut is taken as it lands (a killing one ends in a fall, above)
       if (inc && !inc.shown && !inc.kill && W.t >= inc.at - (inc.cut ? .03 : .2)) { inc.shown = true;
-        if (inc.cut) A.action(HITS[(m.i + Math.floor(inc.at * 7)) % HITS.length], { fade: .06 }); else if (!A.busy() && !aboard) A.action(gun ? 'block' : 'parry', { fade: .08 }); }
-      if (gun && m.shotT != null && m.shotT !== m.seenShot) { m.seenShot = m.shotT; if (!A.busy() && !aboard) A.action('fire', { fade: .1 }); }
+        if (inc.cut) act(HITS[(m.i + Math.floor(inc.at * 7)) % HITS.length], .06); else if (!A.busy() && !aboard) act(gun ? 'block' : 'parry', .08); }
+      if (gun && m.shotT != null && m.shotT !== m.seenShot) { m.seenShot = m.shotT; if (!A.busy() && !aboard) act('fire', .1); }
+      // his man is away before the stroke is done: his arms finish it as he goes after him
+      if (A.busy() && !pinned && m.v > 1.2 && Math.hypot(m.x - D.px, m.z - D.pz) > .5) A.lift();
+      // a soldier loads as he marches
+      if (gun && !pinned && m.load < 1 && W.alarm && D.mode === 'go' && D.v > .5 && D.v < 2.7 && !A.busy()) A.upper('reload', { loop: true, fade: .35, t0: m.i * .7 }); else A.rest(true);
     }
-    const D = m.D || (m.D = newBody(m));
     // what he does with his hands and feet when he isn't going anywhere
     const rest = () => {
-      if (m.foe || u.melee.size && !aboard) A.stand(gun ? 'idle' : 'guard');
+      if (m.foe || u.melee.size && !aboard) A.stand(gun ? 'gguard' : 'guard');
       else if (u.task?.at && (u.task.b.pile || m.passage)) A.stand('work');
       else if (gun && m.load < 1 && W.alarm) A.stand('reload');
       else if (an === 'crouch') A.stand('crouch', .6);
@@ -675,19 +682,24 @@ function create() {
     A.update(dt);
     const [mf, ml] = A.take(); if (!pinned && (mf || ml)) { const sn = Math.sin(D.yaw), cs = Math.cos(D.yaw); D.px += sn * mf - cs * ml; D.pz += cs * mf + sn * ml; }
     m.px = D.px; m.pz = D.pz; m.pyaw = D.yaw; _pitch += D.lean; const o = A.out; o.roll = D.bank; o.twist = D.twist; o.bend = D.bend; o.side = -D.bank * .55;
+    if (pinned || m.anim === 'wade') { D.gx = D.gz = 0; o.gx = o.gz = 0; o.q = 1; if (m.figBuild) A.s = m.figBuild.s * m.figBuild.w; }
     return A.out;
   }
+  /** The ground as his feet find it: the quay's planks, a bridge, a fort's ramp, the earth, or the bottom in the shallows. */
+  function soleAt(x, z, m) { const h = footHeight(m, x, z), bd = bridgeDeck(x, z); return bd != null ? Math.max(h, bd) : onQuay(x, z) ? Math.max(h, QUAY_TOP) : h < WADE_FLOOR ? WADE_FLOOR : h; }
   /** Where his feet are drawn: on the sloop's deck, in a skiff, at m.y (climbing, hopping), on the quay, on the ground, or
    *  on the bottom in the shallows. */
-  function place(u, m) {
-    _mx = m.x; _mz = m.z; const S = W.ship, an = m.anim;
+  let feel = 1;
+  function place(u, m, dt) {
+    _mx = m.x; _mz = m.z; const S = W.ship, an = m.anim, A = m.A;
     if (m.onShip && S) { const dx = m.x - S.x, dz = m.z - S.z, c = Math.cos(S.hdg), sn = Math.sin(S.hdg), lx = dx * c - dz * sn, lz = dx * sn + dz * c;
       V3.TransformCoordinatesFromFloatsToRef(lx, deckReady ? deckAt(lz) : (m.y ?? 1) + .1, lz, shipNode.getWorldMatrix(), _bv);
       _mx = _bv.x; _my = _bv.y; _mz = _bv.z; return; }
     if (an === 'climb' && m.y != null) { _my = m.y + (S ? shipNode.position.y + .1 : 0); return; }     // her side rises and falls with her
     if (m.ride) { _my = (m.y ?? (m.ride.y ?? 0) + SEAT_TOP) + skiffDY(m.ride, m.x, m.z); if (an === 'sit') _my -= SIT_DROP; return; }
     if (m.y != null && m.alive) { _my = m.y; if (an === 'sit') _my -= SIT_DROP; return; }
-    _mx = m.px; _mz = m.pz; const h = footHeight(m,_mx,_mz), bd = bridgeDeck(_mx, _mz); _my = bd != null ? Math.max(h, bd) : onQuay(_mx, _mz) ? Math.max(h, QUAY_TOP) : h < WADE_FLOOR ? WADE_FLOOR : h;
+    _mx = m.px; _mz = m.pz; _my = soleAt(_mx, _mz, m);
+    if (m.anim !== 'wade' && m.D) _pitch = footing(m.D, A, m.figBuild ? m.figBuild.s * m.figBuild.w : 1, _mx, _my, _mz, m.pyaw, _pitch, m.D.v, dt, m.alive, feel, soleAt, m);
   }
   /* wading: small splashes at the knees as they push through, rings spreading on the water round their legs */
   const RIP_MAX = 128, RX = new Float32Array(RIP_MAX), RZ = new Float32Array(RIP_MAX), RA = new Float32Array(RIP_MAX).fill(-1), RS = new Float32Array(RIP_MAX), RL = new Float32Array(RIP_MAX);
@@ -770,17 +782,18 @@ function create() {
     for (const u of W.units) { const g = GROUP(u);
       for (const m of u.men) { if (m.aboard || m.indoors || m.left && W.result) continue;
         wearLook(m, g, m.i, u.id);
-        const P = animate(u, m, dt); place(u, m); if (dt > 0) wadeFx(m, dt);
+        const P = animate(u, m, dt); place(u, m, dt); if (dt > 0) wadeFx(m, dt);
         if (!inView(_mx,_my,_mz)) continue;
         if (m.alive && !m.ride && !m.onShip && m.y == null) shadeBoots(_mx,_my,_mz);
         const lod = (_mx - c.x) ** 2 + (_mz - c.z) ** 2 > far2 ? 1 : 0;   // far off: one baked frame, no mixing
         FIG.putPose(FIG.crowds[m.figLook], _mx, _my, _mz, m.pyaw, _pitch, P, lod, m.figBuild); } }
+    feel = -feel;   // (the ground is felt ahead one frame and behind the next)
     let fi = 0;
     for (const p of W.folk) { fi++; if (p.gone || p.delay > 0) continue;
       if (!inView(p.x,hAt(p.x,p.z),p.z)) continue;
       wearLook(p, 'folk', fi, 5);
-      const A = p.A || (p.A = new Anim(FIG.clips, GT.drill)); if (p.figBuild) A.s = p.figBuild.s * p.figBuild.w; A.move(p.v || 3.2); A.update(dt);
-      FIG.putPose(FIG.crowds[p.figLook], p.x, walkHeight(p.x, p.z), p.z, p.yaw, 0, A.out, (p.x - c.x) ** 2 + (p.z - c.z) ** 2 > far2 ? 1 : 0, p.figBuild); }
+      const A = p.A || (p.manner = manner(fi, .8), p.A = new Anim(FIG.clips, fi % 5 < 3 ? GT.flee : fi % 5 === 3 ? GT.heavy : GT.quick)); if (p.figBuild) A.s = p.figBuild.s * p.figBuild.w; A.out.twist = A.out.side = A.out.bend = 0; A.move(p.v || 3.2); A.update(dt); const y = walkHeight(p.x, p.z); _pitch = footing(p, A, p.figBuild ? p.figBuild.s * p.figBuild.w : 1, p.x, y, p.z, p.yaw, 0, p.v || 3.2, dt, true, feel, walkHeight, p);
+      FIG.putPose(FIG.crowds[p.figLook], p.x, y, p.z, p.yaw, _pitch, A.out, (p.x - c.x) ** 2 + (p.z - c.z) ** 2 > far2 ? 1 : 0, p.figBuild); }
     // the forts' standing posts: gunners by their guns, sentries on the bastions, the guard at the gate; gone once the fort falls
     for (const p of POSTS) { if (p.gone || p.fort.taken || (p.fort.silenced && p.role === 'gunner')) continue;
       if ((p.x - c.x) ** 2 + (p.z - c.z) ** 2 > 260 * 260) continue;

@@ -15,7 +15,7 @@ export function prepareBoarders() {
       for (const m of f.meshes) addShadow(m);
       if (!f.groups.crew?.length || !f.groups.soldier?.length) throw new Error('Missing crew metadata');
       f.uniforms = ['crew', 'soldier'].map(group => f.groups[group].filter(k => k !== 'officer' && k !== 'pirate_capt'));
-      gaits = { crew: gaitTable(f.clips), drill: gaitTable(f.clips, 'd') }; figures = f;
+      gaits = { crew: ['', 'h', 'q'].map(k => gaitTable(f.clips, k)), drill: gaitTable(f.clips, 'd') }; figures = f;   // (three ways of going among the crew: see land/anim.ts)
     }).catch(e => { loading = null; console.warn('Boarding figures unavailable, keeping markers', e); });
 }
 export function clearBoarders() { figures?.flush(); }
@@ -31,7 +31,7 @@ function dress(man, board, i) {
   const name = looks[i % looks.length];
   man.look = name;
   man.build = figures.build(name, i + 1);
-  man.A = new Anim(figures.clips, man.team ? gaits.drill : gaits.crew);
+  man.A = new Anim(figures.clips, man.team ? gaits.drill : gaits.crew[i % 3]);
   man.A.s = man.build.s * man.build.w;
   man.yaw = (man.team ? 1 : -1) * board.bs * Math.PI / 2;
   man.nextStroke = 0;
@@ -128,7 +128,7 @@ export function drawBoarders(board, P, E, offset, time, dt, crossing, deckZone, 
         back = !!other && sx*Math.sin(yaw)+sz*Math.cos(yaw) < 0;
         if (!other) yaw = Math.atan2(sx,sz);
       }
-      if (!speed) A.stand(other && !man.team ? 'guard' : 'idle', .8 + man.ph*.055);
+      if (!speed) A.stand(other ? man.team ? 'gguard' : 'guard' : 'idle', .8 + man.ph*.055);
     }
     if (moving && !speed) A.stand('idle');
     if (speed) A.move(Math.min(speed, 5.4), back);

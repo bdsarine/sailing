@@ -14,18 +14,31 @@ import { settleKnees } from './knees';
 /** The looks in men.glb (one mesh each), as men.json lists them once loaded. */
 export let LOOKS = ['pirate_a', 'pirate_b', 'pirate_c', 'pirate_d', 'bucc', 'soldier', 'militia_a', 'militia_b', 'folk'];
 const FPS = 30;
+/** Clips that hardly stir (a man standing, on guard, at his oar) are kept at so many rows a second instead: the shader fills in between. */
+const SLOW = { idle: 5, didle: 5, hidle: 5, qidle: 5, bidle: 5, gguard: 5, guard: 10, idle2: 15, sit: 10 };
 
 /* ---------- the shader: two clip positions, each read between baked frames, mixed by a weight ----------
  Per instance: x = frame A (fractional, absolute row in the texture), y = frame B, z = weight of B, w = how his body turns above
  the waist, whatever the clips do: round (looking where he will go), forward and sideways, packed into one number (packBody).
  How far each bone goes with that (the small of the back a little, the head more than the chest) and where his waist is
  travel in the last column of the bone matrices, which is otherwise always 0 0 0 1: no more texture reads, no more attributes.
+ The last column of each man's own matrix is as idle, and carries the rest:
+   0: a third clip position, for his body above the waist alone (a cut while his legs run on), and 2: its weight. It is hung on
+      the waist of the legs under it; a man who has none costs nothing more.
+   1: the ground under him and the length of his stride (packGround): his feet are raised or lowered to the slope they stand on,
+      the most at the sole and not at all at the hips, and set nearer together or further apart than the clip has them.
  Replaces Babylon's own baked-animation include (only the men use it), for both WebGL and WebGPU. */
 const TWIST = '0.0043', BEND = '0.0047';   // a step of each, radians
 /** Turned round (+ his right), bowed (+ forward) and leaning (+ his right) above the waist, radians, as one number the shader takes apart. */
 const packBody = (t, b, s) => 1 + Math.max(0, Math.min(511, Math.round(t / +TWIST) + 256)) + 512 * Math.max(0, Math.min(255, Math.round(b / +BEND) + 128)) + 131072 * Math.max(0, Math.min(127, Math.round(s / +BEND) + 64));
 /** How much of that each bone takes. */
 const BODY = { Abdomen: .35, Torso: .68, Chest: 1, 'Shoulder.L': 1, 'UpperArm.L': 1, 'LowerArm.L': 1, 'Hand.L': 1, 'Shoulder.R': 1, 'UpperArm.R': 1, 'LowerArm.R': 1, 'Hand.R': 1, Neck: 1.15, Head: 1.3 };
+/** The slope he stands on, as rise per metre to his right and ahead (each within .9), and his stride against the clip's (.6 to 1.2), as one number. */
+const SLOPE = .9, packGround = (sx, sz, q) => 1 + Math.max(0, Math.min(254, Math.round(sx / SLOPE * 127) + 127)) + 256 * Math.max(0, Math.min(254, Math.round(sz / SLOPE * 127) + 127)) + 65536 * Math.max(0, Math.min(60, Math.round((q - .6) * 100)));
+/** The figures' own axes, as the file has them: hundreds of metres, z up, x to his left, y behind him. */
+const OWN = '100.0';
+/** How much of the ground's slope (and of the stride) a height takes: all of it at the sole, none at the hip. The same in both shaders and in probe(). */
+const FALL = [1.15, .83], fall = y => Math.max(0, Math.min(1, FALL[0] - y / FALL[1]));
 const S = B.ShaderStore;
 S.IncludesShadersStore.bakedVertexAnimationDeclaration = `#ifdef BAKED_VERTEX_ANIMATION_TEXTURE
 uniform float bakedVertexAnimationTime;
@@ -45,28 +58,34 @@ return mat4(texture2D(smp,vec2(dx*(offset+0.5),frameUV)),texture2D(smp,vec2(dx*(
 #endif
 }
 vec3 bodyTurn(vec3 v,vec3 s,vec3 c){v=vec3(c.z*v.x-s.z*v.z,v.y,s.z*v.x+c.z*v.z);v=vec3(v.x,c.y*v.y-s.y*v.z,s.y*v.y+c.y*v.z);return vec3(c.x*v.x+s.x*v.y,c.x*v.y-s.x*v.x,v.z);}
-mat4 vatPose(float idx,vec4 s){
+mat4 vatPose(float idx,vec4 s,vec3 u){
 float a0=floor(s.x);mat4 m=readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture,idx,a0);float ta=s.x-a0;
 if(ta>0.002){m+=(readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture,idx,a0+1.0)-m)*ta;}
 if(s.z>0.002){float b0=floor(s.y);mat4 n=readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture,idx,b0);float tb=s.y-b0;
 if(tb>0.002){n+=(readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture,idx,b0+1.0)-n)*tb;}m+=(n-m)*s.z;}
+if(u.z>0.002&&m[0].w>0.01){float c0=floor(u.x);mat4 n=readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture,idx,c0);float tc=u.x-c0;
+if(tc>0.002){n+=(readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture,idx,c0+1.0)-n)*tc;}
+n[3].xyz+=vec3(m[3].w-n[3].w,m[1].w-n[1].w,m[2].w-n[2].w)/m[0].w;n[0].w=m[0].w;n[1].w=m[1].w;n[2].w=m[2].w;n[3].w=m[3].w;m+=(n-m)*(min(1.0,m[0].w*1.45)*u.z);}
 return m;}
 #endif
 `;
-const glslInf = (i, ix, w) => `#if NUM_BONE_INFLUENCERS>${i}\nVATInfluence+=vatPose(${ix},VS)*${w};\n#endif\n`;
+const glslInf = (i, ix, w) => `#if NUM_BONE_INFLUENCERS>${i}\nVATInfluence+=vatPose(${ix},VS,VU)*${w};\n#endif\n`;
 S.IncludesShadersStore.bakedVertexAnimation = `#ifdef BAKED_VERTEX_ANIMATION_TEXTURE
 {
 #ifdef INSTANCES
-vec4 VS=bakedVertexAnimationSettingsInstanced;
+vec4 VS=bakedVertexAnimationSettingsInstanced;vec3 VU=vec3(finalWorld[0].w,finalWorld[1].w,finalWorld[2].w);finalWorld[0].w=0.;finalWorld[1].w=0.;finalWorld[2].w=0.;
 #else
-vec4 VS=bakedVertexAnimationSettings;
+vec4 VS=bakedVertexAnimationSettings;vec3 VU=vec3(0.);
 #endif
-mat4 VATInfluence=vatPose(matricesIndices[0],VS)*matricesWeights[0];
+mat4 VATInfluence=vatPose(matricesIndices[0],VS,VU)*matricesWeights[0];
 ${glslInf(1, 'matricesIndices[1]', 'matricesWeights[1]')}${glslInf(2, 'matricesIndices[2]', 'matricesWeights[2]')}${glslInf(3, 'matricesIndices[3]', 'matricesWeights[3]')}${glslInf(4, 'matricesIndicesExtra[0]', 'matricesWeightsExtra[0]')}${glslInf(5, 'matricesIndicesExtra[1]', 'matricesWeightsExtra[1]')}${glslInf(6, 'matricesIndicesExtra[2]', 'matricesWeightsExtra[2]')}${glslInf(7, 'matricesIndicesExtra[3]', 'matricesWeightsExtra[3]')}float bk=VATInfluence[0].w;
-if(VS.w>.5&&bk>.01){vec3 pv=vec3(0.,VATInfluence[1].w,VATInfluence[2].w)/bk;float c0=VS.w-1.;float c2=floor(c0/131072.);c0-=c2*131072.;float c1=floor(c0/512.);c0-=c1*512.;
+if(VS.w>.5&&bk>.01){vec3 pv=vec3(VATInfluence[3].w-1.,VATInfluence[1].w,VATInfluence[2].w)/bk;float c0=VS.w-1.;float c2=floor(c0/131072.);c0-=c2*131072.;float c1=floor(c0/512.);c0-=c1*512.;
 vec3 an=vec3((c0-256.)*${TWIST},(c1-128.)*${BEND},(c2-64.)*${BEND})*bk;vec3 sn=sin(an),cn=cos(an);
 for(int i=0;i<4;i++){vec3 v=VATInfluence[i].xyz;if(i==3)v-=pv;v=bodyTurn(v,sn,cn);if(i==3)v+=pv;VATInfluence[i].xyz=v;}}
-VATInfluence[0].w=0.;VATInfluence[1].w=0.;VATInfluence[2].w=0.;finalWorld=finalWorld*VATInfluence;}
+VATInfluence[0].w=0.;VATInfluence[1].w=0.;VATInfluence[2].w=0.;VATInfluence[3].w=1.;
+if(VU.y>.5){float g0=VU.y-1.;float g2=floor(g0/65536.);g0-=g2*65536.;float g1=floor(g0/256.);g0-=g1*256.;vec3 q=(VATInfluence*vec4(positionUpdated,1.)).xyz;
+float fl=clamp(${FALL[0]}-q.z*${OWN}/${FALL[1]},0.,1.);float dy=q.y*(g2*.01-.4)*fl;VATInfluence[3].y+=dy;VATInfluence[3].z-=((g0-127.)*q.x+(g1-127.)*(q.y+dy))*fl*${(SLOPE / 127).toFixed(6)};}
+finalWorld=finalWorld*VATInfluence;}
 #endif
 `;
 S.IncludesShadersStoreWGSL.bakedVertexAnimationDeclaration = `#ifdef BAKED_VERTEX_ANIMATION_TEXTURE
@@ -77,28 +96,36 @@ attribute bakedVertexAnimationSettingsInstanced : vec4<f32>;
 fn readMatrixFromRawSamplerVAT(smp : texture_2d<f32>,index : f32,frame : f32)->mat4x4<f32>
 {let offset=i32(index)*4;let frameUV=i32(frame);let m0=textureLoad(smp,vec2<i32>(offset+0,frameUV),0);let m1=textureLoad(smp,vec2<i32>(offset+1,frameUV),0);let m2=textureLoad(smp,vec2<i32>(offset+2,frameUV),0);let m3=textureLoad(smp,vec2<i32>(offset+3,frameUV),0);return mat4x4<f32>(m0,m1,m2,m3);}
 fn bodyTurn(p : vec3<f32>,s : vec3<f32>,c : vec3<f32>)->vec3<f32>{var v=vec3<f32>(c.z*p.x-s.z*p.z,p.y,s.z*p.x+c.z*p.z);v=vec3<f32>(v.x,c.y*v.y-s.y*v.z,s.y*v.y+c.y*v.z);return vec3<f32>(c.x*v.x+s.x*v.y,c.x*v.y-s.x*v.x,v.z);}
-fn vatPose(smp : texture_2d<f32>,idx : f32,s : vec4<f32>)->mat4x4<f32>{
+fn vatPose(smp : texture_2d<f32>,idx : f32,s : vec4<f32>,u : vec3<f32>)->mat4x4<f32>{
 let a0=floor(s.x);var m=readMatrixFromRawSamplerVAT(smp,idx,a0);let ta=s.x-a0;
 if(ta>0.002){let m1=readMatrixFromRawSamplerVAT(smp,idx,a0+1.0);m=m+(m1-m)*ta;}
 if(s.z>0.002){let b0=floor(s.y);var n=readMatrixFromRawSamplerVAT(smp,idx,b0);let tb=s.y-b0;
 if(tb>0.002){let n1=readMatrixFromRawSamplerVAT(smp,idx,b0+1.0);n=n+(n1-n)*tb;}m=m+(n-m)*s.z;}
+if(u.z>0.002&&m[0].w>0.01){let c0=floor(u.x);var n=readMatrixFromRawSamplerVAT(smp,idx,c0);let tc=u.x-c0;
+if(tc>0.002){let n1=readMatrixFromRawSamplerVAT(smp,idx,c0+1.0);n=n+(n1-n)*tc;}
+let d=vec3<f32>(m[3].w-n[3].w,m[1].w-n[1].w,m[2].w-n[2].w)/m[0].w;
+n=mat4x4<f32>(vec4<f32>(n[0].xyz,m[0].w),vec4<f32>(n[1].xyz,m[1].w),vec4<f32>(n[2].xyz,m[2].w),vec4<f32>(n[3].xyz+d,m[3].w));m=m+(n-m)*(min(1.0,m[0].w*1.45)*u.z);}
 return m;}
 #endif
 `;
-const wgslInf = (i, ix, w) => `#if NUM_BONE_INFLUENCERS>${i}\nVATInfluence=VATInfluence+vatPose(bakedVertexAnimationTexture,vertexInputs.${ix},VS)*vertexInputs.${w};\n#endif\n`;
+const wgslInf = (i, ix, w) => `#if NUM_BONE_INFLUENCERS>${i}\nVATInfluence=VATInfluence+vatPose(bakedVertexAnimationTexture,vertexInputs.${ix},VS,VU)*vertexInputs.${w};\n#endif\n`;
 S.IncludesShadersStoreWGSL.bakedVertexAnimation = `#ifdef BAKED_VERTEX_ANIMATION_TEXTURE
 {
 #ifdef INSTANCES
-let VS=vertexInputs.bakedVertexAnimationSettingsInstanced;
+let VS=vertexInputs.bakedVertexAnimationSettingsInstanced;let VU=vec3<f32>(finalWorld[0].w,finalWorld[1].w,finalWorld[2].w);
+finalWorld=mat4x4<f32>(vec4<f32>(finalWorld[0].xyz,0.0),vec4<f32>(finalWorld[1].xyz,0.0),vec4<f32>(finalWorld[2].xyz,0.0),finalWorld[3]);
 #else
-let VS=uniforms.bakedVertexAnimationSettings;
+let VS=uniforms.bakedVertexAnimationSettings;let VU=vec3<f32>(0.0);
 #endif
-var VATInfluence : mat4x4<f32>=vatPose(bakedVertexAnimationTexture,vertexInputs.matricesIndices[0],VS)*vertexInputs.matricesWeights[0];
+var VATInfluence : mat4x4<f32>=vatPose(bakedVertexAnimationTexture,vertexInputs.matricesIndices[0],VS,VU)*vertexInputs.matricesWeights[0];
 ${wgslInf(1, 'matricesIndices[1]', 'matricesWeights[1]')}${wgslInf(2, 'matricesIndices[2]', 'matricesWeights[2]')}${wgslInf(3, 'matricesIndices[3]', 'matricesWeights[3]')}${wgslInf(4, 'matricesIndicesExtra[0]', 'matricesWeightsExtra[0]')}${wgslInf(5, 'matricesIndicesExtra[1]', 'matricesWeightsExtra[1]')}${wgslInf(6, 'matricesIndicesExtra[2]', 'matricesWeightsExtra[2]')}${wgslInf(7, 'matricesIndicesExtra[3]', 'matricesWeightsExtra[3]')}let bk=VATInfluence[0].w;
-if(VS.w>0.5&&bk>0.01){let pv=vec3<f32>(0.0,VATInfluence[1].w,VATInfluence[2].w)/bk;var c0=VS.w-1.0;let c2=floor(c0/131072.0);c0=c0-c2*131072.0;let c1=floor(c0/512.0);c0=c0-c1*512.0;
+if(VS.w>0.5&&bk>0.01){let pv=vec3<f32>(VATInfluence[3].w-1.0,VATInfluence[1].w,VATInfluence[2].w)/bk;var c0=VS.w-1.0;let c2=floor(c0/131072.0);c0=c0-c2*131072.0;let c1=floor(c0/512.0);c0=c0-c1*512.0;
 let an=vec3<f32>((c0-256.0)*${TWIST},(c1-128.0)*${BEND},(c2-64.0)*${BEND})*bk;let sn=sin(an);let cn=cos(an);
-VATInfluence=mat4x4<f32>(vec4<f32>(bodyTurn(VATInfluence[0].xyz,sn,cn),0.0),vec4<f32>(bodyTurn(VATInfluence[1].xyz,sn,cn),0.0),vec4<f32>(bodyTurn(VATInfluence[2].xyz,sn,cn),0.0),vec4<f32>(bodyTurn(VATInfluence[3].xyz-pv,sn,cn)+pv,VATInfluence[3].w));
-}else{VATInfluence=mat4x4<f32>(vec4<f32>(VATInfluence[0].xyz,0.0),vec4<f32>(VATInfluence[1].xyz,0.0),vec4<f32>(VATInfluence[2].xyz,0.0),VATInfluence[3]);}
+VATInfluence=mat4x4<f32>(vec4<f32>(bodyTurn(VATInfluence[0].xyz,sn,cn),0.0),vec4<f32>(bodyTurn(VATInfluence[1].xyz,sn,cn),0.0),vec4<f32>(bodyTurn(VATInfluence[2].xyz,sn,cn),0.0),vec4<f32>(bodyTurn(VATInfluence[3].xyz-pv,sn,cn)+pv,1.0));
+}else{VATInfluence=mat4x4<f32>(vec4<f32>(VATInfluence[0].xyz,0.0),vec4<f32>(VATInfluence[1].xyz,0.0),vec4<f32>(VATInfluence[2].xyz,0.0),vec4<f32>(VATInfluence[3].xyz,1.0));}
+if(VU.y>0.5){var g0=VU.y-1.0;let g2=floor(g0/65536.0);g0=g0-g2*65536.0;let g1=floor(g0/256.0);g0=g0-g1*256.0;let q=(VATInfluence*vec4<f32>(positionUpdated,1.0)).xyz;
+let fl=clamp(${FALL[0]}-q.z*${OWN}/${FALL[1]},0.0,1.0);let dy=q.y*(g2*0.01-0.4)*fl;
+VATInfluence[3]=VATInfluence[3]+vec4<f32>(0.0,dy,-((g0-127.0)*q.x+(g1-127.0)*(q.y+dy))*fl*${(SLOPE / 127).toFixed(6)},0.0);}
 finalWorld=finalWorld*VATInfluence;}
 #endif
 `;
@@ -120,9 +147,9 @@ export async function loadMen(scene, url, max = 260) {
   // bake: every clip, frame by frame, into one tall texture
   const clips = {}; let total = 0;
   const groups = c.animationGroups.filter(g => g.targetedAnimations.length);
-  for (const g of groups) { const fps = g.targetedAnimations[0].animation.framePerSecond || 60, n = Math.max(1, Math.round((g.to - g.from) / fps * FPS) + 1);
+  for (const g of groups) { const fps = g.targetedAnimations[0].animation.framePerSecond || 60, len = Math.max(0, Math.round((g.to - g.from) / fps * FPS)) / FPS, n = Math.max(1, Math.round(len * (SLOW[g.name] || FPS)) + 1);
     const m = meta.clips?.[g.name] || {};
-    clips[g.name] = { name: g.name, start: total, n, len: (n - 1) / FPS, yaw: m.yaw || null, jog: m.jog, run: m.run, loop: m.loop ?? true, fwd: m.fwd || 0, left: m.left || 0, hit: m.hit, moveF: m.moveF || 0,
+    clips[g.name] = { name: g.name, start: total, n, len, rate: len ? (n - 1) / len : FPS, yaw: m.yaw || null, jog: m.jog, run: m.run, loop: m.loop ?? true, fwd: m.fwd || 0, left: m.left || 0, hit: m.hit, moveF: m.moveF || 0,
       root: m.root || null, g, fps }; total += n; }
   const layout = JSON.stringify([skel.bones.map(b => b.name),
     groups.map(g => [g.name, g.from, g.to, clips[g.name].n, clips[g.name].fps])]);
@@ -139,7 +166,7 @@ export async function loadMen(scene, url, max = 260) {
       g.pause();
       try {
         for (let i = 0; i < k.n; i++) {
-          g.goToFrame(Math.min(g.to, g.from + i * k.fps / FPS));
+          g.goToFrame(Math.min(g.to, g.from + i * k.fps / k.rate));
           for (const tn of c.transformNodes) tn.computeWorldMatrix(true);
           skel.prepare(true);
           const mats = skel.getTransformMatrices(anyMesh);
@@ -154,8 +181,8 @@ export async function loadMen(scene, url, max = 260) {
     settleKnees(anyMesh, rows, per, clips);
     // each bone's share in the turning of the body, and the waist it turns about (skeleton space), in the matrices' spare column
     const waist = skel.bones.findIndex(b => b.name === 'Abdomen'), w0 = waist < 0 ? null : skel.bones[waist].getAbsoluteInverseBindMatrix().clone().invert().getTranslation(), share = skel.bones.map(b => BODY[b.name] || 0);
-    if (w0) for (let f = 0; f < total; f++) { const o = f * per, a = o + waist * 16, py = w0.x * rows[a + 1] + w0.y * rows[a + 5] + w0.z * rows[a + 9] + rows[a + 13], pz = w0.x * rows[a + 2] + w0.y * rows[a + 6] + w0.z * rows[a + 10] + rows[a + 14];
-      share.forEach((k, i) => { if (k) { const q = o + i * 16; rows[q + 3] = k; rows[q + 7] = k * py; rows[q + 11] = k * pz; } }); }
+    if (w0) for (let f = 0; f < total; f++) { const o = f * per, a = o + waist * 16, px = w0.x * rows[a] + w0.y * rows[a + 4] + w0.z * rows[a + 8] + rows[a + 12], py = w0.x * rows[a + 1] + w0.y * rows[a + 5] + w0.z * rows[a + 9] + rows[a + 13], pz = w0.x * rows[a + 2] + w0.y * rows[a + 6] + w0.z * rows[a + 10] + rows[a + 14];
+      share.forEach((k, i) => { if (k) { const q = o + i * 16; rows[q + 3] = k; rows[q + 7] = k * py; rows[q + 11] = k * pz; rows[q + 15] = 1 + k * px; } }); }
     return rows;
   }).catch(error => { c.dispose(); throw error; });
   for (const k of Object.values(clips)) delete k.g;
@@ -183,7 +210,7 @@ export async function loadMen(scene, url, max = 260) {
     return { s: (m.h || 1) * (.975 + .05 * h(1)), w: (m.w || 1) * (.97 + .06 * h(2)) }; }
   /** A clip's row in the texture at time t (fractional: the shader reads between baked frames). */
   function row(clip, t, loop) {
-    const k = clips[clip] || clips.idle; let f = t * FPS;
+    const k = clips[clip] || clips.idle; let f = t * k.rate;
     if (k.n < 2) return k.start;
     // a loop's last baked frame repeats its first: the period is n - 1 frames
     if (loop) { const p = k.n - 1; f = ((f % p) + p) % p; } else f = Math.max(0, Math.min(k.n - 1, f));
@@ -211,7 +238,10 @@ export async function loadMen(scene, url, max = 260) {
       a = row(P.a, P.ta, P.la); b = row(P.b, P.tb, P.lb); w = P.w;
     }
     cr.S[cr.n * 4] = a; cr.S[cr.n * 4 + 1] = b; cr.S[cr.n * 4 + 2] = w;
-    cr.S[cr.n * 4 + 3] = P.twist || P.bend || P.side ? packBody(P.twist, P.bend, P.side) : 0; cr.n++; }
+    cr.S[cr.n * 4 + 3] = P.twist || P.bend || P.side ? packBody(P.twist, P.bend, P.side) : 0;
+    const o = cr.n * 16; if (P.uw > .004) { cr.M[o + 3] = lod ? Math.round(row(P.u, P.tu, P.lu)) : row(P.u, P.tu, P.lu); cr.M[o + 11] = lod ? Math.round(P.uw) : P.uw; }
+    if (P.gx || P.gz || P.q && P.q !== 1) cr.M[o + 7] = packGround(P.gx || 0, P.gz || 0, P.q || 1);
+    cr.n++; }
   // a mesh with no thin instances would be drawn once as itself, at the origin: hide a look nobody wears this frame
   function flush() { for (const name in crowds) flushLook(crowds[name]); }
   /** For tests: where each foot's heel and ball are in the world for a pose (as the shader would put them).
@@ -232,7 +262,8 @@ export async function loadMen(scene, url, max = 260) {
     B.Quaternion.RotationYawPitchRollToRef(yaw, 0, 0, _q); _p.set(x, 0, z); B.Matrix.ComposeToRef(_s, _q, _p, _d);
     for (const [bi, pt] of feet) { matAt(a, bi); const A = Array.from(_m); matAt(b, bi); for (let i = 0; i < 16; i++) _m[i] = A[i] * (1 - w) + _m[i] * w;
       B.Matrix.FromArrayToRef(_m, 0, _M); _v.set(pt[0], pt[1], pt[2]); B.Vector3.TransformCoordinatesToRef(_v, _M, _v);
-      B.Vector3.TransformCoordinatesToRef(_v, cr.W, _v); B.Vector3.TransformCoordinatesToRef(_v, _d, _v); res.push([_v.x, _v.y, _v.z]); }
+      B.Vector3.TransformCoordinatesToRef(_v, cr.W, _v); { const f = fall(_v.y), dz = _v.z * ((P.q || 1) - 1) * f; _v.z += dz; _v.y += ((P.gx || 0) * _v.x + (P.gz || 0) * _v.z) * f; }
+      B.Vector3.TransformCoordinatesToRef(_v, _d, _v); res.push([_v.x, _v.y, _v.z]); }
     return res; }
   return { crowds, clips, put, putPose, flush, probe, build, groups: lookGroups, looks: lookMeta, meshes: Object.values(crowds).map(c => c.mesh), FPS };
 }

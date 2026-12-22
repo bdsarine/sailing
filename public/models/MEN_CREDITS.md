@@ -5,7 +5,7 @@ Built by `tools/blender/build_men.py` (clip notes in `men.json`).
 - Bodies, heads, legs, feet: **Ultimate Modular Men** by Quaternius (quaternius.com), CC0 1.0.
 - Walking, jogging, running, starting, stopping, turning, standing, the sword stance and the cutlass strokes: real performers from the
   **Carnegie Mellon University Graphics Lab Motion Capture Database** (mocap.cs.cmu.edu), free for research and commercial use, in Bruce
-  Hahne's BVH edition (github.com/una-dinosauria/cmu-mocap). `tools/blender/mocap.py` names the takes (subjects 2, 9, 69, 104, 127 and 132) and
+  Hahne's BVH edition (github.com/una-dinosauria/cmu-mocap). `tools/blender/mocap.py` names the takes (subjects 2, 9, 16, 35, 69, 78, 91, 104, 127 and 132) and
   cuts the clips; the footwork of the strokes and the angle of the blade are added in `build_men.py`. The data used in this project was
   obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
 - Two hits and a death: **Universal Animation Library** by
