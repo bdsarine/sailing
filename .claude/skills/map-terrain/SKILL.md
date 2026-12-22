@@ -14,7 +14,7 @@ it; the generators do the rest. Axes: x east, z south, y up, water at y = 0, met
 | --- | --- |
 | `COAST` (and `SHORES`) | Shore polylines, land on one side; `coastD(x,z)` is the signed distance (+ on land). |
 | `HILLS` | Ellipses `{x,z,rx,rz,h}` added to the ground. |
-| `CLIFFS` | `{ line: coastLine(i0, i1), h: [heights along it], taper, caves: [{ at, w, h }] }`; coast indices may be fractions. |
+| `CLIFFS` | `{ line: coastLine(i0, i1), h: [heights along it], taper, caves: [{ at, w, h }], forms: [[metres along, 'prow'|'cove'|'gully'|'slope'|'steps'|'slump'|'shelf'|'shoulder'|'wall', half width, strength]] }`; coast indices may be fractions. |
 | `CRAGS` | Rock faces on hillsides `{x,z,w,h,cave?}`; they face downhill. |
 | `RIVER` | `{ pts, w, w1 }` from source to mouth; the bed never rises downstream (`bedAt`, `riverAt`). |
 | `BRIDGES` | `{ kind: 'stone'|'wood', x, z, ang, len, w }` where a road or trail crosses the river; `bridgeDeck` lifts men onto it. |
@@ -22,8 +22,13 @@ it; the generators do the rest. Axes: x east, z south, y up, water at y = 0, met
 
 ## The generators
 
-- `buildCoast(scene, MAP, mats)` (coast.ts): cliff faces as their own meshes (strata, ledges, wet foot, grass lip,
-  natural run ends), sea caves as dark arches cut into a buttress, crags, a depth-coloured shallows sheet, rolling surf
+- Cliffs are one shared shape used by everything round them. `cliffShape.ts` (`cliffPlan`, `planAt`, `faceOut`): where the
+  rock's foot and brink stand each metre along, from the cliff's `forms` list or a seeded one; `cliffFace.ts`: the rock
+  (beds, joints, blocks, colours); `cliffRock.ts`: its material; `brink.ts` and `cliffPlants.ts`: the clifftop's edge and
+  what grows there; `cliffFoot.ts`: fallen rock, stacks, surf strength; `cragFace.ts`: rock faces inland. The brink holds
+  still near forts (`calm`). `inCliff(x, z)` (terrain.ts) tells nav where the rock is: nobody walks or rows there.
+  After changing cliffs run `node tools/map/check-cliffs.mjs`.
+- `buildCoast(scene, MAP, mats)` (coast.ts): the cliffs, sea caves, crags, a depth-coloured shallows sheet, rolling surf
   crests, swash and a sand overlay (dry/damp/wet bands, wrack line, ripples), cliff-foot foam and spray, river water.
   Call `coast.update(t)` each frame (texture offsets only; no per-vertex work).
 - `scatterRocks(scene, name, spots, opts)` (rocks.ts): faceted procedural boulders as thin instances, 6 shapes.

@@ -3,7 +3,7 @@ import { adoptFields } from './nav';
 import { terrainFields } from './terrain';
 
 import type { townData } from './kit/townData';
-type Prepared = { grid: ReturnType<typeof raidGrid>; town: ReturnType<typeof townData> };
+type Prepared = { grid: ReturnType<typeof raidGrid>; town: ReturnType<typeof townData>; coast: any };
 let pending: Worker | null = null, ready: Prepared | null = null;
 let requested = 0, finished = false;
 function stop() {
@@ -23,7 +23,7 @@ export function prepareRaid(n: number) {
       if (pending !== worker) return;
       pending = null;   // (it goes on working for the town: kit/damage.ts)
       adoptFields(data.fields, data.ms);
-      ready = { grid: data.grid, town: Object.assign(data.town, { worker }) };
+      ready = { grid: data.grid, town: Object.assign(data.town, { worker }), coast: data.coast };
     };
     worker.onmessageerror = worker.onerror = () => { if (pending === worker) stop(); };
     // the map's ground fields, already built on this thread: copies, handed over, so the worker needn't build its own
@@ -37,7 +37,7 @@ export function takeGrid(n: number) {
   finished = true;
   stop();
   performance.mark('raid:grid:' + (result ? 'worker' : 'sync'));
-  return result || { grid: raidGrid(n), town: null };
+  return result || { grid: raidGrid(n), town: null, coast: null };
 }
 
 /** The town was built here, not by the worker (the raid was opened before it was ready): start one just to work out what the cannon do to it.
