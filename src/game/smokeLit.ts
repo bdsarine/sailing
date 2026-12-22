@@ -125,8 +125,8 @@ export function litSmoke(ps, o = {}) {
     lightNow();
     ef.setFloat4('smokeSun', LIT[0], LIT[1] * .985, LIT[2] * .95, 0); ef.setFloat4('smokeRim', LIT[3], LIT[4], LIT[5], 0);
     const b = LIT[10];
-    ef.setFloat4('smokeSky', LIT[6] * (1 - .02 * b), LIT[7] * (.97 + .33 * b), LIT[8] * (.97 + .18 * b), 0);
-    ef.setFloat4('smokeDeep', LIT[6] * (.7 - .14 * b), LIT[7] * (.7 + .42 * b), LIT[8] * (.76 + .4 * b), 0);
+    ef.setFloat4('smokeSky', LIT[6] * (1 - .02 * b), LIT[7] * (.97 + .22 * b), LIT[8] * (.97 + .18 * b), 0);
+    ef.setFloat4('smokeDeep', LIT[6] * (.7 - .14 * b), LIT[7] * (.7 + .3 * b), LIT[8] * (.76 + .4 * b), 0);
     // powder smoke is white all through: light that has bounced about inside it fills every shadow, however deep in the bank
     const q = LIT[11] * .78; ef.setFloat4('smokeBody', (LIT[6] * 1.15 + LIT[0] * .08) * q, (LIT[7] * (1.08 + .09 * b) + LIT[1] * .08) * q, (LIT[8] * 1.08 + LIT[2] * .08) * q, 0);
     ef.setFloat4('smokeSea', LIT[6] * .1, LIT[7] * .18, LIT[8] * .21, 0);

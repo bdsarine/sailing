@@ -23,7 +23,7 @@ o = A.parse_args(); W, H = map(int, o.size.split('x')); os.makedirs(o.out, exist
 VIEWS = dict(side=(75, 75, 9, 8, 14, .6), close=(55, 40, 6, 6, 10, .7), far=(70, 300, 26, 14, 20, .45), front=(12, 105, 8, 9, 10, .6),
              behind=(165, 70, 22, 8, 25, .85), high=(100, 150, 110, 0, 20, .75), chase=(180, 60, 26, 6, 40, .73), in_it=(20, 26, 5, 6, 0, 1),
              # these follow the smoke, at an angle from the sun: 0 front-lit, 90 side-lit, 180 back-lit
-             t0=(0, 85, 8, 11, 0, .65, 1), t90=(90, 85, 8, 11, 0, .65, 1), t180=(180, 85, 8, 11, 0, .65, 1))
+             t0=(0, 85, 8, 11, 0, .65, 1), t60=(60, 85, 8, 11, 0, .65, 1), t90=(90, 85, 8, 11, 0, .65, 1), t180=(180, 85, 8, 11, 0, .65, 1))
 ts = [float(x) for x in o.t.split(',')]
 JS = r"""async ([W,H]) => {
   const g = window.__game, B = g.B, e = g.engine, s = g.scene; e.stopRenderLoop();
