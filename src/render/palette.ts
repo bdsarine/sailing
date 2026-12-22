@@ -23,13 +23,13 @@ export const DAY = { zen: [.12, .3, .56], hor: [.7, .75, .78], sunC: [.5, .42, .
 export const GOLDEN = { zen: [.12, .22, .38], hor: [.72, .52, .32], sunC: [1, .66, .34], disc: [40, 32, 20], cloud: [.8, .72, .66], cloudLit: [1, .82, .58],
   low: [.1, .13, .15], foamC: [.95, .88, .78], look: [1, 1, .8, .3], nite: [0, 0, 0, 0],
   discK: [.0096, 0, 0, .55], glint: [1.5, .86, .36, 1.5], deepC: [.01, .06, .115, .9] };
-/** Sunset: the sun on the sea's edge, clouds on fire, violet overhead, and a road of fire on the water. */
+/** Sunset: the sun on the sea's edge, clouds on fire, a muted grey-blue overhead, and a road of fire on the water. */
 export const DUSK = { zen: [.1, .08, .18], hor: [.8, .4, .28], sunC: [1, .46, .16], disc: [26, 13, 4.2], cloud: [.28, .2, .25], cloudLit: [1, .5, .26],
-  low: [.12, .08, .09], foamC: [.68, .5, .44], look: [1, .42, 1, 1], nite: [0, 0, 0, 0],
-  discK: [.0148, 0, 0, .85], glint: [3.4, 1.15, .28, 2.8], deepC: [.008, .026, .046, .4] };
-/** After sunset: no sun, rose and gold along the horizon, pale blue above, the high cloud pink; the sea takes the sky's colours. */
+  low: [.1, .085, .085], foamC: [.64, .54, .49], look: [1, .42, 1, 1], nite: [0, 0, 0, 0],
+  discK: [.0148, 0, 0, .85], glint: [3, 1.3, .42, 2.6], deepC: [.009, .028, .043, .4] };
+/** After sunset: no sun, soft gold along the horizon, grey-blue above; the sea takes the sky's colours. */
 export const AFTERGLOW = { zen: [.12, .15, .28], hor: [.72, .46, .32], sunC: [.6, .3, .2], disc: [0, 0, 0], cloud: [.2, .19, .26], cloudLit: [.8, .42, .4],
-  low: [.06, .05, .09], foamC: [.42, .4, .52], look: [1, .3, .6, .8], nite: [0, 0, 0, 0],
+  low: [.058, .056, .07], foamC: [.44, .44, .48], look: [1, .3, .6, .8], nite: [0, 0, 0, 0],
   discK: [0, 0, .1, 1], glint: [0, 0, 0, 1], deepC: [.005, .022, .044, .25] };
 /** Night: a full moon (sunDir is the moon then), clouds with silver edges, stars, and it is properly dark: no haze along
  *  the horizon, the sea nearly black but for the moon's narrow road, ships known by their sails. */
@@ -84,7 +84,7 @@ export const GLOW = { r: 1, g: 1, b: 1 };
 /** Powder smoke's light (smokePaint.ts): sun on the lit side, sky in the shadows, and the glow through thin smoke. */
 export const SMOKE_DAY = { sun: [1, .96, .88], amb: [.4, .45, .56], rim: [1, .93, .8] };
 export const SMOKE_GOLDEN = { sun: [1, .84, .62], amb: [.38, .4, .5], rim: [1, .8, .5] };
-export const SMOKE_AFTERGLOW = { sun: [.72, .52, .52], amb: [.28, .27, .38], rim: [.8, .5, .44] };
+export const SMOKE_AFTERGLOW = { sun: [.68, .57, .52], amb: [.29, .3, .36], rim: [.74, .56, .46] };
 export const SMOKE_DUSK = { sun: [1, .64, .38], amb: [.3, .26, .36], rim: [1, .56, .24] };
 /** Powder smoke under the storm: no sun on it, the grey of the overcast all round. */
 export const SMOKE_STORM = { sun: [.62, .64, .63], amb: [.36, .38, .38], rim: [.7, .7, .66] };

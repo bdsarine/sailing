@@ -13,6 +13,7 @@ export const BAKE = /* wgsl */`
 // P[3] cumulus cover, base km, height km, density | P[4] cirrus cover, cirrus height, seed x, seed z
 // P[5] ambient on clouds (top) rgb, scale | P[6] ambient at the base rgb, silver lining | P[7] floor of light (airglow) rgb
 // P[8] grade rgb, saturation | P[9] rows from, rows to, 1: the air alone, the sun's bearing among the clouds | P[10] horizon tint rgb, how high (sine) | P[11] tower share, cell km, detail, haze over distance
+// P[12] the sunlight on the clouds, tinted
 const RG = 6360.; const RA = 6440.; const BR = vec3f(5.802e-3, 13.558e-3, 33.1e-3); const BO = vec3f(.65e-3, 1.881e-3, .085e-3); const BM = 3.996e-3;
 fn ray(o: vec3f, d: vec3f, r: f32) -> vec2f { let b = dot(o, d); let c = dot(o, o) - r * r; let h = b * b - c; if (h < 0.) { return vec2f(-1.); } let s = sqrt(h); return vec2f(-b - s, -b + s); }
 fn dens(p: vec3f) -> vec3f { let h = max(length(p) - RG, 0.); return vec3f(exp(-h / 8.), exp(-h / 1.2) * P[2].x, max(0., 1. - abs(h - 25.) / 15.) * P[2].z); }
@@ -62,7 +63,7 @@ fn cumulus(o: vec3f, d: vec3f, l: vec3f, sky: vec3f, seed: f32) -> vec4f {
     let dn = cloudD(p, alt, true); if (dn <= 0.) { skip--; t += fs; continue; } skip = 10;
     let sg = dn * P[3].w; var tau = 0.; var ls = .05; var lt = 0.;
     for (var j = 0; j < 6; j++) { lt += ls; let lp = p + l * lt; let la = length(lp) - RG; if (la > hi - RG || la < P[3].y - .02) { if (la > hi - RG) { break; } } tau += cloudD(lp, la, j < 3) * P[3].w * ls; ls *= 1.75; }
-    if (abs(t - tS) > .8) { S = sunT(p, l) * P[0].w * P[1].xyz; tS = t; } let h = clamp((alt - P[3].y) / P[3].z, 0., 1.);
+    if (abs(t - tS) > .8) { S = sunT(p, l) * P[0].w * P[1].xyz * P[12].xyz; tS = t; } let h = clamp((alt - P[3].y) / P[3].z, 0., 1.);
     // light through the cloud: three goes at it, each reaching deeper and spreading wider
     let ph = mix(hg(c, .78) * P[6].w, hg(c, -.18), .5) ; var lit = exp(-tau) * ph * 1.25; lit += .55 * exp(-tau * .3) * mix(hg(c, .4), .0796, .5); lit += .42 * exp(-tau * .085) * .0796;
     let pw = mix(1., 1. - exp(-sg * .35 - tau * .8), .45 * clamp(.5 - c * .5, 0., 1.));
@@ -78,7 +79,7 @@ fn cirrus(o: vec3f, d: vec3f, l: vec3f, sky: vec3f) -> vec4f {
   let a = n3(vec3f(u * .55, .5)).a; let b = n3(vec3f(u * vec2f(1.7, 3.2) + w, .8)).a; let e = n3(vec3f(u * vec2f(4., 9.), .1)).a;
   let m = n3(vec3f(q * .22, .6)).a;
   var k = rm(a * .5 + b * .3 + e * .2 + (m - .5) * .7, .78 - P[4].x * .42, 1.02 - P[4].x * .2); k = k * k * .7 * smoothstep(0., .05, d.y);
-  let c = dot(d, l); let S = sunT(p, l) * P[0].w * P[1].xyz;
+  let c = dot(d, l); let S = sunT(p, l) * P[0].w * P[1].xyz * P[12].xyz;
   let L = S * (hg(c, .7) * .9 + .11) * 2.2 + P[5].xyz * P[5].w * .5; let Tv = exp(-(BR * .8 + vec3f(BM * P[2].x * .5)) * min(t, 160.) * .35);
   return vec4f(k * (L * Tv + sky * (1. - Tv)), 1. - k); }
 fn grade(c: vec3f) -> vec3f { return max(mix(vec3f(dot(c, vec3f(.25, .6, .15))), c, P[8].w), vec3f(0.)) * P[8].xyz * P[2].w; }

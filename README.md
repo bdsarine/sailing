@@ -41,7 +41,7 @@ reloads; or choose one on the address.
 | Trade wind | `?day` | 1 in 4 | A clear day: deep blue sky, white clouds along the horizon, a bright blue sea |
 | Golden afternoon | `?golden` | 1 in 4 | A low gold sun, tall clouds, warm haze |
 | Fire sunset | `?dusk` | 3 in 20 | The sun on the sea's edge, clouds on fire, a road of light on the water |
-| Afterglow | `?afterglow` | 3 in 20 | The sun just gone: rose low down, pale blue above, the high cloud still pink |
+| Afterglow | `?afterglow` | 3 in 20 | The sun just gone: soft gold low down, grey-blue above, a quiet sea |
 | Silver moon | `?night` | 1 in 5 | Moonlight alone, and dark: far ships show by their sails and by the flash of their guns |
 
 Each sky is a picture worked out beforehand by `tools/sky` (light scattered through the air, and through the thickness of

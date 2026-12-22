@@ -21,10 +21,10 @@ const LIGHTS = {
     fogD: .0004, exp: 1.12, con: 1.12, vig: [0, 0, 0], vigW: .5, bloomT: 1.6, bloomW: .18, glow: [1, 1, 1], shadow: .22, smoke: SMOKE_DAY, say: '' },
   golden: { name: 'Golden afternoon', storm: 'day', el: 12.6, az: 228, pal: GOLDEN, sun: [1, .8, .54], sunI: 3, hemiD: [.7, .78, 1], hemiG: [.14, .17, .2], hemiI: .2, env: 1.05,
     fogD: .00065, exp: 1.08, con: 1.14, vig: [.04, .03, .02], vigW: .7, bloomT: 1.7, bloomW: .22, glow: [1, .93, .82], shadow: .22, smoke: SMOKE_GOLDEN, say: ' The afternoon is wearing on and the light is gold on the water.' },
-  dusk: { name: 'Fire sunset', storm: 'dusk', el: 1.9, az: 266, pal: DUSK, sun: [1, .52, .24], sunI: 2.2, hemiD: [.5, .42, .68], hemiG: [.07, .05, .08], hemiI: .26, env: 1.1,
-    fogD: .0006, exp: 1.06, con: 1.18, vig: [.06, .02, .04], vigW: 1.1, bloomT: 1.5, bloomW: .3, glow: [.78, .56, .5], shadow: .3, smoke: SMOKE_DUSK, say: ' The sun is low over the sea and the light is going.' },
-  afterglow: { name: 'Afterglow', storm: 'dusk', el: 5, az: 266, pal: AFTERGLOW, sun: [1, .6, .56], sunI: .75, hemiD: [.5, .5, .85], hemiG: [.06, .05, .09], hemiI: .34, env: 1.25,
-    fogD: .0006, exp: 1.12, con: 1.14, vig: [.02, .01, .05], vigW: 1.1, bloomT: 1.4, bloomW: .22, glow: [.56, .5, .6], cloth: .6, shadow: .6, smoke: SMOKE_AFTERGLOW, say: ' The sun is down, and the last of the light is on the sea.' },
+  dusk: { name: 'Fire sunset', storm: 'dusk', el: 1.9, az: 266, pal: DUSK, sun: [1, .58, .32], sunI: 2.1, hemiD: [.5, .47, .6], hemiG: [.07, .06, .07], hemiI: .26, env: 1.1,
+    fogD: .0006, exp: 1.06, con: 1.18, vig: [.04, .03, .03], vigW: 1.1, bloomT: 1.5, bloomW: .3, glow: [.74, .61, .55], shadow: .3, smoke: SMOKE_DUSK, say: ' The sun is low over the sea and the light is going.' },
+  afterglow: { name: 'Afterglow', storm: 'dusk', el: 5, az: 266, pal: AFTERGLOW, sun: [.96, .74, .62], sunI: .72, hemiD: [.52, .55, .7], hemiG: [.06, .058, .07], hemiI: .34, env: 1.25,
+    fogD: .0006, exp: 1.12, con: 1.14, vig: [.02, .02, .03], vigW: 1.1, bloomT: 1.4, bloomW: .22, glow: [.54, .53, .56], cloth: .6, shadow: .6, smoke: SMOKE_AFTERGLOW, say: ' The sun is down, and the last of the light is on the sea.' },
   // a full moon low enough to see: dim, cold light, enough to read sails by; the exposure is opened up the way the eye
   // adapts; bloom low, so the moon, the lanterns and the flashes glow
   night: { name: 'Silver moon', storm: 'night', el: 14.5, az: 140, pal: NIGHT, sun: [.62, .76, 1], sunI: .27, hemiD: [.26, .38, .68], hemiG: [.008, .012, .022], hemiI: .075, env: 1.1,
