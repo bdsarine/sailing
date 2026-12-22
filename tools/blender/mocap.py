@@ -44,6 +44,15 @@ MOCAP = {
 # the King's soldiers, drilled: the same moves by men who hold themselves better
 MOCAP.update({'dwalk': dict(how='loop', take='104_19', a=1.9, b=4.9), 'dtrot': dict(how='loop', take='09_06', a=.05, b=1.1), 'djog': dict(how='loop', take='09_06', a=.05, b=1.1),
               'drun': dict(how='loop', take='127_07', a=.1, b=1.2)})
+# and other pirates: the heavy man (h...) rolls and plods, blade out wide or over his shoulder; the quick one (q...) saunters, and runs long and loose
+MOCAP.update({'hwalk': dict(how='loop', take='91_33', a=2.6, b=5.2, even=.25, slow=.84), 'hjog': dict(how='loop', take='16_35', a=.1, b=1.3, slow=.93), 'hrun': dict(how='loop', take='78_12', a=0, b=.8, even=.3),
+              'qwalk': dict(how='loop', take='91_12', a=11.5, b=14.1), 'qjog': dict(how='loop', take='35_22', a=.1, b=1.2), 'qrun': dict(how='loop', take='16_45', a=.1, b=1.1, slow=.88),
+              'hidle': dict(MOCAP['idle']), 'qidle': dict(MOCAP['idle']),
+              # the buccaneers, with their long guns (b...); gguard: a musket man facing his foe, the bayonet levelled
+              'bidle': dict(MOCAP['idle']), 'bwalk': dict(how='loop', take='91_12', a=11.5, b=14.1), 'btrot': dict(how='loop', take='127_07', a=.1, b=1.2, even=.4, slow=1.24),
+              'bjog': dict(how='loop', take='35_22', a=.1, b=1.2), 'brun': dict(how='loop', take='78_12', a=0, b=.8, even=.3), 'gguard': dict(MOCAP['idle']),
+              # the townsfolk, running for it bent double with their arms over their heads
+              'flee': dict(how='loop', take='16_35', a=.1, b=1.3, slow=.86)})
 for k in ('idle', 'startL', 'stopL', 'turnL', 'turnR'):
     MOCAP['d' + k] = dict(MOCAP[k])
 for k in ('start', 'stop', 'dstart', 'dstop'):
@@ -56,12 +65,29 @@ for k in ('start', 'stop', 'dstart', 'dstop'):
 #   the performer's own spread and sway, fore his left foot ahead and his right behind as he stands, abd his arms away from his sides, roll the
 #   shoulders forward; arm (where the sword arm is carried: upper arm, forearm as (ahead, left, up), and how firmly); left (the same for the other)
 LOW = dict(drop=.05, wide=.02, sway=.02, list=4, abd=14, roll=3, arm=((-.45, -.62, -.70), (.62, -.55, -.42), .62), left=((-.1, .62, -.8), (.45, .35, -.55), .3))
+# A long gun: on the shoulder standing and at the walk, slanted across the chest in both hands at the run, levelled with the bayonet to charge
+SHOULDER = dict(arm=((-.05, -.22, -.97), (.93, .12, .05), .95))
+PORT = dict(arm=((-.15, -.35, -.92), (.75, .35, -.25), .95), left=((.5, .1, -.86), (.35, -.8, .55), .95))
+LEVEL = dict(arm=((-.45, -.3, -.84), (.85, .2, .1), .95), left=((.55, -.05, -.8), (.8, -.35, .25), .95))
 POSTURE = {
+    'bidle': dict(SHOULDER, lean=6, drop=.07, back=.045, wide=.05, fore=.10, sway=.06, list=6, abd=8, roll=2, left=((-.42, .72, -.55), (.28, -.80, -.42), .7)),
+    'bwalk': dict(SHOULDER, lean=8, drop=.05, wide=.02, sway=.02, list=5, abd=9, roll=2),
+    'btrot': dict(PORT, lean=12, drop=.055, wide=.02, sway=.02, list=3, roll=3), 'bjog': dict(PORT, lean=15, drop=.055, wide=.02, sway=.01, list=3, roll=3), 'brun': dict(PORT, lean=18, drop=.045, wide=.02, sway=.01, list=3, roll=3),
+    'gguard': dict(LEVEL, lean=13, drop=.13, back=.02, wide=.06, fore=.24, sway=.03, list=3, roll=3),
     'idle': dict(lean=9, drop=.08, back=.055, wide=.05, fore=.10, sway=.05, list=5, abd=13, roll=3, arm=((-.15, -.45, -.88), (.6, -.3, -.6), .7), left=((-.2, .5, -.85), (.35, -.1, -.8), .5)),
     'walk': dict(lean=11, drop=.06, back=.01, wide=.02, narrow=.42, sway=.0, list=4, abd=8, roll=3, arm=((-.3, -.55, -.78), (.55, -.4, -.6), .55)),
     'trot': dict(LOW, lean=12, drop=.055), 'jog': dict(LOW, lean=14, drop=.055),
     'run': dict(LOW, lean=17, drop=.035), 'charge': dict(LOW, lean=16, drop=.035, arm=((.25, -.75, .35), (.05, -.25, .95), .8)),
-    'didle': dict(lean=2, drop=.03, back=.03, sway=.012, list=2), 'dwalk': dict(lean=5, abd=4, drop=.05), 'dtrot': dict(lean=9, abd=6, drop=.04), 'djog': dict(lean=11, abd=6, drop=.04), 'drun': dict(lean=14, abd=6, drop=.03),
+    'hidle': dict(lean=8, drop=.05, back=.04, wide=.07, fore=.10, sway=.07, list=-6, abd=10, roll=2, arm=((.05, -.5, -.85), (.62, -.05, .70), .92), left=((-.2, .55, -.82), (.35, .1, -.8), .5)),
+    'qidle': dict(lean=8, drop=.06, back=.045, wide=.04, fore=.10, sway=.06, list=8, abd=10, roll=2, arm=((-.1, -.4, -.9), (.35, -.35, -.85), .7), left=((-.42, .72, -.55), (.28, -.80, -.42), .92)),
+    'hwalk': dict(lean=11, drop=.07, wide=.045, sway=.03, list=6, abd=16, roll=3, arm=((-.2, -.7, -.7), (.5, -.55, -.6), .5), left=((-.1, .7, -.72), (.4, .4, -.75), .4)),
+    'hjog': dict(lean=14, drop=.075, wide=.045, sway=.03, list=6, abd=16, roll=3, arm=((-.3, -.75, -.6), (.5, -.75, -.3), .55), left=((-.1, .75, -.65), (.5, .4, -.5), .35)),
+    'hrun': dict(lean=17, drop=.06, wide=.035, sway=.02, list=5, abd=14, roll=3, arm=((-.3, -.75, -.6), (.5, -.75, -.3), .5), left=((-.1, .75, -.65), (.5, .4, -.5), .3)),
+    'qwalk': dict(lean=9, drop=.04, wide=.015, sway=.02, list=5, abd=9, roll=2, arm=((-.2, -.45, -.85), (.45, -.35, -.75), .4)),
+    'qjog': dict(lean=16, drop=.045, wide=.01, sway=.01, list=3, abd=8, roll=2, arm=((-.35, -.5, -.8), (.75, -.3, .1), .35)),
+    'qrun': dict(lean=19, drop=.04, wide=.01, sway=.01, list=3, abd=8, roll=2, arm=((-.35, -.5, -.8), (.75, -.3, .1), .3)),
+    'flee': dict(lean=36, drop=.12, back=.06, wide=.02, sway=.02, list=4, roll=6, arm=((.62, -.45, .62), (.15, .78, .55), .9), left=((.62, .45, .62), (.15, -.78, .55), .9)),
+    'didle': dict(SHOULDER, lean=2, drop=.03, back=.03, sway=.012, list=2), 'dwalk': dict(SHOULDER, lean=5, drop=.05), 'dtrot': dict(PORT, lean=9, drop=.04), 'djog': dict(PORT, lean=11, drop=.04), 'drun': dict(LEVEL, lean=14, drop=.03),
 }
 for k in ('startL', 'startR'): POSTURE[k] = ('idle', 'jog'); POSTURE['d' + k] = ('didle', 'djog')
 for k in ('stopL', 'stopR'): POSTURE[k] = ('jog', 'idle'); POSTURE['d' + k] = ('djog', 'didle')

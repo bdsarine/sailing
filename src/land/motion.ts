@@ -107,7 +107,9 @@ export function footing(S, A, base, x, y, z, yaw, pitch, v, dt, alive, feel, at,
   if (!(Math.abs(gz) <= .95)) gz = 0; if (!(Math.abs(gx) <= .95)) gx = 0;    // the edge of the quay, a step: not a slope
   const k = S.gz == null ? 1 : 1 - Math.exp(-dt * 9), g = S.gz = (S.gz || 0) + (gz - (S.gz || 0)) * k; S.gx = (S.gx || 0) + (gx - (S.gx || 0)) * k;
   if (alive) { const go = Math.min(1, v / 2); pitch += g * (g > 0 ? .1 + .16 * go : .06 + .12 * go); o.bend += g * (g > 0 ? .3 * go : .1); }
-  o.q = alive ? Math.max(.68, 1 - (g > 0 ? .55 : .7) * Math.abs(g)) : 1; A.s = base * o.q;
+  // his own way of going: his stride, his stoop, his shoulders swinging with his steps
+  const M = S.manner; if (M && alive) { const go = Math.min(1, v / 1.2), ph = (A.phase + M.late) * 6.2832; o.twist += M.twist * Math.sin(ph) * go; o.side += M.side * Math.cos(ph) * go; o.bend += M.bend; }
+  o.q = alive ? Math.max(.66, (1 - (g > 0 ? .55 : .7) * Math.abs(g)) * (M ? M.q : 1)) : 1; A.s = base * o.q;
   o.gz = g + pitch; o.gx = S.gx + (o.roll || 0);     // his feet stay on the ground however the rest of him leans
   return pitch;
 }

@@ -62,7 +62,7 @@ UAL = os.environ.get('UAL_SRC', f'{SRC}/AnimationLibrary_Godot_Standard.gltf')
 #        the swordplay.
 CLIPS = [  # ours, rig, source clip, loops
     ('idle', 'CMU', 'idle', True), ('guard', 'CMU', 'guard', True),
-    *[(k, 'CMU', k, True) for k in ('walk', 'trot', 'jog', 'run', 'charge', 'didle', 'dwalk', 'dtrot', 'djog', 'drun')],     # d...: the drilled soldiers'
+    *[(k, 'CMU', k, True) for k in ('walk', 'trot', 'jog', 'run', 'charge', 'didle', 'dwalk', 'dtrot', 'djog', 'drun', 'hidle', 'hwalk', 'hjog', 'hrun', 'qidle', 'qwalk', 'qjog', 'qrun', 'flee', 'bidle', 'bwalk', 'btrot', 'bjog', 'brun', 'gguard')],     # d...: the drilled soldiers', h... the heavy man's, q... the quick one's
     *[(k, 'CMU', k, False) for k in ('startL', 'startR', 'stopL', 'stopR', 'dstartL', 'dstartR', 'dstopL', 'dstopR', 'dturnL', 'dturnR')],
     ('turnL', 'CMU', 'turnL', False), ('turnR', 'CMU', 'turnR', False),
     ('back', 'KAY', 'Walking_Backwards', True),
@@ -512,7 +512,8 @@ def even_stride(pts, fps, scale=1.):
 
 
 # gaits whose stride is shortened (or lengthened) to a pace, m/s
-PACE = {'back': -1.2, 'walk': 1.0, 'trot': 2.3, 'jog': 3.4, 'run': 4.9, 'charge': 4.9, 'dtrot': 2.3, 'djog': 3.25, 'drun': 4.15}
+PACE = {'back': -1.2, 'walk': 1.0, 'trot': 2.3, 'jog': 3.4, 'run': 4.9, 'charge': 4.9, 'dtrot': 2.3, 'djog': 3.25, 'drun': 4.15,
+        'hwalk': .85, 'hjog': 3.2, 'hrun': 4.7, 'qwalk': 1.15, 'qjog': 3.6, 'qrun': 5.2, 'flee': 2.6, 'bwalk': 1.1, 'btrot': 2.3, 'bjog': 3.4, 'brun': 4.6}
 
 
 # The recordings know little of the wrist: where the blade itself points, through each stroke. (time, s: ahead, to his left, up)
@@ -520,6 +521,8 @@ GUARD = (.38, .12, .92)
 CARRY = (.80, -.42, -.12)
 BLADE = {
     **{k: [(0, CARRY)] for k in ('trot', 'jog', 'run', 'startL', 'startR', 'stopL', 'stopR')},
+    **{k: [(0, (.60, -.74, -.25))] for k in ('hwalk', 'hjog', 'hrun')}, 'qwalk': [(0, (.35, -.35, -.85))], **{k: [(0, (.45, -.25, .82))] for k in ('qjog', 'qrun')},
+    'hidle': [(0, (-.72, -.12, .62))], 'qidle': [(0, (.30, -.25, -.90))],
     'walk': [(0, (.72, -.3, -.55))], 'idle': [(0, (.62, -.3, -.66))], 'turnL': [(0, (.62, -.3, -.66))], 'turnR': [(0, (.62, -.3, -.66))], 'charge': [(0, (-.12, -.25, .95))],
     'guard': [(0, GUARD)],
     'stab': [(0, GUARD), (.2, (.85, .1, .5)), (.34, (1, .02, .1)), (.55, (1, 0, .06)), (.95, (.6, .1, .8)), (1.2, GUARD)],
@@ -529,6 +532,10 @@ BLADE = {
     'cut4': [(0, (-.1, -.75, .65)), (.13, (.35, -.92, .2)), (.25, (.98, -.1, .08)), (.38, (.35, .92, .05)), (.55, (-.05, .95, .3)), (1.0, GUARD)],
 }
 BLADE_REST = slot_q @ GRIP_FIX @ Vector((0, 0, 1))
+# the same for a long gun, which lies in the hand along the forearm: where its barrel points
+BARREL_REST = slot_q @ LONG_FIX @ Vector((0, 0, 1)); SHO, POR, LEV = (-.34, .02, .94), (.25, .55, .80), (.97, .16, .06)
+BARREL = {'didle': [(0, SHO)], 'dwalk': [(0, SHO)], 'dtrot': [(0, POR)], 'djog': [(0, POR)], 'drun': [(0, LEV)], 'bidle': [(0, SHO)], 'bwalk': [(0, SHO)], 'btrot': [(0, POR)], 'bjog': [(0, POR)], 'brun': [(0, POR)],
+          'gguard': [(0, LEV)], 'dturnL': [(0, SHO)], 'dturnR': [(0, SHO)], **{k: [(0, SHO), (.1, SHO), (.65, POR)] for k in ('dstartL', 'dstartR')}, **{k: [(0, POR), (.5, POR), (1.5, SHO)] for k in ('dstopL', 'dstopR')}}
 
 
 # Footwork. The recorded swordsman kept to his marks; a man boarding wants a wide, low guard, and steps in and sinks as he
@@ -554,7 +561,7 @@ def legs(ours, t):
 
 
 def blade_dir(ours, t):
-    keys = BLADE[ours]; a = [Vector((l, -f, u)).normalized() for _, (f, l, u) in keys]      # ahead is -Y, his left +X
+    keys = BARREL.get(ours) or BLADE[ours]; a = [Vector((l, -f, u)).normalized() for _, (f, l, u) in keys]      # ahead is -Y, his left +X
     for i in range(len(keys) - 1):
         if t < keys[i + 1][0]:
             u = (t - keys[i][0]) / (keys[i + 1][0] - keys[i][0]); u = u * u * (3 - 2 * u)
@@ -663,8 +670,8 @@ def retarget(ours, kind, src_name, loop=False):
             if b.name in inv:
                 k = inv[b.name]
                 q_w = SW[k].to_quaternion() @ ref[k].inverted() @ tgt_rest_q[b.name]
-                if b.name == 'Hand.R' and ours in BLADE:
-                    turn = (q_w @ tgt_rest_q[b.name].inverted() @ BLADE_REST).rotation_difference(blade_dir(ours, i / scn.render.fps)); q_w = Quaternion().slerp(turn, 1 if ours in LEGS else .78) @ q_w
+                if b.name == 'Hand.R' and (ours in BLADE or ours in BARREL):
+                    turn = (q_w @ tgt_rest_q[b.name].inverted() @ (BARREL_REST if ours in BARREL else BLADE_REST)).rotation_difference(blade_dir(ours, i / scn.render.fps)); q_w = Quaternion().slerp(turn, 1 if ours in LEGS or ours in BARREL else .78) @ q_w
                 q_a = At_q.inverted() @ q_w
                 loc = basem.translation
                 if b.name == 'Hips':
@@ -710,7 +717,7 @@ def retarget(ours, kind, src_name, loop=False):
 made_acts = {}
 ON_FEET = {'startL': 'start', 'startR': 'start', 'stopL': 'end', 'stopR': 'end', 'turnL': 'both', 'turnR': 'both',
            'dstartL': 'start', 'dstartR': 'start', 'dstopL': 'end', 'dstopR': 'end', 'dturnL': 'both', 'dturnR': 'both'}     # these begin or end as he stands idle
-GAITS = {'walk', 'trot', 'jog', 'run', 'charge', 'back', 'dwalk', 'dtrot', 'djog', 'drun'}; GROUND = {}; ROOT = {}; STANCE = {}; EXTRA = {}
+GAITS = {'walk', 'trot', 'jog', 'run', 'charge', 'back', 'dwalk', 'dtrot', 'djog', 'drun', 'hwalk', 'hjog', 'hrun', 'qwalk', 'qjog', 'qrun', 'flee', 'bwalk', 'btrot', 'bjog', 'brun'}; GROUND = {}; ROOT = {}; STANCE = {}; EXTRA = {}
 MATCH = {**{k: 'both' for k in ('cut1', 'cut2', 'cut3', 'cut4', 'stab', 'parry', 'block', 'hit', 'hit2', 'hit3')},
          **{k: 'start' for k in ('die1', 'die2', 'die3')}, **ON_FEET}
 for ours, kind, src_name, loop in CLIPS:

@@ -19,10 +19,11 @@ function rootAt(k, t) {
 
 const GAITS = ['walk', 'trot', 'jog', 'run'], PACE = { walk: 1, trot: 2.3, jog: 3.4, run: 4.9 };
 
-/** How a company gets about. set: '' the pirates' own way, low and loose; 'd' the drilled soldiers' (their clips are named dwalk, dtrot...).
+/** How a company gets about. set: '' the pirates' own way, low and loose; 'h' and 'q' two more of them, heavy and quick; 'd' the drilled soldiers' with
+ *  their muskets, 'b' the buccaneers' with theirs (the clips are named dwalk, dtrot...; what a set lacks it borrows).
  *  raised: he runs at a man with his cutlass up. */
 export function gaitTable(clips, set = '', raised = false) {
-  const own = n => clips[set + n] ? set + n : n;
+  const own = n => clips[set + n] ? set + n : set === 'b' && clips['d' + n] ? 'd' + n : n;
   const g = GAITS.map(n => own(raised && n === 'run' && clips.charge ? 'charge' : n)).map((n, i) => { const k = clips[n] || {}, v = Math.abs(k.fwd) || PACE[GAITS[i]], len = k.len || 1;
     return { clip: n, v, len, D: v * len }; });   // D: ground covered in one cycle of the clip at its own speed
   const b = clips.back || {}; const bv = Math.abs(b.fwd) || 1.4, bl = b.len || 1;
@@ -30,6 +31,14 @@ export function gaitTable(clips, set = '', raised = false) {
   const bands = g.slice(1).map((q, i) => { const a = g[i].v * (i ? 1.14 : 1.35); return [a, Math.max(a + .25, q.v * (i ? .88 : .8))]; });
   return { fwd: g, back: { clip: 'back', v: bv, len: bl, D: bv * bl }, bands, own };
 }
+
+/** One clip for every pace: people running for their lives. */
+export function oneGait(clips, clip) { const G = gaitTable(clips), k = clips[clip] || {}, v = Math.abs(k.fwd) || 2.6, len = k.len || .7; return { ...G, fwd: [{ clip: clips[clip] ? clip : 'jog', v, len, D: v * len }], bands: [] }; }
+
+/** What sets one man apart from the next, from a number of his own: how long he strides (and so how quick he steps), how far he stoops or
+ *  holds himself back, how his shoulders swing and tip with his steps. loose: 1 for a pirate, less for a drilled man. */
+export function manner(seed, loose = 1) { const h = x => { x = Math.sin(seed * 91.3458 + x * 47.853) * 24634.6345; return x - Math.floor(x); };
+  return { q: 1 + (h(1) - .55) * .2 * loose, bend: (h(2) - .5) * .13 * loose, twist: (h(3) * .13 + .01) * loose, side: (h(4) - .25) * .08 * loose, late: h(5) * .12 }; }
 
 /** The two gaits (and the weight of the second) for a speed. */
 function mixFor(G, v) {

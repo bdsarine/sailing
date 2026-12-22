@@ -194,6 +194,126 @@
    "left": 0.034,
    "planted": 7
   },
+  "hidle": {
+   "n": 169,
+   "len": 5.6,
+   "loop": true,
+   "fwd": 0.0,
+   "left": -0.0,
+   "planted": 336
+  },
+  "hwalk": {
+   "n": 41,
+   "len": 1.3333,
+   "loop": true,
+   "fwd": 0.85,
+   "left": -0.027,
+   "planted": 34
+  },
+  "hjog": {
+   "n": 23,
+   "len": 0.7333,
+   "loop": true,
+   "fwd": 3.2,
+   "left": 0.036,
+   "planted": 14
+  },
+  "hrun": {
+   "n": 21,
+   "len": 0.6667,
+   "loop": true,
+   "fwd": 4.7,
+   "left": 0.034,
+   "planted": 7
+  },
+  "qidle": {
+   "n": 169,
+   "len": 5.6,
+   "loop": true,
+   "fwd": 0.0,
+   "left": -0.0,
+   "planted": 336
+  },
+  "qwalk": {
+   "n": 37,
+   "len": 1.2,
+   "loop": true,
+   "fwd": 1.15,
+   "left": -0.012,
+   "planted": 48
+  },
+  "qjog": {
+   "n": 22,
+   "len": 0.7,
+   "loop": true,
+   "fwd": 3.6,
+   "left": 0.025,
+   "planted": 10
+  },
+  "qrun": {
+   "n": 19,
+   "len": 0.6,
+   "loop": true,
+   "fwd": 5.2,
+   "left": -0.026,
+   "planted": 8
+  },
+  "flee": {
+   "n": 21,
+   "len": 0.6667,
+   "loop": true,
+   "fwd": 2.6,
+   "left": 0.03,
+   "planted": 11
+  },
+  "bidle": {
+   "n": 169,
+   "len": 5.6,
+   "loop": true,
+   "fwd": 0.0,
+   "left": -0.0,
+   "planted": 336
+  },
+  "bwalk": {
+   "n": 37,
+   "len": 1.2,
+   "loop": true,
+   "fwd": 1.1,
+   "left": -0.009,
+   "planted": 38
+  },
+  "btrot": {
+   "n": 26,
+   "len": 0.8333,
+   "loop": true,
+   "fwd": 2.3,
+   "left": -0.002,
+   "planted": 10
+  },
+  "bjog": {
+   "n": 22,
+   "len": 0.7,
+   "loop": true,
+   "fwd": 3.4,
+   "left": 0.033,
+   "planted": 10
+  },
+  "brun": {
+   "n": 21,
+   "len": 0.6667,
+   "loop": true,
+   "fwd": 4.6,
+   "left": 0.033,
+   "planted": 7
+  },
+  "gguard": {
+   "n": 169,
+   "len": 5.6,
+   "loop": true,
+   "fwd": 0.0,
+   "left": -0.0,
+   "planted": 336
+  },
   "startL": {
    "n": 47,
    "len": 1.5333,
@@ -1146,8 +1266,8 @@
    "n": 47,
    "len": 1.5333,
    "loop": false,
-   "hit": 0.817,
-   "hand_peak": 3.48,
+   "hit": 1.117,
+   "hand_peak": 0.77,
    "root": [
     [
      -0.0,
@@ -1353,8 +1473,8 @@
    "n": 47,
    "len": 1.5333,
    "loop": false,
-   "hit": 1.117,
-   "hand_peak": 3.21,
+   "hit": 0.283,
+   "hand_peak": 0.84,
    "root": [
     [
      -0.0,
@@ -1560,8 +1680,8 @@
    "n": 62,
    "len": 2.0333,
    "loop": false,
-   "hit": 0.617,
-   "hand_peak": 2.47,
+   "hit": 0.517,
+   "hand_peak": 0.83,
    "root": [
     [
      -0.0,
@@ -1827,8 +1947,8 @@
    "n": 62,
    "len": 2.0333,
    "loop": false,
-   "hit": 0.317,
-   "hand_peak": 3.25,
+   "hit": 0.817,
+   "hand_peak": 0.8,
    "root": [
     [
      -0.0,
@@ -2094,8 +2214,8 @@
    "n": 37,
    "len": 1.2,
    "loop": false,
-   "hit": 0.383,
-   "hand_peak": 0.18,
+   "hit": 0.483,
+   "hand_peak": 0.11,
    "root": [
     [
      -0.0,
@@ -2293,7 +2413,7 @@
    "len": 1.3667,
    "loop": false,
    "hit": 1.05,
-   "hand_peak": 0.24,
+   "hand_peak": 0.15,
    "root": [
     [
      -0.0,
