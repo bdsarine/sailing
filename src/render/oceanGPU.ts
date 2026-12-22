@@ -24,6 +24,11 @@ const GUNC = vec3f(1., .5, .2);
 // how much of a flash this direction gets: the whole sky some, toward the bolt most
 fn flashW(d: vec3f) -> f32 { let b = uniforms.storm.w; if (b > 9.) { return 1.; }
   return .15 + 1.25 * pow(max(dot(normalize(d.xz + vec2f(1e-5)), vec2f(sin(b), cos(b))) * .5 + .5, 0.), 4.); }
+// from high up the drawn sea ends below the true horizon (about 7 km off): down to there the sky stays the haze the sea fades into
+// the sea's haze: it begins past what the camera is looking at (foc), thinner as the camera draws back, so that the sea does
+// not dissolve halfway up the picture; whole before the drawn sea ends
+fn seaHaze(dist: f32, foc: f32) -> f32 { let h = 1. - exp(-pow(max(dist - foc, 0.) * (.85 / (1000. + .6 * foc)) * uniforms.look.x, 1.5)); return max(h, smoothstep(4200., 6600., dist)); }
+fn seaEdge() -> f32 { return uniforms.eye.x / 5600.; }
 fn skyCol(d: vec3f, sunDir: vec3f) -> vec3f { let y = max(d.y, 0.);
   var c = mix(uniforms.hor, uniforms.zen, pow(y, .42));
   let s = max(dot(d, sunDir), 0.);
@@ -33,7 +38,7 @@ fn skyCol(d: vec3f, sunDir: vec3f) -> vec3f { let y = max(d.y, 0.);
   if (uniforms.storm.x > 0.) { // the overcast's low masses darken the sky above the horizon band (what the sea reflects), and the flash
     c = mix(c, uniforms.cloud * 1.15, uniforms.storm.x * .45 * smoothstep(.03, .3, y)) * (1. - .15 * uniforms.storm.y);
     c += FLASH * uniforms.storm.z * flashW(d) * (.08 + .16 * smoothstep(0., .2, y)); }
-  if (d.y < 0.) { c = mix(c, uniforms.low, clamp(-d.y * 6., 0., 1.)); }
+  if (d.y < 0.) { c = mix(c, uniforms.low, clamp((-d.y - seaEdge()) * 6., 0., 1.)); }
   return c; }
 // night: stars, fading toward the horizon's haze (palette.ts nite.x)
 fn hash3(p0: vec3f) -> f32 { var p = fract(p0 * .1031); p += dot(p, p.zyx + vec3f(31.32)); return fract((p.x + p.y) * p.z); }
@@ -256,7 +261,7 @@ ${baked ? `  rd = normalize(vec3f(rd.x, max(rd.y, .02) + .02, rd.z)); let sky = 
   col += FLASH * uniforms.storm.z * flashW(fd) * (.04 + .4 * foam);   // the flash on the water and its foam
   if (uniforms.gunP.w > 0.) { let gv = uniforms.gunP.xyz - p; let gd = dot(gv, gv);   // night: a gun's flash lights the sea around her
     col += GUNC * uniforms.gunP.w * (.25 + .75 * max(dot(n, normalize(gv)), 0.)) * (.35 + 1.2 * foam + fres * 1.5) / (1. + gd * .004); }
-  let fg = 1. - exp(-pow(max(dist - uniforms.focus, 0.) * .00085 * uniforms.look.x, 1.5));   // haze begins past what the camera is looking at
+  let fg = seaHaze(dist, uniforms.focus);   // haze begins past what the camera is looking at
   ${baked ? 'if (fg > .002) { col = mix(col, skyHaze(fd, L), fg); }' : 'col = mix(col, skyCol(fd, L), fg);'}
   fragmentOutputs.color = vec4f(col, 1.);
 }`;

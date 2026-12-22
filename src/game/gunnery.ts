@@ -69,7 +69,7 @@ export function discharge(s, g, volley) {
   // The first broadside, loaded with care before the action, flies truer.
   const hand = (s === P ? .55 : .65) * (volley.first ? .6 : 1), sig = hand + a.spread * .5, vSig = volley.first ? .02 : .045;
   for (let b = 0; b < a.balls; b++) {
-    const e = (s.elev + gunLay(s, g.side) + gauss() * sig) * D2R, az = (s === P && s.trainS ? s.trainS[g.side < 0 ? 0 : 1] : s.train) + gauss() * sig * 1.2 * D2R;   // your crews train their guns onto the enemy (aim.ts)
+    const e = (s.elev + gunLay(s, g.side) + gauss() * sig) * D2R, az = (s === P ? 0 : s.train) + gauss() * sig * 1.2 * D2R;   // yours point square out: you aim with the helm
     const local = new V3(g.side * Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az));
     const dir = V3.TransformNormal(local, wm).normalize();
     const m = LOOK.ball(mz, volley.kind, g.lb);
