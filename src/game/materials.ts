@@ -44,12 +44,51 @@ class SailWrap extends B.MaterialPluginBase {
       `info.diffuseTransmission=diffuse$1.rgb*subSurfaceOut.transmittance*(preInfo.attenuation*swb*swb/PI);}` };
   }
 }
+/** A sail's cloth: painted once on a canvas, and from then on kept as plain pixels (now) that shot holes are cut in and
+ *  sent to the graphics card from, only the part that changed. Drawing the holes on the canvas made the page wait each time
+ *  until the card had caught up with everything it was still drawing: every shot through a sail stopped the game for that
+ *  long. whole: as she was painted, for the next battle. */
+function clothTexture(name, base) {
+  const c = document.createElement('canvas'); c.width = c.height = CW; const g = c.getContext('2d', { willReadFrequently: true });
+  paintCanvas(g, base, name);
+  const px = new Uint32Array(g.getImageData(0, 0, CW, CW).data.buffer), whole = new Uint32Array(CW * CW);
+  for (let r = 0; r < CW; r++) whole.set(px.subarray(r * CW, (r + 1) * CW), (CW - 1 - r) * CW);   // (textures are kept bottom row first)
+  const now = whole.slice(), tx = B.RawTexture.CreateRGBATexture(new Uint8Array(now.buffer), CW, CW, scene, true, false, B.Texture.TRILINEAR_SAMPLINGMODE);
+  tx.name = name + 'T'; tx.wrapU = tx.wrapV = B.Texture.CLAMP_ADDRESSMODE; tx.hasAlpha = true; tx.cloth = { now, whole, holed: false };
+  return tx;
+}
+/** Cut a hole of radius r at x, y: nine ragged corners, with a scorched, frayed edge half as wide again. */
+function cut(tx, x, y, r) {
+  y = CW - y; const d = new Uint8Array(tx.cloth.now.buffer), N = 9, R = 1.5 * r, rr = Array.from({ length: N }, () => r * (.7 + Math.random() * .6));
+  const cover = v => v <= 0 ? 0 : v >= 1 ? 1 : v, sn = Math.sin(2 * Math.PI / N), cs = Math.cos(2 * Math.PI / N);
+  const x0 = Math.max(0, Math.floor(x - R - 1)), x1 = Math.min(CW, Math.ceil(x + R + 1)), y0 = Math.max(0, Math.floor(y - R - 1)), y1 = Math.min(CW, Math.ceil(y + R + 1));
+  for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) {
+    const dx = i + .5 - x, dy = y - j - .5, l = Math.hypot(dx, dy), a = .55 * cover(R - l + .5); if (!a) continue;
+    // how far the hole's edge is from its middle this way: along the straight cut between the two corners either side
+    const u = ((Math.atan2(dy, dx) / (2 * Math.PI) + 1) % 1) * N, k = Math.floor(u) % N, th = (u - k) * 2 * Math.PI / N, A = rr[k], C = rr[(k + 1) % N];
+    const edge = A * C * sn / (A * Math.sin(th) + C * (sn * Math.cos(th) - cs * Math.sin(th)));
+    const q = (j * CW + i) * 4, da = d[q + 3] / 255, ao = a + da * (1 - a), left = Math.round(ao * (1 - cover(edge - l + .5)) * 255);
+    if (!left) { d[q] = d[q + 1] = d[q + 2] = d[q + 3] = 0; continue; }
+    const f = da * (1 - a) / ao, h = a / ao; d[q] = 70 * h + d[q] * f + .5; d[q + 1] = 50 * h + d[q + 1] * f + .5; d[q + 2] = 30 * h + d[q + 2] * f + .5; d[q + 3] = left; }
+  tx.cloth.holed = true; const t = torn.get(tx); if (!t) torn.set(tx, [x0, y0, x1, y1]);
+  else { t[0] = Math.min(t[0], x0); t[1] = Math.min(t[1], y0); t[2] = Math.max(t[2], x1); t[3] = Math.max(t[3], y1); }
+}
+/** The part of the cloth from x0, y0 to x1, y1 goes to the graphics card. */
+function send(tx, x0, y0, x1, y1) {
+  if (globalThis.__HEADLESS) return;   // (the battle lab draws nothing)
+  const w = x1 - x0, h = y1 - y0, { now } = tx.cloth, part = w === CW && h === CW ? now : new Uint32Array(w * h);
+  if (part !== now) for (let r = 0; r < h; r++) part.set(now.subarray((y0 + r) * CW + x0, (y0 + r) * CW + x1), r * w);
+  engine.updateTextureData(tx.getInternalTexture(), new Uint8Array(part.buffer), x0, y0, w, h, 0, 0, true);
+}
+/** Whole again, if there are any holes in her. */
+function mend(tx) { torn.delete(tx); if (!tx.cloth.holed) return; tx.cloth.holed = false; tx.cloth.now.set(tx.cloth.whole); send(tx, 0, 0, CW, CW); }
+/** Cloths with new holes in them, waiting to be sent, and the part of each that they are in. A broadside's hits are
+ *  gathered: one ship's cloth a frame at most, and the same ship's no more than eight times a second. */
+const torn = new Map(), sent = new Map(), GATHER = 125;
+scene.onBeforeRenderObservable.add(() => { if (!torn.size) return; const now = performance.now();
+  for (const [tx, q] of torn) { if (now - (sent.get(tx) ?? -1e9) < GATHER) continue; torn.delete(tx); sent.set(tx, now); send(tx, ...q); return; } });
 export function canvasMat(name, base) {
-  const W = CW, tx = new B.DynamicTexture(name + 'T', { width: W, height: W }, scene, true); tx.hasAlpha = true;
-  // paint the cloth once and keep a copy; a new fight only puts the copy back (no repainting: that froze the page)
-  const keep = document.createElement('canvas'); keep.width = keep.height = W;
-  paintCanvas(tx.getContext(), base, name); keep.getContext('2d').drawImage(tx.getContext().canvas, 0, 0); tx.update();
-  const paint = () => { const g = tx.getContext(); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, W, W); g.drawImage(keep, 0, 0); tx.update(); };
+  const W = CW, tx = clothTexture(name, base);
   const make = (nm, ov, reef) => { const m = new B.PBRMaterial(nm, scene);
     m.metallic = 0; m.roughness = .9; m.backFaceCulling = false; m.twoSidedLighting = true;
     m.subSurface.isTranslucencyEnabled = true; m.subSurface.translucencyIntensity = .75; m.subSurface.tintColor = new C3(1, .9, .76);
@@ -74,12 +113,8 @@ export function canvasMat(name, base) {
   m.reef = make(name + 'R', reefOverlay(), true);
   // courses wear the plain cloth: their bonnet's lacing drew a line across the sail, and the sails are to show no seams
   m.course = m;
-  m.redraw = paint;
-  m.hole = (big) => { const g = tx.getContext(), k = W / 256, x = (20 + Math.random() * 216) * k, y = (20 + Math.random() * 216) * k, r = ((big ? 9 : 4) + Math.random() * (big ? 9 : 5)) * k;
-    g.globalCompositeOperation = 'source-over'; g.fillStyle = 'rgba(70,50,30,.55)'; g.beginPath(); g.arc(x, y, r * 1.5, 0, 7); g.fill();
-    g.globalCompositeOperation = 'destination-out'; g.beginPath();
-    for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2, rr = r * (.7 + Math.random() * .6); g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
-    g.fill(); g.globalCompositeOperation = 'source-over'; tx.update(); };
+  m.redraw = () => mend(tx);
+  m.hole = (big) => { const k = W / 256, x = (20 + Math.random() * 216) * k, y = (20 + Math.random() * 216) * k, r = ((big ? 9 : 4) + Math.random() * (big ? 9 : 5)) * k; cut(tx, x, y, r); };
   return m; }
 export const sparMat = mat('spar', .36, .25, .14), blackMat = mat('black', .06, .06, .07, .25);
 export const jollyTex = dynTex('jolly', 128, 96, (g, w, h) => { g.fillStyle = '#0c0c0e'; g.fillRect(0, 0, w, h);

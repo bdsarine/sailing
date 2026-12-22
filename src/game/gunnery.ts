@@ -11,7 +11,11 @@ import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, 
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
 import { gunFlash } from './night';
-import { dot, stream, fx, rnd, burst, smoke, dust, hitDust, chips, flash, splash, waterSplash, splinter, actx, noise, soundOn, audio, sound, toggleSound, blast } from './fx';
+import { shotLook } from './shotlook';
+import { stir } from './gunSmoke';
+import { gauss, ragged, hangFire } from '../sim/broadside';
+export { gauss };
+import { dot, stream, fx, rnd, burst, smoke, dust, gunFlame, gunSmoke, blastPuffs, hitBurst, flash, splash, waterSplash, splinter, actx, noise, soundOn, audio, sound, toggleSound, blast } from './fx';
 import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
 import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
@@ -26,49 +30,20 @@ export const gunLay = (s, side) => { if (s !== P || !P.tiltInit) return 0; const
   return -(P.tiltAvg[si] + .7 * (P.tilt[si] - P.tiltAvg[si])); };
 export const rollOf = (s, side) => Math.asin(Math.max(-1, Math.min(1, V3.TransformNormal(new V3(side, 0, 0), s.root.getWorldMatrix()).y))) / D2R;
 
-// balls are drawn about twice true size and leave a faint powder trail, so the eye can follow them
-export const ballMat = mat('ballM', .05, .05, .05, .3); ballMat.emissiveColor = new C3(.1, .08, .06);
-export const ballBase = B.MeshBuilder.CreateSphere('ball', { diameter: .55, segments: 8 }, scene); ballBase.material = ballMat; ballBase.position.y = -2000;
-export const trail = fx('trail', 6000, { minSize: .4, maxSize: .7, minLifeTime: 1.6, maxLifeTime: 2.8, updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD,
-  color1: new B.Color4(.95, .94, .92, .2), color2: new B.Color4(.9, .9, .9, .15), colorDead: new B.Color4(.9, .9, .9, 0) });
-trail.addSizeGradient(0, .35); trail.addSizeGradient(.3, 1.3); trail.addSizeGradient(1, 2.8);
-// streak: a short, faint, tapered sliver behind each ball, about 0.06 s of flight long (so ~25 m at the muzzle,
-// shrinking as the ball slows), kept a pixel or two wide at any range; one instanced cone, no per-frame geometry
-export const streakMat = new B.StandardMaterial('streakM', scene);
-Object.assign(streakMat, { disableLighting: true, emissiveColor: new C3(.5, .49, .47), alpha: .35, backFaceCulling: false });
-streakMat.diffuseColor = new C3(0, 0, 0); streakMat.specularColor = new C3(0, 0, 0);
-export const streakBase = B.MeshBuilder.CreateCylinder('streak', { height: 1, diameterTop: 1, diameterBottom: 0, tessellation: 6 }, scene);
-streakBase.bakeTransformIntoVertices(B.Matrix.Translation(0, -.5, 0)); // wide end at the origin (the ball), tip at -y (behind)
-streakBase.material = streakMat; streakBase.isPickable = false; streakBase.position.y = -2000; streakBase.alwaysSelectAsActiveMesh = true;
-const streakPool = [], UPV = V3.Up(), sq = new B.Quaternion();
-function placeStreak(m, p, v) { const sp = v.length(); if (sp < 1) { m.setEnabled(false); return; }
-  const d = Math.min(2, Math.max(.18, V3.Distance(p, scene.activeCamera.position) * .0026));
-  m.position.copyFrom(p); m.scaling.set(d, Math.min(30, sp * .06), d);
-  const dir = v.scale(1 / sp), ax = V3.Cross(UPV, dir), ang = Math.acos(Math.max(-1, Math.min(1, dir.y)));
-  if (ax.lengthSquared() > 1e-8) B.Quaternion.RotationAxisToRef(ax.normalize(), ang, sq); else sq.set(0, 0, 0, 1);
-  m.rotationQuaternion = (m.rotationQuaternion || new B.Quaternion()).copyFrom(sq); }
-export const shots = [], pool = [];
+// the ball in flight: ball, streak and powder trail (shotlook.ts)
+const LOOK = shotLook(scene);
+export const { ballMat, ballBase, trail, pool } = LOOK;
+export const shots = [];
 export function hurtFlash() { const f = $('hitfx'); f.classList.add('on'); setTimeout(() => f.classList.remove('on'), 70); }
-export const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / .5;
 export function fire(s, side) {
   const si = side < 0 ? 0 : 1;
   if (s.load[si] < 1 || s.sinking || s.struck || board) return false;
   const kind = s.loaded[si], volley = { s, side, kind, first: s.first[si], live: 0, left: 4, hull: 0, rig: 0, crew: 0, short: 0, over: 0, target: s === P ? E : (s.tgt || P) };
   s.load[si] = 0; s.loaded[si] = s.ammo; s.first[si] = false;
   const guns = s.guns.filter(g => g.side === side);
-  // A period broadside is ragged, not a drum roll: the word runs from bow to stern but each crew fires when its gun
-  // bears (often as the roll brings her muzzles onto the enemy), so the guns go in uneven clusters with gaps between,
-  // a gun now and then hangs fire, and the odd one misfires altogether. 4-6 s from first gun to last (the frigate's
-  // single deck of twelves and her six-pounders above as well); a great ship's two decks take 8-10 s, a 74's 37 guns
-  // on four tiers (lower and upper deck, quarterdeck, forecastle) 9-11 s.
-  const big = guns.length > 16, dur = guns.length > 32 ? 9 + Math.random() * 2 : big ? 8 + Math.random() * 2 : 4 + Math.random() * 2;
-  // uneven gaps: random (exponential) intervals, so some guns come close together and others after a pause
-  const gaps = guns.map(() => -Math.log(1 - Math.random() * .97)), sum = gaps.reduce((a, b) => a + b, 0);
-  let acc = -gaps[0]; const times = gaps.map(g => (acc += g) / Math.max(1e-6, sum - gaps[0]) * dur);  // first gun at 0, last at dur
-  // roughly bow to stern, but neighbouring guns (and the two decks) fire out of turn
-  const order = guns.map(g => ({ g, k: (s.C.Z1 - g.z) / s.C.L + gauss() * (big ? .07 : .1) })).sort((a, b) => a.k - b.k);
-  order.forEach(({ g }, i) => {
-    const hang = Math.random() < .08 ? .4 + Math.random() * .9 : 0;          // a slow match or damp priming: late
+  const { times, dur, order } = ragged(guns, g => (s.C.Z1 - g.z) / s.C.L);   // a ragged broadside, 4-11 s from first gun to last (sim/broadside.ts)
+  order.forEach((g, i) => {
+    const hang = hangFire();
     s.pending.push({ at: t + Math.min(dur, times[i] + hang), g, volley, dud: Math.random() < .03 }); });   // misfire
   volley.left = guns.length;
   return true;
@@ -97,22 +72,16 @@ export function discharge(s, g, volley) {
     const e = (s.elev + gunLay(s, g.side) + gauss() * sig) * D2R, az = (s === P && s.trainS ? s.trainS[g.side < 0 ? 0 : 1] : s.train) + gauss() * sig * 1.2 * D2R;   // your crews train their guns onto the enemy (aim.ts)
     const local = new V3(g.side * Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az));
     const dir = V3.TransformNormal(local, wm).normalize();
-    const m = pool.pop() || ballBase.createInstance('b'); m.setEnabled(true); m.scaling.setAll((volley.kind === 'grape' ? .45 : volley.kind === 'chain' ? 1.3 : 1) * (g.lb ? Math.cbrt(g.lb / 6) : 1));
-    m.position.copyFrom(mz);
+    const m = LOOK.ball(mz, volley.kind, g.lb);
     shots.push({ p: mz.clone(), v: dir.scale(a.v0 * (1 + gauss() * vSig)).add(s.vel), a, kind: volley.kind, owner: s, volley, mesh: m, age: 0, rigDone: false, k: shotK(g), bk: batteryK(s),
-      streak: volley.kind === 'grape' ? null : (streakPool.pop() || streakBase.createInstance('st')) });
+      streak: LOOK.streak(volley.kind) });
     volley.live++;
   }
   const out = V3.TransformNormal(new V3(g.side, 0, 0), wm).normalize();
-  burst(flash, mz.add(out.scale(.8)), 4, () => out.scale(6).add(new V3(rnd(1), rnd(1), rnd(1))));
+  gunFlame(mz, out);
   gunFlash(mz, out, g.lb || 6);   // at night: the flash lights the dark (night.ts)
-  const wv = windTo.scale(WINDS[windIdx].ms);
-  // one stream of puffs, blown out of the port at falling speeds so it lies along the line of fire and merges
-  // a great ship's broadside (29 guns) gives fewer puffs per gun: they merge into one bank anyway, and it keeps the
-  // smoke within its particle budget in a fleet action
-  const np = s.guns.length > 32 ? 5 : 7;
-  burst(smoke, mz.add(out.scale(.6)), np, i => out.scale(2 + (i / np) * 13 + Math.random() * 2).add(wv.scale(.3)).add(new V3(rnd(3), rnd(.8) + .2, rnd(3))));
-  // and every other gun of it is heard: the takes ring for seconds and overlap into one long roll anyway
+  gunSmoke(mz, out, s.guns.length, g.lb, s.vel);
+  // of a great ship's broadside (over 32 guns) every other gun is heard: the takes ring for seconds and overlap into one long roll anyway
   if (s.guns.length <= 32 || (volley.sn = (volley.sn || 0) + 1) % 2) sound('boom', mz, g.lb ? Math.min(1.25, .8 + g.lb / 80) : 1);
   if (s === P) kick(view === 1 ? .22 : .12); else kick(.12 * Math.max(0, 1 - V3.Distance(mz, scene.activeCamera.position) / 500));
 }
@@ -121,13 +90,34 @@ export function segBox(a, b, mn, mx) { let t0 = 0, t1 = 1;
     if (Math.abs(d) < 1e-9) { if (a[ax] < mn[ax] || a[ax] > mx[ax]) return -1; }
     else { let u = (mn[ax] - a[ax]) / d, v = (mx[ax] - a[ax]) / d; if (u > v) [u, v] = [v, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, v); if (t0 > t1) return -1; } }
   return t0; }
-export function killShot(sh, i) { if (sh.streak) { sh.streak.setEnabled(false); streakPool.push(sh.streak); sh.streak = null; }
-  shots.splice(i, 1); sh.mesh.setEnabled(false); pool.push(sh.mesh); sh.volley.live--; if (sh.volley.live <= 0 && sh.volley.left <= 0) report(sh.volley); }
+export function killShot(sh, i) { LOOK.drop(sh); shots.splice(i, 1); sh.volley.live--; if (sh.volley.live <= 0 && sh.volley.left <= 0) report(sh.volley); }
 const rimMat = new B.StandardMaterial('holeRim', scene); rimMat.diffuseColor = new B.Color3(.34, .28, .2); rimMat.specularColor = new B.Color3(0, 0, 0); rimMat.emissiveColor = new B.Color3(.05, .04, .025);
+/** The hole a shot leaves in the side of tgt { C, root, holesM } at lp (her own frame). sc, rim, black: the scene she is in and its
+ *  materials (the raid's ship is in the raid's). */
+export function hullHole(tgt, lp, sc = scene, rim = rimMat, black = blackMat) {
+  const TC = tgt.C, sideX = Math.sign(lp.x), zz = Math.max(TC.Z0 + .5, Math.min(TC.Z1 - 1, lp.z));
+    // a ragged black hole in a ring of pale torn wood where the planking was stove in
+    const r = .14 + Math.random() * .1, rr = r * (1.4 + Math.random() * .35), y = Math.max(.1 + rr, Math.min(TC.topY(TC.sAt(zz)) - rr - .1, lp.y));
+    // lay it on the planking itself: the side leans in above the waterline (tumblehome), so find the surface with a ray
+    const wmH = tgt.root.getWorldMatrix(), invH = wmH.clone().invert();
+    const o = V3.TransformCoordinates(new V3(sideX * (TC.halfW(TC.sAt(zz)) + 1.5), y, zz), wmH), dir = V3.TransformNormal(new V3(-sideX, 0, 0), wmH).normalize();
+    // (on a great ship only her hull part is tried: the merged carving and upperworks are big meshes, slow to ray-test)
+    const great = TC.rig === 'ship';
+    const pk = sc.pickWithRay(new B.Ray(o, dir, 3), m => (great ? m.metadata?.part === 'hull' && m.isDescendantOf(tgt.root) : m.isDescendantOf(tgt.root)) && !m.name.startsWith('hole') && !m.name.includes('wale'));
+    let at = new V3(sideX * TC.halfW(TC.sAt(zz)), y, zz), nl = new V3(sideX, 0, 0);
+    if (pk?.hit) { at = V3.TransformCoordinates(pk.pickedPoint, invH); const nw = pk.getNormal(true, true); if (nw) { nl = V3.TransformNormal(nw, invH).normalize(); if (nl.x * sideX < 0) nl.scaleInPlace(-1); } }
+    const face = B.Quaternion.FromLookDirectionLH(nl, V3.Up()), spin = Math.random() * 6.3;
+    for (const [rad, m, off] of [[rr, rim, .025], [r, black, .04]]) {
+      const d = B.MeshBuilder.CreateDisc('hole', { radius: rad, tessellation: 13, sideOrientation: B.Mesh.DOUBLESIDE, updatable: true }, sc);
+      const pp = d.getVerticesData('position'); for (let i = 3; i < pp.length; i += 3) { const k = .55 + Math.random() * .7; pp[i] *= k; pp[i + 1] *= k; }
+      d.updateVerticesData('position', pp); d.material = m; d.parent = tgt.root;
+      d.rotationQuaternion = face.multiply(B.Quaternion.RotationAxis(new V3(0, 0, 1), spin));
+      d.position.copyFrom(at.add(nl.scale(off))); tgt.holesM.push(d); } }
 /** Shot striking something: 'hull' (planking), 'rig' (spars and sails), 'water' (a ball falling in) or 'skip' (a
  *  ball skipping off a wave). Silent for now: the old synthesized splash and crack were removed, to be replaced
- *  with recorded sounds (play them here, e.g. through fx.ts's playTake/master as blast() does). */
-function impactSound(kind, pos, gain = 1) {}
+ *  with recorded sounds (play them here, e.g. through fx.ts's playTake/master as blast() does). The raid ashore calls it
+ *  too (land/gunfire.ts), with 'earth', 'stone' and 'house' besides. */
+export function impactSound(kind, pos, gain = 1) {}
 export function hitShip(sh, tgt, hp, lp) {
   const a = sh.a, rv = sh.v.subtract(tgt.vel).length(), wk = sh.k || 1, E_ = .5 * a.m * rv * rv * wk, dcm = a.d * 100;
   const pen = E_ / (dcm * dcm * 46); // cm of oak penetrated (calibrated to period trials); heavier shot goes deeper
@@ -146,35 +136,12 @@ export function hitShip(sh, tgt, hp, lp) {
     if (!vol.rakeSaid && (mine || onUs)) { vol.rakeSaid = true;
       say(mine ? `Raked her from ${fromStern ? 'astern' : 'ahead'}! ${fromStern ? 'Her steering is hurt.' : 'Shot tears down her length.'}`
                : `She rakes us from ${fromStern ? 'astern' : 'ahead'}! ${fromStern ? 'The tiller is damaged.' : 'Shot tears down our length.'}`, !mine); } }
-  if (pen > 14 && Math.abs(lp.x) > 1 && tgt.holesM.length < 80) { const TC = tgt.C, sideX = Math.sign(lp.x), zz = Math.max(TC.Z0 + .5, Math.min(TC.Z1 - 1, lp.z));
-    // a ragged black hole in a ring of pale torn wood where the planking was stove in
-    const r = .14 + Math.random() * .1, rr = r * (1.4 + Math.random() * .35), y = Math.max(.1 + rr, Math.min(TC.topY(TC.sAt(zz)) - rr - .1, lp.y));
-    // lay it on the planking itself: the side leans in above the waterline (tumblehome), so find the surface with a ray
-    const wmH = tgt.root.getWorldMatrix(), invH = wmH.clone().invert();
-    const o = V3.TransformCoordinates(new V3(sideX * (TC.halfW(TC.sAt(zz)) + 1.5), y, zz), wmH), dir = V3.TransformNormal(new V3(-sideX, 0, 0), wmH).normalize();
-    // (on a great ship only her hull part is tried: the merged carving and upperworks are big meshes, slow to ray-test)
-    const great = TC.rig === 'ship';
-    const pk = scene.pickWithRay(new B.Ray(o, dir, 3), m => (great ? m.metadata?.part === 'hull' && m.isDescendantOf(tgt.root) : m.isDescendantOf(tgt.root)) && !m.name.startsWith('hole') && !m.name.includes('wale'));
-    let at = new V3(sideX * TC.halfW(TC.sAt(zz)), y, zz), nl = new V3(sideX, 0, 0);
-    if (pk?.hit) { at = V3.TransformCoordinates(pk.pickedPoint, invH); const nw = pk.getNormal(true, true); if (nw) { nl = V3.TransformNormal(nw, invH).normalize(); if (nl.x * sideX < 0) nl.scaleInPlace(-1); } }
-    const face = B.Quaternion.FromLookDirectionLH(nl, V3.Up()), spin = Math.random() * 6.3;
-    for (const [rad, m, off] of [[rr, rimMat, .025], [r, blackMat, .04]]) {
-      const d = B.MeshBuilder.CreateDisc('hole', { radius: rad, tessellation: 13, sideOrientation: B.Mesh.DOUBLESIDE, updatable: true }, scene);
-      const pp = d.getVerticesData('position'); for (let i = 3; i < pp.length; i += 3) { const k = .55 + Math.random() * .7; pp[i] *= k; pp[i + 1] *= k; }
-      d.updateVerticesData('position', pp); d.material = m; d.parent = tgt.root;
-      d.rotationQuaternion = face.multiply(B.Quaternion.RotationAxis(new V3(0, 0, 1), spin));
-      d.position.copyFrom(at.add(nl.scale(off))); tgt.holesM.push(d); } }
+  if (pen > 14 && Math.abs(lp.x) > 1 && tgt.holesM.length < 80) hullHole(tgt, lp);
   // wood, not fire: splinters and torn plank off the struck face (and across the deck if it went through), a spray of
   // chips, and a little plume of wood dust
   const wmT = tgt.root.getWorldMatrix(), nrm = Math.abs(lp.x) > .6 ? V3.TransformNormal(new V3(Math.sign(lp.x), 0, 0), wmT).normalize() : sh.v.normalizeToNew().scale(-1);
   shatter(hp, sh.v, nrm, pen > 14, tgt, Math.min(1.2, .25 + a.m / 3.5));
-  // the burst out of her side: dark chips flung out in a fan and falling into the sea, a few light splinters, and a dense
-  // brown cloud of wood dust blown outward, wider than tall (heavier shot, a bigger burst)
-  const big = Math.min(1.4, .55 + a.m / 6), back = sh.v.normalizeToNew().scale(-1), sideW = V3.Cross(nrm, V3.Up()).normalize();
-  burst(chips, hp.add(nrm.scale(.3)), Math.round(34 * big), () => nrm.scale(4 + Math.random() * 10).add(back.scale(1.5)).add(sideW.scale(rnd(5))).add(new V3(0, .5 + Math.random() * 5.5, 0)));
-  burst(splinter, hp, Math.round(12 * big), () => nrm.scale(2 + Math.random() * 7).add(new V3(rnd(3), 1 + Math.random() * 4, rnd(3))));
-  burst(hitDust, hp.add(nrm.scale(.6)), Math.round(9 * big), () => nrm.scale(2.5 + Math.random() * 6).add(back.scale(1.2)).add(sideW.scale(rnd(3))).add(new V3(0, .2 + Math.random() * 1.6, 0)),
-    () => .7 + Math.random() * .3);
+  hitBurst(hp, sh.v, nrm, a.m);   // the burst out of her side: chips, splinters and a brown cloud of wood dust
   impactSound('hull', hp);
   if (pen > 14) { // through the planking: splinters fly across the deck
     tgt.hull -= (2 + E_ / 25000) / tough; vol.hull++;
@@ -213,11 +180,9 @@ export function ammoBlast(s) {
   burst(splinter, hp, 110, () => nrm.scale(2 + Math.random() * 9).add(new V3(rnd(7), 4 + Math.random() * 11, rnd(7))));
   // dust: a faint brown cloud low about her side, many thin puffs overlapping so it has no edges
   burst(dust, hp, 18, () => new V3(rnd(2.2), .2 + Math.random() * .8, rnd(2.2)).add(nrm.scale(.4 + Math.random() * 1.4)), () => .14 + Math.random() * .12, .12);
-  // the smoke: the guns' powder smoke, a soft billow that rises off her deck and leans away on the wind, built of
-  // many faint overlapping puffs (thicker at its root, thinning as it climbs) so it reads as one cloud, not dots
-  const NS = 34;
-  burst(smoke, hp.add(up.scale(.4)), NS, i => up.scale(.3 + (i / NS) * 2.4 + Math.random() * .6).add(new V3(rnd(1.4), 0, rnd(1.4))).add(nrm.scale(.2 + Math.random() * .9)),
-    i => (.32 - .18 * i / NS) * (.75 + Math.random() * .5), .045);
+  // the smoke: the guns' powder smoke, a tall billow that climbs off her deck and leans away on the wind
+  stir(34 * 8);
+  blastPuffs(hp, nrm, s.vel);
   kick(V3.Distance(hp, scene.activeCamera.globalPosition) < 150 ? .5 : .15);
   s.hull = Math.max(0, s.hull - 3 / (C.tough || 1)); s.crew = Math.max(0, s.crew - Math.round(2 + Math.random() * 5));
 }
@@ -246,13 +211,8 @@ export function stepShots(dt) {
             if (sh.kind !== 'grape') impactSound('water', np); dead = true; } } }
       sh.p.copyFrom(np);
     }
-    sh.age += dt; sh.mesh.position.copyFrom(sh.p);
-    if (sh.streak) { sh.streak.setEnabled(true); placeStreak(sh.streak, sh.p, sh.v); }
-    // wisps spaced by distance, not by frame, so the trail stays an even thread at any frame rate
-    // (with many balls in the air at once, as after a great ship's broadside, the wisps are spaced wider)
-    const gap = (sh.kind === 'grape' ? 6 : 2.5) * Math.max(1, shots.length / 24);
-    const puffs = Math.min(40, Math.ceil(V3.Distance(prev, sh.p) / gap)), eyeAt = scene.activeCamera.position;
-    for (let k = 1; k <= puffs; k++) { const q = V3.Lerp(prev, sh.p, k / puffs); if (V3.DistanceSquared(q, eyeAt) > 900) burst(trail, q, 1, () => V3.Zero()); }
+    sh.age += dt; LOOK.place(sh);
+    LOOK.wisps(prev, sh.p, sh.kind, shots.length);
     if (dead || sh.age > 12) killShot(sh, i);
   }
   for (const s of SHIPS) for (let i = s.pending.length - 1; i >= 0; i--) { const pd = s.pending[i];

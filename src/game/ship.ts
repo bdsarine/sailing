@@ -3,6 +3,7 @@
 import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
+import { runOut } from '../sim/broadside';
 import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';
 import { AMMO, RHO, G, RELOAD, cdSphere, dragK, RANGE, rangeFor, elevFor } from '../sim/ballistics';
 import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
@@ -363,7 +364,7 @@ export function sailShip(s, dt, visualDt = dt) {
   // guns run out when loaded, run in when firing. The Spanish captains (s.runAt, ai.ts) keep theirs run in until they
   // mean to fire, then run them out over RUN_OUT seconds: the muzzles coming out are your warning of a broadside
   for (const g of s.guns) { const i = g.side < 0 ? 0 : 1, L = s.load[i];
-    const out = s.runAt ? (L >= 1 && s.runAt[i] ? Math.min(1, (t - s.runAt[i]) / RUN_OUT) : 0) : L >= 1 ? 1 : Math.min(1, L * 3);
+    const out = s.runAt ? (L >= 1 && s.runAt[i] ? Math.min(1, (t - s.runAt[i]) / RUN_OUT) : 0) : runOut(L);
     g.mesh.position.x = g.side * ((g.base ?? g.bx) - .9 * (1 - out)); }
   // flooding: holes let water in, the pumps fight it
   const inflow = s.holes * .32, pumps = (s.sinking ? 0 : 1) * .55 * Math.min(1, s.crew / (s.crew0 * .5));
