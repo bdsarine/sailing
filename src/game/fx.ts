@@ -224,7 +224,7 @@ return { systems, foams, smoke, dust, hitDust, flash, splash, splinter, chips, j
   clearFoam: () => { for (const f of foams) { f.left = 0; f.m.isVisible = false; } } };
 }
 /** The battle's. */
-export const seaEnv = { sun: sunDir, wind: (k, out) => windTo.scaleToRef(WINDS[windIdx].ms * k, out), sea: (x, z) => waveHeight(x, z, t), ground: null, light: SMOKE, glow: GLOW, hook: smokeHook };
+export const seaEnv = { get sun() { return sunDir; }, wind: (k, out) => windTo.scaleToRef(WINDS[windIdx].ms * k, out), sea: (x, z) => waveHeight(x, z, t), ground: null, light: SMOKE, glow: GLOW, hook: smokeHook };
 export const { smoke, dust, hitDust, flash, splash, splinter, chips, jet, drops, mist, waterSplash, gunFlame, gunSmoke, hitBurst, wet, WATER, sprayTex } = shotFx(scene, seaEnv);
 // the sea breaking against a hull (wash.ts): torn sheets of white water that burst, spread and fall back, and the
 // drops flung out of them. The sheet's sprite is a ragged burst of drops and strands with holes in it, not a soft ball
