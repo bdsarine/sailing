@@ -12,6 +12,9 @@ self.onmessage = async ({ data }) => {
   const { subdivisions, fields } = typeof data === 'number' ? { subdivisions: data, fields: null } : data;
   (globalThis as any).__terrainFields = fields;
   const [map, { townData }, { raidGrid }, { navFields, navWarm }, { solve }] = await Promise.all([import('./terrain'), import('./kit/townData'), import('./kit/grid'), import('./nav'), import('./kit/ruin')]);
+  if (!subdivisions) {   // only what the cannon do is wanted: the page built the raid itself (prepare.ts wrecker)
+    const town = townData(map); broken = job => solve(job, town.batches, town.ranges, map); self.postMessage({ up: true }); return;
+  }
   const grid = raidGrid(subdivisions);
   const ms = navWarm(), fields2 = navFields();
   const transfer = Object.values({ ...grid, ...fields2 }).map(a => a.buffer);

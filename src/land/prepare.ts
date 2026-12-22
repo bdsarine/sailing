@@ -39,3 +39,16 @@ export function takeGrid(n: number) {
   performance.mark('raid:grid:' + (result ? 'worker' : 'sync'));
   return result || { grid: raidGrid(n), town: null };
 }
+
+/** The town was built here, not by the worker (the raid was opened before it was ready): start one just to work out what the cannon do to it.
+ *  up(worker): it is ready. Until then, or if there can be none, the page does that itself (kit/damage.ts). */
+export function wrecker(up: (w: Worker) => void) {
+  if (typeof Worker === 'undefined' || /[?&]noerode/.test(location.search)) return;
+  try {
+    const worker = new Worker(new URL('./raid.worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data }) => { if (data.up) up(worker); };
+    worker.onerror = () => worker.terminate();
+    const f = terrainFields(), fields = { HG: f.HG.slice(), DG: f.DG.slice(), KG: f.KG.slice() };
+    worker.postMessage({ subdivisions: 0, fields }, [fields.HG.buffer, fields.DG.buffer, fields.KG.buffer]);
+  } catch { /* the page does it */ }
+}

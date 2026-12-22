@@ -16,7 +16,7 @@ import { townDamage } from './kit/damage';
 import { buildCoast } from './kit/coast';
 import { buildTown } from './kit/buildings';
 import { scatterRocks } from './kit/rocks';
-import { takeGrid } from './prepare';
+import { takeGrid, wrecker } from './prepare';
 import { buildGround } from './kit/ground';
 import { addSway, setSwayTime, setSwayWind } from './kit/sway';
 import { plantTown } from './kit/gardens';
@@ -169,7 +169,7 @@ function create() {
   const poleMat = new B.StandardMaterial('lpoleM', scene); poleMat.diffuseColor = new C3(.35, .26, .16); poleMat.specularColor = new C3(0, 0, 0);
 
   /* ---------- the town: houses, church, forts, waterfront, streets, bridges (kit/buildings.ts) ---------- */
-  const TOWN = buildTown(scene, MAP, KM, town);
+  const TOWN = buildTown(scene, MAP, KM, town); if (!TOWN.worker) wrecker(w => { TOWN.worker = w; });
   // The combat simulation is horizontal. Project figures and standards onto
   // the same sloping stone surface as the fixed guards, including during a raid.
   function footHeight(m,x,z) {

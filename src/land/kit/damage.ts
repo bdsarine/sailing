@@ -15,7 +15,8 @@ const TINT = { PL: [1.05, 1, .92], TL: [.95, .55, .4], WD: [.5, .38, .27], ST: [
 
 /** whole: { PL: the town's plaster mesh ... }, batches, ranges: townData's, mats: kitMaterials, dust({ x, y, z }, size, b): a puff where a piece of building b comes down,
  *  changed(b, loss): b is broken now (loss(x, z): how much of it is down there), or whole again (no loss). */
-export function townDamage(scene, { whole: meshes, batches, ranges, worker }, mats, MAP, dust, changed) {
+export function townDamage(scene, town, mats, MAP, dust, changed) {
+  const { whole: meshes, batches, ranges } = town;
   const empty = n => KINDS.map(([kind, , size]) => [kind, new Float32Array(n * size)]);
   const seq = n => { const I = new Uint32Array(n); for (let i = 0; i < n; i += 3) { I[i] = i; I[i + 1] = i + 1; I[i + 2] = i + 2; } return I; };
   const lay = (m, cap) => { for (const [kind, A] of empty(cap)) m.setVerticesData(kind, A, true); m.setIndices(seq(cap)); };
@@ -87,15 +88,15 @@ export function townDamage(scene, { whole: meshes, batches, ranges, worker }, ma
   const state = new Map(); let raid = 0;   // building -> { b, hits, breach, done: hits shown, was: the breach shown, busy }
   function shown(S, r) { if (!S.done) swap(S.b.id, false); for (const q in pools) write(pools[q], S.b.id, r.parts[q]); fall(r.fell, S); S.done = r.n; S.was = r.breach; S.b.down = r.down; changed(S.b, lossField(S.b, S.hits.slice(0, r.n), r.breach)); }
   function ask(S) { S.busy = true; const job = { id: S.b.id, hits: S.hits.slice(), breach: S.breach, from: S.done, before: S.was, raid };
-    if (worker) worker.postMessage({ wreck: job }); else setTimeout(() => answer(solve(job, batches, ranges, MAP)), 0); }
+    const worker = town.worker;   // (it may come up after the raid has begun: prepare.ts wrecker)
+    if (worker) { worker.onmessage = ({ data }) => { if (data.parts) answer(data); }; worker.postMessage({ wreck: job }); } else setTimeout(() => answer(solve(job, batches, ranges, MAP)), 0); }
   function answer(r) { if (r.raid !== raid) return; const S = state.get(r.id); if (!S) return; S.busy = false; shown(S, r); if (S.hits.length > S.done) ask(S); }
-  if (worker) worker.onmessage = ({ data }) => { if (data.parts) answer(data); };
   return {
     meshes: [...Object.values(pools).map(P => P.m), air], casters: [...['PL', 'TL', 'WD', 'ST', 'RB', 'TH'].map(q => pools[q]?.m).filter(Boolean), air],
     /** A round shot has struck building b at p, its wall facing (nx, nz). */
     hit(b, p, nx, nz) { if (!ranges[b.id]) return; let S = state.get(b.id); if (!S) state.set(b.id, S = { b, hits: [], breach: 0, done: 0, was: 0, busy: false });
       if (S.hits.length >= 60) return; S.hits.push({ x: p.x, y: p.y, z: p.z, nx, nz }); S.breach = b.breach || 0; if (!S.busy) ask(S); },
-    step, busy: () => bits.length > 0 || [...state.values()].some(S => S.busy),
+    offThread: () => !!town.worker, step, busy: () => bits.length > 0 || [...state.values()].some(S => S.busy),
     /** A new raid: the town whole again. */
     clear() { raid++; for (const S of state.values()) { if (S.done) swap(S.b.id, true); S.b.down = null; changed(S.b, null); } state.clear(); bits = []; step(0);
       for (const q in pools) { const P = pools[q]; if (P.end) put(P.m, 'position', new Float32Array(P.end * 3), 0); P.at.clear(); P.end = 0; show(P); } } };
