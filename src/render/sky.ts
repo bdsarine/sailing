@@ -55,7 +55,7 @@ vec3 fairDome(vec3 d, float t){ float px=max(length(dFdx(d)),length(dFdy(d)));
     c=mix(c,c*(1.-k*discK.y)+col*pow(open,1.5),k); }
   // at the sea's edge the sky meets the haze the sea fades into: no line between them
   if(d.y<.02) c=mix(hazeAt(d),c,smoothstep(-.001,.02,d.y));
-  return d.y<0.?mix(c,low,clamp(-d.y*6.,0.,1.)):c; }
+  return d.y<0.?mix(c,low,clamp((-d.y-seaEdge())*6.,0.,1.)):c; }
 `;
 
 /** WGSL: the same, word for word. textures and uniforms are declared by SKY_WGSL_DECL in the shader that includes it. */
@@ -90,7 +90,7 @@ fn fairDome(d: vec3f, sunDir: vec3f, t: f32, px: f32) -> vec3f { let K = uniform
       col *= (mix(1., .52, smoothstep(.42, .64, vn3(n * 1.9 + vec3f(4.2)) * .65 + vn3(n * 4.3) * .35)) - .14 + vn3(n * 11.) * .16 + vn3(n * 23.) * .09) * mix(.72, 1., z); }
     c = mix(c, c * (1. - k * K.y) + col * pow(open, 1.5), k); }
   if (d.y < .02) { c = mix(hazeAt(d), c, smoothstep(-.001, .02, d.y)); }
-  if (d.y < 0.) { c = mix(c, uniforms.low, clamp(-d.y * 6., 0., 1.)); } return c; }
+  if (d.y < 0.) { c = mix(c, uniforms.low, clamp((-d.y - seaEdge()) * 6., 0., 1.)); } return c; }
 `;
 
 /* ---------- loading ---------- */

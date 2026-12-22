@@ -143,7 +143,7 @@ ${LACE_WGSL}
   var fd = -v; fd.y = max(fd.y, 0.); col += FLASH * uniforms.storm.z * flashW(fd) * (.04 + .4 * fm);
   if (uniforms.gunP.w > 0.) { let gv = uniforms.gunP.xyz - input.vPos; let gd = dot(gv, gv);
     col += GUNC * uniforms.gunP.w * (.25 + .75 * max(dot(n, normalize(gv)), 0.)) * (.35 + 1.2 * fm) / (1. + gd * .004); }
-  let fg = 1. - exp(-pow(max(dist - uniforms.focus, 0.) * .00085 * uniforms.look.x, 1.5));
+  let fg = seaHaze(dist, uniforms.focus);
   fragmentOutputs.color = vec4f(mix(col, skyHaze(fd, L), fg), al);
 }`;
 
