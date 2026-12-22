@@ -100,13 +100,14 @@ function tint(o, c, g, k, w) { const x = c.x * c.x * g, y = c.y * c.y * g, z = c
 function lightNow() {
   const s = SMOKE.sun, a = SMOKE.amb, r = SMOKE.rim, hi = Math.max(s.x, s.y, s.z), lo = Math.min(s.x, s.y, s.z), dim = 1 - Math.min(1, hi), night = dim * dim * dim * dim, up = 1 + 10 * night;
   let k = Math.min(1, Math.max(0, (1 - lo * lo / (hi * hi) - .4) / .48)); k = s.x > s.z ? .66 * k * k * (3 - 2 * k) : 0;   // how much a fiery sun is drawn to white
+  const mauve = k; if (s.x > s.z && dim < .6) k = Math.max(k, .45 * Math.min(1, Math.max(0, dim - .1) * 5));   // (the last pink light after the sun has gone, too)
   const m = k + 1.6 * night, w = 1 - .3 * k;
   const b = Math.min(1, Math.max(0, (a.z / a.x - 1) / .4)), grey = (1 - b) * (1 - Math.min(1, (1 - lo / hi) / .2)), over = 1 - .55 * grey;   // b: how blue the sky is; grey: an overcast, with no sun to strike
   tint(0, s, 1.44 * up * over * (1 + .12 * k), m, w); tint(3, r, 1.6 * up * over * (1 + .35 * k), m, w);
   const g = (up + 4 * night) * (1 + .9 * Math.min(1, Math.max(0, 1 - a.z / .56))); const l = .33 * (a.x * a.x + a.y * a.y + a.z * a.z), e = .8 * night;
-  LIT[6] = (a.x * a.x * (1 - e) + l * e) * g * (1 - .25 * k); LIT[7] = (a.y * a.y * (1 - e) + l * e) * g * (1 + .5 * k); LIT[8] = (a.z * a.z * (1 - e) + l * e) * g;
+  LIT[6] = (a.x * a.x * (1 - e) + l * e) * g * (1 - .25 * mauve); LIT[7] = (a.y * a.y * (1 - e) + l * e) * g * (1 + .5 * mauve); LIT[8] = (a.z * a.z * (1 - e) + l * e) * g;
   if (grey > 0) for (let i = 0; i < 9; i++) LIT[i] *= 1 + grey * ((i % 3 === 0 ? GLOW.r * 1.42 : (i % 3 === 1 ? GLOW.g : GLOW.b) * 1.27) - 1);   // (under a storm: as dim as the hour)
-  LIT[9] = 1 + .5 * dim; LIT[10] = b; LIT[11] = Math.max(.2, 1 - 1.7 * night); }   // (by night only the moon and the guns light it)
+  LIT[9] = 1 + .5 * dim; LIT[10] = b; LIT[11] = Math.max(.2, 1 - 1.7 * night) * (1 - .2 * grey); }   // (by night only the moon and the guns light it)
 
 /** Put a particle system on the lit shader. o.alpha: how solid a young billow's heart is; o.haze: the same for soft old smoke.
  *  Nothing is left for the first shot to load or compile: once the sheets are in, one empty draw warms everything up. */
@@ -127,7 +128,7 @@ export function litSmoke(ps, o = {}) {
     ef.setFloat4('smokeSky', LIT[6] * (1 - .02 * b), LIT[7] * (.97 + .33 * b), LIT[8] * (.97 + .18 * b), 0);
     ef.setFloat4('smokeDeep', LIT[6] * (.7 - .14 * b), LIT[7] * (.7 + .42 * b), LIT[8] * (.76 + .4 * b), 0);
     // powder smoke is white all through: light that has bounced about inside it fills every shadow, however deep in the bank
-    const q = LIT[11]; ef.setFloat4('smokeBody', (LIT[6] * 1.2 + LIT[0] * .12) * q, (LIT[7] * 1.17 + LIT[1] * .12) * q, (LIT[8] * .99 + LIT[2] * .12) * q, 0);
+    const q = LIT[11]; ef.setFloat4('smokeBody', (LIT[6] * 1.2 + LIT[0] * .12) * q, (LIT[7] * (1.08 + .09 * b) + LIT[1] * .12) * q, (LIT[8] * (1.08 - .09 * b) + LIT[2] * .12) * q, 0);
     ef.setFloat4('smokeSea', LIT[6] * .1, LIT[7] * .18, LIT[8] * .21, 0);
     ef.setFloat4('smokeK', performance.now() / 1000 % 3600, o.alpha ?? .96, o.haze ?? .24, LIT[9]); });
   const warm = scene.onAfterParticlesRenderingObservable.add(() => {
