@@ -49,10 +49,12 @@ function create() {
   scene.fogMode = B.Scene.FOGMODE_EXP2; scene.fogDensity = .00085; scene.fogColor = new C3(.8, .79, .76);   // a cool grey haze: far hills fall back in layers
   scene.skipPointerMovePicking = true;
   // dawn: the sun just up over the sea to the east, long shadows west across the town
-  const SUN_AZ = 104 * D2R, SUN_EL = 21 * D2R;   // (a little after sunrise: low enough for long shadows, high enough for colour)
+  const SUN_AZ = 104 * D2R, SUN_EL = 27 * D2R;   // (a little after sunrise: low enough for long shadows, high enough to light the streets)
   const sunDir = new V3(Math.sin(SUN_AZ) * Math.cos(SUN_EL), Math.sin(SUN_EL), Math.cos(SUN_AZ) * Math.cos(SUN_EL));
-  const hemi = new B.HemisphericLight('lhemi', new V3(0, 1, 0), scene); hemi.intensity = .85; hemi.diffuse = new C3(.78, .82, .95); hemi.groundColor = new C3(.42, .36, .3);
-  const sun = new B.DirectionalLight('lsun', sunDir.scale(-1), scene); sun.intensity = 2.1; sun.diffuse = new C3(1, .8, .6); sun.position = sunDir.scale(300);
+  // the sky's light is kept well under the sun's, so shade is shade, and the exposure below makes up for it: a StandardMaterial
+  // stops at white, so a stronger sun would only flatten the lit side
+  const hemi = new B.HemisphericLight('lhemi', new V3(0, 1, 0), scene); hemi.intensity = .6; hemi.diffuse = new C3(.78, .82, .95); hemi.groundColor = new C3(.42, .36, .3);
+  const sun = new B.DirectionalLight('lsun', sunDir.scale(-1), scene); sun.intensity = 1.75; sun.diffuse = new C3(1, .86, .7); sun.position = sunDir.scale(300);
 
   /* ---------- camera ---------- */
   const cam = new B.ArcRotateCamera('lcam', -Math.PI / 2, 1.05, 150, new V3(0, 4, 70), scene);
@@ -60,11 +62,10 @@ function create() {
   const pipe = new B.DefaultRenderingPipeline('lpp', true, scene, [cam]);
   pipe.samples = 4; pipe.bloomEnabled = true; pipe.bloomThreshold = .9; pipe.bloomWeight = .2;
   pipe.imageProcessing.toneMappingEnabled = true; pipe.imageProcessing.toneMappingType = B.ImageProcessingConfiguration.TONEMAPPING_ACES;
-  pipe.imageProcessing.exposure = 1.3; pipe.imageProcessing.contrast = 1.08;
+  pipe.imageProcessing.exposure = 1.72; pipe.imageProcessing.contrast = 1.08;
   pipe.imageProcessing.vignetteEnabled = true; pipe.imageProcessing.vignetteWeight = .7; pipe.imageProcessing.vignetteColor = new B.Color4(.08, .06, .1, 0);
-  // the grade: warm, golden highlights from the low sun, cool blue-green in the shade
-  { const cc = new B.ColorCurves(); cc.globalSaturation = 12; cc.highlightsHue = 35; cc.highlightsDensity = 18; cc.highlightsSaturation = 25;
-    cc.shadowsHue = 200; cc.shadowsDensity = 22; cc.shadowsSaturation = 18; cc.midtonesHue = 30; cc.midtonesDensity = 6;
+  // the grade: only a little quieter overall, as in the naval battle. The warmth and the cool shade come from the lights
+  { const cc = new B.ColorCurves(); cc.globalSaturation = -10;
     pipe.imageProcessing.colorCurvesEnabled = true; pipe.imageProcessing.colorCurves = cc; }
   // the shade where things meet the ground and one another (screen-space ambient occlusion); ?nossao turns it off
   // (High quality only: it costs a full extra pass over the scene; Medium and Low go without)
@@ -87,15 +88,17 @@ function create() {
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = X0 + (i + .5) / N * WX, z = Z0 + (j + .5) / N * WZ, d = coastD(x, z); let k = 0;
       if (d < 0) { let sum = 0; for (const a of fan) { const dx = Math.cos(a), dz = Math.sin(a); let f = 8;
           while (f < 700) { const qx = x + dx * f, qz = z + dz * f, qd = coastD(qx, qz); if (qd >= 0 || (qd < -30 && hAt(qx, qz) > -1.8)) break; f += 16; } sum += f; }
-        const open = sum / fan.length / 700; k = (.18 + .82 * smooth(.25, .85, open)) * smooth(2, 55, -d); }
-      const v = Math.round(k * 255), o = (j * N + i) * 4; px[o] = px[o + 1] = px[o + 2] = v; px[o + 3] = 255; }
+        const open = sum / fan.length / 700; k = .18 + .82 * smooth(.25, .85, open); }
+      // r: how high the swell stands, nothing until it is clear of the shallows' sheet (it fades out 40 to 80 m off: kit/coastData.ts),
+      // or it breaks through the sheet in hard-edged patches. g: how much of its ripple still shows, right up to the beach
+      const o = (j * N + i) * 4; px[o] = Math.round(k * smooth(55, 130, -d) * 255); px[o + 1] = px[o + 2] = Math.round(k * smooth(2, 55, -d) * 255); px[o + 3] = 255; }
     const t = new B.RawTexture(px, N, N, B.Constants.TEXTUREFORMAT_RGBA, scene, false, false, B.Texture.BILINEAR_SAMPLINGMODE);
     ocean.setShore(t, X0, Z0, WX, WZ); }
   if (!ocean) { // WebGL: the shared GLSL sky, and a plain sheet of water
     const sm = new B.ShaderMaterial('lskyM', scene, { vertex: 'sky', fragment: 'sky' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', ...PAL_UNIFORMS] });
     applyPal(sm, DAY_PAL); sm.backFaceCulling = false; sm.disableDepthWrite = true; sky.material = sm; sm.setVector3('sunDir', sunDir); sm.setFloat('time', 0);
     const water = B.MeshBuilder.CreateGround('lwater', { width: 6000, height: 6000 }, scene); water.position.y = .05;
-    const wm = new B.StandardMaterial('lwaterM', scene); wm.diffuseColor = new C3(.1, .3, .36); wm.specularColor = new C3(.7, .55, .4); wm.specularPower = 110; wm.alpha = .92;
+    const wm = new B.StandardMaterial('lwaterM', scene); wm.diffuseColor = new C3(.075, .25, .32); wm.specularColor = new C3(.7, .55, .4); wm.specularPower = 110; wm.alpha = .92;
     water.material = wm; water.isPickable = false; water.alphaIndex = 0; }
   const windTo = new V3(-.4, 0, .9).normalize(); setSwayWind(windTo.x, windTo.z); // a land breeze will not come until the day warms: a light onshore air
 
@@ -587,7 +590,7 @@ function create() {
   // Include casters beyond the camera slice (low sun, tall walls), with a
   // small depth bias now that each slice spans the island toward the sun. (Under .001 the
   // low sun, nearly in line with the town's north walls, striped them with their own shadow.)
-  Object.assign(sg, { depthClamp: false, numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .0012, normalBias: .07, darkness: .19 });
+  Object.assign(sg, { depthClamp: false, numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .0012, normalBias: .07, darkness: .13 });
   bindShadows(scene, sg, { cascades: false });   // map size live; the cascade count at the next raid's start (build)
   for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, boat, shipped, oarMesh, ...PLANT_CASTERS, ...TOWN.casters, ...GUNS.RUIN.casters, ...ROCKS, ...(coast.cliffs ? [coast.cliffs] : [])]) sg.addShadowCaster(m, false);
   /* compile every plant's shaders (and their shadow casters') now, while the raid loads, rather than the first time a level

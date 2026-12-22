@@ -144,7 +144,7 @@ export function coastData(M, o = {}) {
       // (as deep as the open water beyond, no more, or it reads as a dark ring; and without the step the ground takes 30 m off a cliff)
       const wob = vn(x * .031 + 7, z * .031), h0 = d < 0 && cn.d < 36 ? Math.max(hAt(x, z), -9, d * .09 * (.55 + 1.1 * vn(x * .011 + 4.2, z * .011 + 7.7))) : hAt(x, z);
       const h = Math.min(h0, -(4.4 + 2 * wob) * smooth(6, 13, cn.H) * (1 - smooth(10 + 26 * wob, 34 + 60 * wob, cn.d))), sh = smooth(-7.5, -.3, h), pat = vn(x * .035, z * .035), weed = smooth(.62, .78, vn(x * .07 + 4, z * .07));
-      let c = mix([.05, .27, .4], [.08, .45, .53], smooth(-8, -3.5, h)); c = mix(c, [.3, .74, .68], smooth(-2.6, -.2, h));
+      let c = mix([.055, .19, .26], [.13, .345, .375], smooth(-8, -3.5, h)); c = mix(c, [.4, .62, .56], smooth(-2.6, -.2, h));
       c = mix(c.map(v => v * (.9 + .18 * pat)), [.12, .36, .3], weed * smooth(-5, -1.5, h) * .45);   // darker patches of weed and rock over the sand
       const a = Math.min(.8, DA + .6 * sh) * smooth(-80, -40, d) * smooth(0, 60 / S, Math.min(i, j, nx - i, nz - j));   // (and fading out before the sheet's edge)
       SH.p.push(x, .058, z); SH.n.push(0, 1, 0); SH.c.push(c[0], c[1], c[2], a); SH.u.push(x / 30, z / 30); return (idx[k] = SH.p.length / 3 - 1); };

@@ -213,7 +213,7 @@ fn rainRings(q: vec2f, dist: f32) -> vec3f {
   // slopes from all three cascades -> the normal; the Jacobian (how much the surface folds) -> whitecaps
   let der = textureSample(der0, der0Sampler, uv0) + textureSample(der1, der1Sampler, uv1) * lod.y + textureSample(der2, der2Sampler, uv2) * lod.z;
   let jac = textureSample(turb0, turb0Sampler, uv0).x + textureSample(turb1, turb1Sampler, uv1).x + textureSample(turb2, turb2Sampler, uv2).x;
-  let calm = textureSample(shore, shoreSampler, (q - uniforms.shoreB.xy) * uniforms.shoreB.zw).r;   // as in the vertex shader
+  let sh = textureSample(shore, shoreSampler, (q - uniforms.shoreB.xy) * uniforms.shoreB.zw); let calm = sh.r;   // as in the vertex shader
   var inside = 0.;
   let gx = dpdx(q); let gy = dpdy(q); var lc = vec3f(0.); var hd = 0.; var hf = 0.; let dist = length(uniforms.camPos - p);
   if (hullNear(uniforms.ship0, uniforms.shipK0, q) || hullNear(uniforms.ship1, uniforms.shipK1, q) || hullNear(uniforms.ship2, uniforms.shipK2, q) || hullNear(uniforms.ship3, uniforms.shipK3, q)) {
@@ -221,7 +221,7 @@ fn rainRings(q: vec2f, dist: f32) -> vec3f {
     hd = hullFoam(uniforms.ship0, uniforms.shipK0, q, lc.z, &inside) + hullFoam(uniforms.ship1, uniforms.shipK1, q, lc.z, &inside) + hullFoam(uniforms.ship2, uniforms.shipK2, q, lc.z, &inside) + hullFoam(uniforms.ship3, uniforms.shipK3, q, lc.z, &inside);
     if (inside > .5) { discard; } // never draw the sea inside a hull
     hf = laceFoam(lc, hd, dist); }
-  let slope = vec2f(der.x / (1. + der.z), der.y / (1. + der.w)) * calm;
+  let slope = vec2f(der.x / (1. + der.z), der.y / (1. + der.w)) * sh.g;
   var n = normalize(vec3f(-slope.x, 1., -slope.y));
   let v = (uniforms.camPos - p) / dist; let rr = rainRings(q, dist); n = normalize(n + vec3f(rr.x, 0., rr.y));
   var foam = clamp((-jac + uniforms.foamBias) * 2.4, 0., 1.) * calm * calm;
@@ -234,7 +234,7 @@ fn rainRings(q: vec2f, dist: f32) -> vec3f {
   let L = uniforms.sunDir;
   let H = normalize(-n + L);
   let sss = pow(clamp(dot(v, -H), 0., 1.), 5.) * 30. * .15;
-  ${baked ? 'let deep = uniforms.deepC.rgb; let thru = uniforms.deepC.w;' : 'let deep = vec3f(.011, .056, .099) * 2.1 * uniforms.look.y; let thru = uniforms.look.y;'}
+  ${baked ? 'let deep = uniforms.deepC.rgb; let thru = uniforms.deepC.w;' : 'let deep = vec3f(.014, .1, .15) * uniforms.look.y; let thru = uniforms.look.y;'}
   var body = mix(deep, clamp(deep + vec3f(.154, .886, .99) * sss * lod.w * .55 * thru, vec3f(0.), vec3f(1.)), lod.z);
   if (uniforms.storm.x > 0.) { let l = dot(body, vec3f(.3, .55, .15)); body = mix(body, vec3f(.8, 1.05, .92) * l * .8 + vec3f(.008, .014, .011), uniforms.storm.x * .9); } // a dark grey-green under the overcast
   // reflection of the sky, Fresnel weighted; the sun's glitter, sharper close to, blurrier far off
@@ -323,7 +323,7 @@ export class OceanGPU {
     this.wind = { idx: -1, from: 1e9 };
     this.waveMul = 1; // the test slider's multiplier on the wind's wave height
   }
-  /** A shore for the swell to die down toward: tex.r is 1 in the open sea and 0 at the water's edge, over the rectangle
+  /** A shore for the swell to die down toward: tex.r is 1 in the open sea and 0 at the water's edge (g the same for its ripples alone), over the rectangle
    x0..x0+w, z0..z0+h (clamped beyond it). The waves, their slopes and their whitecaps are all scaled by it. */
   setShore(tex, x0, z0, w, h) { tex.wrapU = tex.wrapV = B.Texture.CLAMP_ADDRESSMODE; this.mat.setTexture('shore', tex); this.mat.setVector4('shoreB', new B.Vector4(x0, z0, 1 / w, 1 / h)); }
   /** Target RMS wave height (m) for the current wind and slider. Significant wave height is about 4x this. */

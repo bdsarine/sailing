@@ -88,7 +88,7 @@ function broadleaf(S, lod, seed, crown = 1) {   // crown: the far level's cluste
   const per = [6, 3, 1][lod];
   cl.forEach((cc, i) => { const out = cc.subtract(C); out.y *= .6; out.normalize(); const inner = i % 3 === 0;
     for (let k = 0; k < per; k++) { let n;
-      if (lod === 2) n = out.scale(.55).add(new V3(0, 1, 0)).add(sph(r).scale(.25));
+      if (lod === 2) n = out.add(new V3(0, .5, 0)).add(sph(r).scale(.5));   // (round, as the near ones are: facing up, a far wood was one flat green)
       else n = out.add(sph(r).scale(1.15)).add(new V3(0, .35, 0));
       n.normalize(); const sz = S.cr * (lod === 2 ? 2.7 * cgrow : lod === 1 ? 2.35 : 2) * (.85 + r() * .3);
       const pos = cc.add(n.scale(S.cr * (lod ? .15 : .3))).add(sph(r).scale(S.cr * .25));
