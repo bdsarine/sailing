@@ -21,7 +21,9 @@ o = A.parse_args(); W, H = map(int, o.size.split('x')); os.makedirs(o.out, exist
 # name: angle (deg) of the camera from the line of fire (0 = looking back at the muzzles, 90 = abeam of the jet, 180 = from behind
 # the ship), distance from the ship (m), camera height, look-at height, how far out along the line of fire it looks, fov
 VIEWS = dict(side=(75, 75, 9, 8, 14, .6), close=(55, 40, 6, 6, 10, .7), far=(70, 300, 26, 14, 20, .45), front=(12, 105, 8, 9, 10, .6),
-             behind=(165, 70, 22, 8, 25, .85), high=(100, 150, 110, 0, 20, .75), chase=(180, 60, 26, 6, 40, .73), in_it=(20, 26, 5, 6, 0, 1))
+             behind=(165, 70, 22, 8, 25, .85), high=(100, 150, 110, 0, 20, .75), chase=(180, 60, 26, 6, 40, .73), in_it=(20, 26, 5, 6, 0, 1),
+             # these follow the smoke, at an angle from the sun: 0 front-lit, 90 side-lit, 180 back-lit
+             t0=(0, 85, 8, 11, 0, .65, 1), t90=(90, 85, 8, 11, 0, .65, 1), t180=(180, 85, 8, 11, 0, .65, 1))
 ts = [float(x) for x in o.t.split(',')]
 JS = r"""async ([W,H]) => {
   const g = window.__game, B = g.B, e = g.engine, s = g.scene; e.stopRenderLoop();
@@ -33,9 +35,13 @@ JS = r"""async ([W,H]) => {
   document.querySelectorAll('body > *:not(canvas)').forEach(x => { if (!x.querySelector('canvas')) x.style.visibility = 'hidden'; });
   const others = () => { for (const x of g.SHIPS) if (x !== g.P) { x.load = [0, 0]; x.pending.length = 0; } };
   let shipAt = null;
-  const place = ([ang, d, h, lh, off, fov]) => { const m = g.P.root.getWorldMatrix(), R = B.Vector3.TransformNormal(new B.Vector3(1, 0, 0), m); R.y = 0; R.normalize();
+  const place = v => { if (v[6]) return follow(v); const [ang, d, h, lh, off, fov] = v, m = g.P.root.getWorldMatrix(), R = B.Vector3.TransformNormal(new B.Vector3(1, 0, 0), m); R.y = 0; R.normalize();
     const c = shipAt || g.P.root.position, a = Math.atan2(R.x, R.z) + ang * Math.PI / 180;
     fc.fov = fov; fc.position.set(c.x + Math.sin(a) * d, h, c.z + Math.cos(a) * d); fc.setTarget(new B.Vector3(c.x + R.x * off, lh, c.z + R.z * off)); };
+  // follow the smoke: ang from the sun's bearing (0: the sun behind the viewer, 180: behind the smoke)
+  const follow = ([ang, d, h, lh, off, fov]) => { let n = 0, x = 0, z = 0, k; for (const p of s.particleSystems) if (p.name === 'smoke') for (const q of p.particles) { if (q.size < 1) continue; k = q.size; n += k; x += q.position.x * k; z += q.position.z * k; }
+    const c = n ? { x: x / n, z: z / n } : g.P.root.position, a = Math.atan2(w.sunDir.x, w.sunDir.z) + ang * Math.PI / 180;
+    fc.fov = fov; fc.position.set(c.x + Math.sin(a) * d, h, c.z + Math.cos(a) * d); fc.setTarget(new B.Vector3(c.x, lh, c.z)); };
   let cpu = 0;
   const step = () => { clock += DT * 1000; others(); g.tick(DT); for (const c of s.activeCameras || []) ; s.activeCamera = fc; fc.computeWorldMatrix();
     s.incrementRenderId(); s._frameId++; const sys = s.particleSystems.filter(p => /^(smoke|gun|dust|hitDust)/i.test(p.name)); const a = Date.now(); const t0 = window.__pn();
@@ -62,7 +68,7 @@ with sync_playwright() as p:
     pg.on('pageerror', lambda e: errs.append(str(e)[:400])); pg.on('console', lambda m: errs.append(m.text[:400]) if m.type == 'error' or 'validation' in m.text else None)
     pg.add_init_script("window.__pn = performance.now.bind(performance); localStorage.clear();")
     pg.goto(f"http://127.0.0.1:{o.port}/?{'' if o.webgpu else 'webgl&'}benchmark&seed=7&quality={o.q}&ship={o.ship}&{o.query}#battle")
-    pg.wait_for_function("window.__game && !document.getElementById('load')", timeout=240000, polling=1000)
+    pg.wait_for_function("window.__game && !document.getElementById('load')", timeout=420000, polling=1000)
     print('renderer', pg.evaluate("__game.engine.isWebGPU ? 'WebGPU' : 'WebGL'"))
     pg.evaluate(JS, [W, H])
     for light in o.light.split(','):

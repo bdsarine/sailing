@@ -46,8 +46,8 @@ vec2 wob=(n.gb-.5)*(.0022+.0055*IN_vLife.y);
 vec3 s0=TEX(sheetSampler,IN_vUVs.xy+wob).rgb; vec3 s1=TEX(sheetSampler,IN_vUVs.zw+wob).rgb;
 vec3 s=mix(s0,s1,IN_vLit.w);
 float gone=1.-IN_vLife.x; float soft=IN_vLife.y;
-float wear=gone*(.12+1.05*n.r)+.03+soft*(.04+.34*n.r);
-float a=smoothstep(0.,mix(.62,1.25,soft),s.b*(1.+.35*(n.g-.5))-wear)*mix(U_smokeK.y,U_smokeK.z,soft*(2.-soft))*min(IN_vLife.x*4.,1.);
+float wear=gone*(.12+1.05*n.r)+.03+soft*(.02+.26*n.r);
+float a=smoothstep(0.,mix(.72,1.2,soft),s.b*(1.+.35*(n.g-.5))-wear)*mix(U_smokeK.y,U_smokeK.z,soft*(2.-soft))*min(IN_vLife.x*4.,1.);
 vec2 rim=min(IN_vAt.zw,1.-IN_vAt.zw);
 a=a*smoothstep(IN_vLife.z,IN_vLife.z+.2,IN_vAt.w+(n.r-.5)*.16)*min(min(rim.x,rim.y)*40.,1.);
 if(a<.004){discard;}
@@ -56,9 +56,9 @@ vec3 d=mix(d0,d1,IN_vLit.w);
 float thin=1.-s.b;
 float direct=dot(IN_vSide,vec4(d.r,d.g,d.b,s.r))+IN_vLit.x*s.g;
 float around=(d.r+d.g+d.b+s.g)*.25;
-direct=mix(direct,around*(IN_vLit.x+dot(IN_vSide,vec4(1.,1.,1.,1.))),.45*soft);
+direct=mix(direct,around*(IN_vLit.x+dot(IN_vSide,vec4(1.,1.,1.,1.))),.25*soft);
 direct=direct*direct*(1.12-.85*IN_vLit.x*(1.-around));
-float open=(d.b*.6+s.g*.25+(d.r+d.g)*.075)*(.35+.65*IN_vLit.z)*(.45+.55*s.b); open=mix(open*(.3+.7*open),.42*(.35+.65*IN_vLit.z),.6*soft);
+float open=(d.b*.6+s.g*.25+(d.r+d.g)*.075)*(.35+.65*IN_vLit.z)*(.45+.55*s.b); open=mix(open*(.3+.7*open),.42*(.35+.65*IN_vLit.z),.35*soft);
 vec3 col=U_smokeSun.rgb*direct+mix(U_smokeSky.rgb,U_smokeDeep.rgb,(1.-open)*(1.-open))*(open*(.8-.4*direct))+U_smokeSea.rgb*(s.r*s.b)+U_smokeBody.rgb*((.4+.66*around)*(.74+.26*IN_vLit.z));
 col=col+U_smokeRim.rgb*IN_vLit.y*(.75*around*around+(.4+.8*thin)*thin);
 col=col*((.9+.2*n.b)/(1.+.07*col.r*col.r));
@@ -103,7 +103,7 @@ function lightNow() {
   const mauve = k; if (s.x > s.z && dim < .6) k = Math.max(k, .45 * Math.min(1, Math.max(0, dim - .1) * 5));   // (the last pink light after the sun has gone, too)
   const m = k + 1.6 * night, w = 1 - .3 * k;
   const b = Math.min(1, Math.max(0, (a.z / a.x - 1) / .4)), grey = (1 - b) * (1 - Math.min(1, (1 - lo / hi) / .2)), over = 1 - .55 * grey;   // b: how blue the sky is; grey: an overcast, with no sun to strike
-  tint(0, s, 1.44 * up * over * (1 + .12 * k), m, w); tint(3, r, 1.6 * up * over * (1 + .35 * k), m, w);
+  tint(0, s, 1.34 * up * over * (1 + .12 * k), m, w); tint(3, r, 1.6 * up * over * (1 + .35 * k), m, w);
   const g = (up + 4 * night) * (1 + .9 * Math.min(1, Math.max(0, 1 - a.z / .56))); const l = .33 * (a.x * a.x + a.y * a.y + a.z * a.z), e = .8 * night;
   LIT[6] = (a.x * a.x * (1 - e) + l * e) * g * (1 - .25 * mauve); LIT[7] = (a.y * a.y * (1 - e) + l * e) * g * (1 + .5 * mauve); LIT[8] = (a.z * a.z * (1 - e) + l * e) * g;
   if (grey > 0) for (let i = 0; i < 9; i++) LIT[i] *= 1 + grey * ((i % 3 === 0 ? GLOW.r * 1.42 : (i % 3 === 1 ? GLOW.g : GLOW.b) * 1.27) - 1);   // (under a storm: as dim as the hour)
@@ -123,14 +123,14 @@ export function litSmoke(ps, o = {}) {
   ps.onBeforeDrawParticlesObservable.add(ef => { if (!ef) return;
     ef.setTexture('sheetSampler', sheetB); ef.setTexture('noiseSampler', noise);
     lightNow();
-    ef.setFloat4('smokeSun', LIT[0], LIT[1], LIT[2] * 1.05, 0); ef.setFloat4('smokeRim', LIT[3], LIT[4], LIT[5], 0);
+    ef.setFloat4('smokeSun', LIT[0], LIT[1] * .985, LIT[2] * .95, 0); ef.setFloat4('smokeRim', LIT[3], LIT[4], LIT[5], 0);
     const b = LIT[10];
     ef.setFloat4('smokeSky', LIT[6] * (1 - .02 * b), LIT[7] * (.97 + .33 * b), LIT[8] * (.97 + .18 * b), 0);
     ef.setFloat4('smokeDeep', LIT[6] * (.7 - .14 * b), LIT[7] * (.7 + .42 * b), LIT[8] * (.76 + .4 * b), 0);
     // powder smoke is white all through: light that has bounced about inside it fills every shadow, however deep in the bank
-    const q = LIT[11]; ef.setFloat4('smokeBody', (LIT[6] * 1.2 + LIT[0] * .12) * q, (LIT[7] * (1.08 + .09 * b) + LIT[1] * .12) * q, (LIT[8] * (1.08 - .09 * b) + LIT[2] * .12) * q, 0);
+    const q = LIT[11] * .78; ef.setFloat4('smokeBody', (LIT[6] * 1.15 + LIT[0] * .08) * q, (LIT[7] * (1.08 + .09 * b) + LIT[1] * .08) * q, (LIT[8] * 1.08 + LIT[2] * .08) * q, 0);
     ef.setFloat4('smokeSea', LIT[6] * .1, LIT[7] * .18, LIT[8] * .21, 0);
-    ef.setFloat4('smokeK', performance.now() / 1000 % 3600, o.alpha ?? .96, o.haze ?? .24, LIT[9]); });
+    ef.setFloat4('smokeK', performance.now() / 1000 % 3600, o.alpha ?? .96, o.haze ?? .42, LIT[9]); });
   const warm = scene.onAfterParticlesRenderingObservable.add(() => {
     if (!sheetB.isReady() || !noise.isReady() || !ps.isReady()) return;
     scene.onAfterParticlesRenderingObservable.remove(warm);

@@ -96,8 +96,8 @@ hitDust.vis = a => Math.min(1, a / .035) * (1 - .97 * Math.pow(a, .7));
         age + (lit ? Math.min(250, Math.round(glow(p.position) * 64)) : 0), ps.vis(age) * seeOut * (p._a ?? 1));
       p.cellIndex = p._shape; p.angle = tw; } }); }
 // the flash at the port: a few short streaks along the line of fire, not a ball (the fire within the jet is gunSmoke's)
-export const flash = fx('flash', 400, { updateSpeed: 1 / 60, minSize: .8, maxSize: 1.5, minScaleX: .35, maxScaleX: .5, minScaleY: 1.6, maxScaleY: 2.4, minLifeTime: .05, maxLifeTime: .11, blendMode: B.ParticleSystem.BLENDMODE_ADD,
-  color1: new B.Color4(1, .8, .4, 1), color2: new B.Color4(1, .55, .2, 1), colorDead: new B.Color4(1, .3, 0, 0) });
+export const flash = fx('flash', 400, { updateSpeed: 1 / 60, minSize: .8, maxSize: 1.5, minScaleX: .6, maxScaleX: .9, minScaleY: 1.3, maxScaleY: 1.9, minLifeTime: .05, maxLifeTime: .11, blendMode: B.ParticleSystem.BLENDMODE_ADD,
+  color1: new B.Color4(1, .86, .56, 1), color2: new B.Color4(1, .68, .34, 1), colorDead: new B.Color4(1, .46, .12, 0) });
 flash.billboardMode = B.ParticleSystem.BILLBOARDMODE_STRETCHED;
 export const splash = fx('splash', 3000, { minSize: .5, maxSize: 1.4, minLifeTime: .9, maxLifeTime: 1.8, gravity: new V3(0, -9.8, 0), jit: .5,
   color1: new B.Color4(1, 1, 1, .8), color2: new B.Color4(.85, .93, .95, .6), colorDead: new B.Color4(1, 1, 1, 0) });
