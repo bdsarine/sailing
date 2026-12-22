@@ -2,7 +2,7 @@
 // One man's animation: what he is doing (standing on guard, walking at some speed, a stroke, a parry, a fall) turned into
 // two clip positions and a weight for the crowd shader (see men.ts).
 //  - Gaits are played at exactly the speed he moves: each clip's ground speed is measured when the figures are built, so
-//    the foot on the ground stays put instead of skating. Walk, jog and run share one stride phase and blend by speed.
+//    the foot on the ground stays put instead of skating. Walk, trot, jog and run share one stride phase and blend by speed.
 //  - Every change of clip cross-fades over a fifth of a second or so.
 //  - One-off actions (a cut, a parry, a hit, a death) run over whatever he is doing and hand back to it as they end;
 //    a death holds its last frame.
@@ -15,25 +15,26 @@ function rootAt(k, t) {
   return [r[i][0] + (r[j][0] - r[i][0]) * u, r[i][1] + (r[j][1] - r[i][1]) * u];
 }
 
-const GAITS = ['walk', 'jog', 'run'];
+const GAITS = ['walk', 'trot', 'jog', 'run'], PACE = { walk: 1, trot: 2.3, jog: 3.4, run: 4.9 };
 
-export function gaitTable(clips) {
-  const g = GAITS.map(n => { const k = clips[n] || {}; const v = Math.abs(k.fwd) || ({ walk: 1.0, jog: 4.5, run: 7.5 })[n], len = k.len || 1;
+/** How a company gets about. set: '' the pirates' own way, low and loose; 'd' the drilled soldiers' (their clips are named dwalk, dtrot...).
+ *  raised: he runs at a man with his cutlass up. */
+export function gaitTable(clips, set = '', raised = false) {
+  const own = n => clips[set + n] ? set + n : n;
+  const g = GAITS.map(n => own(raised && n === 'run' && clips.charge ? 'charge' : n)).map((n, i) => { const k = clips[n] || {}, v = Math.abs(k.fwd) || PACE[GAITS[i]], len = k.len || 1;
     return { clip: n, v, len, D: v * len }; });   // D: ground covered in one cycle of the clip at its own speed
   const b = clips.back || {}; const bv = Math.abs(b.fwd) || 1.4, bl = b.len || 1;
   // speeds where one gait gives way to the next: each is played up to a little past its own pace, then blends into the next
-  const bands = [[g[0].v * 1.3, g[1].v * .85], [g[1].v * 1.1, g[2].v * .92]];
-  return { fwd: g, back: { clip: 'back', v: bv, len: bl, D: bv * bl }, bands };
+  const bands = g.slice(1).map((q, i) => { const a = g[i].v * (i ? 1.14 : 1.35); return [a, Math.max(a + .25, q.v * (i ? .88 : .8))]; });
+  return { fwd: g, back: { clip: 'back', v: bv, len: bl, D: bv * bl }, bands, own };
 }
 
 /** The two gaits (and the weight of the second) for a speed. */
 function mixFor(G, v) {
-  const [w0, w1] = G.bands[0], [j0, j1] = G.bands[1];
-  if (v <= w0) return [G.fwd[0], G.fwd[0], 0];
-  if (v < w1) return [G.fwd[0], G.fwd[1], smooth((v - w0) / (w1 - w0))];
-  if (v <= j0) return [G.fwd[1], G.fwd[1], 0];
-  if (v < j1) return [G.fwd[1], G.fwd[2], smooth((v - j0) / (j1 - j0))];
-  return [G.fwd[2], G.fwd[2], 0];
+  for (let i = 0; i < G.bands.length; i++) { const [a, b] = G.bands[i];
+    if (v <= a) return [G.fwd[i], G.fwd[i], 0];
+    if (v < b) return [G.fwd[i], G.fwd[i + 1], smooth((v - a) / (b - a))]; }
+  const top = G.fwd[G.fwd.length - 1]; return [top, top, 0];
 }
 const smooth = x => x * x * (3 - 2 * x);
 
@@ -55,6 +56,7 @@ export class Anim {
     this.moveF += (p1[0] - p0[0]) * this.s; this.moveL += (p1[1] - p0[1]) * this.s; }
   /** Stand in a looping clip (idle, guard, work...). */
   stand(clip, rate = 1) {
+    if (clip === 'idle') clip = this.G.own('idle');
     if (this.base.kind === 'clip' && this.base.clip === clip && !this.base.driven) { this.base.rate = rate; return; }
     this._switchBase({ kind: 'clip', clip, loop: true, t: Math.random() * 2, rate });
   }

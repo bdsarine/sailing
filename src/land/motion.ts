@@ -43,7 +43,7 @@ export function stepBody(b, m, A, clips, GT, { top, moving, foe, wade, glance = 
   const go = (d, h) => { b.px += Math.sin(h) * d; b.pz += Math.cos(h) * d; };
   const turnTo = (want, rate) => { const dy = wrap(want - b.yaw), s = clamp(dy * (1 - Math.exp(-dt * 11)), -rate * dt, rate * dt); b.yaw = wrap(b.yaw + s); };
   const start = t => { b.mode = 'start'; b.side ^= 1; const dy = wrap(dir - b.yaw); if (Math.abs(dy) > .6) b.side = dy > 0 ? 1 : 0;   // off the outside foot
-    b.clip = b.side ? 'startL' : 'startR'; b.t = t; };
+    b.clip = GT.own(b.side ? 'startL' : 'startR'); b.t = t; };
 
   if (b.mode === 'stand') { b.v = 0;
     if (e > .45 || m.v > .75) { const quick = Math.max(m.v, sv) > 1.9 && !foe && !wade && clips.startL; if (quick) start(.1); else { b.mode = 'go'; b.v = .3; } } }
@@ -66,25 +66,25 @@ export function stepBody(b, m, A, clips, GT, { top, moving, foe, wade, glance = 
     else if (b.t >= k.len - .3) { b.mode = 'stand'; b.v = 0; }
   } else if (b.mode === 'go') {
     const lag = halting ? 0 : Math.min(.62, .17 * m.v);
-    let aim = clamp(m.v + (e - lag) * 2.4, 0, top * (e > 1.4 ? 1.28 : 1.16)); if (halting) aim = Math.min(Math.sqrt(2 * 5 * ahead) + .02, Math.max(aim, .7));
+    let aim = clamp(m.v + (e - lag) * 2.4, 0, top * (e > 1.4 ? 1.2 : 1.14)); if (halting) aim = Math.min(Math.sqrt(2 * 5 * ahead) + .02, Math.max(aim, .7));
     // a man falling back keeps his face to his foe
     b.back = !!foe && b.v > .05 && Math.abs(wrap(dir - m.yaw)) > 1.9;
     const off = Math.abs(wrap(dir - b.yaw));
-    if (!b.back && !foe && off > 2 && b.v > 1.9 && clips.stopL) { b.mode = 'plant'; b.hy = b.yaw; b.clip = A.phase > .5 ? 'stopL' : 'stopR'; b.t = 0; }
+    if (!b.back && !foe && off > 2 && b.v > 1.9 && clips.stopL) { b.mode = 'plant'; b.hy = b.yaw; b.clip = GT.own(A.phase > .5 ? 'stopL' : 'stopR'); b.t = 0; }
     else {
       b.v += clamp(aim - b.v, -11 * dt, (b.v < 2 ? 8 : 6) * dt); const near = halting && ahead > .02, st = Math.min(near ? ahead : e, b.v * dt); if (e > .01) go(st, near ? Math.atan2(rx - b.px, rz - b.pz) : dir);
       const shown = st / dt; if (!foe && b.v > .6 && (e > .9 || m.v > .9 || b.v > 1.6)) turnTo(dir, off > 1.2 ? 9 : 7); else turnTo(m.yaw, b.v > .5 ? 6 : 4);
       look = foe ? m.yaw : sv > .8 ? Math.atan2(b.svx, b.svz) : dir;
       A.move(b.back ? Math.min(shown, GT.back.v * 1.3) : shown, b.back);
       // near his place at a run: the braking steps, taken up at the moment that has as far still to go
-      const c = halting && b.v > 2 && !foe && !wade && curve(clips.stopL), full = c ? at(c, 9) * S : 0;
-      if (c && ahead > .5 && ahead < full * .95) { const c0 = clips.stopL.jog?.[0] ?? .7, t = when(c, (full - ahead) / S), ph = (A.phase - c0 - at(c, t) / 2.4 + 9) % 1; b.side = ph < .25 || ph > .75 ? 1 : 0;
-        const pace = (at(c, t + .1) - at(c, t)) * S / .1; if (b.v < pace * 1.75) { b.clip = b.side ? 'stopL' : 'stopR'; b.t = t; b.rate = clamp(b.v / Math.max(.5, pace), .75, 1.75); b.mode = 'stop'; } }
+      const c = halting && b.v > 2 && !foe && !wade && curve(clips[GT.own('stopL')]), full = c ? at(c, 9) * S : 0;
+      if (c && ahead > .5 && ahead < full * .95) { const c0 = clips[GT.own('stopL')].jog?.[0] ?? .7, t = when(c, (full - ahead) / S), ph = (A.phase - c0 - at(c, t) / 2.4 + 9) % 1; b.side = ph < .25 || ph > .75 ? 1 : 0;
+        const pace = (at(c, t + .1) - at(c, t)) * S / .1; if (b.v < pace * 1.75) { b.clip = GT.own(b.side ? 'stopL' : 'stopR'); b.t = t; b.rate = clamp(b.v / Math.max(.5, pace), .75, 1.75); b.mode = 'stop'; } }
       if (b.mode === 'go' && e < .06 && m.v < .3) { b.mode = 'stand'; b.v = 0; }
     }
   }
   if (b.mode === 'stand' || b.mode === 'turn') { const dy = wrap(m.yaw - b.yaw);
-    if (b.mode === 'stand' && Math.abs(dy) > .85 && !foe && clips.turnL?.yaw) { b.mode = 'turn'; b.clip = dy > 0 ? 'turnR' : 'turnL'; b.t = 0; b.y0 = b.yaw;   // (his right is the way yaw grows)
+    if (b.mode === 'stand' && Math.abs(dy) > .85 && !foe && clips.turnL?.yaw) { b.mode = 'turn'; b.clip = GT.own(dy > 0 ? 'turnR' : 'turnL'); b.t = 0; b.y0 = b.yaw;   // (his right is the way yaw grows)
       const full = at(curve(clips[b.clip]), 9); b.k = clamp(Math.abs(dy) / full, .85, 1.25) * Math.sign(dy); }
     if (b.mode === 'turn') { const k = clips[b.clip]; b.t += dt * 1.35; b.yaw = wrap(b.y0 + b.k * at(curve(k), b.t)); A.drive(b.clip, b.t, .15); if (b.t >= k.len) b.mode = 'stand'; if (m.v > .75 || e > .4) { b.mode = 'stand'; } }
     else { if (foe) turnTo(m.yaw, 5); rest(); } }
@@ -93,7 +93,7 @@ export function stepBody(b, m, A, clips, GT, { top, moving, foe, wade, glance = 
   // his weight: what he gathers or loses in pace, and the bend he runs
   const w = wrap(b.yaw - yaw0) / dt, kk = 1 - Math.exp(-dt * 8); b.w += (w - b.w) * kk; b.acc += ((b.v - v0) / dt - b.acc) * kk;
   const run = b.mode === 'go' ? 1 : .25;
-  ease(b, run * clamp(b.acc / G * .2, -.05, .06), clamp(b.v * b.w / G * .75, -.24, .24), clamp(wrap(look - b.yaw), -.95, .95) * (foe ? .35 : b.mode === 'turn' ? .5 : .8), run * clamp(b.acc / G * .55, -.17, .24) + (wade ? .16 : 0), dt);
+  ease(b, run * clamp(b.acc / G * .1, -.04, .03), clamp(b.v * b.w / G * .5, -.15, .15), clamp(wrap(look - b.yaw), -.95, .95) * (foe ? .35 : b.mode === 'turn' ? .5 : .8), run * clamp(b.acc / G * .3, -.14, .07) + (wade ? .16 : 0), dt);
 }
 /** Nothing of his own to do about his balance (a stroke, a fall): the leans die away. */
 export function calmBody(b, dt) { b.v = 0; ease(b, 0, 0, 0, 0, dt); }

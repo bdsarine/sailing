@@ -23,9 +23,11 @@ C = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float)     # the library's Y up
 # ours: how, take, from and to (s) and what else that way of cutting needs
 MOCAP = {
     'idle': dict(how='hold', take='104_55', a=.06, b=1.40, dur=5.6),     # the same man as starts and stops, so his feet are where those leave them
-    'walk': dict(how='loop', take='104_19', a=1.9, b=4.9),
-    'jog': dict(how='loop', take='09_06', a=.05, b=1.1),
-    'run': dict(how='loop', take='127_07', a=.1, b=1.2),
+    'walk': dict(how='loop', take='132_53', a=3.0, b=7.0),       # told to walk with his legs apart: a sailor's roll
+    'trot': dict(how='loop', take='127_07', a=.1, b=1.2, even=.4, slow=1.24),    # an action performer's low, driving run, eased to a lope
+    'jog': dict(how='loop', take='127_07', a=.1, b=1.2, even=.4, slow=1.1),
+    'run': dict(how='loop', take='127_08', a=.1, b=1.1, even=.35),
+    'charge': dict(how='loop', take='127_08', a=.1, b=1.1, even=.35),      # the same, the cutlass up
     'startL': dict(how='once', take='104_53', a=.86, b=2.40),
     'stopL': dict(how='once', take='104_56', a=.30, b=2.35),
     'turnL': dict(how='turn', take='69_16', a=.02, b=1.25),
@@ -39,8 +41,31 @@ MOCAP = {
     'cut3': dict(how='once', take='02_08', a=6.32, hit=6.98, ours=.65, b=8.40, rate=1.7),
     'cut4': dict(how='once', take='02_07', a=12.97, hit=13.31, ours=.25, b=14.60, rate=1.5, free=True),
 }
-for k in ('start', 'stop'):
+# the King's soldiers, drilled: the same moves by men who hold themselves better
+MOCAP.update({'dwalk': dict(how='loop', take='104_19', a=1.9, b=4.9), 'dtrot': dict(how='loop', take='09_06', a=.05, b=1.1), 'djog': dict(how='loop', take='09_06', a=.05, b=1.1),
+              'drun': dict(how='loop', take='127_07', a=.1, b=1.2)})
+for k in ('idle', 'startL', 'stopL', 'turnL', 'turnR'):
+    MOCAP['d' + k] = dict(MOCAP[k])
+for k in ('start', 'stop', 'dstart', 'dstop'):
     MOCAP[k + 'R'] = dict(MOCAP[k + 'L'], mirror=True)
+
+# How a man carries himself, over and above the performance. A pirate of the films goes low in the legs and loose in the arms, but his back
+# is straight: he leans from the hips, and only a little. Degrees and metres:
+#   lean the whole trunk's lean, one straight line from hips to neck whatever the performer's own back did; sway his hips over to the standing
+#   foot, list his shoulders tipping with it, drop his hips lower, back his hips further back, wide each foot further out, narrow what is kept of
+#   the performer's own spread and sway, fore his left foot ahead and his right behind as he stands, abd his arms away from his sides, roll the
+#   shoulders forward; arm (where the sword arm is carried: upper arm, forearm as (ahead, left, up), and how firmly); left (the same for the other)
+LOW = dict(drop=.05, wide=.02, sway=.02, list=4, abd=14, roll=3, arm=((-.45, -.62, -.70), (.62, -.55, -.42), .62), left=((-.1, .62, -.8), (.45, .35, -.55), .3))
+POSTURE = {
+    'idle': dict(lean=9, drop=.08, back=.055, wide=.05, fore=.10, sway=.05, list=5, abd=13, roll=3, arm=((-.15, -.45, -.88), (.6, -.3, -.6), .7), left=((-.2, .5, -.85), (.35, -.1, -.8), .5)),
+    'walk': dict(lean=11, drop=.06, back=.01, wide=.02, narrow=.42, sway=.0, list=4, abd=8, roll=3, arm=((-.3, -.55, -.78), (.55, -.4, -.6), .55)),
+    'trot': dict(LOW, lean=12, drop=.055), 'jog': dict(LOW, lean=14, drop=.055),
+    'run': dict(LOW, lean=17, drop=.035), 'charge': dict(LOW, lean=16, drop=.035, arm=((.25, -.75, .35), (.05, -.25, .95), .8)),
+    'didle': dict(lean=2, drop=.03, back=.03, sway=.012, list=2), 'dwalk': dict(lean=5, abd=4, drop=.05), 'dtrot': dict(lean=9, abd=6, drop=.04), 'djog': dict(lean=11, abd=6, drop=.04), 'drun': dict(lean=14, abd=6, drop=.03),
+}
+for k in ('startL', 'startR'): POSTURE[k] = ('idle', 'jog'); POSTURE['d' + k] = ('didle', 'djog')
+for k in ('stopL', 'stopR'): POSTURE[k] = ('jog', 'idle'); POSTURE['d' + k] = ('djog', 'didle')
+for k in ('turnL', 'turnR'): POSTURE[k] = ('idle', 'idle'); POSTURE['d' + k] = ('didle', 'didle')
 
 
 def rot(ax, a):
@@ -132,20 +157,20 @@ def aim(t, d):              # turn a take so that direction d (on the ground) po
     return t.turned(-np.arctan2(d[0], -d[1]))
 
 
-def loop(t):
+def loop(t, slow=1.):
     n = len(t.H); d = t.H[-1] - t.H[0]; t = aim(t, d); P = t.points(); fps = t.fps
     v = np.gradient(t.H, axis=0) * fps; Q = (P - P[:, :1])[:, ::2]; best = None
     for i in range(0, n - int(.5 * fps), 2):      # the stride whose last pose and pace are nearest its first
         for j in range(i + int(.5 * fps), min(n, i + int(1.6 * fps)), 1):
             e = np.abs(Q[i] - Q[j]).mean() + .02 * np.linalg.norm(v[i] - v[j])
             if best is None or e < best[0]: best = (e, i, j)
-    e, i, j = best; m = max(8, round((j - i) / fps * FPS)); t = t.cut(i / fps, (j + 1) / fps).at(np.linspace(0, (j - i) / fps, m + 1))
+    e, i, j = best; m = max(8, round((j - i) / fps * FPS * slow)); t = t.cut(i / fps, (j + 1) / fps).at(np.linspace(0, (j - i) / fps, m + 1))
     t = aim(t, t.H[-1] - t.H[0]); w = np.linspace(0, 1, m + 1)
     pace = np.linalg.norm((t.H[-1] - t.H[0])[:2]) / (m / FPS)
     t.H = t.H - w[:, None] * (t.H[-1] - t.H[0]); t.H[:, :2] -= t.H[:-1, :2].mean(0)
     left = to_vec(np.swapaxes(t.R[-1], -1, -2) @ t.R[0]); t.R = t.R @ from_vec(w[:, None, None] * left)     # what is left over, spread along
     P = t.points()[:-1]; k = int(np.argmin(P[:, t.idx['LeftFoot'], 1] - P[:, 0, 1])); o = (np.arange(m + 1) + k) % m      # begin with the left foot furthest forward
-    t.H, t.R = t.H[o], t.R[o]
+    t.H, t.R = t.H[o], t.R[o]; t.pace = pace
     print(f'    stride {i / fps:.2f}..{j / fps:.2f} s, {m} frames, unlike itself by {100 * e:.1f} cm, pace {pace:.2f} m/s, {120 * FPS / m:.0f} steps a minute')
     return t
 
@@ -166,6 +191,13 @@ def free_left(t):
     return t
 
 
+def even(t, w):
+    """One rough stride made whole: laid over its own mirror image half a stride later, w of it. The left and right steps grow alike and the seam goes."""
+    m = t.mirrored(); n = len(t.H) - 1; o = (np.arange(n + 1) + n / 2) % n; i = o.astype(int); u = o - i; j = (i + 1) % n
+    H = m.H[i] * (1 - u[:, None]) + m.H[j] * u[:, None]; R = ortho(m.R[i] * (1 - u[:, None, None, None]) + m.R[j] * u[:, None, None, None])
+    t.H = t.H * (1 - w) + H * w; t.R = t.R @ from_vec(w * to_vec(np.swapaxes(t.R, -1, -2) @ R)); return t
+
+
 def warp(t, hit, ours, rate):
     """Times in the take for each of our frames: the blow, at hit in the take, comes at ours; after it he goes on at rate times the
     performer's pace. The pace changes smoothly through the blow."""
@@ -176,11 +208,42 @@ def warp(t, hit, ours, rate):
     return np.array(out)
 
 
+def slerp(A, B, u):
+    return from_vec(to_vec(B @ A.T) * u) @ A
+
+
+TUCK = (-14, 34, 26, 26)
+
+
+def heal(t, name=''):
+    """Some takes slip as a leg swings through: for a few frames the shin turns over and the foot points backwards. Those frames of that leg
+    are made again from the sound ones either side."""
+    I = t.idx; n = len(t.H); pad = max(1, round(.034 * t.fps)); fw = -t.R[:, I['Hips'], :, 1]
+    for side in ('Left', 'Right'):
+        j = [I[side + q] for q in ('UpLeg', 'Leg', 'Foot', 'ToeBase')]; shin = -t.R[:, j[1], :, 2]; toes = -t.R[:, j[2], :, 1]
+        bad = (shin * toes).sum(1) > np.cos(np.radians(38)); bad |= ((toes * fw).sum(1) < -.3) & (toes[:, 2] > -.45)
+        bad = np.convolve(bad, np.ones(2 * pad + 1), 'same') > .5; i = 1
+        while i < n:
+            if not bad[i]: i += 1; continue
+            e = i
+            while e < n and bad[e]: e += 1
+            if e < n:
+                for k in range(i, e):
+                    u = (k - i + 1) / (e - i + 1)
+                    # (the heel tucked up under him and the knee lifted on the way, or the foot would brush the ground)
+                    tuck = np.sin(np.pi * u) * t.R[k, I['Hips']][:, 0]
+                    for q, deg in zip(j, TUCK): t.R[k, q] = from_vec(tuck * np.radians(deg)) @ slerp(t.R[i - 1, q], t.R[e, q], u)
+                print('healed', name, side, '%.2f..%.2f s' % (i / t.fps, (e - 1) / t.fps))
+            i = e
+    return t
+
+
 def clip(ours):
-    m = MOCAP[ours]; t = Take.cache.setdefault(m['take'], None) or Take(m['take']); Take.cache[m['take']] = t
+    m = MOCAP[ours]; t = Take.cache.get(m['take']) or heal(Take(m['take']), m['take']); Take.cache[m['take']] = t
     if m.get('mirror'): t = t.mirrored()
     t = t.cut(m['a'], m['b']); extra = {}; how = m['how']
-    if how == 'loop': t = loop(t)
+    if how == 'loop':
+        t = loop(t, m.get('slow', 1.)); t = even(t, m['even']) if 'even' in m else t
     elif how == 'turn':
         t = t.at(np.arange(0, (len(t.H) - 1) / t.fps, 1 / FPS)); h = smooth(t.heading(), 5); t = t.turned(-h)
         t.H[:, :2] -= smooth(t.H[:, 0], 9)[:, None] * [1, 0] + smooth(t.H[:, 1], 9)[:, None] * [0, 1]
@@ -195,6 +258,47 @@ def clip(ours):
         t = t.at(np.arange(0, (len(t.H) - 1) / t.fps, 1 / FPS)); d = t.H[-1] - t.H[0]; t = aim(t, d)
     if how == 'once': t.H[:, :2] -= t.H[0, :2]
     return t, extra
+
+
+def posture(ours, t, P):
+    """His bones' turns and the places of his hips, ankles and toes, with POSTURE laid over the performance."""
+    spec = POSTURE.get(ours); n = len(P); I = t.idx
+    if not spec:        # a stroke: he may throw himself into it, but from the hips, his back never folded double
+        R = t.R.copy(); X = lambda q: rot('X', q); up = lambda k: np.arctan2(-R[:, I[k], 1, 2], R[:, I[k], 2, 2]); most = np.radians(20); trunk = (up('LowerBack') + up('Spine') + up('Spine1')) / 3
+        want = np.where(trunk > most, most + .3 * (trunk - most), trunk); tip = want - trunk; bow = {k: up(k) - trunk for k in ('LowerBack', 'Spine', 'Spine1')}
+        for k, w in (('Hips', .5), ('LowerBack', 1), ('Spine', 1), ('Spine1', 1), ('Neck', 1), ('Neck1', .8), ('LeftShoulder', 1), ('RightShoulder', 1), ('LeftArm', .4), ('RightArm', .4), ('LeftForeArm', .3), ('RightForeArm', .3)):
+            R[:, I[k]] = X(tip * w - .5 * bow.get(k, 0)) @ R[:, I[k]]
+        return R, P
+    a, b = [POSTURE[k] for k in spec] if isinstance(spec, tuple) else (spec, spec); u = np.clip(np.linspace(0, 1, n) * (1.5 if ours.lstrip('d').startswith('start') else 1.15), 0, 1); u = u * u * (3 - 2 * u)
+    g = lambda k, d=0.: a.get(k, d) + (b.get(k, d) - a.get(k, d)) * u; rad = lambda k: np.radians(g(k))
+    # which foot he is on: a loop begins with the left one landing; standing, he shifts from one to the other
+    beat = np.sin(np.arange(n) / max(1, n - 1) * 2 * np.pi) if MOCAP[ours]['how'] in ('loop', 'hold') else np.zeros(n)
+    R, P = t.R.copy(), P.copy(); X, Y, Z = (lambda q: rot('X', q)), (lambda q: rot('Y', q)), (lambda q: rot('Z', q))
+    li = rad('list') * beat; own = {k: np.arctan2(-R[:, I[k], 1, 2], R[:, I[k], 2, 2]) for k in ('Hips', 'LowerBack', 'Spine', 'Spine1', 'Neck', 'Neck1', 'Head')}
+    trunk = (own['LowerBack'] + own['Spine'] + own['Spine1']) / 3; loop = MOCAP[ours]['how'] in ('loop', 'hold'); L = rad('lean')
+    # what is left of the performer's own: some of his nod with each step, or of his throwing himself forward as he starts and back as he stops
+    live = .45 * (trunk - trunk.mean()) if loop else np.clip(.4 * (trunk - L), np.radians(-4), np.radians(6)); want = L + live; p = want - own['Spine1']
+    for name, kp, kl in (('Hips', .75, -.35), ('LowerBack', 1, .1), ('Spine', 1, .6), ('Spine1', 1, 1), ('Neck', 1, .6), ('Neck1', 1, .5), ('Head', 0, .2)):
+        tip = -.85 * np.maximum(0, own['Head'] - np.radians(3)) if name == 'Head' else kp * ((want + (np.radians(6) if name[:4] == 'Neck' else 0)) - own[name])      # (his eyes are on where he is going, not on his feet)
+        if name == 'Hips' and loop: tip = tip.mean() + .5 * (tip - tip.mean())
+        R[:, I[name]] = X(tip) @ Y(li * kl) @ R[:, I[name]]
+    for side, sg in (('Left', 1), ('Right', -1)):      # +X is his left: raising the left arm turns the other way about Y from the right
+        R[:, I[side + 'Shoulder']] = Z(-sg * rad('roll')) @ X(p) @ Y(li - sg * rad('roll') * .35) @ R[:, I[side + 'Shoulder']]
+        for name in ('Arm', 'ForeArm', 'Hand'):
+            R[:, I[side + name]] = X(p * .35) @ Y(li * .5 - sg * rad('abd')) @ R[:, I[side + name]]
+        key = 'left' if side == 'Left' else 'arm'
+        if a.get(key) or b.get(key):       # carried so: the arm's own swing goes on, the less the firmer he holds it
+            A, B = a.get(key) or b[key], b.get(key) or a[key]; w = (A[2] if a.get(key) else 0) * (1 - u) + (B[2] if b.get(key) else 0) * u
+            for q, (name, child) in enumerate((('Arm', 'ForeArm'), ('ForeArm', 'Hand'))):
+                j = I[side + name]; d = R[:, j] @ (t.off[I[side + child]] / np.linalg.norm(t.off[I[side + child]])); v = np.array(A[q])[None] * (1 - u)[:, None] + np.array(B[q])[None] * u[:, None]
+                v = np.stack([v[:, 1], -v[:, 0], v[:, 2]], 1); v /= np.linalg.norm(v, axis=1)[:, None]; c = np.cross(d, v); sn = np.linalg.norm(c, axis=1); ang = np.arctan2(sn, (d * v).sum(1)) * w
+                D = from_vec(c / np.maximum(sn, 1e-6)[:, None] * ang[:, None]); R[:, j] = D @ R[:, j]
+                if name == 'ForeArm': R[:, I[side + 'Hand']] = D @ R[:, I[side + 'Hand']]
+    keep = g('narrow', 1.); cx = P[:, 0, 0].mean()
+    P[:, 0, 0] = cx + (P[:, 0, 0] - cx) * keep + g('sway') * beat; P[:, 0, 2] -= g('drop'); P[:, 0, 1] += g('back')     # stooping, he sits back over his feet
+    for side, sg in (('Left', 1), ('Right', -1)):
+        for name in ('Foot', 'ToeBase'): P[:, I[side + name], 0] = cx + (P[:, I[side + name], 0] - cx) * keep + sg * g('wide'); P[:, I[side + name], 1] -= sg * g('fore')
+    return R, P
 
 
 def nearest_phase(t, frame, gait):

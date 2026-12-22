@@ -1,9 +1,9 @@
 // One man on a flat floor, given the raid's kind of orders, for tools/men/film.py: the page's modules, old build or new.
-export async function stage({ look = 'pirate_jerkin', script = 'move', seed = 3 }) {
+export async function stage({ look = 'pirate_jerkin', script = 'move', seed = 3, set = '', raised = false }) {
   const { scene, engine, B, V3 } = await import('/src/game/core.ts'), { loadMen } = await import('/src/land/men.ts'), { Anim, gaitTable } = await import('/src/land/anim.ts');
   const motion = await import('/src/land/motion.ts').catch(() => null);
   engine.stopRenderLoop(); scene.fogMode = 0; scene.clearColor = new B.Color4(.74, .78, .82, 1);
-  const FIG = await loadMen(scene, './models/men.glb'), GT = gaitTable(FIG.clips), cr = FIG.crowds[look], build = FIG.build(look, seed);
+  const FIG = await loadMen(scene, './models/men.glb'), GT = gaitTable(FIG.clips, set, raised), cr = FIG.crowds[look], build = FIG.build(look, seed);
   const sun = new B.DirectionalLight('s', new V3(-.5, -1, .35), scene), sky = new B.HemisphericLight('h', new V3(0, 1, 0), scene); sun.intensity = 1.5; sky.intensity = .75; sky.groundColor = new B.Color3(.5, .48, .45); sun.position = new V3(20, 40, -14);
   const T = new B.DynamicTexture('t', 256, scene, true), g = T.getContext(); g.fillStyle = '#b9ab90'; g.fillRect(0, 0, 256, 256); g.fillStyle = '#a99a7e'; g.fillRect(0, 0, 128, 128); g.fillRect(128, 128, 128, 128); T.update(); T.uScale = T.vScale = 40;
   const gr = B.MeshBuilder.CreateGround('g', { width: 80, height: 80 }, scene), gm = new B.StandardMaterial('gm', scene); gm.diffuseTexture = T; gm.specularColor = new B.Color3(0, 0, 0); gr.material = gm; gr.receiveShadows = true;
@@ -14,7 +14,9 @@ export async function stage({ look = 'pirate_jerkin', script = 'move', seed = 3 
   const m = { x: 0, z: 0, v: 0, yaw: Math.PI / 2, i: seed, alive: true, foe: null }; let clock = 0; const S = { tx: 0, tz: 0, spd: 3.4, face: null };
   // the orders: [when, what]
   const SC = { move: [[.8, () => { S.tx = 11; }], [5.2, () => { S.tx = 20; S.spd = 4.9; }], [6.4, () => { S.tx = 4; }], [9.0, () => { S.tz = -6; }], [12.4, () => { S.face = -Math.PI / 2 - .4; }], [14.0, () => { S.face = Math.PI / 2; }]],
-    fight: [[.6, () => { m.foe = { alive: true }; }], ...['stab', 'cut2', 'cut4', 'cut3', 'cut1'].map((c, i) => [1.4 + i * 1.75, () => A.action(c, { fade: .1 })])] }[script].slice();
+    fight: [[.6, () => { m.foe = { alive: true }; }], ...['stab', 'cut2', 'cut4', 'cut3', 'cut1'].map((c, i) => [1.4 + i * 1.75, () => A.action(c, { fade: .1 })])],
+    // the moves not (yet) taken from recordings
+    rest: ['block', 'parry', 'hit', 'hit2', 'hit3', 'fire', 'reload', 'crouch', 'bayonet'].map((c, i) => [.4 + i * 1.6, () => A.action(c, { fade: .1 })]) }[script].slice();
   let D = motion && motion.newBody(m), px = 0, pz = 0, pyaw = m.yaw, mv = false, vs = 0; const TOP = 4.9;
   const log = [];
   function step(dt) { clock += dt; while (SC.length && clock >= SC[0][0]) SC.shift()[1]();

@@ -601,7 +601,7 @@ function create() {
 
   /* ---------- the people: real figures once they have loaded (the block men stand in until then) ---------- */
   let FIG = null, GT = null;
-  assetUrl('MEN', './models/men.glb').then(u => loadMen(scene, u)).then(r => { FIG = r; GT = gaitTable(r.clips); for (const m of r.meshes) { sg.addShadowCaster(m, false); m.receiveShadows = true; } })
+  assetUrl('MEN', './models/men.glb').then(u => loadMen(scene, u)).then(r => { FIG = r; GT = { crew: gaitTable(r.clips), raised: gaitTable(r.clips, '', true), drill: gaitTable(r.clips, 'd') }; for (const m of r.meshes) { sg.addShadowCaster(m, false); m.receiveShadows = true; } })
     .catch(e => console.warn('Figures not loaded for the raid:', e));
   /* which look each man wears: the looks of his company (men.json says which look dresses which), the first man of a
      company of soldiers in the officer's coat and the first of a pirate crew in the captain's; and his own height and build */
@@ -621,6 +621,8 @@ function create() {
     m.figBuild = FIG.build ? FIG.build(m.figLook, i * 31 + id * 7 + 1) : null;
     if (m.A && m.figBuild) m.A.s = m.figBuild.s * m.figBuild.w;
   }
+  /** How he gets about: pirates and the militia low and loose, some of the crew charging with the cutlass up; soldiers as they were drilled. */
+  const gaits = (u, m) => u.type === 'crew' ? (m.i * 7 + u.id * 3) % 5 < 3 ? GT.raised : GT.crew : u.type === 'bucc' || u.type === 'militia' ? GT.crew : GT.drill;
   const GUN = u => u.type !== 'crew' && u.type !== 'militia';
   const DIES = ['die1', 'die2', 'die1', 'die3'], HITS = ['hit', 'hit2', 'hit3'];
   const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -637,7 +639,7 @@ function create() {
    *  skiff, on the sloop, on her side or hopping down he is drawn exactly where the simulation has him. */
   function animate(u, m, dt) {
     let A = m.A;
-    if (!A) { A = m.A = new Anim(FIG.clips, GT); if (m.figBuild) A.s = m.figBuild.s * m.figBuild.w; m.D = newBody(m); m.seenSwing = m.swingT; m.seenShot = m.shotT;
+    if (!A) { A = m.A = new Anim(FIG.clips, gaits(u, m)); if (m.figBuild) A.s = m.figBuild.s * m.figBuild.w; m.D = newBody(m); m.seenSwing = m.swingT; m.seenShot = m.shotT;
       if (!m.alive) A.action(DIES[(m.i + u.id) % DIES.length], { hold: true, t0: 9 }); }
     const gun = GUN(u), an = m.anim, aboard = an === 'sit' || an === 'climb' || !!m.ride, pinned = m.alive && (aboard || !!m.onShip || !!m.passage || m.y != null);
     _pitch = 0;
@@ -667,7 +669,7 @@ function create() {
         else if (m.hop != null) A.move(Math.max(m.v, 1.4));
         else if (m.v > (A.base.kind === 'loco' ? .09 : .25)) A.move(m.v);
         else rest(); } }
-    else if (m.alive && !A.busy()) stepBody(D, m, A, FIG.clips, GT, { top: u.T.run, moving: !!u.march || !!(u.sq && u.sq.moving), foe: !!(m.foe && m.foe.alive), wade: an === 'wade', glance }, dt, rest);
+    else if (m.alive && !A.busy()) stepBody(D, m, A, FIG.clips, A.G, { top: u.T.run, moving: !!u.march || !!(u.sq && u.sq.moving), foe: !!(m.foe && m.foe.alive), wade: an === 'wade', glance }, dt, rest);
     else if (m.alive) { D.mode = 'stand'; D.v = 0; D.sx = m.x; D.sz = m.z; const dy = wrapA(m.yaw - D.yaw); D.yaw += Math.max(-4 * dt, Math.min(4 * dt, dy)); calmBody(D, dt); }   // a stroke, a blow taken: his feet are the clip's
     else calmBody(D, dt);
     A.update(dt);
@@ -777,14 +779,14 @@ function create() {
     for (const p of W.folk) { fi++; if (p.gone || p.delay > 0) continue;
       if (!inView(p.x,hAt(p.x,p.z),p.z)) continue;
       wearLook(p, 'folk', fi, 5);
-      const A = p.A || (p.A = new Anim(FIG.clips, GT)); if (p.figBuild) A.s = p.figBuild.s * p.figBuild.w; A.move(p.v || 3.2); A.update(dt);
+      const A = p.A || (p.A = new Anim(FIG.clips, GT.drill)); if (p.figBuild) A.s = p.figBuild.s * p.figBuild.w; A.move(p.v || 3.2); A.update(dt);
       FIG.putPose(FIG.crowds[p.figLook], p.x, walkHeight(p.x, p.z), p.z, p.yaw, 0, A.out, (p.x - c.x) ** 2 + (p.z - c.z) ** 2 > far2 ? 1 : 0, p.figBuild); }
     // the forts' standing posts: gunners by their guns, sentries on the bastions, the guard at the gate; gone once the fort falls
     for (const p of POSTS) { if (p.gone || p.fort.taken || (p.fort.silenced && p.role === 'gunner')) continue;
       if ((p.x - c.x) ** 2 + (p.z - c.z) ** 2 > 260 * 260) continue;
       if (!inView(p.x,p.y,p.z)) continue;
       wearLook(p, 'soldier', p.role === 'officer' ? 0 : p.i + 1, 11 + p.fort.id);   // the officers wear the leader's coat
-      const A = p.A || (p.A = new Anim(FIG.clips, GT)); if (p.figBuild) A.s = p.figBuild.s * p.figBuild.w;
+      const A = p.A || (p.A = new Anim(FIG.clips, GT.drill)); if (p.figBuild) A.s = p.figBuild.s * p.figBuild.w;
       const T = W.t + p.i * 3.7;
       // sentries and officers turn their heads slowly along the sea; gunners and the gate guard stand square
       if (p.role === 'sentry' || p.role === 'officer') p.yaw = p.pyaw + (Math.sin(T * .09) * .55 + Math.sin(T * .23) * .2) * (p.role === 'sentry' ? 1 : .6);
