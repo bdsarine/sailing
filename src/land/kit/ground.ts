@@ -42,7 +42,7 @@ async function pixels(url, size) {
   const im = new Image(); im.src = url; await im.decode();
   const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d', { willReadFrequently: true });
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, size, size); return g.getImageData(0, 0, size, size).data; }
-function loadTextures(scene) {
+export function loadTextures(scene) {
   if (TEX) return TEX;
   TEX = (async () => {
     // colour + height at 1024 px; normals at the height maps' own 512 px (a quarter of the memory)
