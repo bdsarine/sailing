@@ -38,7 +38,7 @@ export function cliffFace(T, c, cols, caves, M, o) {
           if (Math.abs(ds) < 1 && y < ya && y > cv.floor - 3) { const kk = smooth(0, .3, 1 - Math.abs(ds)) * smooth(0, 1, ya - y); off -= cv.depth * kk; inCave = Math.max(inCave, kk * smooth(0, 2.5, ya - y) * (1 - Math.abs(ds) * .5)); }
           else if (y >= ya && y < ya + 2) { rim = Math.max(rim, (1 - (y - ya) / 2) * (1 - smooth(.9, 1.5, Math.abs(ds)))); off += .7 * rim; } }
         off -= (1 - endK) * 5; x = q.x + q.nx * off; z = q.z + q.nz * off; }
-      else { off = brink - [1.6, 3.6, 6][j - R - 1] - (1 - endK) * 5; x = q.x + q.nx * off; z = q.z + q.nz * off; y = Math.max(H - 1.2, M.hAt(x, z)) + [.12, .08, -.25][j - R - 1]; }
+      else { off = brink - [1.6, 3.8, 7.5][j - R - 1] - (1 - endK) * 5; x = q.x + q.nx * off; z = q.z + q.nz * off; y = Math.max(H - 1.2, M.hAt(x, z)) + [.12, .08, -.25][j - R - 1]; }
       T.p.push(x, y, z); T.u.push(q.s / 8, y / 8); T.n.push(0, 0, 0);
       const t2 = vn(q.s * .03 + 9, y * .05), t1 = R0.hard; let col = mix(o.pal[0], t1 > .55 ? o.pal[1] : o.pal[2], Math.min(1, Math.abs(t1 - .55) * 1.1 + t2 * .2));
       col = mix(col, [.52, .5, .46], smooth(.55, .85, vn(q.s * .22, y * .03)) * .35).map(v => v * (.88 + .22 * vn(q.s * .7, y * .6)));

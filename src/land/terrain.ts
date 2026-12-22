@@ -65,19 +65,23 @@ export const TOWN = { x0: -128, x1: 128, z0: -55, z1: 98 };
 const coastAt = f => { const i = Math.min(COAST.length - 2, Math.floor(f)), t = f - i, a = COAST[i], b = COAST[i + 1]; return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }; };
 function coastLine(a, b) { const P = [coastAt(a)]; for (let i = Math.ceil(a); i < b; i++) if (i > a) P.push(COAST[i]); P.push(coastAt(b)); return P; }
 export const CLIFFS = [
-  { line: coastLine(0, 2.55), h: [24, 28, 22, 15], taper: 30, caves: [{ at: 70, w: 13, h: 12 }] },                 // the west point, beyond the cove
-  { line: coastLine(6.4, 9.5), h: [6, 9, 11, 8, 6], taper: 25, caves: [{ at: 120, w: 7, h: 5.5 }] },            // low cliffs between the cove and the headland
-  { line: coastLine(10, 15.3), h: [12, 18, 24, 28, 26, 20], taper: 30, caves: [{ at: 150, w: 14, h: 12 }] },    // the west headland, under the castle
-  { line: coastLine(50.3, 55.5), h: [14, 22, 26, 22, 16], taper: 30, caves: [{ at: 160, w: 10, h: 8 }] },          // the east headland
+  { line: coastLine(0, 2.55), h: [22, 30, 24, 14], taper: 30, caves: [{ at: 70, w: 13, h: 12 }],                 // the west point, beyond the cove
+    forms: [[16, 'slope', 9], [41, 'prow', 10], [90, 'cove', 5], [103, 'prow', 4, .8], [124, 'slump', 10]] },
+  { line: coastLine(6.4, 9.5), h: [4, 6.5, 3.5, 7.5, 8.5, 4, 6.8, 4.5, 3.5], taper: 18, caves: [{ at: 118, w: 7, h: 5.5 }],     // low broken rock between the cove and the headland
+    forms: [[12, 'shelf', 8], [30, 'slope', 9], [47, 'cove', 4.5, .9], [66, 'steps', 12], [84, 'slump', 5], [97, 'prow', 4, .8], [141, 'shelf', 12, .8], [152, 'cove', 3, .6]] },
+  { line: coastLine(10, 15.3), h: [12, 18, 24, 28, 26, 20], taper: 30, caves: [{ at: 150, w: 14, h: 12 }],    // the west headland, under the castle
+    forms: [[14, 'slump', 7, .9], [34, 'prow', 9], [52, 'gully', 5], [62, 'shoulder', 3.5], [81, 'steps', 13, .9], [100, 'gully', 3, .7], [118, 'shoulder', 9], [131, 'cove', 3.5, .7], [176, 'wall', 10]] },
+  { line: coastLine(50.3, 55.5), h: [14, 22, 26, 22, 16], taper: 30, caves: [{ at: 160, w: 10, h: 8 }],          // the east headland
+    forms: [[20, 'slope', 8, .7], [46, 'steps', 14], [66, 'cove', 3.5, .9], [76, 'shoulder', 5], [100, 'prow', 10], [121, 'gully', 6], [141, 'wall', 7], [184, 'cove', 9], [204, 'prow', 6], [231, 'slump', 15], [258, 'steps', 8], [278, 'gully', 4], [292, 'prow', 5, .7], [306, 'slope', 8]] },
 ].map(c => { let L = 0; c.len = c.line.map((p, i) => (L += i ? Math.hypot(p.x - c.line[i - 1].x, p.z - c.line[i - 1].z) : 0)); c.L = L; return c; });
 // the brink holds still where a fort stands near it (kit/cliffShape.ts wears the rest back into gullies and buttresses)
-for (const c of CLIFFS) c.calm = s => { let i = 0; while (i < c.len.length - 2 && c.len[i + 1] < s) i++; const a = c.line[i], b = c.line[i + 1], t = Math.min(1, (s - c.len[i]) / (c.len[i + 1] - c.len[i])), x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
-  return FORTS0.reduce((m, f) => Math.max(m, 1 - smooth(34, 52, Math.hypot(x - f.x, z - f.z))), 0); };
+for (const c of CLIFFS) c.calm = (s, r0 = 40, r1 = 55) => { let i = 0; while (i < c.len.length - 2 && c.len[i + 1] < s) i++; const a = c.line[i], b = c.line[i + 1], t = Math.min(1, (s - c.len[i]) / (c.len[i + 1] - c.len[i])), x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+  return FORTS0.reduce((m, f) => Math.max(m, 1 - smooth(r0, r1, Math.hypot(x - f.x, z - f.z))), 0); };
 // ang left out: the crag faces straight down the hillside it stands on (worked out from HILLS); turn adds to that
 export const CRAGS = [
   { x: -330, z: -190, w: 26, h: 14 }, { x: -470, z: -110, w: 24, h: 12, cave: true }, { x: -560, z: 0, w: 26, h: 14 }, { x: -150, z: 160, w: 30, h: 16 },
   { x: -250, z: 100, w: 22, h: 12, cave: true }, { x: 60, z: 220, w: 34, h: 18 }, { x: 300, z: -190, w: 28, h: 14 }, { x: 320, z: -360, w: 22, h: 12 },
-  { x: 260, z: 90, w: 24, h: 13 }, { x: -320, z: -430, w: 18, h: 9 },
+  { x: 260, z: 90, w: 24, h: 13 },
 ].map(g => { if (g.ang != null) return g; let gx = 0, gz = 0;
   for (const H of HILLS) { const e = ell(g.x, g.z, H), k = H.h * Math.exp(-1.9 * e) * 3.8; gx += k * (g.x - H.x) / (H.rx * H.rx); gz += k * (g.z - H.z) / (H.rz * H.rz); }
   return { ...g, ang: Math.atan2(gx, gz) + (g.turn || 0) }; });
@@ -128,7 +132,9 @@ function cliffQ(x, z) { let best = null;
   return best; }
 /** A cliff's height s metres along it (tapering at the ends). */
 export function cliffH(c, s) { const f = Math.max(0, Math.min(1, s / c.L)) * (c.h.length - 1), i = Math.min(c.h.length - 2, Math.floor(f)), h = c.h[i] + (c.h[i + 1] - c.h[i]) * (f - i);
-  return h * smooth(0, c.taper, s) * smooth(0, c.taper, c.L - s); }
+  // (it dies away in ragged steps, not down a ramp)
+  const v = Math.min(1, Math.min(s, c.L - s) / c.taper), q = v * 3 + .5 * (vn(s * .21, c.L) - .5) * (v < 1 ? 1 : 0), f3 = q - Math.floor(q), st = Math.max(0, Math.min(1, (Math.floor(q) + smooth(.45, .8, f3)) / 3)), sm = smooth(0, 1, v);
+  return h * (sm + (st - sm) * .75 * (1 - (c.calm && v < 1 ? c.calm(s, 52, 68) : 0)) * smooth(0, .15, v) * (1 - smooth(.85, 1, v))); }
 /** How far back from the waterline the cliff face stands (the ground is sea floor in front of it, plateau behind). */
 export const CLIFF_SET = 2.6;
 /** The height of the cliff at a point on (or within 8 m of) a cliff's line, else 0. */
@@ -205,9 +211,9 @@ function build() {
     }
     // a cliff: sea floor in front of the face, the clifftop behind it, rolling back into the hills
     const cq = cliffQ(x, z); let cliff = 0, ctop = false, brink = 99;
-    if (cq && cq.d < 120) { const H = cliffH(cq.c, cq.s); if (H > .5) { const set = d - CLIFF_SET - planAt(cq.c, cq.s, 'rim');
+    if (cq && cq.d < 120) { const H = cliffH(cq.c, cq.s); if (H > .5) { const set = d - CLIFF_SET - planAt(cq.c, cq.s, 'rim') + Math.min(1.2, .35 * Math.abs(planAt(cq.c, cq.s + 1, 'rim') - planAt(cq.c, cq.s - 1, 'rim')));   // (a little nearer on the flank of a point, where this grid is coarse)
       brink = set; if (d > -30 && set < 1.5 && cq.d < 30) { cliff = 1; h = Math.min(h, -2.5 - Math.max(0, -d) * .25); }
-      else if (set >= 1.5) { ctop = H > 3 && cq.d < 45; const tf = planAt(cq.c, cq.s, 'top'), top = H * (tf + (1 - tf) * smooth(4, 32, set)) + .5 + vn(x * .08, z * .08) * 1.5 - smooth(10, 110, set) * H * .55; if (top > h) { h = h + (top - h) * smooth(1.5, 4, set) * (1 - smooth(40, 120, cq.d)); cliff = set < 9 ? 2 : 0; } } } }
+      else if (set >= 1.5) { ctop = H > 3 && cq.d < 45; const s2 = cq.s + (vn(x * .045 + 3, z * .045) - .5) * 16 * smooth(4, 20, set), tf = 1 + (planAt(cq.c, s2, 'top') - 1) * FORTS0.reduce((m, f) => m * smooth(33, 48, Math.hypot(x - f.x, z - f.z)), 1), top = H * (tf + (1 - tf) * smooth(4, 30 + 22 * planAt(cq.c, s2, 'gully'), set)) + .5 + vn(x * .08, z * .08) * 1.5 - smooth(10, 110, set) * H * .55; if (top > h) { h = h + (top - h) * smooth(1.5, 4, set) * (1 - smooth(40, 120, cq.d)); cliff = set < 9 ? 2 : 0; } } } }
     // the river: a channel cut down to its bed, banks sloping up either side
     const rq = riverAt(x, z); let wet = false;
     if (d >= -2 && rq.d < rq.hw + 12) { const bank = rq.bed + .2 + Math.max(0, rq.d - rq.hw * .6) * .55; if (bank < h) h = rq.d < rq.hw + 1 ? Math.min(h, bank) : h + (bank - h) * (1 - smooth(rq.hw + 1, rq.hw + 12, rq.d)); wet = rq.d < rq.hw; }

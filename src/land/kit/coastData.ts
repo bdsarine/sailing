@@ -132,13 +132,13 @@ export function coastData(M, o = {}) {
     const caves = (c.caves || []).map(cv => ({ s: cv.at, w: cv.w, h: cv.h, floor: -1.2, depth: 3.2, out: 3 }));   // (never deeper than the face line: the ground's slope is behind it)
     const flush = () => { if (run.length > 2) { fan(run); cliffFace(RF, c, run, caves, M, LIME); cliffFoot.push(run); } run = []; };
     // the way out to sea, averaged over 9 m either way, so the columns open round a bend like a fan instead of crossing
-    const fan = run => { const N = run.map(p => [p.nx, p.nz]); run.forEach((p, i) => { let a = 0, b = 0; for (let j = i; j >= 0 && p.s - run[j].s < 9; j--) { a += N[j][0]; b += N[j][1]; } for (let j = i + 1; j < run.length && run[j].s - p.s < 9; j++) { a += N[j][0]; b += N[j][1]; } const l = Math.hypot(a, b) || 1; p.nx = a / l; p.nz = b / l; }); };
+    const fan = run => { const N = run.map(p => [p.nx, p.nz]); run.forEach((p, i) => { let a = 0, b = 0; for (let j = i; j >= 0 && p.s - run[j].s < 9; j--) { a += N[j][0]; b += N[j][1]; } for (let j = i + 1; j < run.length && run[j].s - p.s < 9; j++) { a += N[j][0]; b += N[j][1]; } const l = Math.hypot(a, b) || 1; p.x += (p.nx - a / l) * CLIFF_SET; p.z += (p.nz - b / l) * CLIFF_SET; p.nx = a / l; p.nz = b / l; }); };
     for (let s = 0; s <= c.L;) { let i = 0; while (i < c.len.length - 2 && c.len[i + 1] < s) i++;
       const a = c.line[i], b = c.line[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z), t = Math.min(1, (s - c.len[i]) / L), px = a.x + (b.x - a.x) * t, pz = a.z + (b.z - a.z) * t;
       let nx = -(b.z - a.z) / L, nz = (b.x - a.x) / L; if (coastD(px + nx * 4, pz + nz * 4) > coastD(px - nx * 4, pz - nz * 4)) { nx = -nx; nz = -nz; }
       const H = cliffH(c, s), nearCave = caves.some(cv => Math.abs(s - cv.s) < cv.w);
       if (H < 1.8) flush();
-      else { const fx = px - nx * CLIFF_SET, fz = pz - nz * CLIFF_SET, rb = planAt(c, s, 'rim') + TB, top = Math.max(H * .4, hAt(fx - nx * rb, fz - nz * rb) + .1);
+      else { const fx = px - nx * CLIFF_SET, fz = pz - nz * CLIFF_SET, rb = planAt(c, s, 'rim') + TB, top = Math.max(H * planAt(c, s, 'top') * .95, Math.min(H * 1.5 + 1 + 40 * smooth(.3, 1, Math.min(s, c.L - s) / c.taper), Math.max(hAt(fx - nx * rb, fz - nz * rb), hAt(fx - nx * (rb + 3), fz - nz * (rb + 3)) - .8)) + .1);
         run.push({ x: fx, z: fz, nx, nz, y0: -4.5, y1: top, s }); }
       for (const cv of caves) if (!cv.done && s >= cv.s) { cv.done = true; caveSpots.push({ x: px - nx * CLIFF_SET, z: pz - nz * CLIFF_SET, nx, nz, w: cv.w, h: cv.h }); }
       s += nearCave ? caveStep : colStep; }
