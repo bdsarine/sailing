@@ -19,8 +19,7 @@ import { particlesPixelShader } from '@babylonjs/core/Shaders/particles.fragment
 import { particlesPixelShaderWGSL } from '@babylonjs/core/ShadersWGSL/particles.fragment';
 import { particlesVertexShader } from '@babylonjs/core/Shaders/particles.vertex';
 import { particlesVertexShaderWGSL } from '@babylonjs/core/ShadersWGSL/particles.vertex';
-import { B, scene, engine } from './core';
-import { SMOKE, GLOW } from '../render/palette';
+import { B, engine } from './core';
 
 // One source for both languages: written in the part of GLSL that turns into WGSL word for word (see wgsl below).
 const VARY = ['vUVs', 'vSide', 'vLit', 'vLife', 'vAt', 'vHot'], UNI = ['smokeSun', 'smokeSky', 'smokeSea', 'smokeDeep', 'smokeBody', 'smokeRim', 'smokeK'];
@@ -90,9 +89,7 @@ W.smokeLitPixelShader = put(particlesPixelShaderWGSL.shader, ['var diffuseSample
   `var diffuseSampler: texture_2d<f32>;var sheetSamplerSampler: sampler;var sheetSampler: texture_2d<f32>;var noiseSamplerSampler: sampler;var noiseSampler: texture_2d<f32>;${uniW}${varyW}`],
   ['var textureColor: vec4f=textureSample(diffuseSampler,diffuseSamplerSampler,input.vUV);var baseColor: vec4f=(textureColor*uniforms.textureMask+( vec4f(1.,1.,1.,1.)-uniforms.textureMask))*input.vColor;', fragW(FRAG)]);
 
-const sheet = f => { const x = new B.Texture('./textures/' + f, scene, false, true); x.wrapU = x.wrapV = B.Texture.CLAMP_ADDRESSMODE; x.anisotropicFilteringLevel = 1; return x; };
-const sheetA = sheet('gunsmoke_a.webp'), sheetB = sheet('gunsmoke_b.webp');
-const noise = new B.Texture('./textures/smokeN.png', scene, false, true); noise.wrapU = noise.wrapV = B.Texture.WRAP_ADDRESSMODE;
+const sheetFor = (scene, f) => { const x = new B.Texture('./textures/' + f, scene, false, true); x.wrapU = x.wrapV = B.Texture.CLAMP_ADDRESSMODE; x.anisotropicFilteringLevel = 1; return x; };
 
 // The light's colours (palette.ts SMOKE, blended live under a storm) as light to add up: sun, light through the edges, sky.
 // The palette was picked for the older painted smoke, which dust and hit smoke still use; from it, here:
@@ -101,7 +98,7 @@ const noise = new B.Texture('./textures/smokeN.png', scene, false, true); noise.
 //   - the lower the sun, the more of the light comes from the sky.
 const LIT = new Float32Array(12);
 function tint(o, c, g, k, w) { const x = c.x * c.x * g, y = c.y * c.y * g, z = c.z * c.z * g, l = .3 * x + .5 * y + .2 * z; LIT[o] = x + (l - x) * k; LIT[o + 1] = y + (l - y) * k; LIT[o + 2] = z + (l * w - z) * k; }
-function lightNow() {
+function lightNow(SMOKE, GLOW) {
   const s = SMOKE.sun, a = SMOKE.amb, r = SMOKE.rim, hi = Math.max(s.x, s.y, s.z), lo = Math.min(s.x, s.y, s.z), dim = 1 - Math.min(1, hi), night = dim * dim * dim * dim, up = 1 + 10 * night;
   let k = Math.min(1, Math.max(0, (1 - lo * lo / (hi * hi) - .4) / .48)); k = s.x > s.z ? .66 * k * k * (3 - 2 * k) : 0;   // how much a fiery sun is drawn to white
   const mauve = k; if (s.x > s.z && dim < .6) k = Math.max(k, .45 * Math.min(1, Math.max(0, dim - .1) * 5));   // (the last pink light after the sun has gone, too)
@@ -116,9 +113,11 @@ function lightNow() {
 // Old smoke (soft towards 1) turns to haze: read from blurrier and blurrier copies of the sheet, filled out by a round, noisy
 // fog, and fading evenly instead of wearing into holes.
 
-/** Put a particle system on the lit shader. o.alpha: how solid a young billow's heart is; o.haze: the same for soft old smoke.
+/** Put a particle system of a scene on the lit shader. light: the light on it (palette SMOKE), glow: how dim the hour is (palette GLOW). o.alpha: how solid a young billow's heart is; o.haze: the same for soft old smoke.
  *  Nothing is left for the first shot to load or compile: once the sheets are in, one empty draw warms everything up. */
-export function litSmoke(ps, o = {}) {
+export function litSmoke(ps, o, scene, light, glow) {
+  const sheetA = sheetFor(scene, 'gunsmoke_a.webp'), sheetB = sheetFor(scene, 'gunsmoke_b.webp');
+  const noise = new B.Texture('./textures/smokeN.png', scene, false, true); noise.wrapU = noise.wrapV = B.Texture.WRAP_ADDRESSMODE;
   ps.particleTexture = sheetA; ps.painted = true; ps.isAnimationSheetEnabled = false;   // (the shader finds its own cells, two at a time)
   const c = new B.Color4(0, 0, 0, 0); ps.color1 = c.clone(); ps.color2 = c.clone(); ps.colorDead = c.clone();
   // the shader works in linear light and the camera's pipeline does the exposure and tone mapping: no colour conversion here,
@@ -129,7 +128,7 @@ export function litSmoke(ps, o = {}) {
   ps.setCustomEffect(effect, 0);
   ps.onBeforeDrawParticlesObservable.add(ef => { if (!ef) return;
     ef.setTexture('sheetSampler', sheetB); ef.setTexture('noiseSampler', noise);
-    lightNow();
+    lightNow(light, glow);
     ef.setFloat4('smokeSun', LIT[0], LIT[1] * .985, LIT[2] * .95, 0); ef.setFloat4('smokeRim', LIT[3], LIT[4], LIT[5], 0);
     const b = LIT[10];
     ef.setFloat4('smokeSky', LIT[6] * (1 - .02 * b), LIT[7] * (.97 + .22 * b), LIT[8] * (.97 + .18 * b), 0);

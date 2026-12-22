@@ -13,8 +13,7 @@
 //
 // Everything is kept in flat arrays by puff; nothing is allocated once the pool is warm. The numbers drawn here come from
 // a generator of its own: combat's random stream never sees the smoke.
-import { B, V3, engine, scene } from './core';
-import { sunDir, WINDS, windIdx, windTo } from './world';
+import { B, V3, engine } from './core';
 import { Q } from '../render/quality';
 import { litSmoke, writePuff } from './smokeLit';
 
@@ -33,34 +32,30 @@ export const CAP = 1800;
 const PAIRS = 600, PAIRS_PER = 2;
 // a table of sines, fine enough for the eddies: they are read a dozen times a puff
 const SINE = new Float32Array(1024).map((_, i) => Math.sin(i / 1024 * 2 * Math.PI)), sn = a => SINE[Math.floor(a * 162.9747) & 1023], cs = a => SINE[(Math.floor(a * 162.9747) + 256) & 1023];
+const slot = (x, z) => (Math.floor(x / CELL) & 63) << 6 | Math.floor(z / CELL) & 63;
+const CELL = 28;
+
+/** Take over a particle system made by fx.ts fx(): its puffs are born, moved, lit, sorted and drawn from here. Each scene that
+ *  has guns makes its own (fx.ts shotFx: the battle's, and the raid's ashore). env: the world it is in, as shotFx has it. */
+export function powderSmoke(ps, scene, env) {
 const F = () => new Float32Array(CAP);
 // by puff: age, life (s); young size (m), how small it starts, how fast it swells, how much more it grows later; the time it
 // takes to appear; the pace of its frames; when it starts and ends going soft; how solid it is; fire; the jet's velocity and
 // drag; the air's velocity it has taken up, and the one it is taking up; rise; turn and tumble; seed; light; and draw order
 const T = F(), LIFE = F(), SZ = F(), SZ0 = F(), SW = F(), GROW = F(), IN = F(), PACE = F(), F0 = F(), S0 = F(), S1 = F(), SOFT0 = F(), VIS = F(), HEAT = F(),
   JX = F(), JY = F(), JZ = F(), DRAG = F(), AX = F(), AY = F(), AZ = F(), WX = F(), WY = F(), WZ = F(), RISE = F(), TURN = F(), SPIN = F(), SEED = F(),
-  SUN = F(), SKY = F(), SUN1 = F(), SKY1 = F(), KEY = F(), PX = F(), PY = F(), PZ = F(), NOW = F(), MASS = F(), LEFT = F(), SOFT = F();
+  SUN = F(), SKY = F(), SUN1 = F(), SKY1 = F(), KEY = F(), PX = F(), PY = F(), PZ = F(), NOW = F(), MASS = F(), LEFT = F(), SOFT = F(), GROUND = F(), FOOT = F();
 const SEQ = new Uint8Array(CAP), FLIP = new Uint8Array(CAP), SHED = new Uint8Array(CAP), LIT = new Uint8Array(CAP);
 // the puffs by where they are: a table of 28 m squares, each the head of a chain
-const CELL = 28, HEAD = new Int16Array(4096), NEXT = new Int16Array(CAP);
+const HEAD = new Int16Array(4096), NEXT = new Int16Array(CAP);
 const o = { frame: 0, seq: 0, flip: 0, lz: 0, sunTurn: 0, sun: 1, sky: 1, vis: 0, soft: 0, heat: 0, glow: 0, wl: 0, seed: 0, turn: 0 };
 
-let ps = null, hook = null, ids = 0, tick = 0, cursor = 0, blowX = 0, blowZ = 0, clock = 0;
+const hook = env.hook, windTo = new V3();   // (windTo: the wind, m/s)
+let ids = 0, tick = 0, cursor = 0, blowX = 0, blowZ = 0, clock = 0;
 const was = new V3(), farther = (a, b) => KEY[b._i] - KEY[a._i];
 const fwd = new V3(), right = new V3(), up = new V3();
 // wisps waiting to come off a billow: a small ring of places
 const shed = new Float32Array(64 * 5); let shedN = 0;
-
-/** Take over a particle system made by fx.ts fx(): its puffs are born, moved, lit, sorted and drawn from here. */
-export function gunSmoke(system, smokeHook) {
-  ps = system; hook = smokeHook; litSmoke(ps, {});
-  ps.startPositionFunction = (wm, pos, p) => born(ps.q.take(), pos, p);
-  ps.startDirectionFunction = (wm, dir) => { dir.set(0, 0, 0); };
-  ps.updateFunction = step;
-  const reset = ps.reset; ps.reset = function () { reset.call(this); ids = shedN = 0; };   // (its particles are thrown away: the numbers start again)
-  scene.onAfterParticlesRenderingObservable.add(peel);
-  return ps;
-}
 
 /** One puff into the queue. d: the way it is flung, reach: how far before it stops (m), v: the velocity it starts with (the ship's). */
 function puff(seq, x, y, z, dx, dy, dz, reach, size, life) {
@@ -86,7 +81,7 @@ function born(s, pos, p) {
   const side = JX[i] * right.x + JZ[i] * right.z; FLIP[i] = (Math.abs(side) > v * .15 ? side < 0 : R() < .5) ? 1 : 0;
   SHED[i] = s.shed; SEED[i] = R(); TURN[i] = pm(s.seq === BANK ? .1 : .75);
   if (s.seq < BANK) p.scale.set(span(.95, 1.35), span(.85, 1.08)); else p.scale.set(span(.95, 1.2), span(.9, 1.2)); SPIN[i] = pm(s.seq === BANK ? .008 : .03);
-  SUN[i] = SKY[i] = SUN1[i] = SKY1[i] = 1; LIT[i] = 0; MASS[i] = NOW[i] = SOFT[i] = 0;
+  GROUND[i] = FOOT[i] = 0; SUN[i] = SKY[i] = SUN1[i] = SKY1[i] = 1; LIT[i] = 0; MASS[i] = NOW[i] = SOFT[i] = 0;
   p.size = 0; p.color.set(0, 0, 0, 0); s.k = 0;
 }
 
@@ -102,7 +97,7 @@ function plain(s) {
 
 let nth = 0;
 /** A gun fires: m its muzzle, d the line of fire (unit), lb its shot, vel the ship's velocity, guns in her whole battery. */
-export function gunPuffs(m, d, lb, vel, guns) {
+function gunPuffs(m, d, lb, vel, guns) {
   const k = Math.pow(lb / 6, .24) * span(.75, .98), spray = Q.cur.spray, great = guns > 32, few = guns < 18, c = scene.activeCamera?.globalPosition;
   const far = c ? (c.x - m.x) ** 2 + (c.z - m.z) ** 2 > 360000 : false, lean = !(spray > .5) || far;
   const throwOut = (seq, at, reach, size, life, jit) => {
@@ -122,7 +117,7 @@ export function gunPuffs(m, d, lb, vel, guns) {
 }
 
 /** A powder explosion on deck: no fire, a tall soft billow that climbs off her and leans away on the wind. */
-export function blastPuffs(m, side, vel) {
+function blastPuffs(m, side, vel) {
   const n = Q.cur.spray > .5 ? 11 : 8;
   for (let i = 0; i < n; i++) { const u = i / (n - 1);
     const s = puff(i & 1, m.x + pm(1.2), m.y + pm(.4), m.z + pm(1.2), side.x * .45 + pm(.5), 1 + pm(.2), side.z * .45 + pm(.5), 1 + 8 * u, span(5, 6.5) + 3 * u, span(4, 6) + 11 * u); if (!s) return;
@@ -132,7 +127,7 @@ export function blastPuffs(m, side, vel) {
 
 /** The wisps that came off this frame's billows (outside the update: the queue is being read during it). */
 function peel() {
-  if (!ps) return; scene.activeCamera?.getDirectionToRef(V3.Right(), right);
+  scene.activeCamera?.getDirectionToRef(V3.Right(), right);
   for (let n = 0; n < shedN; n++) { const j = n * 5, z = shed[j + 3];
     const s = puff(WISP, shed[j], shed[j + 1], shed[j + 2], 0, 0, 0, 0, z, span(10, 16)); if (!s) break;
     s.vx = AX[shed[j + 4]]; s.vy = AY[shed[j + 4]]; s.vz = AZ[shed[j + 4]];
@@ -145,7 +140,7 @@ function step(parts) {
   const cam = scene.activeCamera; if (!cam) return;
   const dt = Math.min(.1, engine.getDeltaTime() / 1000), cp = cam.globalPosition; tick++; clock = (clock + dt) % 36000;
   cam.getDirectionToRef(V3.Right(), right); cam.getDirectionToRef(V3.Up(), up); cam.getDirectionToRef(V3.Forward(), fwd);
-  const wind = WINDS[windIdx].ms, wx = windTo.x * wind, wz = windTo.z * wind; blowX += wx * .6 * dt; blowZ += wz * .6 * dt;
+  env.wind(1, windTo); const wx = windTo.x, wz = windTo.z, wind = Math.hypot(wx, wz), ax = wx / (wind || 1), az = wz / (wind || 1), ground = env.ground, sunDir = env.sun; blowX += wx * .6 * dt; blowZ += wz * .6 * dt;
   const take = 1 - Math.exp(-dt * 1.1), settle = 1 - Math.exp(-dt * 3), eddy = .55 + .06 * wind;
   // a crowded sky: the older smoke goes a little sooner, so there is always room for the next gun
   const crowd = 1 + 4 * Math.max(0, n / CAP - .6);
@@ -155,7 +150,9 @@ function step(parts) {
     if (t >= LIFE[i]) continue;
     const P = p.position, x = P.x, y = P.y, z = P.z;
     if (((i + tick) & 3) === 0 || t <= dt) {   // the air here: every fourth frame is often enough
-      const h = Math.max(0, y), sh = .36 + .62 * h / (h + 9), low = h / (h + 5);
+      // (ashore: the ground under it, and where its foot is seen against the ground toward the camera)
+      if (ground) { const dx = cp.x - x, dz = cp.z - z, r = NOW[i] * .5 / (Math.hypot(dx, dz) || 1); GROUND[i] = Math.max(0, ground(x, z)); FOOT[i] = Math.max(0, Math.min(GROUND[i], ground(x + dx * r, z + dz * r))); }
+      const h = Math.max(0, y - GROUND[i]), sh = .36 + .62 * h / (h + 9), low = h / (h + 5);
       const u = x - blowX, w = z - blowZ, a = u * .33 + clock * .35, b = w * .33 - clock * .3, e = y * .37 + clock * .25, A = u * .13, C = w * .13 + clock * .1, E = y * .15;
       // two sizes of roll, 20 m and 50 m across, neither of which gathers or thins the smoke (they are free of divergence)
       WX[i] = wx * sh + eddy * (.85 * (sn(b) + cs(e)) + .8 * (sn(C) + cs(E)));
@@ -166,13 +163,13 @@ function step(parts) {
     if (t * DRAG[i] < 9) { const k = Math.exp(-DRAG[i] * dt), g = (1 - k) / DRAG[i];   // the jet, until its drag has spent it
       P.x += JX[i] * g; P.y += JY[i] * g; P.z += JZ[i] * g; JX[i] *= k; JY[i] *= k; JZ[i] *= k; }
     const sw = t * SW[i], size = SZ[i] * (sw < 7 ? 1 - (1 - SZ0[i]) * Math.exp(-sw) : 1) * (1 + GROW[i] * (1 - Math.exp(-t / 9))) * (1 + .75 * SOFT[i]); NOW[i] = size;   // (as it turns to haze it spreads, and thins)
-    const floor = size * (SEQ[i] === BANK ? .2 : .27) + .3; if (P.y < floor) P.y += (floor - P.y) * Math.min(1, dt * 2);
+    const floor = size * (SEQ[i] === BANK ? .2 : .27) + .3 + GROUND[i]; if (P.y < floor) P.y += (floor - P.y) * Math.min(1, dt * 2);
     TURN[i] += SPIN[i] * dt;
     PX[i] = P.x; PY[i] = P.y; PZ[i] = P.z; KEY[i] = (P.x - cp.x) * fwd.x + (P.y - cp.y) * fwd.y + (P.z - cp.z) * fwd.z;
     const a1 = t / LIFE[i], vis = VIS[i] * ease(t / IN[i]) * (1 - ease((a1 - .3) / .7)), soft = SOFT0[i] + (1 - SOFT0[i]) * ease((t - S0[i]) / (S1[i] - S0[i]));
     LEFT[i] = vis; SOFT[i] = soft; MASS[i] = vis * (1 - .7 * soft) * (SEQ[i] === WISP ? .4 : 1);
     if (SHED[i] && t > S0[i] + (SHED[i] > 1 ? .4 : 2.6) && shedN < 64) { SHED[i]--; const j = shedN++ * 5;
-      shed[j] = P.x + windTo.x * size * .15; shed[j + 1] = P.y + size * .14; shed[j + 2] = P.z + windTo.z * size * .15; shed[j + 3] = size * span(1, 1.3); shed[j + 4] = i; }
+      shed[j] = P.x + ax * size * .15; shed[j + 1] = P.y + size * .14; shed[j + 2] = P.z + az * size * .15; shed[j + 3] = size * span(1, 1.3); shed[j + 4] = i; }
     // keep the living in order at the front (the dead go to the back, and are handed back below)
     if (live !== q) { parts[q] = parts[live]; parts[live] = p; } live++; }
   while (n > live) ps.recycleParticle(parts[--n]);
@@ -194,11 +191,10 @@ function step(parts) {
     p.size = size;
     o.frame = F0[i] + (15 - F0[i]) * (1 - Math.exp(-t / PACE[i])); o.seq = SEQ[i]; o.flip = FLIP[i]; o.lz = (sunDir.x * dx + sunDir.y * dy + sunDir.z * dz) / d;
     o.sun = SUN[i]; o.sky = SKY[i]; o.vis = vis; o.soft = SOFT[i]; o.heat = HEAT[i] ? HEAT[i] * c01(1 - t / .13) : 0; o.glow = glowing ? glow(p.position) : 0;
-    o.wl = c01(.5 - (PY[i] - .3) / size); o.seed = SEED[i]; o.turn = TURN[i];
+    o.wl = c01(.5 - (PY[i] - FOOT[i] - .3) / size); o.seed = SEED[i]; o.turn = TURN[i];
     writePuff(p, o); }
 }
 
-const slot = (x, z) => (Math.floor(x / CELL) & 63) << 6 | Math.floor(z / CELL) & 63;
 /** How much sun and sky is left at each puff once the others have taken theirs: a slice of the puffs a frame, new ones first. */
 function light(parts, n) {
   HEAD.fill(-1);
@@ -208,7 +204,7 @@ function light(parts, n) {
   for (let c = 0; c < n && left > 0; c++) { if (++cursor >= n) cursor = 0; left -= shade(parts[cursor]._i); }
 }
 function shade(i) {
-  const x = PX[i], y = PY[i], z = PZ[i], own = NOW[i] * .28, sx = sunDir.x, sy = sunDir.y, sz = sunDir.z; let sun = 0, sky = 0, pairs = 1;
+  const x = PX[i], y = PY[i], z = PZ[i], own = NOW[i] * .28, sunDir = env.sun, sx = sunDir.x, sy = sunDir.y, sz = sunDir.z; let sun = 0, sky = 0, pairs = 1;
   for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let j = HEAD[slot(x + a * CELL, z + b * CELL)]; j >= 0; j = NEXT[j]) { pairs++; if (j === i) continue;
     const dx = PX[j] - x, dy = PY[j] - y, dz = PZ[j] - z, r = NOW[j] * .45 + own, r2 = r * r, d2 = dx * dx + dy * dy + dz * dz, on = dx * sx + dy * sy + dz * sz;
     if (on > 0) { const off = d2 - on * on; if (off < r2) sun += MASS[j] * (1 - off / r2) * Math.min(1, on / (r * .6)); }
@@ -216,4 +212,12 @@ function shade(i) {
   const seep = .24 + .4 * SOFT[i]; SUN1[i] = seep + (1 - seep) * Math.exp(-sun * .55); SKY1[i] = .45 + .55 * Math.exp(-sky * .5);   // (light seeps right through smoke that has loosened)
   return pairs;
 }
-if (import.meta.env?.DEV) window.__smoke = { T, LIFE, SUN, SKY, NOW, SEQ, PAIRS };
+
+litSmoke(ps, {}, scene, env.light, env.glow);
+ps.startPositionFunction = (wm, pos, p) => born(ps.q.take(), pos, p);
+ps.startDirectionFunction = (wm, dir) => { dir.set(0, 0, 0); };
+ps.updateFunction = step;
+const reset = ps.reset; ps.reset = function () { reset.call(this); ids = shedN = 0; };   // (its particles are thrown away: the numbers start again)
+scene.onAfterParticlesRenderingObservable.add(peel);
+return { gunPuffs, blastPuffs };
+}
