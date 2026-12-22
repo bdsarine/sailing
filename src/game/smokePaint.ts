@@ -111,8 +111,8 @@ const noise = new B.Texture('./textures/smokeN.png', scene, false, true); noise.
  *  o.edge: softness of the eroding edge (small: crisp painted billow, large: soft haze).
  *  A puff disperses between ages o.disperse[0] and [1] (fractions of its life): its edge softens to o.edgeLate, its
  *  opacity falls to o.alphaLate of o.alpha, its lobes flatten and its light turns flat and sky-coloured (o.haze).
- *  o.tint: a colour the smoke is multiplied by (wood dust is warm brown). */
-export function paintSmoke(ps, o) {
+ *  o.tint: a colour the smoke is multiplied by (wood dust is warm brown). light: the light on it (palette SMOKE). */
+export function paintSmoke(ps, o, light = SMOKE) {
   ps.particleTexture = smokeSheet; ps.painted = true;
   Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 15,
     spriteCellChangeSpeed: 0, spriteRandomStartCell: true });
@@ -124,7 +124,7 @@ export function paintSmoke(ps, o) {
   ps.setCustomEffect(effect, 0);
   ps.onBeforeDrawParticlesObservable.add(ef => { if (!ef) return;
     ef.setTexture('noiseSampler', noise);
-    ef.setVector3('smokeSun', SMOKE.sun); ef.setVector3('smokeAmb', SMOKE.amb); ef.setVector3('smokeRim', SMOKE.rim);
+    ef.setVector3('smokeSun', light.sun); ef.setVector3('smokeAmb', light.amb); ef.setVector3('smokeRim', light.rim);
     ef.setFloat4('smokeK', performance.now() / 1000 % 1000, o.alpha, o.thin, o.paint ?? .7);
     ef.setFloat4('smokeF', o.fire || 0, o.fireAge || .1, o.edge ?? .045, o.haze || 0);
     const T = o.tint || [1, 1, 1]; ef.setFloat4('smokeT', T[0], T[1], T[2], 1);
