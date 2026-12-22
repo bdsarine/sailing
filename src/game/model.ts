@@ -74,7 +74,7 @@ const LOOK = {
  *  more of its light alone barely moved the shaded side (env 4 lifted it one level in 255), so a faint fill of her own
  *  colour stands for the light the sea throws back up onto her side (fill: emissive, times her texture). Scene lights
  *  untouched. */
-const MOW_SIDE = { tint: [.9, .96, .96], rough: .78, env: 1.3, spec: .6, fill: [.15, .14, .13] };
+const MOW_SIDE = { tint: [.9, .96, .96], rough: .78, env: 1.3, spec: .6, fill: [.27, .245, .215] };
 // materials whose ship-rig texture (textures_mow.py, the c.1760 texture painter's) is final colour
 const FINAL = new Set(['hull_side', 'gilt', 'deck', 'frieze', 'netting', 'blue']);
 // the c.1760 ships (textures_1760.py): their inboard red is painted into the texture too, and the schooner wears her own

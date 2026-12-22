@@ -33,5 +33,10 @@ fn fillResultTextures(@builtin(global_invocation_id) id : vec3<u32>)
     var turbulence = textureLoad(TurbulenceRead, iid.xy, 0).r + params.DeltaTime * 0.5 / max(jacobian, 0.5);
     turbulence = min(jacobian, turbulence);
 
-    textureStore(TurbulenceWrite, iid.xy, vec4<f32>(turbulence, turbulence, turbulence, 1.));
+    // y: the same, but slower to heal, for the whitecaps: a break is remembered for a second or two (0: nothing written yet).
+    // z: how far below flat that is, squared: averaged by the mips, it tells the sea shader how much the folding varies
+    let was = textureLoad(TurbulenceRead, iid.xy, 0).g;
+    let slow = max(select(min(jacobian, was + params.DeltaTime * (.13 + .5 * max(.8 - was, 0.))), jacobian, was == 0.), .001);
+
+    textureStore(TurbulenceWrite, iid.xy, vec4<f32>(turbulence, slow, (1. - slow) * (1. - slow), 1.));
 }

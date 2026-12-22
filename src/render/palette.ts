@@ -17,19 +17,19 @@ export const DAWN = { zen: [.13, .32, .58], hor: [.93, .82, .66], sunC: [1, .72,
  *  light comes through the crests. zen, hor, sunC, cloud, cloudLit and look serve only while a storm comes over (skyCol).
  *  DAY: a clear trade-wind day, deep blue overhead, white clouds along the horizon and a bright blue sea. */
 export const DAY = { zen: [.12, .3, .56], hor: [.7, .75, .78], sunC: [.5, .42, .3], disc: [40, 38, 34], cloud: [.86, .88, .9], cloudLit: [1, .95, .86],
-  low: [.03, .12, .19], foamC: [.9, .94, .96], look: [.8, 1, .5, 0], nite: [0, 0, 0, 0],
-  discK: [.0096, 0, 0, .65], glint: [2.3, 2.2, 2, 1.7], deepC: [.01, .1, .18, 1] };
+  low: [.03, .12, .19], foamC: [.9, .94, .96], look: [.45, 1, .5, 0], nite: [0, 0, 0, 0],
+  discK: [.0096, 0, 0, .65], glint: [2.3, 2.2, 2, 1.7], deepC: [.012, .098, .165, 1] };
 /** Late afternoon: a low gold sun, tall clouds, warm haze on the horizon, a road of gold on the water. */
 export const GOLDEN = { zen: [.12, .22, .38], hor: [.72, .52, .32], sunC: [1, .66, .34], disc: [40, 32, 20], cloud: [.8, .72, .66], cloudLit: [1, .82, .58],
-  low: [.1, .13, .15], foamC: [.95, .88, .78], look: [1, 1, .8, .3], nite: [0, 0, 0, 0],
-  discK: [.0096, 0, 0, .55], glint: [1.5, .86, .36, 1.5], deepC: [.01, .06, .115, .9] };
+  low: [.1, .13, .15], foamC: [.95, .88, .78], look: [.55, 1, .8, .3], nite: [0, 0, 0, 0],
+  discK: [.0096, 0, 0, .55], glint: [1.5, .86, .36, 1.5], deepC: [.011, .06, .1, .9] };
 /** Sunset: the sun on the sea's edge, clouds on fire, a muted grey-blue overhead, and a road of fire on the water. */
 export const DUSK = { zen: [.1, .08, .18], hor: [.8, .4, .28], sunC: [1, .46, .16], disc: [26, 13, 4.2], cloud: [.28, .2, .25], cloudLit: [1, .5, .26],
-  low: [.1, .085, .085], foamC: [.64, .54, .49], look: [1, .42, 1, 1], nite: [0, 0, 0, 0],
-  discK: [.0148, 0, 0, .85], glint: [3, 1.3, .42, 2.6], deepC: [.009, .028, .043, .4] };
+  low: [.1, .085, .085], foamC: [.64, .54, .49], look: [.6, .42, 1, 1], nite: [0, 0, 0, 0],
+  discK: [.0148, 0, 0, .85], glint: [3, 1.3, .42, 2.6], deepC: [.008, .031, .042, .4] };
 /** After sunset: no sun, soft gold along the horizon, grey-blue above; the sea takes the sky's colours. */
 export const AFTERGLOW = { zen: [.12, .15, .28], hor: [.72, .46, .32], sunC: [.6, .3, .2], disc: [0, 0, 0], cloud: [.2, .19, .26], cloudLit: [.8, .42, .4],
-  low: [.058, .056, .07], foamC: [.44, .44, .48], look: [1, .3, .6, .8], nite: [0, 0, 0, 0],
+  low: [.058, .056, .07], foamC: [.44, .44, .48], look: [.6, .3, .6, .8], nite: [0, 0, 0, 0],
   discK: [0, 0, .1, 1], glint: [0, 0, 0, 1], deepC: [.005, .022, .044, .25] };
 /** Night: a full moon (sunDir is the moon then), clouds with silver edges, stars, and it is properly dark: no haze along
  *  the horizon, the sea nearly black but for the moon's narrow road, ships known by their sails. */

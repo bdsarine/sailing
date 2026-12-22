@@ -36,6 +36,8 @@ export const pipe = new B.DefaultRenderingPipeline('pp', true, scene, [cam, gunC
 pipe.samples = 4; pipe.fxaaEnabled = false; pipe.bloomEnabled = true; pipe.bloomThreshold = .9; pipe.bloomWeight = .22; pipe.bloomKernel = 64; pipe.bloomScale = .5;
 pipe.imageProcessing.toneMappingEnabled = true; pipe.imageProcessing.toneMappingType = B.ImageProcessingConfiguration.TONEMAPPING_ACES;
 pipe.imageProcessing.exposure = 1.08; pipe.imageProcessing.contrast = 1.12;
+// the grade of each light (light.ts): on from the start, since turning it on makes the last pass's shader again; its values are free to change
+export const grade = pipe.imageProcessing.colorCurves = new B.ColorCurves(); pipe.imageProcessing.colorCurvesEnabled = true;
 pipe.imageProcessing.vignetteEnabled = true; pipe.imageProcessing.vignetteWeight = 1.6; pipe.imageProcessing.vignetteColor = new B.Color4(.05, .08, .12, 0);
 export const VIEWS = ['Battle', 'Gunner', 'Ship', 'Free'];
 export let view = 0;
