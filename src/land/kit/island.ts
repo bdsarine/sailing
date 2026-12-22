@@ -9,6 +9,7 @@
 //   ISLE.CLIFFS, ISLE.CRAGS, ISLE.cliffHere, ISLE.cliffNear: the raid's cliffs and crags and the back shore's (for kit/coast.ts)
 import * as MAP from '../terrain';
 import { splatAt as raidSplat, grid } from './grid';
+import { planAt } from './cliffShape';
 
 const { smooth, vn, COAST, CLIFF_SET } = MAP;
 // the raid's height grid (terrain.ts G, GM): BOUNDS widened by 170 m; inside it the island is the raid map itself. Its west
@@ -107,10 +108,10 @@ function backH(x, z, d) {
   // but the ground keeps low for a few metres more behind the face before it climbs, so the island's coarser ground mesh
   // never slopes out in front of the rock: the face's top and its lip hide the climb)
   const cq = cliffQ(x, z, 120);
-  if (cq) { const H = cliffH(cq.c, cq.s); if (H > .5) { const set = d - CLIFF_SET, E = 6 * smooth(2, 6, H);
+  if (cq) { const H = cliffH(cq.c, cq.s); if (H > .5) { const set = d - CLIFF_SET - planAt(cq.c, cq.s, 'rim'), E = 6 * smooth(2, 6, H);
     if (d > -30 && set < 1.5 + E && cq.d < 30) h = Math.min(h, -2.5 - Math.max(0, -d) * .25);
     else if (d < 0) { const deep = -2.5 + d * .25; if (deep < h) h += (deep - h) * (1 - smooth(25, 90, cq.d)) * smooth(2, 8, H); }   // deep water on out from the foot (no shelf rising again 30 m off)
-    else if (set >= 1.5) { const top = H + .5 + vn(x * .08, z * .08) * 1.5 - smooth(10, 110, set) * H * .55; if (top > h) h += (top - h) * smooth(1.5 + E, 4 + E, set) * (1 - smooth(40, 120, cq.d)); } } }
+    else if (set >= 1.5) { const tf = planAt(cq.c, cq.s, 'top'), top = H * (tf + (1 - tf) * smooth(4, 32, set)) + .5 + vn(x * .08, z * .08) * 1.5 - smooth(10, 110, set) * H * .55; if (top > h) h += (top - h) * smooth(1.5 + E, 4 + E, set) * (1 - smooth(40, 120, cq.d)); } } }
   return h; }
 
 /* ---------- the island: the raid map inside its grid, the back country beyond, blended across a band ---------- */
@@ -152,7 +153,7 @@ export function coastD(x, z) { if (raidW(x, z) >= 1) return MAP.coastD(x, z);
 export function kindAt(x, z) { if (raidW(x, z) > .5) return MAP.kindAt(x, z);
   const d = coastD(x, z); if (d < 0) return 0;
   const cq = d < 60 ? cliffQ(x, z, 50) : null, H = cq ? cliffH(cq.c, cq.s) : 0;
-  if (H > .5 && d - CLIFF_SET < 4.5) return 8;                                         // a bare rocky brink along a cliff's edge
+  if (H > .5 && d - CLIFF_SET - planAt(cq.c, cq.s, 'rim') < 4.5) return 8;                                         // a bare rocky brink along a cliff's edge
   if (!(H > 3 && cq.d < 45) && d < 5 + 18 * vn(x * .013 + 3.7, z * .013 - 1.2)) return 1;   // beach (but grass and scrub on a clifftop)
   const h = hAt(x, z), sl = Math.hypot(hAt(x + 3, z) - hAt(x - 3, z), hAt(x, z + 3) - hAt(x, z - 3)) / 6;
   if (sl > 1.1) return 8; return d > 26 && (h > 5 || vn(x * .025 + 11, z * .025) > .38) ? 3 : 2; }

@@ -4,6 +4,8 @@
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { batch } from './primitives';
 import { n3 } from './noise';
+import { cliffFace } from './cliffFace';
+import { planAt } from './cliffShape';
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 const vn = (x, z) => n3(x, z, .5);
@@ -128,13 +130,15 @@ export function coastData(M, o = {}) {
   const RF = batch(), cliffFoot = [];
   for (const c of CLIFFS) { let run = [];
     const caves = (c.caves || []).map(cv => ({ s: cv.at, w: cv.w, h: cv.h, floor: -1.2, depth: 3.2, out: 3 }));   // (never deeper than the face line: the ground's slope is behind it)
-    const flush = () => { if (run.length > 2) { rockFace(RF, run, caves, LIME); cliffFoot.push(run); } run = []; };
+    const flush = () => { if (run.length > 2) { fan(run); cliffFace(RF, c, run, caves, M, LIME); cliffFoot.push(run); } run = []; };
+    // the way out to sea, averaged over 9 m either way, so the columns open round a bend like a fan instead of crossing
+    const fan = run => { const N = run.map(p => [p.nx, p.nz]); run.forEach((p, i) => { let a = 0, b = 0; for (let j = i; j >= 0 && p.s - run[j].s < 9; j--) { a += N[j][0]; b += N[j][1]; } for (let j = i + 1; j < run.length && run[j].s - p.s < 9; j++) { a += N[j][0]; b += N[j][1]; } const l = Math.hypot(a, b) || 1; p.nx = a / l; p.nz = b / l; }); };
     for (let s = 0; s <= c.L;) { let i = 0; while (i < c.len.length - 2 && c.len[i + 1] < s) i++;
       const a = c.line[i], b = c.line[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z), t = Math.min(1, (s - c.len[i]) / L), px = a.x + (b.x - a.x) * t, pz = a.z + (b.z - a.z) * t;
       let nx = -(b.z - a.z) / L, nz = (b.x - a.x) / L; if (coastD(px + nx * 4, pz + nz * 4) > coastD(px - nx * 4, pz - nz * 4)) { nx = -nx; nz = -nz; }
       const H = cliffH(c, s), nearCave = caves.some(cv => Math.abs(s - cv.s) < cv.w);
       if (H < 1.8) flush();
-      else { const fx = px - nx * CLIFF_SET, fz = pz - nz * CLIFF_SET, top = Math.max(H * .8, hAt(fx - nx * TB, fz - nz * TB) + .1);
+      else { const fx = px - nx * CLIFF_SET, fz = pz - nz * CLIFF_SET, rb = planAt(c, s, 'rim') + TB, top = Math.max(H * .4, hAt(fx - nx * rb, fz - nz * rb) + .1);
         run.push({ x: fx, z: fz, nx, nz, y0: -4.5, y1: top, s }); }
       for (const cv of caves) if (!cv.done && s >= cv.s) { cv.done = true; caveSpots.push({ x: px - nx * CLIFF_SET, z: pz - nz * CLIFF_SET, nx, nz, w: cv.w, h: cv.h }); }
       s += nearCave ? caveStep : colStep; }
@@ -207,7 +211,7 @@ export function coastData(M, o = {}) {
   const SWL = M.SEAWALL, walled = p => SWL && p.x > SWL.x0 - 4 && p.x < SWL.x1 + 4 && p.z > SWL.z - 70 && p.z < SWL.z + 4 ? 0 : 1;
   const WV = batch(); for (const R of runs) strip(WV, R, [.6, 2.5, 6, 11, 16, 22], [.0, .9, 1, .8, .45, 0], () => .075, p => [1, 1, 1, (.03 + .97 * p.ex * p.ex) * walled(p)], 24, 24);
   const SW = batch(); for (const R of runs) strip(SW, R, [1.4, .3, -1, -2.4, -3.8], [.0, .95, .8, .45, 0], (x, z) => Math.max(hAt(x, z), 0) + .07, p => [1, 1, 1, (.2 + .8 * p.ex) * walled(p)], 14, 6);
-  const CF = batch(); for (const run of cliffFoot) { const R = run.map(c => ({ x: c.x, z: c.z, nx: c.nx, nz: c.nz, s: c.s }));
+  const CF = batch(); for (const run of cliffFoot) { const R = run.map(c => ({ x: c.x + c.nx * c.foot, z: c.z + c.nz * c.foot, nx: c.nx, nz: c.nz, s: c.s }));
     strip(CF, R, [-.4, .8, 2.4, 5, 9, 14], [1, 1, .85, .55, .22, 0], () => .09, () => [1, 1, 1, 1], 12, 8); }
   lap('surf');
   /* ---------- the river's water: clear green over the bed, deeper and darker down the middle, lighter at the edges ---------- */
@@ -219,7 +223,7 @@ export function coastData(M, o = {}) {
         const e = Math.abs(k), c = mix([.15, .33, .31], [.42, .5, .4], smooth(.35, 1, e)); RV.c.push(c[0], c[1], c[2], .8 + .12 * (1 - e)); RV.u.push(s / 12, k * w / 12); }
       if (i) for (let j = 0; j < 6; j++) { const a = base - 7 + j, b = base + j; RV.i.push(a, b, a + 1, a + 1, b, b + 1); } }); }
   lap('river');
-  const feet = cliffFoot.flat().filter(c => c.y1 > 4).map(c => ({ x: c.x, z: c.z, nx: c.nx, nz: c.nz }));
+  const feet = cliffFoot.flat().filter(c => c.y1 > 4).map(c => ({ x: c.x + c.nx * c.foot, z: c.z + c.nz * c.foot, nx: c.nx, nz: c.nz }));
   return { RF, SH, SD, WS, WV, SW, CF, RV, caves: caveSpots, feet, ms };
 }
 

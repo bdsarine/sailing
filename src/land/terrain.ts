@@ -6,6 +6,8 @@
 // World axes: x east, z south (the sea is to the north, at negative z). Metres; water level y = 0.
 // The height field is sampled once into a grid, so heights, picking and the mesh all agree and lookups are cheap.
 
+import { planAt } from './kit/cliffShape';
+
 export const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const fract = v => v - Math.floor(v);
 const hash = (x, z) => fract(Math.sin(x * 127.1 + z * 311.7) * 43758.5453);
@@ -68,6 +70,9 @@ export const CLIFFS = [
   { line: coastLine(10, 15.3), h: [12, 18, 24, 28, 26, 20], taper: 30, caves: [{ at: 150, w: 14, h: 12 }] },    // the west headland, under the castle
   { line: coastLine(50.3, 55.5), h: [14, 22, 26, 22, 16], taper: 30, caves: [{ at: 160, w: 10, h: 8 }] },          // the east headland
 ].map(c => { let L = 0; c.len = c.line.map((p, i) => (L += i ? Math.hypot(p.x - c.line[i - 1].x, p.z - c.line[i - 1].z) : 0)); c.L = L; return c; });
+// the brink holds still where a fort stands near it (kit/cliffShape.ts wears the rest back into gullies and buttresses)
+for (const c of CLIFFS) c.calm = s => { let i = 0; while (i < c.len.length - 2 && c.len[i + 1] < s) i++; const a = c.line[i], b = c.line[i + 1], t = Math.min(1, (s - c.len[i]) / (c.len[i + 1] - c.len[i])), x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+  return FORTS0.reduce((m, f) => Math.max(m, 1 - smooth(34, 52, Math.hypot(x - f.x, z - f.z))), 0); };
 // ang left out: the crag faces straight down the hillside it stands on (worked out from HILLS); turn adds to that
 export const CRAGS = [
   { x: -330, z: -190, w: 26, h: 14 }, { x: -470, z: -110, w: 24, h: 12, cave: true }, { x: -560, z: 0, w: 26, h: 14 }, { x: -150, z: 160, w: 30, h: 16 },
@@ -199,10 +204,10 @@ function build() {
         if (Math.abs(along) < g.w / 2 + 10 && back > -2 && back < 30) h += g.h * .7 * smooth(-1, 3, back) * (1 - smooth(8, 30, back)) * (1 - smooth(g.w / 2 - 4, g.w / 2 + 10, Math.abs(along))); }
     }
     // a cliff: sea floor in front of the face, the clifftop behind it, rolling back into the hills
-    const cq = cliffQ(x, z); let cliff = 0, ctop = false;
-    if (cq && cq.d < 120) { const H = cliffH(cq.c, cq.s); if (H > .5) { const set = d - CLIFF_SET;
-      if (d > -30 && set < 1.5 && cq.d < 30) { cliff = 1; h = Math.min(h, -2.5 - Math.max(0, -d) * .25); }
-      else if (set >= 1.5) { ctop = H > 3 && cq.d < 45; const top = H + .5 + vn(x * .08, z * .08) * 1.5 - smooth(10, 110, set) * H * .55; if (top > h) { h = h + (top - h) * smooth(1.5, 4, set) * (1 - smooth(40, 120, cq.d)); cliff = set < 9 ? 2 : 0; } } } }
+    const cq = cliffQ(x, z); let cliff = 0, ctop = false, brink = 99;
+    if (cq && cq.d < 120) { const H = cliffH(cq.c, cq.s); if (H > .5) { const set = d - CLIFF_SET - planAt(cq.c, cq.s, 'rim');
+      brink = set; if (d > -30 && set < 1.5 && cq.d < 30) { cliff = 1; h = Math.min(h, -2.5 - Math.max(0, -d) * .25); }
+      else if (set >= 1.5) { ctop = H > 3 && cq.d < 45; const tf = planAt(cq.c, cq.s, 'top'), top = H * (tf + (1 - tf) * smooth(4, 32, set)) + .5 + vn(x * .08, z * .08) * 1.5 - smooth(10, 110, set) * H * .55; if (top > h) { h = h + (top - h) * smooth(1.5, 4, set) * (1 - smooth(40, 120, cq.d)); cliff = set < 9 ? 2 : 0; } } } }
     // the river: a channel cut down to its bed, banks sloping up either side
     const rq = riverAt(x, z); let wet = false;
     if (d >= -2 && rq.d < rq.hw + 12) { const bank = rq.bed + .2 + Math.max(0, rq.d - rq.hw * .6) * .55; if (bank < h) h = rq.d < rq.hw + 1 ? Math.min(h, bank) : h + (bank - h) * (1 - smooth(rq.hw + 1, rq.hw + 12, rq.d)); wet = rq.d < rq.hw; }
@@ -217,7 +222,7 @@ function build() {
       else if (tr < 3.5) kind = 6;
       else if (d > 26 && (h > 5 || vn(x * .025 + 11, z * .025) > .38)) kind = 3; }
     if (d < 0 && d > -6 && MANGROVE.some(m => ell(x, z, m) < 1)) kind = 4;
-    if (cliff === 2 && d - CLIFF_SET < 4.5) kind = 8;            // a bare rocky brink along the cliff edge...
+    if (cliff === 2 && brink < 4.5) kind = 8;            // a bare rocky brink along the cliff edge...
     else if (ctop && kind === 1) kind = 2;                         // ...and grass and scrub on the clifftop, not beach sand
     if (wet && d >= 0) kind = 7;
     KG[k] = kind;
