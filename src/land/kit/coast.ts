@@ -6,7 +6,8 @@
 // swash running up the sand and back, white water and spray at the cliffs' feet; and the river's water. All of it is built
 // from the map data (CLIFFS, CRAGS, COAST, RIVER) and the ground's height, so a new map gets its coast by describing it.
 // buildCoast(scene, map, mats) -> { meshes, update(t), cliffs, caves, tris }. About ten draw calls in all.
-import { rockSurface } from './ground';
+import { cliffRock } from './cliffRock';
+import { Q } from '../../render/quality';
 import { B, V3, C3 } from '../../game/core';
 import { batch, toMesh } from './mesh';
 import { coastData, coastPixels } from './coastData';
@@ -20,10 +21,10 @@ export function buildCoast(scene, M, mats, o = {}) {
   const meshes = [], up = {}, mt = {}; let tq = performance.now(); const lap = k => { const t = performance.now(); mt[k] = Math.round(t - tq); tq = t; };
   /* the rock material: limestone beds with a normal map, so ledges and partings catch the low sun */
   const stoneT = ptex(scene, 'kCliffT', X.stone), stoneN = ptex(scene, 'kCliffN', X.stoneN);
-  // the faces wear the ground's photo-scanned limestone three ways (kit/ground.ts rockSurface); the drawn beds stand in until it loads
+  // the faces wear the ground's photo-scanned limestone under weather, beds and joints (kit/cliffRock.ts); the drawn beds stand in until it loads
   lap('stoneTex');
   const rockM = new B.StandardMaterial('kCliffM', scene); rockM.diffuseTexture = stoneT; rockM.bumpTexture = stoneN; rockM.bumpTexture.level = .8;
-  rockSurface(rockM, { scale: 5.8, normal: .52, mix: .67, strata: true }).ready = () => { rockM.diffuseTexture = null; rockM.bumpTexture = null; };
+  cliffRock(rockM, { lite: Q.level === 0 }).ready = () => { rockM.diffuseTexture = null; rockM.bumpTexture = null; };
   rockM.specularColor = new C3(.05, .05, .045); rockM.specularPower = 20; rockM.backFaceCulling = false;
   lap('rockMat');
   const cliffs = toMesh(D.RF, 'kCliffs', scene, rockM); if (cliffs) { cliffs.receiveShadows = true; meshes.push(cliffs); }
