@@ -11,7 +11,7 @@ export { rockSpots };
 
 export function drawRocks(ctx) {
   const spots = ctx.prepared?.rocks || rockSpots();
-  const RK = scatterRocks(scene, 'isleRocks', spots, { kinds: 4, seed: 7, col: [.72, .68, .58], tex: ctx.KM.textures.rock });
+  const RK = scatterRocks(scene, 'isleRocks', spots, { kinds: 4, seed: 7, col: [.95, .91, .81], tex: ctx.KM.textures.rock });
   RK.meshes.forEach(m => { m.receiveShadows = true; });
   return { meshes: RK.meshes, spots: spots.length };
 }

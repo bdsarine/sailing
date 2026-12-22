@@ -15,6 +15,7 @@ import { kitMaterials } from './kit/materials';
 import { buildCoast } from './kit/coast';
 import { buildTown } from './kit/buildings';
 import { scatterRocks } from './kit/rocks';
+import { footRocks } from './kit/cliffFoot';
 import { takeGrid } from './prepare';
 import { buildGround } from './kit/ground';
 import { addSway, setSwayTime, setSwayWind } from './kit/sway';
@@ -213,11 +214,9 @@ function create() {
   /** Soldiers posted in the forts: gunners by the guns, sentries on the bastions, a guard at each gate (drawn in drawPeople). */
   const POSTS = TOWN.posts.map((p, i) => ({ ...p, i, x: p.x, z: p.z, yaw: p.yaw, pyaw: p.yaw }));
   /* ---------- rocks: on the beaches, heaped at the cliffs' feet, along the river, out on the hillsides ---------- */
-  { const spots = []; let s4 = 41; const q = () => (s4 = (s4 * 16807) % 2147483647) / 2147483647;
-    for (const c of CLIFFS) for (let s = 0; s < c.L; s += 3) { const H = MAP.cliffH(c, s); if (H < 2) continue; let i = 0; while (i < c.len.length - 2 && c.len[i + 1] < s) i++;
-      const A = c.line[i], Bq = c.line[i + 1], L = Math.hypot(Bq.x - A.x, Bq.z - A.z), t = (s - c.len[i]) / L, x = A.x + (Bq.x - A.x) * t, z = A.z + (Bq.z - A.z) * t;
-      let nx = -(Bq.z - A.z) / L, nz = (Bq.x - A.x) / L; if (coastD(x + nx * 4, z + nz * 4) > coastD(x - nx * 4, z - nz * 4)) { nx = -nx; nz = -nz; }
-      for (let k = 0; k < 2; k++) { const o = -MAP.CLIFF_SET + 1 + q() * 9, sc = 1 + q() * 2.6 * (1 - o / 12); spots.push({ x: x + nx * o + (q() - .5) * 3, y: -1.2 + q() * .8, z: z + nz * o + (q() - .5) * 3, s: sc, sy: sc * (.6 + q() * .5), tilt: .5 }); } }
+  { const spots = []; let s4 = 41, nFoot = 0; const q = () => (s4 = (s4 * 16807) % 2147483647) / 2147483647;
+    // at the cliffs' feet: kit/cliffFoot.ts (counted, and the dice thrown, as if they were still strewn here, so the rest of the island's boulders stay where they were)
+    for (const c of CLIFFS) for (let s = 0; s < c.L; s += 3) if (MAP.cliffH(c, s) >= 2) for (let k = 0; k < 12; k++) q(), k % 6 || nFoot++;
     for (let i = 0; i < COAST.length - 1; i++) { const A = COAST[i], Bq = COAST[i + 1], L = Math.hypot(Bq.x - A.x, Bq.z - A.z);
       for (let s = 0; s < L; s += 9) { if (q() > .35) continue; const x = A.x + (Bq.x - A.x) * s / L + (q() - .5) * 8, z = A.z + (Bq.z - A.z) * s / L + (q() - .5) * 8; if (MAP.cliffHere(x, z) > 1.5 || Math.hypot(x - COVE.x, z - COVE.z) < 30 || (x > -60 && x < 70 && z > -100 && z < -40)) continue;
         const sc = .5 + q() * 1.6; spots.push({ x, y: hAt(x, z) - .2 * sc, z, s: sc, sy: sc * .6, tilt: .4 }); } }
@@ -225,12 +224,11 @@ function create() {
       const A = P[i], Bq = P[i + 1], L = Math.hypot(Bq.x - A.x, Bq.z - A.z), t = Math.min(1, (s - acc) / L), cx = A.x + (Bq.x - A.x) * t, cz = A.z + (Bq.z - A.z) * t, nx = -(Bq.z - A.z) / L, nz = (Bq.x - A.x) / L;
       if (BRIDGES.some(b => Math.hypot(cx - b.x, cz - b.z) < b.len / 2 + 3) || q() < .4) continue; const rr = riverAt(cx, cz), side = q() < .5 ? -1 : 1, o = side * (rr.hw * (.7 + q() * .5)), x = cx + nx * o, z = cz + nz * o, sc = .4 + q() * 1.1;
       spots.push({ x, y: hAt(x, z) - .15 * sc, z, s: sc, sy: sc * .55, tilt: .3 }); }
-    for (let i = 0; i < 20000 && spots.length < 1400; i++) { const x = BOUNDS.x0 - 100 + q() * (BOUNDS.x1 - BOUNDS.x0 + 200), z = BOUNDS.z0 - 100 + q() * (BOUNDS.z1 - BOUNDS.z0 + 200), h = hAt(x, z);
+    for (let i = 0; i < 20000 && spots.length < 1400 - nFoot; i++) { const x = BOUNDS.x0 - 100 + q() * (BOUNDS.x1 - BOUNDS.x0 + 200), z = BOUNDS.z0 - 100 + q() * (BOUNDS.z1 - BOUNDS.z0 + 200), h = hAt(x, z);
       if (h < 6 || kindAt(x, z) === 5 || kindAt(x, z) === 6) continue; const sl = Math.hypot(hAt(x + 2, z) - hAt(x - 2, z), hAt(x, z + 2) - hAt(x, z - 2)) / 4; if (sl < .35 && q() > .04) continue;
       if (BUILDINGS.some(b => Math.abs(x - b.x) < b.w / 2 + 10 && Math.abs(z - b.z) < b.d / 2 + 10)) continue; const sc = .8 + q() * 2.4 * Math.min(1, sl * 1.5); const sy = sc * (.45 + q() * .35); spots.push({ x, y: h - .4 * sy, z, s: sc, sy, tilt: .6, tint: .62 + q() * .2 }); }
-    for (const cv of coast.caves) for (let k = 0; k < 5; k++) { const t = (q() - .5) * cv.w * 1.6, o = 3 + q() * 6, sc = .7 + q() * 2.2;   // tumbled blocks at the sea caves' mouths
-      spots.push({ x: cv.x - cv.nz * t + cv.nx * o, y: -1 + q() * .7, z: cv.z + cv.nx * t + cv.nz * o, s: sc, sy: sc * (.5 + q() * .5), tilt: .6 }); }
-    const RK = scatterRocks(scene, 'kRocks', spots, { kinds: 6, col: [.72, .68, .58], tex: KM.textures.rock }); RK.meshes.forEach(m => { m.receiveShadows = true; }); var ROCKS = RK.meshes; }
+    spots.push(...footRocks(MAP));
+    const RK = scatterRocks(scene, 'kRocks', spots, { kinds: 6, col: [.98, .94, .85], moss: [.6, .6, .46], mix: .75 }); RK.meshes.forEach(m => { m.receiveShadows = true; }); var ROCKS = RK.meshes; }
   /* ---------- the plants (kit/trees.ts): jungle trees, palms, fruit trees, undergrowth, scrub, mangrove, grass ---------- */
   const rock = B.MeshBuilder.CreateIcoSphere('lrock', { radius: 1, subdivisions: 1, flat: true }, scene);
   const rm = new B.StandardMaterial('lrockM', scene); rm.diffuseColor = new C3(.55, .52, .46); rm.specularColor = new C3(.05, .05, .05); rock.material = rm;
