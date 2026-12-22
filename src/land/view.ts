@@ -276,6 +276,7 @@ function create() {
       if ((k === 2 || k === 1 && d > 9) && n.tuft < 12000 && q() < .7 && MAP.streetD(x, z) > 2 && clearOf(x, z, .5)) { const sc = .7 + q() * .8; put(TK.tuft[0], x, z, sc, sc * (.7 + q() * .6), .2, [1, 1, 1, 1], -.04); n.tuft++; } }
     // Append after the wild scatter so garden edits never move the jungle.
     plantTown(MAP, TOWN, TK, put);
+    for (const p of coast.ledges) put(TK.bush[Math.floor(q() * 2)], p.x, p.z, p.s, p.s * .8, .3, tint(.85), p.y - hAt(p.x, p.z));   // scrub on the crags' ledges
     const DIST = { broad: [45, 150], palm: [50, 170], under: [30], bush: [30], mangrove: [45], tuft: [] }, FAR = { under: 230, bush: 300, tuft: 120 };
     const ONLY = (/[?&]plantkinds=([a-z,]+)/.exec(location.search) || [])[1];   // (a test switch: only these kinds)
     for (const kind of ['broad', 'palm', 'under', 'bush', 'mangrove', 'tuft']) for (const lv of TK[kind]) { const st = ONLY && !ONLY.split(',').includes(kind) ? null : sets.get(lv);

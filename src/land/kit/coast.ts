@@ -75,5 +75,5 @@ export function buildCoast(scene, M, mats, o = {}) {
     rip.uOffset = -t * .05;
     if (up.spray && t > next) { next = t + .3 + Math.random() * .9; up.spray.set(up.spray.feet[Math.floor(Math.random() * up.spray.feet.length)]); spray.manualEmitCount = 25 + Math.floor(Math.random() * 30); }
   }
-  return { meshes, update, cliffs, caves: D.caves, ms, spray, tris: meshes.reduce((a, m) => a + (m.getTotalIndices() / 3), 0) };
+  return { meshes, update, cliffs, caves: D.caves, ledges: D.ledges, ms, spray, tris: meshes.reduce((a, m) => a + (m.getTotalIndices() / 3), 0) };
 }
