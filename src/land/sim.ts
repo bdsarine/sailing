@@ -536,7 +536,7 @@ function leave(b) {
   const wall = b.atShip ? null : inside(b.x1, b.z1, .4);
   if (!b.atShip) b.y1 = Math.max(0, hAt(b.x1, b.z1)) + (wall && !wall.pile ? wall.h * .45 : 0);
   b.L = Math.hypot(b.x1 - b.x0, b.z1 - b.z0) || 1; b.dx = (b.x1 - b.x0) / b.L; b.dz = (b.z1 - b.z0) / b.L;
-  const clear = (s, y) => { const x = b.x0 + b.dx * s, z = b.z0 + b.dz * s, g = Math.max(0, hAt(x, z)); if (y < g + 1) return false;
+  const clear = (s, y) => { const x = b.x0 + b.dx * s, z = b.z0 + b.dz * s, g = hAt(x, z); if (g > 0 && y < g + Math.min(1, (b.L - s) * .025)) return false;
     const w = inside(x, z, 1); return !w || w === wall || w === b.from || w.pile || y > hAt(w.x, w.z) + w.h + 2; };
   b.fly = layShot(b.grape ? 'grape' : 'round', b.L, b.y0, b.y1, clear); b.tf = b.fly.tf;
   W.events.push({ kind: 'gun', b });

@@ -59,7 +59,7 @@ export const smokeHook = { glow: null, active: () => false };
      sun      unit vector to the sun (Vector3)          wind(k, out)  the wind times k, m/s, into out
      sea(x,z) height of the water                       ground(x,z)   height of the land, or null at sea
      light    the powder smoke's colours (palette SMOKE)  glow        the tint of white water (palette GLOW)
-     hook     a gun's light on the smoke by night (smokeHook) */
+     hook     a gun's light on the smoke by night (smokeHook)   woodDust  the tint of a hull hit's dust, if not the sea's own */
 export function shotFx(scene, env) {
 const systems = [], fx = (name, cap, o) => { const ps = makeFx(name, cap, o, scene); systems.push(ps); return ps; };
 const smokes = [];   // every painted smoke and dust here: turned to the sun and carried on the wind together, below
@@ -84,7 +84,7 @@ const hitDustOf = (name, cap, tint) => { const hitDust = smokeFx(name, cap, { mi
   { alpha: .6, thin: .5, paint: .5, edge: .32, haze: .3, disperse: [.2, .7], edgeLate: .42, alphaLate: .35, tint });
 hitDust.addSizeGradient(0, 1.1); hitDust.addSizeGradient(.05, 2.5); hitDust.addSizeGradient(.3, 3.8); hitDust.addSizeGradient(1, 5.5);
 hitDust.vis = a => Math.min(1, a / .035) * (1 - .97 * Math.pow(a, .7)); return hitDust; };
-const hitDust = hitDustOf('hitDust', 2500, [.4, .29, .2]);
+const hitDust = hitDustOf('hitDust', 2500, env.woodDust || [.4, .29, .2]);
 // each frame, after the particles move: turn every puff so its lit side faces the sun on screen, and pick the
 // lighting row from how far the sun is behind the viewer (front-lit) or behind the puff (back-lit, bright rim)
 { const toCam = new V3(), R = new V3(), U = new V3(), drift = new V3(), want = new V3();
@@ -107,11 +107,12 @@ const hitDust = hitDustOf('hitDust', 2500, [.4, .29, .2]);
       // the painted shader's data (smokePaint.ts): where the sun is, a seed, age, and how much smoke is left
       const age = Math.min(.9995, p.age / p.lifeTime), tw = p._tw * .15;   // (b's fraction: never a whole 1)
       // a growing puff floats up a little as it warms
-      // (ashore: above the ground under it, looked up every eighth frame)
-      if (ground && !((p._gk = (p._gk || 0) + 1) % 8 - 1)) p._g = Math.max(0, ground(p.position.x, p.position.z));
-      const g0 = ground ? p._g || 0 : 0, floor = g0 + p.size * .2 + .5; if (p.position.y < floor) p.position.y += (floor - p.position.y) * Math.min(1, dt * 1.5);
+      // (ashore: above the ground under it, _g, and fading out at the ground its foot is seen against, _gw: looked up every eighth frame)
+      if (ground && !((p._gk = (p._gk || 0) + 1) % 8 - 1)) { const { x, z } = p.position, dx = cp.x - x, dz = cp.z - z, r = p.size * .5 / (Math.hypot(dx, dz) || 1);
+        p._g = Math.max(0, ground(x, z)); p._gw = Math.max(0, Math.min(p._g, ground(x + dx * r, z + dz * r))); }
+      const g0 = ground ? p._g || 0 : 0, gw = ground ? p._gw || 0 : 0, floor = g0 + p.size * .2 + .5; if (p.position.y < floor) p.position.y += (floor - p.position.y) * Math.min(1, dt * 1.5);
       // puffs stay upright (so the shader can fade them out at the waterline); the sun's way on screen goes in as data
-      const sunTurn = (((roll - tw) / (2 * Math.PI)) % 1 + 1) % 1, wl = Math.min(.999, Math.max(0, .5 - (p.position.y - g0 - .3) / p.size));
+      const sunTurn = (((roll - tw) / (2 * Math.PI)) % 1 + 1) % 1, wl = Math.min(.999, Math.max(0, .5 - (p.position.y - gw - .3) / p.size));
       p.color.set(Math.round((lz * .5 + .5) * 255) + Math.min(.999, sunTurn), Math.round(p._seed * 255) + wl,
         age + (lit ? Math.min(250, Math.round(glow(p.position) * 64)) : 0), ps.vis(age) * seeOut * (p._a ?? 1));
       p.cellIndex = p._shape; p.angle = tw; } }); }

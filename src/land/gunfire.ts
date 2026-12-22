@@ -12,29 +12,36 @@ import { shotLook } from '../game/shotlook';
 import { debrisFor } from '../game/debris';
 import { hullHole, impactSound, hurtFlash, shotK } from '../game/gunnery';
 import { AMMO, G, dragK } from '../sim/ballistics';
-import { SMOKE_DAY } from '../render/palette';
+import { SMOKE_DAY, SMOKE_GOLDEN } from '../render/palette';
 import { hAt, inside, kindAt } from './terrain';
 import { SHIP } from './sim';
 
 /** The air over the bay at dawn, m/s: the lightest the naval battle sails in (world.ts), so smoke hangs and drifts alike. */
 const AIR = 3.5;
 /** Stone, masonry and earth, for the pieces that fly (debris.ts): blocks and clods more than splinters. */
-const STONE = { fresh: [[.72, .67, .57], [.8, .75, .65], [.63, .58, .49]], old: [[.45, .42, .36], [.54, .5, .43], [.36, .33, .29]], chunks: .9, thick: .42 };
-const HOUSE = { fresh: [[.86, .8, .69], [.78, .7, .56], [.66, .5, .31]], old: [[.55, .4, .3], [.62, .5, .4], [.38, .28, .18]], chunks: .62, thick: .3 };
-const ROOF = { fresh: [[.72, .38, .24], [.64, .33, .21], [.78, .46, .3]], old: [[.48, .26, .18], [.38, .28, .18], [.55, .33, .23]], chunks: .8, thick: .12 };
-const EARTH = { fresh: [[.36, .27, .18], [.42, .32, .21], [.3, .23, .15]], old: [[.25, .19, .13], [.32, .25, .17], [.2, .16, .11]], chunks: .95, thick: .5 };
-const SAND = { fresh: [[.74, .66, .5], [.68, .6, .45], [.6, .53, .4]], old: [[.55, .48, .36], [.62, .54, .41], [.5, .43, .32]], chunks: .95, thick: .5 };
+// (dark, for the sun is strong on them: they come out on screen about twice as light)
+const STONE = { fresh: [[.22, .20, .17], [.25, .23, .20], [.19, .17, .15]], old: [[.14, .13, .11], [.17, .15, .13], [.11, .10, .09]], chunks: .9, thick: .3 };
+const HOUSE = { fresh: [[.27, .24, .20], [.24, .21, .17], [.25, .18, .12]], old: [[.20, .12, .09], [.21, .17, .13], [.14, .10, .07]], chunks: .62, thick: .2 };
+const ROOF = { fresh: [[.25, .12, .07], [.22, .10, .07], [.27, .15, .10]], old: [[.17, .09, .06], [.14, .10, .07], [.20, .11, .07]], chunks: .8, thick: .1 };
+const EARTH = { fresh: [[.12, .09, .06], [.15, .11, .07], [.10, .08, .05]], old: [[.09, .07, .04], [.12, .09, .06], [.07, .06, .04]], chunks: .95, thick: .35 };
+const SAND = { fresh: [[.22, .18, .14], [.20, .17, .12], [.18, .15, .11]], old: [[.17, .14, .10], [.19, .16, .12], [.15, .12, .09]], chunks: .95, thick: .35 };
 
 export function gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide }) {
   const env = { sun: sunDir, wind: (k, out) => windTo.scaleToRef(AIR * k, out), sea: () => .1, ground: hAt,
-    light: Object.fromEntries(Object.entries(SMOKE_DAY).map(([k, v]) => [k, new V3(...v)])), glow: { r: 1, g: 1, b: 1 }, hook: { glow: null, active: () => false } };   // (always dawn here: no gun lights the dark)
+    // the light on the smoke and the white water: between the naval battle's Trade wind and its Golden afternoon (light.ts), so that with
+    // the raid's own warm grade over it the smoke comes out on screen the colour it is at sea, and the brown dust of a hull hit likewise (always dawn: no gun lights the dark)
+    light: Object.fromEntries(Object.keys(SMOKE_DAY).map(k => [k, V3.Lerp(new V3(...SMOKE_DAY[k]), new V3(...SMOKE_GOLDEN[k]), .33)])), glow: { r: 1, g: .98, b: .94 }, woodDust: [.62, .5, .39], hook: { glow: null, active: () => false } };
   const F = shotFx(scene, env), D = debrisFor(scene, env), LOOK = shotLook(scene);
   const { waterSplash, gunFlame, gunSmoke, hitBurst } = F;
-  // the hull hit's dust and chips, in the colours of the shore
-  const pale = F.hitDustOf('paleDust', 1200, [.8, .72, .59]), grey = F.hitDustOf('stoneDust', 900, [.62, .58, .51]), soil = F.hitDustOf('soilDust', 1200, [.47, .36, .25]);
-  const bits = F.chipsOf('stoneChips', 1500, [.64, .59, .5], [.38, .35, .3], [.5, .46, .4]), clods = F.chipsOf('clods', 1500, [.36, .27, .18], [.2, .15, .1], [.28, .21, .14]);
-  const STUFF = { stone: { chips: bits, splinter: bits, dust: grey, bits: STONE }, house: { chips: bits, splinter: F.splinter, dust: pale, bits: HOUSE }, roof: { chips: F.chips, splinter: bits, dust: pale, bits: ROOF },
+  // the hull hit's dust and chips, in the colours of the shore: dark on pale walls, pale on dark paving, so a hit is plain from above
+  const brick = F.hitDustOf('houseDust', 1200, [.5, .36, .26]), grey = F.hitDustOf('stoneDust', 900, [.37, .34, .3]), pale = F.hitDustOf('sandDust', 1200, [1.05, .94, .76]), soil = F.hitDustOf('soilDust', 1200, [.42, .31, .21]);
+  const bits = F.chipsOf('stoneChips', 1500, [.5, .45, .38], [.26, .23, .2], [.38, .34, .29]), clods = F.chipsOf('clods', 1500, [.36, .27, .18], [.2, .15, .1], [.28, .21, .14]);
+  const STUFF = { stone: { chips: bits, splinter: bits, dust: grey, bits: STONE }, house: { chips: bits, splinter: F.splinter, dust: brick, bits: HOUSE }, roof: { chips: F.chips, splinter: bits, dust: brick, bits: ROOF },
     hut: { chips: F.chips, splinter: F.splinter, dust: F.hitDust, bits: undefined }, earth: { chips: clods, splinter: clods, dust: soil, bits: EARTH }, sand: { chips: bits, splinter: bits, dust: pale, bits: SAND } };
+  // drawn after the sheets of clear water (Babylon draws particles before see-through meshes, and the shallows, the surf and the
+  // flat sea of WebGL are all see-through: they would lie over the smoke and wash it out)
+  scene.setRenderingAutoClearDepthStencil(1, false, false);
+  for (const ps of [...F.systems, LOOK.trail]) ps.renderingGroupId = 1;
   const rim = new B.StandardMaterial('lholeRim', scene); rim.diffuseColor = new C3(.34, .28, .2); rim.specularColor = new C3(0, 0, 0); rim.emissiveColor = new C3(.05, .04, .025);
   const black = new B.StandardMaterial('lholeBlack', scene); black.diffuseColor = new C3(.03, .03, .03); black.specularColor = new C3(.04, .04, .04);
   /** The ship as the naval code knows one. */
