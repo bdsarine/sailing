@@ -43,15 +43,19 @@ OUT_vHot=vec4(heat/31.,glow/15.,0.,0.);
 const FRAG = `
 vec3 n=TEXB(noiseSampler,IN_vAt.xy,.8).rgb;
 vec2 wob=(n.gb-.5)*(.0022+.0055*IN_vLife.y);
-vec3 s0=TEX(sheetSampler,IN_vUVs.xy+wob).rgb; vec3 s1=TEX(sheetSampler,IN_vUVs.zw+wob).rgb;
+float blur=IN_vLife.y*2.6;
+vec3 s0=TEXB(sheetSampler,IN_vUVs.xy+wob,blur).rgb; vec3 s1=TEXB(sheetSampler,IN_vUVs.zw+wob,blur).rgb;
 vec3 s=mix(s0,s1,IN_vLit.w);
 float gone=1.-IN_vLife.x; float soft=IN_vLife.y;
-float wear=gone*(.12+1.05*n.r)+.03+soft*(.02+.26*n.r);
-float a=smoothstep(0.,mix(.72,1.2,soft),s.b*(1.+.35*(n.g-.5))-wear)*mix(U_smokeK.y,U_smokeK.z,soft*(2.-soft))*min(IN_vLife.x*4.,1.);
+float haze=soft*soft;
+vec2 mid=(IN_vAt.zw-.5)*2.; float fog=max(1.-dot(mid,mid),0.); fog=fog*fog*(.45+.9*n.r);
+s.b=mix(s.b,fog,.7*haze);
+float wear=gone*mix(.12+1.05*n.r,.1,haze)+.03*(1.-haze)+soft*(1.-haze)*(.02+.26*n.r);
+float a=smoothstep(0.,mix(.72,1.2,soft),s.b*(1.+.35*(n.g-.5))-wear)*mix(U_smokeK.y,U_smokeK.z,soft*(2.-soft))*mix(min(IN_vLife.x*4.,1.),IN_vLife.x,haze);
 vec2 rim=min(IN_vAt.zw,1.-IN_vAt.zw);
 a=a*smoothstep(IN_vLife.z,IN_vLife.z+.2,IN_vAt.w+(n.r-.5)*.16)*min(min(rim.x,rim.y)*40.,1.);
 if(a<.004){discard;}
-vec3 d0=TEX(diffuseSampler,IN_vUVs.xy+wob).rgb; vec3 d1=TEX(diffuseSampler,IN_vUVs.zw+wob).rgb;
+vec3 d0=TEXB(diffuseSampler,IN_vUVs.xy+wob,blur).rgb; vec3 d1=TEXB(diffuseSampler,IN_vUVs.zw+wob,blur).rgb;
 vec3 d=mix(d0,d1,IN_vLit.w);
 float thin=1.-s.b;
 float direct=dot(IN_vSide,vec4(d.r,d.g,d.b,s.r))+IN_vLit.x*s.g;
@@ -108,6 +112,9 @@ function lightNow() {
   LIT[6] = (a.x * a.x * (1 - e) + l * e) * g * (1 - .25 * mauve); LIT[7] = (a.y * a.y * (1 - e) + l * e) * g * (1 + .5 * mauve); LIT[8] = (a.z * a.z * (1 - e) + l * e) * g;
   if (grey > 0) for (let i = 0; i < 9; i++) LIT[i] *= 1 + grey * ((i % 3 === 0 ? GLOW.r * 1.42 : (i % 3 === 1 ? GLOW.g : GLOW.b) * 1.27) - 1);   // (under a storm: as dim as the hour)
   LIT[9] = 1 + .5 * dim; LIT[10] = b; LIT[11] = Math.max(.2, 1 - 1.7 * night) * (1 - .2 * grey); }   // (by night only the moon and the guns light it)
+
+// Old smoke (soft towards 1) turns to haze: read from blurrier and blurrier copies of the sheet, filled out by a round, noisy
+// fog, and fading evenly instead of wearing into holes.
 
 /** Put a particle system on the lit shader. o.alpha: how solid a young billow's heart is; o.haze: the same for soft old smoke.
  *  Nothing is left for the first shot to load or compile: once the sheets are in, one empty draw warms everything up. */
