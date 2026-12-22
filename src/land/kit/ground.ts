@@ -95,12 +95,12 @@ ${D('gDry', 'f32')} = ${sat('gB.z + (gM.g - .5) * .7 + (gM2.g - .5) * .3')};
     const sc = f(1 / L[k].m);
     s += lite ? `${D('c' + k, V4)} = ${T('gAlb', `gP.xz * ${sc}`, k)};\n` : `${D('c' + k, V4)} = mix(${T('gAlb', `gP.xz * ${sc}`, k)}, ${T('gAlb', `gUb * ${sc}`, k)}, gFar);\n`;
     s += lite ? `${D('n' + k, V2)} = ${V2}(0.);\n` : `${D('n' + k, V2)} = ${T('gNrm', `gP.xz * ${sc}`, k)}.xy * 2. - 1.;\n`; }
-  // rock, three ways, at two scales; on the steep faces the beds are warped by the macro map so they never run as stripes,
-  // and long patches of it are paler or darker (gM3: else a bare hillside is one smooth grey sheet)
+  // rock, three ways, at two scales; on the steep faces the beds are warped a little by the macro map (more, and they swirl like marbling),
+  // and broad patches of it are paler or darker (gM3: else a bare hillside is one smooth grey sheet)
   const sr = f(1 / L[4].m), sr2 = f(1 / (L[4].m * 3.7));
   s += `${D('gTw', V3)} = pow(abs(gN), ${V3}(4.)); gTw = gTw / (gTw.x + gTw.y + gTw.z);
-${D('gWp', 'f32')} = (gM.b - .5) * 9. + (gM2.r - .5) * 3.;
-${D('gM3', V4)} = ${lite ? 'gM2;' : (wgsl ? 'textureSample(gMacro, gMacroSampler, ' : 'texture(gMacro, ') + `${V2}(gP.x * .0061 + gP.z * .0083, gP.y * .021 + gWp * .012));`}
+${D('gWp', 'f32')} = (gM.b - .5) * 2.4 + (gM2.r - .5) * 1.6;
+${D('gM3', V4)} = ${lite ? 'gM2;' : (wgsl ? 'textureSample(gMacro, gMacroSampler, ' : 'texture(gMacro, ') + `${V2}(gP.x * .0061 + gP.z * .0083, gP.y * .0072 + (gP.x - gP.z) * .0021));`}
 ${D('gPx', V2)} = ${V2}(gP.z, gP.y + gWp);
 ${D('gPz', V2)} = ${V2}(gP.x, gP.y + gWp);
 ${lite ? `${D('c4', V4)} = ${T('gAlb', `gPx * ${sr}`, 4)} * gTw.x + ${T('gAlb', `gP.xz * ${sr}`, 4)} * gTw.y + ${T('gAlb', `gPz * ${sr}`, 4)} * gTw.z;
@@ -110,7 +110,7 @@ ${D('rX', V2)} = ${T('gNrm', `gPx * ${sr}`, 4)}.xy * 2. - 1.;
 ${D('rY', V2)} = ${T('gNrm', `gP.xz * ${sr}`, 4)}.xy * 2. - 1.;
 ${D('rZ', V2)} = ${T('gNrm', `gPz * ${sr}`, 4)}.xy * 2. - 1.;
 ${D('gRn', V3)} = ${V3}(0., rX.y, rX.x) * gTw.x + ${V3}(rY.x, 0., rY.y) * gTw.y + ${V3}(rZ.x, rZ.y, 0.) * gTw.z;`}
-c4 = ${V4}(c4.rgb * (.85 + .3 * gM.g) * mix(1., .66 + .48 * smoothstep(.34, .64, gM3.g), 1. - gTw.y) * ${V3}(1.02, 1., .95), c4.a);
+c4 = ${V4}(c4.rgb * (.85 + .3 * gM.g) * mix(1., .74 + .36 * smoothstep(.3, .7, gM3.g), 1. - gTw.y) * ${V3}(1.02, 1., .95), c4.a);
 `;
   // grass: lush or burnt dry; the jungle litter a little greener where it is damp
   s += `c6 = ${V4}(c6.rgb * mix(${V3}(.84, 1.0, .8), ${V3}(1.05, .98, .8), gDry), c6.a);\n`;
