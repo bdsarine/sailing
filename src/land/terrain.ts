@@ -7,6 +7,7 @@
 // The height field is sampled once into a grid, so heights, picking and the mesh all agree and lookups are cheap.
 
 import { planAt } from './kit/cliffShape';
+import { cragRise, cragShelf } from './kit/cragFace';
 
 export const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const fract = v => v - Math.floor(v);
@@ -182,6 +183,8 @@ function erode(Hm, mask, drops) { let seed = 7; const r = () => (seed = (seed * 
         Hm[k] += dep * (1 - u) * (1 - v); Hm[k + 1] += dep * u * (1 - v); Hm[k + GNX] += dep * (1 - u) * v; Hm[k + GNX + 1] += dep * u * v; }
       else { const ero = Math.min((cap - sed) * .3, -dh); for (const [di, dj, w] of BR) { const q = (j + dj) * GNX + i + di, e = ero * w * mask[q]; Hm[q] -= e; sed += e; } }
       sp = Math.sqrt(Math.max(0, sp * sp + dh * -4)); wat *= .985; } } }
+/** (x, z) from a crag's own standpoint: along its face, and back into the hill. */
+const cragUV = (g, x, z) => { const dx = x - g.x, dz = z - g.z; return [dx * Math.cos(g.ang) - dz * Math.sin(g.ang), -(dx * Math.sin(g.ang) + dz * Math.cos(g.ang))]; };
 function build() {
   if (!RB) riverBed();
   HG = new Float32Array(GNX * GNZ); DG = new Float32Array(GNX * GNZ); KG = new Uint8Array(GNX * GNZ); const EM = new Float32Array(GNX * GNZ);
@@ -205,9 +208,8 @@ function build() {
       // the quay apron: filled level with the quay wall's coping (1.55) behind the wall along the town front, rising into the town
       if (x > SEAWALL.x0 - 2 && x < SEAWALL.x1 + 2 && z > -150 && z < -30 && !SEAWALL.gaps.some(([a, b]) => x > a - 1 && x < b + 1)) h = Math.max(h, 1.55 * (1 - smooth(16, 26, d)) + h * smooth(16, 26, d));
       const tr = trackD(x, z); if (tr < 8) h -= (1 - tr / 8) * .4;
-      // crags: a rock face stands up out of the hillside, with a shelf of ground on top
-      for (const g of CRAGS) { const dx = x - g.x, dz = z - g.z, along = dx * Math.cos(g.ang) - dz * Math.sin(g.ang), back = -(dx * Math.sin(g.ang) + dz * Math.cos(g.ang));
-        if (Math.abs(along) < g.w / 2 + 10 && back > -2 && back < 30) h += g.h * .7 * smooth(-1, 3, back) * (1 - smooth(8, 30, back)) * (1 - smooth(g.w / 2 - 4, g.w / 2 + 10, Math.abs(along))); }
+      // crags: a shelf standing up out of the hillside for the rain to run round (shaped below)
+      for (const g of CRAGS) h += cragShelf(g, ...cragUV(g, x, z));
     }
     // a cliff: sea floor in front of the face, the clifftop behind it, rolling back into the hills
     const cq = cliffQ(x, z); let cliff = 0, ctop = false, brink = 99;
@@ -234,6 +236,11 @@ function build() {
     KG[k] = kind;
   }
   if (!NO_ERODE) { const t0 = performance.now(); erode(HG, EM, 90000); ERODE_MS = performance.now() - t0; }
+  // the crags' ground: the shelves worn into knolls, highest off the middle, under rock built on them (kit/cragFace.ts). After
+  // the rain, so that shaping a crag re-cuts no valley, and fading out well short of the tracks, which stay as they are
+  for (const g of CRAGS) { const R = g.w / 2 + 40, i0 = Math.max(0, Math.ceil((g.x - R - GX0) / G)), i1 = Math.min(GNX - 1, Math.floor((g.x + R - GX0) / G)), j0 = Math.max(0, Math.ceil((g.z - R - GZ0) / G)), j1 = Math.min(GNZ - 1, Math.floor((g.z + R - GZ0) / G));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = GX0 + i * G, z = GZ0 + j * G, k = j * GNX + i, uv = cragUV(g, x, z), dh = cragRise(g, ...uv) - cragShelf(g, ...uv);
+      if (dh && KG[k] !== 0 && KG[k] !== 8) HG[k] += dh * smooth(20, 30, trackD(x, z)) * smooth(4, 14, DG[k]); } }
 }
 export let ERODE_MS = 0;
 const NO_ERODE = typeof location !== 'undefined' && /[?&]noerode/.test(location.search);

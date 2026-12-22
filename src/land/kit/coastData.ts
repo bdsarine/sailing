@@ -5,6 +5,7 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { batch } from './primitives';
 import { n3 } from './noise';
 import { cliffFace } from './cliffFace';
+import { cragFace, cragSites } from './cragFace';
 import { planAt } from './cliffShape';
 import { seaAt, seaStacks, rockStack } from './cliffFoot';
 const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -38,56 +39,6 @@ function stoneH(u, v) { const w = wfbm(u * 2, v * 3, 2, 3, 3, 21) * .9, f = v * 
     pit = wfbm(u * 32, v * 32, 32, 32, 2, 23), blot = wfbm(u * 3, v * 3, 3, 3, 2, 31);
   return .25 * part + .22 * pit + .15 * blot + .38 * wn(id + .5, .5, 64, 1, 27); }
 
-/** cols: [{ x, z, nx, nz (outward), y0, y1, s }]; caves: [{ s, w, h, floor, depth }]. Appends a grid of rock to T.
- * o.pal: [pale, grey, ochre] stone colours; o.grass: the green on ledges and along the top; o.crag: a rougher, blockier face;
- * o.rs: rows further apart by this much (for a face only ever seen from far off); o.relief: the buttresses this much bolder;
- * o.bays: metres the face wanders in and out along its length; o.lean: how far it leans back, per metre up (.015). */
-function rockFace(T, cols, caves, o) {
-  if (cols.length < 2) return;
-  const bed = o.crag ? 3.4 : 2.6, DY = bed / (o.crag ? 3 : 4) * (o.rs || 1), R = Math.max(3, Math.ceil(Math.max(...cols.map(c => c.y1 - c.y0)) / DY)), base = T.p.length / 3, W = R + 3, NC = cols.length;
-  cols.forEach((c, ci) => {
-    const endK = Math.min(smooth(0, 4, ci), smooth(0, 4, NC - 1 - ci));   // the face turns back into the land at each end of a run
-    for (let j = 0; j <= R + 2; j++) {
-      let y, off, cap = j > R, saw = 0, inCave = 0, rim = 0;
-      if (!cap) { y = c.y0 + (c.y1 - c.y0) * j / R;
-        saw = fract(y / bed + .4 * vn(c.s * .015, 7) + .45 * vn(c.s * .09, y * .08));   // beds dip gently along the face
-        // big buttresses and bays, beds that jut out and step back (an upward-facing ledge at the top of each), small bumps
-        off = (o.relief || 1) * 1.3 * (vn(c.s * .045, y * .05) - .5) * 2 + (o.bays ? o.bays * (vn(c.s * .012 + 5.3, 1.7 + y * .004) - .5) * 2 : 0) + .55 * saw + .35 * (vn(c.s * .4, y * .3) - .5) + (o.crag ? 1.2 * (vn(c.s * .18, y * .12) - .5) : 0);
-        if (!o.crag && y > -.6 && y < 1.6) off -= 1.1 * Math.sin(Math.PI * (y + .6) / 2.2);   // the wave-cut notch
-        off -= y * (o.crag ? .03 : o.lean ?? .015);                                                     // leaning back a little as it rises
-        if (!o.crag) {
-          const crack = vn(c.s*.19, y*.058);
-          off += (crack-.45)*1.48;
-          off += .46 * Math.sin(y*.32+c.s*.1) * vn(c.s*.1, y*.15);
-        }
-        if (j === R) off = -.5;
-        for (const cv of caves) off += (cv.out || 0) * (1 - smooth(.7, 1.8, Math.abs((c.s - cv.s) / (cv.w / 2))));   // the headland a cave is cut into stands out from the face
-        for (const cv of caves) { const ds = (c.s - cv.s) / (cv.w / 2); if (Math.abs(ds) > 1.5) continue; const ya = cv.floor + cv.h * Math.pow(Math.max(0, 1 - ds * ds), .4);
-          if (Math.abs(ds) < 1 && y < ya && y > cv.floor - 3) { const k = smooth(0, .3, 1 - Math.abs(ds)) * smooth(0, 1, ya - y); off -= cv.depth * k; inCave = Math.max(inCave, k * smooth(0, 2.5, ya - y) * (1 - Math.abs(ds) * .5)); }
-          else if (y >= ya && y < ya + 2) { rim = Math.max(rim, (1 - (y - ya) / 2) * (1 - smooth(.9, 1.5, Math.abs(ds)))); off += .7 * rim; } } }
-      else if (o.crag) { y = c.y1 + (j === R + 1 ? .6 + 1.2 * vn(c.s * .2, 5) : -.8); off = j === R + 1 ? -2.2 : -7; }   // a crag's rocky lip, sinking back into the shelf
-      else { y = c.y1 + (j === R + 1 ? .15 : .05); off = j === R + 1 ? -2.6 : -6; }
-      if (!o.crag) off -= (1 - endK) * 5;
-      T.p.push(c.x + c.nx * off, y, c.z + c.nz * off); T.u.push(c.s / 8, y / 8);
-      // colour: beds of pale, grey and ochre limestone; soft grey water streaks; green on the ledges; the dark wet foot
-      const bedId = Math.floor(y / bed + .4 * vn(c.s * .015, 7) + .45 * vn(c.s * .09, y * .08)), t1 = n3(bedId * .73, 3.1, 1), t2 = vn(c.s * .03 + 9, y * .05);
-      let col = mix(o.pal[0], t1 > .55 ? o.pal[1] : o.pal[2], Math.min(1, Math.abs(t1 - .55) * 1.6 * .7 + t2 * .2));
-      col = mix(col, o.pal[vn(c.s * .013, y * .02 + 5) > .5 ? 1 : 2], smooth(.25, .5, Math.abs(vn(c.s * .013, y * .02 + 5) - .5)) * .8);   // big patches, grey or gold
-      const streak = vn(c.s * .22, y * .03);   // long vertical streaks where water runs down: a gentle grey, never a black blot
-      col = mix(col, [.52, .5, .46], smooth(.55, .85, streak) * .28);
-      col = col.map(v => v * (.92 + .16 * vn(c.s * .7, y * .6)));
-      if (!cap) {
-        if (saw < .22 && vn(c.s * .3, y * .5 + 4) > .42) col = mix(col, o.grass, .65 * (1 - saw / .22));   // scrub on the ledges
-        if (!o.crag) { col = mix(col, [.3, .28, .23], smooth(2.2, .2, y)); if (y > -.6 && y < 1.1) col = mix(col, [.17, .21, .13], .6 * (1 - Math.abs(y - .25) / .85)); }
-        else col = mix(col, [.4, .38, .32], smooth(c.y0 + 2.5, c.y0, y) * .5);
-        col = mix(col, o.pal[0].map(v => Math.min(1, v * 1.08)), rim * .5);
-      }
-      col = mix(col, o.grass, (cap ? 1 : smooth(c.y1 - 1.8, c.y1, y) * .75) * (o.crag ? smooth(.45, .65, vn(c.s * .2, j)) : 1));   // a crag's top stays mostly bare rock
-      if (inCave > 0) col = mix(mix(col, [.16, .15, .13], smooth(0, .25, inCave)), [.012, .012, .016], smooth(.15, .8, inCave));
-      T.c.push(col[0], col[1], col[2], 1); T.n.push(0, 0, 0);
-    } });
-  for (let i = 0; i < NC - 1; i++) for (let j = 0; j < W - 1; j++) { const a = base + i * W + j, b = a + W; T.i.push(a, b, a + 1, a + 1, b, b + 1); }
-}
 function finish(T) { VertexData.ComputeNormals(T.p, T.i, T.n); }
 
 /* ---------- the textures' pixels: pure arrays (a worker can draw them); the textures are made from them after ---------- */
@@ -120,15 +71,15 @@ export function coastPixels(o = {}) {
 /** Cliffs and crags, shallows, beach sand, wet sand, surf, swash, the foam at the cliffs' feet and the river's water, as
  *  batches ({ p, n, c, u, i }); the sea caves' mouths; the cliffs' feet where the sea breaks hard (for the spray). Options, all for an island seen
  *  only from the sea (the raid's own call gives none and gets the coast as it always was):
- *   o.colStep, o.caveStep: metres between a cliff's columns (1.15), near a cave (.7); o.cragStep (1.1); o.rowScale: rows
- *   further apart (1); o.relief, o.bays, o.lean: bolder faces (rockFace); o.topBack: how far behind a cliff's face the
+ *   o.colStep, o.caveStep: metres between a cliff's columns (1.15), near a cave (.7); o.rowScale: rows
+ *   further apart (1); o.relief, o.bays, o.lean: bolder faces; o.topBack: how far behind a cliff's face the
  *   ground is read for its top (6.5 m); o.shoreStep: metres between the shore's stations (2.5); o.shallowStep: the shallows' grid (4);
  *   o.bounds: { x0, x1, z0, z1 }, the box the shallows cover and the shore is walked in (map.BOUNDS, 160 m round it);
  *   o.deepAlpha: how much the shallows' sheet hides the deeper floor (.2). */
 export function coastData(M, o = {}) {
   const { COAST, CLIFFS, CRAGS, RIVER, hAt, coastD, cliffH, riverAt, cliffHere, cliffNear, CLIFF_SET, kindAt, BOUNDS } = M;
   const caveSpots = [], ms = {}; let tp = performance.now(); const lap = k => { const t = performance.now(); ms[k] = Math.round(t - tp); tp = t; };
-  const TB = o.topBack || 6.5, colStep = o.colStep || 1.15, caveStep = o.caveStep || .7, cragStep = o.cragStep || 1.1, rs = o.rowScale || 1, SS = o.shoreStep || 2.5;
+  const TB = o.topBack || 6.5, colStep = o.colStep || 1.15, caveStep = o.caveStep || .7, rs = o.rowScale || 1, SS = o.shoreStep || 2.5;
   const LIME = { pal: [[.86, .81, .7], [.72, .7, .64], [.84, .72, .55]], grass: [.33, .42, .17], rs, relief: o.relief, bays: o.bays, lean: o.lean };
   /* cliffs */
   const RF = batch(), cliffFoot = [];
@@ -148,14 +99,10 @@ export function coastData(M, o = {}) {
       s += nearCave ? caveStep : colStep; }
     flush(); }
   lap('cliffs');
-  /* crags on the hillsides: rougher, greyer, in thicker beds */
-  const CRAG = { pal: [[.74, .71, .62], [.6, .58, .53], [.72, .64, .52]], grass: [.3, .4, .16], crag: true, rs, relief: o.relief };
-  for (const g of CRAGS) { const ax = Math.cos(g.ang), az = -Math.sin(g.ang), fx = Math.sin(g.ang), fz = Math.cos(g.ang), run = [];
-    for (let t = -g.w / 2; t <= g.w / 2; t += cragStep) { const bow = g.w * .12 * (1 - (2 * t / g.w) ** 2) + 1.5 * (vn(t * .15, g.x) - .5), x = g.x + ax * t + fx * bow, z = g.z + az * t + fz * bow;
-      const y0 = hAt(x + fx * 3, z + fz * 3) - 1.5, y1 = hAt(x - fx * 4, z - fz * 4) + .2; if (y1 - y0 < 2.2 && run.length) continue; run.push({ x, z, nx: fx, nz: fz, y0, y1: Math.max(y1, y0 + 2.2), s: t + g.w }); }
-    const mid = run[Math.floor(run.length / 2)];
-    rockFace(RF, run, g.cave && mid ? [{ s: mid.s, w: Math.min(9, g.w * .35), h: Math.min(g.h * .5, 6.5), floor: mid.y0 + 1.3, depth: 2.4, out: 2 }] : [], CRAG); }
   for (const c of CLIFFS) for (const k of seaStacks(c, M)) rockStack(RF, k, LIME);   // sea stacks and skerries, in the cliffs' own rock
+  /* crags, and the small outcrops on any steep hillside (kit/cragFace.ts) */
+  const CRAG = { pal: [[.74, .71, .62], [.56, .55, .51], [.7, .6, .46]], grass: [.3, .4, .16], rs, ledges: [] };
+  for (const g of [...CRAGS, ...cragSites(M, { step: rs > 1 ? 40 : 22 })]) cragFace(RF, g, M, CRAG);
   finish(RF);
   lap('crags');
   /* ---------- the shore: walk the coastline, beach runs and cliff runs ---------- */
@@ -216,7 +163,7 @@ export function coastData(M, o = {}) {
 
   /* sand: a fine overlay along the beaches (the ground's 4 m vertices are too coarse for a wet band): dry and pale above,
      a wrack line of weed and shells, a damp band, wet sand at the water's edge with a sheen, ripples parallel to the shore */
-  const sandOK = (x, z) => { const k = kindAt(x, z); return (k === 0 || k === 1) && cliffHere(x, z) < 1 ? 1 : 0; };
+  const sandOK = (x, z) => { const k = kindAt(x, z); return (k === 0 || k === 1) && cliffHere(x, z) < 1 ? 1 - smooth(.3, .6, Math.hypot(hAt(x + 2, z) - hAt(x - 2, z), hAt(x, z + 2) - hAt(x, z - 2)) / 4) : 0; };   // (and none up a hillside)
   const SD = batch(), SO = [2.5, 1, 0, -1, -2, -3, -4, -5, -6, -7, -8.5, -10.5, -13, -16.5, -21], SA = SO.map(o => smooth(2.5, 1, o) * smooth(-21, -13, o));
   for (const R of runs) strip(SD, R, SO, SA, (x, z) => Math.max(hAt(x, z), -.4) + .05, (p, o, x, z) => {
     const d = coastD(x, z), nn = vn(x * .12, z * .12), DRY = [.95, .88, .72].map(v => v * (.96 + .08 * nn));
@@ -259,7 +206,7 @@ export function coastData(M, o = {}) {
         const e = Math.abs(k), c = mix([.15, .33, .31], [.42, .5, .4], smooth(.35, 1, e)); RV.c.push(c[0], c[1], c[2], .8 + .12 * (1 - e)); RV.u.push(s / 12, k * w / 12); }
       if (i) for (let j = 0; j < 6; j++) { const a = base - 7 + j, b = base + j; RV.i.push(a, b, a + 1, a + 1, b, b + 1); } }); }
   lap('river');
-  return { RF, SH, SD, WS, WV, SW, CF, RV, caves: caveSpots, feet, ms };
+  return { RF, SH, SD, WS, WV, SW, CF, RV, caves: caveSpots, ledges: CRAG.ledges, feet, ms };
 }
 
 /** The coast's meshes, from coastData's batches and coastPixels' pixels (worked out here unless o.prepared / o.pixels

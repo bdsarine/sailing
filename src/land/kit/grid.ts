@@ -33,9 +33,14 @@ export function splatAt(x, z) {
     // rock: the cliff brinks, crag tops and steep hillsides in patches like outcrops
     rock = K[8] * (.75 + .25 * n2);
     const sl = Math.hypot(hAt(x + 2, z) - hAt(x - 2, z), hAt(x, z + 2) - hAt(x, z - 2)) / 4;
-    rock = Math.max(rock, smooth(.95, 1.6, sl) * (.1 + .9 * smooth(.5, .75, vn(x * .03 + 3, z * .03))));
-    for (const g of CRAGS) { const dx = x - g.x, dz = z - g.z, al = dx * Math.cos(g.ang) - dz * Math.sin(g.ang), bk = -(dx * Math.sin(g.ang) + dz * Math.cos(g.ang));
-      if (Math.abs(al) < g.w / 2 + 4 && bk > -2 && bk < 14) rock = Math.max(rock, (1 - smooth(g.w / 2 - 6, g.w / 2 + 4, Math.abs(al))) * (1 - smooth(4, 12, bk)) * (.5 + .5 * smooth(.3, .6, vn(x * .15, z * .15)))); }
+    // steep ground has shed most of its soil: rock comes through in beds along the slope and in ragged patches, never quite
+    // covering it (the shader's height blend breaks the edges up), with red scree and scrub between; no beach climbs a hillside
+    const st = smooth(.72, 1.45, sl), beds = vn(x * .012 + z * .008 + 40, (h + 9 * vn(x * .018, z * .018)) * .16), rag = .45 * beds + .3 * vn(x * .055 + 3, z * .055) + .25 * n2;
+    rock = Math.max(rock, st * (.1 + .46 * smooth(.42, .62, rag))); earth = Math.max(earth, st * .75 * smooth(.5, .36, rag + .12 * (n3 - .5))); dry += st * .15; dark = st * .5 * smooth(.45, .75, vn(x * .07 + 60, (z + h) * .05));
+    { const k = 1 - smooth(.3, .6, sl); sand *= k; wet *= .3 + .7 * k; }
+    // stones and scoured soil round a crag's rock (kit/cragFace.ts), thinning out down the slope
+    for (const g of CRAGS) { const dx = x - g.x, dz = z - g.z, al = Math.abs(dx * Math.cos(g.ang) - dz * Math.sin(g.ang)), bk = -(dx * Math.sin(g.ang) + dz * Math.cos(g.ang)); if (al > g.w / 2 + 8 || bk < -18 || bk > 14) continue;
+      const k = (1 - smooth(g.w / 2 - 7, g.w / 2 + 6, al)) * (1 - smooth(3, 12, bk)) * smooth(-17, -5, bk); rock = Math.max(rock, k * .7 * smooth(.35, .7, n2 * .6 + n3 * .4 + .12)); earth = Math.max(earth, k * .55 * smooth(.6, .35, n3)); }
     // trodden ground: the plaza, the forts' glacis; stony ground at the cover spots
     earth = Math.max(earth, 1 - smooth(PLAZA.r - 4, PLAZA.r + 2, Math.hypot(x - PLAZA.x, z - PLAZA.z)));
     for (const fo of FORTS) if (Math.abs(x - fo.x) < fo.w / 2 + 12 && Math.abs(z - fo.z) < fo.d / 2 + 12) earth = Math.max(earth, .55 + .3 * n2);
