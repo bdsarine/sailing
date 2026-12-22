@@ -56,7 +56,7 @@ export function buildCoast(scene, M, mats, o = {}) {
   // the faces wear the ground's photo-scanned limestone under weather, beds and joints (kit/cliffRock.ts); the drawn beds stand in until it loads
   lap('stoneTex');
   const rockM = new B.StandardMaterial('kCliffM', scene); rockM.diffuseTexture = stoneT; rockM.bumpTexture = stoneN; rockM.bumpTexture.level = .8;
-  cliffRock(rockM, { lite: Q.level === 0 }).ready = () => { rockM.diffuseTexture = null; rockM.bumpTexture = null; };
+  cliffRock(rockM, { lite: o.lite || Q.level === 0 }).ready = () => { rockM.diffuseTexture = null; rockM.bumpTexture = null; };
   rockM.specularColor = new C3(.05, .05, .045); rockM.specularPower = 20; rockM.backFaceCulling = false;
   lap('rockMat');
   const cliffs = toMesh(D.RF, 'kCliffs', scene, rockM); if (cliffs) { cliffs.receiveShadows = true; meshes.push(cliffs); }

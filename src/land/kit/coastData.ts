@@ -152,7 +152,7 @@ export function coastData(M, o = {}) {
       if (Math.max(...ds) < -80 || Math.min(...ds) > 3) continue; const a = vtx(i, j), b = vtx(i + 1, j), c = vtx(i, j + 1), d = vtx(i + 1, j + 1); SH.i.push(a, c, b, b, c, d); }
     // the rock shelf at a cliff's foot, seen through the water: broken ledges and sand pockets, wide in places and nowhere in
     // others (kit/cliffFoot.ts), dropping off into the deep. Its own finer strip, laid on the same sheet
-    for (const run of cliffFoot) { const c = run.c, N = run.length, SO2 = [-2.5, .5, 2.5, 4.5, 7, 9.5, 12.5, 16, 21], st = o.colStep ? 1 : 2; let prev = -1;
+    for (const run of cliffFoot) { const c = run.c, N = run.length, SO2 = [-2.5, .5, 2.5, 4.5, 7, 9.5, 12.5, 16, 21], st = o.colStep ? 2 : 3; let prev = -1;
       for (let k = 0; k < N; k += st) { const p = run[k], w = seaAt(c, p.s, 'shelf', M), base = SH.p.length / 3, end = smooth(0, 16, p.s - run[0].s) * smooth(0, 16, run[N - 1].s - p.s);
         SO2.forEach(u => { const x = p.x + p.nx * (p.foot + u), z = p.z + p.nz * (p.foot + u), e = u - w + 9 * (vn(x * .16, z * .16) - .5), lump = vn(x * .33 + 5, z * .33), h = mix([-.9 - .05 * u - 1.3 * lump], [-7], smooth(-2, 5, e))[0];
           let q = mix([.06, .32, .43], [.22, .6, .6], smooth(-6, -2.4, h)); q = mix(q, [.4, .74, .62], smooth(-2.4, -1, h));
@@ -184,13 +184,14 @@ export function coastData(M, o = {}) {
      the lee, reaching far out only where the sea breaks hard; further out it loses the foot's every nook */
   const CF = batch(), feet = [], CO = [-1.6, -.2, 1, 2.6, 5, 9, 14.5, 22, 32];
   for (const run of cliffFoot) { const c = run.c, N = run.length; run.forEach((p, i) => { let v = 0, n = 0; for (let j = i; j >= 0 && p.s - run[j].s < 11; j--, n++) v += run[j].foot; for (let j = i + 1; j < N && run[j].s - p.s < 11; j++, n++) v += run[j].foot; p.soft = v / n; });
-    const at0 = CF.p.length / 3, W = CO.length;
+    const at0 = CF.p.length / 3, W = CO.length; let m = 0;
     run.forEach((p, i) => { const k = seaAt(c, p.s, 'surf', M), end = smooth(0, 18, p.s - run[0].s) * smooth(0, 18, run[N - 1].s - p.s), reach = 7 + 25 * k;
       if (p.y1 > 4 && k > .3 && i % 2 === 0) feet.push({ x: p.x + p.nx * p.foot, z: p.z + p.nz * p.foot, nx: p.nx, nz: p.nz, k });
+      if (i % 2 && i < N - 1) return;   // (a station every other column of rock is enough for water)
       for (const u of CO) { const f = p.foot + (p.soft - p.foot) * smooth(2, 13, u), x = p.x + p.nx * (f + u), z = p.z + p.nz * (f + u), pat = vn(x * .085, z * .085);
         const wash = (.55 + .5 * k) * Math.exp(-Math.max(0, u - 3.5 * planAt(c, p.s, 'talus')) / (.9 + 2.8 * k)), apron = .64 * k * (1 - smooth(.1, 1, u / reach)) * (.45 + 1.1 * pat), tail = .42 * smooth(.2, .6, k) * smooth(.45, .7, pat) * (1 - smooth(14, 31, u));
         CF.p.push(x, .09, z); CF.n.push(0, 1, 0); CF.c.push(1, 1, 1, u > 31 ? 0 : Math.min(1, Math.max(wash, apron, tail)) * end); CF.u.push(p.s / 16, u / 16); }
-      if (i) for (let j = 0; j < W - 1; j++) { const a = at0 + (i - 1) * W + j, b = a + W; CF.i.push(a, a + 1, b, a + 1, b + 1, b); } });
+      if (m) for (let j = 0; j < W - 1; j++) { const a = at0 + (m - 1) * W + j, b = a + W; CF.i.push(a, a + 1, b, a + 1, b + 1, b); } m++; });
     }
   // and round each stack and skerry
   for (const c of CLIFFS) for (const q of seaStacks(c, M)) { const base = CF.p.length / 3, n = 14, RO = [-.5, .5, 1.6, 3.4, 6]; for (let i = 0; i <= n; i++) { const a = i / n * 6.2832, cs = Math.cos(a), sn = Math.sin(a), k = .75 + .25 * (cs * .24 - sn * .97);
