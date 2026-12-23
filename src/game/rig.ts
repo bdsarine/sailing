@@ -10,7 +10,7 @@
 // the ensign and the jack are ours and stay. Yards hang on pivots about each mast (s.topPivot = fore, s.mainPivot =
 // main, s.mizPivot = the lateen, s.mizTopPivot = the mizzen topsail and crossjack) so the model's yards follow.
 import { B, V3, C3, D2R, scene } from './core';
-import { makeSail, spar } from './ship';
+import { makeSail, spar, CUTS, bellyAt, drawnIn, arched } from './ship';
 import { mat, burgundyTex } from './materials';
 
 // hoist groups: index into s.hoist (resetShip and game.ts set s.hoist as a 5-array). A 6th, our own (R.H[5]), carries the
@@ -194,7 +194,7 @@ export function buildShipRig(s) {
     z: stYardZ - spZ, zf: st ? stZ(ST.foot) + YZ - spZ : (stYardZ - spZ) * .55, amt: 1.1, ph: 12.3, c: [new V3(), new V3(), new V3(), new V3()], clew: [new V3(), new V3()], kind: 'sptop' });
   s.sq = sq;
   // the lateen: hung whole from the yard (1660), or cut off at the mast (1760: tack and throat at the mast, the sail abaft it)
-  s.lateen = { sail: makeSail(id + 'lat', mizPivot, sm, 18), N: 18, grp: G(L.hoist), F: lf, P: lp, T: lz(L.tack), K: lz(L.clew), TH: L.throat ? lz(L.throat) : null, c: [new V3(), new V3(), new V3(), new V3()] };
+  s.lateen = { sail: makeSail(id + 'lat', mizPivot, sm, 18, false, CUTS.lateen), N: 18, grp: G(L.hoist), F: lf, P: lp, T: lz(L.tack), K: lz(L.clew), TH: L.throat ? lz(L.throat) : null, c: [new V3(), new V3(), new V3(), new V3()] };
   // headsails (1760): fore topmast staysail and jib, triangles hanked to their stays, sheeted to leeward (ship space). Both
   // stays come down from the fore topmast head (the jib stay just under the fore topmast stay) to the tack; each head is
   // hoisted to the JSON head's height ON its stay, and no higher than a metre under the topgallant's foot, so the heads lie
@@ -204,7 +204,7 @@ export function buildShipRig(s) {
   s.heads = HS ? ['foreTopmastStaysail', 'jib'].filter(k => HS[k]).map((k, i) => { const hs = HS[k], N = k === 'jib' ? 12 : 10, T = v(hs.tack), jib = k === 'jib';
     const top = new V3(0, FM.topmast - (jib ? .55 : .3), FM.z + (jib ? .12 : .15)), hy = Math.min(hs.head[1], tgF ? tgF.foot - 1 : 1e9, top.y);
     const Hd = V3.Lerp(T, top, (hy - T.y) / (top.y - T.y));
-    return { key: k, sail: makeSail(id + 'hs' + i, root, sm, N), N, grp: G(hs.hoist), T, Hd, top, K: v(hs.clew), luff: V3.Distance(T, Hd), bill: 1, ph: 13.1 + i * 1.9,
+    return { key: k, sail: makeSail(id + 'hs' + i, root, sm, N, false, CUTS.stay), N, grp: G(hs.hoist), T, Hd, top, K: v(hs.clew), luff: V3.Distance(T, Hd), bill: 1, ph: 13.1 + i * 1.9,
       out: jib ? [1.1, 1.45] : [.45, .95], aft: jib ? 1.6 : 0, full: jib ? 1 : .72, c: [new V3(), new V3(), new V3()], n: new V3(), cl: new V3(), sheetTo: new V3() }; }) : [];
   s.sails = [...sq.map(q => q.sail), s.lateen.sail, ...s.heads.map(h => h.sail)];
 
@@ -362,6 +362,8 @@ export function furlSail(q, f0, f1, h0, h1, nF, bv, amt, h, ph, lod) {
   if (F.h >= 0 && (++F.n % lod || (Math.abs(h - F.h) < .003 && key === F.k))) return true;
   F.h = h; F.k = key;
   const f = 1 - h, G = Math.pow(h, .8), fp = Math.pow(h, 1.5), sf = Math.sqrt(f), r0 = .42, rr = (.04 + .2 * Math.pow(f, .6)) * (q.fat || 1), bel = amt * h * h;
+  // (the same belly as the set sail's, ship.ts, so that nothing jumps as it is sheeted home)
+  const cut = q.sail.cut || CUTS.square, full = Math.min(1, Math.abs(amt) / 1.6) * Math.pow(h, 6), wx = (f1.x - f0.x + h1.x - h0.x) / 2, wy = (f1.y - f0.y + h1.y - h0.y) / 2, wz = (f1.z - f0.z + h1.z - h0.z) / 2;
   const pos = F.pos; _mn.setAll(1e9); _mx.setAll(-1e9);
   for (let i = 0; i <= N; i++) { const u = i / N, su = Math.sin(Math.PI * u);
     const hx = h0.x + (h1.x - h0.x) * u, hy = h0.y + (h1.y - h0.y) * u, hz = h0.z + (h1.z - h0.z) * u;
@@ -379,11 +381,11 @@ export function furlSail(q, f0, f1, h0, h1, nF, bv, amt, h, ph, lod) {
       if (sA <= L1) { dep = sA; w = 0; }
       else if (sA <= L1 + L2) { const a = (sA - L1) / rU; dep = L1 + rU * Math.sin(a); w = rU * (1 - Math.cos(a)); }
       else { dep = L1 - (sA - L1 - L2); w = 2 * rU; }
-      let bulge = 0;
+      let bulge = 0, side = 0, lift = 0;
       if (bel > .002) { const vs = Math.max(0, Math.min(1, 1 - dep / Lc));
-        bulge = Math.pow(su, .75) * Math.pow(Math.sin(Math.PI * Math.min(Math.pow(vs, .82) * 1.04, 1)), .6) * (1 - .15 * vs) * 2.1 * bel; }
-      const off = w + pleat * Math.min(1, dep / .35), o = (i * M + j) * 3;
-      const px = hx + dx * dep + nF.x * off + bv.x * bulge, py = hy + dy * dep + nF.y * off + bv.y * bulge, pz = hz + dz * dep + nF.z * off + bv.z * bulge;
+        bulge = bellyAt(u, vs, cut) * 2.4 * bel; if (full > .02) { side = drawnIn(u, vs, cut) * full; lift = arched(u, vs, cut) * full * Lc; } }
+      const off = w + pleat * Math.min(1, dep / .35), o = (i * M + j) * 3, dp = dep - lift;
+      const px = hx + dx * dp + wx * side + nF.x * off + bv.x * bulge, py = hy + dy * dp + wy * side + nF.y * off + bv.y * bulge, pz = hz + dz * dp + wz * side + nF.z * off + bv.z * bulge;
       pos[o] = px; pos[o + 1] = py; pos[o + 2] = pz;
       if (px < _mn.x) _mn.x = px; if (py < _mn.y) _mn.y = py; if (pz < _mn.z) _mn.z = pz;
       if (px > _mx.x) _mx.x = px; if (py > _mx.y) _mx.y = py; if (pz > _mx.z) _mx.z = pz;

@@ -7,8 +7,8 @@
 //  - a patch or two of newer or older cloth (the topsails' reef bands are an overlay: reefOverlay);
 //  - weather: bleached by the sun aloft, grimier toward the foot where spray, tar and hands reach it, and specks of mildew;
 //  - a coarse weave you see up close (a tiling detail map, so it stays sharp).
-// The light itself (warm in the sun, cool where the sky fills the shadows, glowing when the sun is behind it, a soft sheen
-// at grazing angles) comes from the material; the texture only carries the cloth.
+// The light itself (warm in the sun, cool where the sky fills the shadows, the sun showing through from behind; never a
+// shine) comes from the material; the texture only carries the cloth.
 //
 // Texture axes: the sail is a ribbon whose paths run up the sail, so texture x runs foot (0) to head (W), and y across.
 import { B, scene } from './core';
@@ -42,22 +42,22 @@ export function paintCanvas(g, base, seed) {
   // not soot (in the shade a dark blotch reads as burnt)
   { const q = 4, [c, l] = (_lo = layer(_lo && _lo[0], W / q)); l.filter = `blur(${14 / q}px)`;
     for (let k = 0; k < 70; k++) { const x = Math.pow(r(), 1.8) * W * .7, y = r() * H, rad = 20 + r() * 90;
-      l.fillStyle = r() < .7 ? `rgba(108,86,56,${.025 + r() * .045})` : `rgba(255,248,230,${.04 + r() * .07})`;
+      l.fillStyle = r() < .7 ? `rgba(108,86,56,${.018 + r() * .03})` : `rgba(255,248,230,${.04 + r() * .07})`;
       l.beginPath(); l.ellipse(x / q, y / q, rad * (1.4 + r()) / q, rad / q, r() * 3, 0, 7); l.fill(); }
     l.filter = 'none'; g.drawImage(c, 0, 0, W, H); }
   // running stains: rain and spray carrying dirt down the cloth from the yard; patches of newer (paler) or older
   // (browner) cloth sewn over a tear (a half-size layer)
   { const q = 2, [c, l] = (_mid = layer(_mid && _mid[0], W / q)); l.filter = `blur(${3 / q}px)`;
     for (let k = 0; k < 26; k++) { const y = r() * H, x0 = W * (.35 + r() * .65), len = 60 + r() * 260;
-      gr = l.createLinearGradient(x0 / q, 0, (x0 - len) / q, 0); gr.addColorStop(0, `rgba(104,82,54,${.065 + r() * .075})`); gr.addColorStop(1, 'rgba(104,82,54,0)');
+      gr = l.createLinearGradient(x0 / q, 0, (x0 - len) / q, 0); gr.addColorStop(0, `rgba(104,82,54,${.05 + r() * .055})`); gr.addColorStop(1, 'rgba(104,82,54,0)');
       l.fillStyle = gr; l.fillRect((x0 - len) / q, y / q, len / q, (3 + r() * 6) / q); }
     l.filter = `blur(${2 / q}px)`;
     for (let k = 0; k < 2 + Math.floor(r() * 2); k++) { const pw = 60 + r() * 90, ph = cw * (1 + Math.floor(r() * 2)) - 6, x = W * (.1 + r() * .7), y = Math.floor(r() * (CLOTHS - 2)) * cw + 3;
-      l.fillStyle = r() < .5 ? 'rgba(170,160,140,.1)' : 'rgba(130,104,70,.1)'; l.fillRect(x / q, y / q, pw / q, ph / q); }
+      l.fillStyle = r() < .5 ? 'rgba(170,160,140,.06)' : 'rgba(130,104,70,.045)'; l.fillRect(x / q, y / q, pw / q, ph / q); }
     l.filter = 'none'; g.drawImage(c, 0, 0, W, H); }
   // tablings (doubled cloth round the edges) and the boltrope sewn to them
-  g.fillStyle = 'rgba(90,70,44,.18)'; g.fillRect(0, 0, W, 16); g.fillRect(0, H - 16, W, 16); g.fillRect(0, 0, 20, H); g.fillRect(W - 20, 0, 20, H);
-  g.fillStyle = 'rgba(46,36,24,.55)'; g.fillRect(0, 0, W, 4); g.fillRect(0, H - 4, W, 4); g.fillRect(0, 0, 5, H); g.fillRect(W - 5, 0, 5, H);
+  g.fillStyle = 'rgba(90,70,44,.13)'; g.fillRect(0, 0, W, 16); g.fillRect(0, H - 16, W, 16); g.fillRect(0, 0, 20, H); g.fillRect(W - 20, 0, 20, H);
+  g.fillStyle = 'rgba(46,36,24,.42)'; g.fillRect(0, 0, W, 4); g.fillRect(0, H - 4, W, 4); g.fillRect(0, 0, 5, H); g.fillRect(W - 5, 0, 5, H);
   // grain: a fine, slightly streaky weave tone (one small tile shared by every ship, laid over as a pattern), and specks
   // of mildew low down
   g.save(); g.globalCompositeOperation = 'overlay'; g.fillStyle = g.createPattern(grainTile(), 'repeat'); g.translate(r() * 256, r() * 256); g.fillRect(-256, -256, W + 512, H + 512); g.restore();
@@ -97,24 +97,22 @@ function grainTile() {
   g.putImageData(id, 0, 0); return (_grain = c);
 }
 
-/** Shared normal maps for the cloth's tablings and wrinkles (no seams: at any distance they vanish); reef: true gives
+/** Shared normal maps for the cloth's tablings and rumples (no seams: at any distance they vanish); reef: true gives
  *  the topsails' one, with the raised doubled cloth of the two reef bands. Both are made together from one height field. */
 let _normal = null, _normalReef = null;
 export function canvasNormal(reef = false) {
   if (_normal) return reef ? _normalReef : _normal;
-  const W = 512, H = 512, cw = H / CLOTHS, h = new Float32Array(W * H);
+  const W = 512, H = 512, h = new Float32Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let v = 0;
     v += (y < 8 || y > H - 8 || x < 10 || x > W - 10) ? .6 : 0;                                         // tablings
     h[y * W + x] = v; }
-  // drape and stress: soft folds hanging down the cloth and diagonal wrinkles fanning from the corners, as in slack canvas
+  // the unevenness of heavy cloth: low rumples of every size and no direction, the smaller the shallower. (Long smooth folds,
+  // painted here before, caught the light in streaks as satin does. The folds a sail does have are in its shape: ship.ts)
   const r = rng(77);
-  for (let k = 0; k < 46; k++) { const diag = k < 20, cx = diag ? (r() < .5 ? 0 : W) * .1 + r() * W * .35 : r() * W, cy = r() * H;
-    const ang = diag ? (r() - .5) * 1.4 + (r() < .5 ? .6 : -.6) : (r() - .5) * .35, len = (diag ? .25 : .5 + r() * .4) * W, wd = 5 + r() * 12, amp = (.25 + r() * .5) * (diag ? .8 : 1);
-    const dx = Math.cos(ang), dy = Math.sin(ang), pad = wd * 3;
-    const x0 = Math.max(0, Math.floor(Math.min(cx, cx + dx * len) - pad)), x1 = Math.min(W - 1, Math.ceil(Math.max(cx, cx + dx * len) + pad));
-    const y0 = Math.max(0, Math.floor(Math.min(cy, cy + dy * len) - pad)), y1 = Math.min(H - 1, Math.ceil(Math.max(cy, cy + dy * len) + pad));
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const px = x - cx, py = y - cy, t = px * dx + py * dy; if (t < 0 || t > len) continue;
-      const d = Math.abs(-px * dy + py * dx); if (d > wd * 3) continue; h[y * W + x] += amp * Math.exp(-d * d / (wd * wd)) * Math.sin(Math.PI * t / len); } }
+  for (const [n, amp] of [[7, .7], [15, .5], [31, .3], [67, .15]]) { const g = Float32Array.from({ length: n * n }, () => r() - .5), at = (i, j) => g[(j % n) * n + i % n];
+    for (let y = 0; y < H; y++) { const fy = y / H * n, j = Math.floor(fy), ty = fy - j, wy = ty * ty * (3 - 2 * ty);
+      for (let x = 0; x < W; x++) { const fx = x / W * n, i = Math.floor(fx), tx = fx - i, wx = tx * tx * (3 - 2 * tx);
+        h[y * W + x] += amp * ((at(i, j) * (1 - wx) + at(i + 1, j) * wx) * (1 - wy) + (at(i, j + 1) * (1 - wx) + at(i + 1, j + 1) * wx) * wy); } } }
   const data = new Uint8Array(W * H * 4);
   const normals = (x0, x1) => { for (let y = 0; y < H; y++) for (let x = x0; x <= x1; x++) {
     const xl = h[y * W + Math.max(0, x - 1)], xr = h[y * W + Math.min(W - 1, x + 1)], yu = h[Math.max(0, y - 1) * W + x], yd = h[Math.min(H - 1, y + 1) * W + x];
@@ -127,22 +125,19 @@ export function canvasNormal(reef = false) {
     for (let y = 0; y < H; y++) for (let x = Math.floor(xc - 4); x <= Math.ceil(xc + 4); x++) if (Math.abs(x - xc) < 4) h[y * W + x] += .5;
     normals(Math.floor(xc - 6), Math.ceil(xc + 6)); }
   _normalReef = B.RawTexture.CreateRGBATexture(data, W, H, scene, true, false, B.Texture.TRILINEAR_SAMPLINGMODE);
-  _normal.level = _normalReef.level = .7;
+  _normal.level = _normalReef.level = .6;
   return reef ? _normalReef : _normal;
 }
 
-/** Weave detail (Babylon detail map: R albedo, G normal y, B roughness, A normal x), tiled finely over the sail. */
+/** The weave, tiled finely over the sail: how light each thread is (.5 is no change). */
 let _weave = null;
 export function canvasWeave() {
   if (_weave) return _weave;
   const N = 64, data = new Uint8Array(N * N * 4), T = 8; // 8 threads each way per tile
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const tx = Math.floor(x / (N / T)), ty = Math.floor(y / (N / T)), fx = (x % (N / T)) / (N / T), fy = (y % (N / T)) / (N / T);
-    const over = (tx + ty) % 2 === 0;                     // plain weave: warp over weft, then under
-    const hw = Math.sin(Math.PI * fy), hf = Math.sin(Math.PI * fx), hgt = over ? hw : hf;
-    const nx = over ? 0 : Math.cos(Math.PI * fx) * .5, ny = over ? Math.cos(Math.PI * fy) * .5 : 0;
-    const i = (y * N + x) * 4;
-    data[i] = 118 + hgt * 20; data[i + 1] = (ny * .5 + .5) * 255; data[i + 2] = 128 + (1 - hgt) * 30; data[i + 3] = (nx * .5 + .5) * 255; }
+    const hgt = Math.sin(Math.PI * ((tx + ty) % 2 === 0 ? fy : fx)), i = (y * N + x) * 4;   // plain weave: warp over weft, then under
+    data[i] = data[i + 1] = data[i + 2] = 115 + hgt * 20; data[i + 3] = 255; }
   _weave = B.RawTexture.CreateRGBATexture(data, N, N, scene, true, false, B.Texture.TRILINEAR_SAMPLINGMODE);
   _weave.wrapU = _weave.wrapV = B.Texture.WRAP_ADDRESSMODE;
   return _weave;

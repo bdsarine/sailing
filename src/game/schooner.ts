@@ -11,7 +11,7 @@
 // 1 fore topsail, 2 headsails (staysail and jib), 3 foresail, 4 spare. Sail states: 0 none, 1 fighting sail (foresail,
 // reefed main, topsail, staysail, jib), 2 all plain sail.
 import { B, V3, D2R, scene } from './core';
-import { makeSail, spar } from './ship';
+import { makeSail, spar, CUTS } from './ship';
 import { ropeLook, furlSail, SET } from './rig';
 
 const WANT = [[0, 0, 0, 0, 0], [.78, 1, 1, 1, 0], [1, 1, 1, 1, 1]];
@@ -62,8 +62,8 @@ export function buildSchoonerRig(s) {
 
   /* sails */
   const sm = s.sm;
-  s.main = makeSail(id + 'ms', s.mainPivot, sm, 16);
-  s.fore = makeSail(id + 'fs', s.forePivot, sm, 14);
+  s.main = makeSail(id + 'ms', s.mainPivot, sm, 16, false, CUTS.gaff);
+  s.fore = makeSail(id + 'fs', s.forePivot, sm, 14, false, CUTS.gaff);
   const TQ = Q.find(q => !q.noSail), FY = Q.find(q => q.noSail) || TQ;
   const ty = yardOf(TQ), fy = yardOf(FY);
   // the topsail: N 16, so its hanging folds stay soft (at 12 the middle one broke into a hard crease that read as a seam);
@@ -77,8 +77,8 @@ export function buildSchoonerRig(s) {
     return { T, Hd, K: v(spec.clew || [0, spec.head * .2, T.z - 2.5]), top, luff: V3.Distance(T, Hd), bill: 1, n: new V3(), cl: new V3(), sheetTo: new V3(), c: [new V3(), new V3(), new V3()] }; };
   const foreHead = F.at(F.head - .35, .1), foreTmHead = F.at(Math.max(C.JIB.head + .25, F.top - .6), .05);
   s.hsStay = head(C.STAY, foreHead); s.hsJib = head(C.JIB, foreTmHead);
-  s.stay = s.hsStay.sail = makeSail(id + 'st', root, sm, 8);
-  s.jib = s.hsJib.sail = makeSail(id + 'jb', root, sm, 10);
+  s.stay = s.hsStay.sail = makeSail(id + 'st', root, sm, 8, false, CUTS.stay);
+  s.jib = s.hsJib.sail = makeSail(id + 'jb', root, sm, 10, false, CUTS.stay);
   s.sails = [s.main, s.fore, s.topsail.sail, s.jib, s.stay];
   // where the colours fly: above the RAKED main truck (ship.ts draws s.flag at C.MAST_Z unless s.flagZ is set)
   s.flagZ = M.z(C.flagY);
