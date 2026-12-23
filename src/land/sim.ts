@@ -158,7 +158,7 @@ export function step(dt) {
   for (const u of W.units) { morale(u, dt); reload(u, dt); if (u.team) moveMen(u, dt); }
   stepDoorways(W.units, t, dt); moveFolk(dt);
   stepSquads(dt); stepBoats(dt);   // the player's squads, then everyone's avoidance and steps (squad.ts); the boats (boats.ts)
-  shipStep(dt); forts(dt);
+  shipStep(dt); forts(dt); fires(dt);
   // nobody left ashore: the raid is over
   // (a raid from the sea starts with everyone aboard: it is not over until somebody has been ashore)
   if ((!W.fromSea || W.landed) && !W.units.some(u => u.team === 0 && fighting(u) && !u.onShip)) sailAway();
@@ -581,9 +581,10 @@ export function setupRaid(o: any = {}) {
   LANDING.x = COVE.x; LANDING.z = COVE.z + 14;   // (a raid from the sea may land elsewhere: boats.ts moves it)
   const nSq = Math.max(1, Math.min(12, o.squads || 6 * SQUADS_PER_BOAT));
   W.ship = { x: -585, z: -350, hdg: Math.PI / 2, spd: 0, goal: null, target: null, ammo: 'round', load: [1, 1], balls: [], why: '', fired: 0, hull: 100, sunk: false };
-  Object.assign(W, { t: 0, events: [], pending: [], spawns: [], piles: [], folk: [], alarm: false, alarmT: 0, why: '', banked: 0, result: null, soldiersAt: 0, str: 1, fromSea: false, landed: false });   // fromSea: the raid began aboard (boats.ts startAboard); landed: a boat has put men ashore
+  Object.assign(W, { t: 0, events: [], pending: [], spawns: [], piles: [], folk: [], alarm: false, alarmT: 0, why: '', banked: 0, result: null, soldiersAt: 0, str: 1, fromSea: false, landed: false, fireSaid: -99 });   // fromSea: the raid began aboard (boats.ts startAboard); landed: a boat has put men ashore
   W.units = []; uid = 0; W.buildings = BUILDINGS; setupSkiffs();
   for (const b of BUILDINGS) {
+    if (b.loot0 === undefined) b.loot0 = b.loot; b.loot = b.loot0; b.fire = b.burn = 0; b.burning = b.burnt = b.stove = b.ashes = false; b.stage = b.towerHits = 0; b.towerAt = null; b.fireAt = null;
     b.taken = !b.loot; b.prog = 0; b.breach = 0;
     b.openedAt = null; b.nextEntry = b.nextExit = b.nextFolk = 0;
   }
@@ -688,7 +689,7 @@ function land(b) {
     return; }
   const hit = inside(x, z, .4);
   const near = (px, pz, r) => { for (const u of W.units) if (live(u) && Math.hypot(u.cx - px, u.cz - pz) < r) u.shock += b.grape ? .6 : 2.5; };
-  if (hit && !hit.pile) { if (!b.grape) hit.breach = Math.min(1, (hit.breach || 0) + (hit.kind === 'fort' ? .05 : .12)); near(x, z, 18); W.events.push({ kind: 'impact', x, z, wall: hit, grape: b.grape, b }); return; }
+  if (hit && !hit.pile) { if (!b.grape) hit.breach = Math.min(1, (hit.breach || 0) + (hit.kind === 'fort' ? .05 : .12)); near(x, z, 18); if (!b.grape) struck(hit, x, z); W.events.push({ kind: 'impact', x, z, wall: hit, grape: b.grape, b }); return; }
   if (hAt(x, z) < -.3) { W.events.push({ kind: 'splash', x, z, grape: b.grape, b }); return; }
   // round shot skips on for twenty-odd metres at a man's height; grape stops where it falls
   const len = b.grape ? 1.5 : 32, rad = b.grape ? 1 : 1.35, killed = [];
@@ -696,9 +697,44 @@ function land(b) {
     for (const m of u.men) { if (!m.alive || m.aboard || m.indoors || killed.length >= (b.grape ? 2 : 5)) continue;
       const px = m.x - x, pz = m.z - z, s = clamp(px * b.dx + pz * b.dz, 0, len), ex = px - b.dx * s, ez = pz - b.dz * s;
       if (ex * ex + ez * ez < rad * rad && Math.random() < (b.grape ? .6 : .8)) { killed.push(m); } } }
-  for (const m of killed) kill(m);
+  for (const m of killed) { if (!b.grape) m.blown = { x: b.dx, z: b.dz, k: 1 }; kill(m); }
   near(x, z, b.grape ? 10 : 20);
   W.events.push({ kind: 'impact', x, z, grape: b.grape, dx: b.dx, dz: b.dz, len, killed, b });
+}
+
+/* ---------- fire, and the churches' towers ----------
+ Hot iron, broken lamps and scattered hearths: a shot into a house may set it alight, thatch and stores soonest. It takes half a
+ minute to get hold and two or three to burn out. While it burns the plunder in it burns too, its walls grow weaker (quicker to
+ search, while there is anything left), and the wind may carry it to the houses to leeward. A church's bell tower takes three shots
+ or so through it: it stands a moment, then drops, and whoever is under it is killed. */
+const TINDER = { hut: .5, warehouse: .36, house: .24, row: .24, governor: .2, customs: .24, church: .14 };
+const WIND = { x: -.406, z: .914 }, MOST_FIRES = 9;   // (view.ts windTo)
+function ignite(b, x, z) { if (b.burning || b.burnt || !TINDER[b.kind] || BUILDINGS.reduce((n, q) => n + (q.burning ? 1 : 0), 0) >= MOST_FIRES) return false;
+  b.burning = true; b.fire = .05; b.fireAt = { x, z }; W.events.push({ kind: 'fire', b });
+  for (const f of W.folk) if (f.at === 'home' && f.home.b === b) f.delay = Math.min(f.delay, Math.random() * 2);   // everybody out
+  return true; }
+function struck(b, x, z) {
+  if (Math.random() < (TINDER[b.kind] || 0)) ignite(b, x, z);
+  if (b.belfry && !b.towerAt) { const d = Math.hypot(x - b.belfry.x, z - b.belfry.z); b.towerHits += d < b.belfry.r + 2 ? 1 : .5; W.events.push({ kind: 'towerhit', b }); if (b.towerHits >= 3) b.towerAt = W.t + 1.5; }
+}
+let fireT = 0;
+function fires(dt) {
+  for (const b of BUILDINGS) {
+    if (b.towerAt && b.towerAt > 0 && W.t >= b.towerAt) { b.towerAt = -1; W.events.push({ kind: 'towerfall', b }); const T = b.belfry;
+      for (const u of W.units) for (const m of u.men) if (m.alive && !m.aboard && !m.indoors && Math.hypot(m.x - T.x, m.z - T.z) < T.r + 2.5) { m.blown = { x: m.x - T.x, z: m.z - T.z, k: .5 }; kill(m); } }
+    if (!b.burning) continue;
+    b.fire = b.burn < .85 ? Math.min(1, b.fire + dt / 28) : Math.max(.06, 1 - (b.burn - .85) / .15);
+    b.burn = Math.min(1, b.burn + dt * (.25 + .75 * b.fire) / 150);
+    if (b.loot0 && !b.taken) { b.loot = Math.round(b.loot0 * Math.max(0, 1 - 1.15 * b.burn) / 10) * 10; if (!b.loot) { b.taken = b.ashes = true; W.events.push({ kind: 'burnt', b }); } }
+    b.breach = Math.max(b.breach || 0, Math.min(.9, b.burn * .9));
+    const st = b.burn >= 1 ? 3 : b.burn > .62 ? 2 : b.burn > .28 ? 1 : 0; if (st > b.stage) { b.stage = st; W.events.push({ kind: 'charred', b, char: [0, .4, .75, 1][st] }); }
+    if (b.burn >= 1) { b.burning = false; b.burnt = true; b.fire = 0; }
+  }
+  if ((fireT += dt) < 1) return; fireT = 0;
+  for (const b of BUILDINGS) { if (!b.burning || b.fire < .7) continue;
+    for (const o of BUILDINGS) { if (o === b || o.burning || o.burnt || !TINDER[o.kind]) continue; const gx = Math.max(0, Math.abs(o.x - b.x) - (o.w + b.w) / 2), gz = Math.max(0, Math.abs(o.z - b.z) - (o.d + b.d) / 2), gap = Math.hypot(gx, gz); if (gap > 11) continue;
+      const L = Math.hypot(o.x - b.x, o.z - b.z) || 1, lee = ((o.x - b.x) * WIND.x + (o.z - b.z) * WIND.z) / L; if (lee < -.2) continue;
+      if (Math.random() < .011 * TINDER[o.kind] / .24 * (.4 + lee) * (1 - gap / 14)) ignite(o, clamp(b.x, o.x - o.w / 2, o.x + o.w / 2), clamp(b.z, o.z - o.d / 2, o.z + o.d / 2)); } }
 }
 
 /* ---------- the forts' guns ----------

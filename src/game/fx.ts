@@ -109,7 +109,7 @@ const hitDust = hitDustOf('hitDust', 2500, env.woodDust || [.4, .29, .2]);
     env.wind(.8, drift); drift.y = .25;
     // each puff also gets its own small eddy velocity, so the bank tears apart and spreads instead of moving as a block
     for (const ps of smokes) for (const p of ps.particles) { if (!p._dv) p._dv = new V3(rnd(1.6), rnd(.35), rnd(1.6));
-      drift.addToRef(p._dv, want); p.direction.x += (want.x - p.direction.x) * k; p.direction.y += (want.y - p.direction.y) * k; p.direction.z += (want.z - p.direction.z) * k; }
+      drift.addToRef(p._dv, want); p.direction.x += (want.x - p.direction.x) * k; p.direction.y += (want.y + (ps.rise || 0) - p.direction.y) * k; p.direction.z += (want.z - p.direction.z) * k; }
     const lit = env.hook.active(), glow = env.hook.glow, ground = env.ground;
     for (const ps of smokes) for (const p of ps.particles) {
       if (p._age0) { p.age = Math.max(p.age, p._age0 * p.lifeTime); p._age0 = 0; }   // born already past the crisp young billow

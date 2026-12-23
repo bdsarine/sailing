@@ -425,6 +425,7 @@ function houseBanner(h, anyFoot) { const b = h.ban; if (!b) return;
   if (!s || s.d > 700 || !want) { if (b.style.display !== 'none') b.style.display = 'none'; return; }
   const k = clamp(1.1 - s.d / 900, .65, 1); b.style.display = ''; b.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-100%) scale(${k})`;
   b.classList.toggle('hov', hoverB === h); b.classList.toggle('busy', (h.prog || 0) > 0);
+  if (h.loot0 !== undefined && h.banLoot !== h.loot) { h.banLoot = h.loot; b.querySelector('.v').textContent = fmt(h.loot); }
   if (!h.banBar) h.banBar = b.querySelector('s'); h.banBar.style.width = ((h.prog || 0) * 100) + '%'; }
 const active = () => !!root && root.childElementCount > 0 && document.body.classList.contains('on-land');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -535,6 +536,9 @@ export function frame(dt) {
     else if (e.kind === 'sunk') say(`The ${SN()} is going down! The boats will have to carry everyone out.`, true);
     else if (e.kind === 'silenced') say(`${e.f.name} is silenced: ${e.how === 'taken' ? 'its gate forced and its gunners fled' : 'its walls stove in'}.`);
     else if (e.kind === 'looted') say(`${nm} come out with ${e.b.what}: ${fmt(e.value)} pieces of eight.`);
+    else if (e.kind === 'fire' && W.t - (W.fireSaid || -99) > 12) { W.fireSaid = W.t; say(`${e.b.name === 'Casa' ? 'A house' : e.b.name} is on fire${e.b.loot ? ': what is in it will burn' : ''}!`, true); }
+    else if (e.kind === 'burnt' && e.b.loot0 >= 300) say(`${e.b.name === 'Casa' ? 'A house' : e.b.name} is burnt out, and ${e.b.what || 'its plunder'} with it.`, true);
+    else if (e.kind === 'towerfall') say(`The bell tower of ${e.b.name} is down!`);
     else if (e.kind === 'banked') say(`${nm} stow ${fmt(e.value)} in the boats.`);
     else if (e.kind === 'dropped') say(`${nm} throw down their plunder and run!`, true);
     else if (e.kind === 'arrive' && e.u.type === 'soldiers') say(`${nm}: soldiers march in on the royal road!`, true);
