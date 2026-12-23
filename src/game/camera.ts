@@ -61,6 +61,10 @@ export const kick = a => { shake = Math.min(1.6, shake + a); };
  *  back or closes in so the farthest masthead or hull stays well inside the picture: as the ships draw together it
  *  zooms in by itself. */
 const FILL = .7;   // the ships may fill this much of the picture, from the centre to the edge
+/** How far down the screen the gun panel starts (0 to 1), looked up a few times a second: asking makes the browser lay the page out on the spot. */
+let _hb = 1, _hbAt = -1e9;
+function gunPanel() { const now = performance.now(); if (now - _hbAt < 200) return _hb;
+  _hbAt = now; const gp = $('gunp').getBoundingClientRect(), H = canvas.clientHeight || innerHeight; return _hb = gp.height ? gp.top / H : 1; }
 function battleFrame(dt) {
   const live = SHIPS.filter(s => !s.gone);
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const s of live) { x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); z0 = Math.min(z0, s.z); z1 = Math.max(z1, s.z); }
@@ -79,7 +83,7 @@ function battleFrame(dt) {
   const right = new V3(fwd.z, 0, -fwd.x).normalize(), up = V3.Cross(fwd, right).normalize(); if (up.y < 0) up.scaleInPlace(-1);
   const t0 = Math.tan(cam.fov / 2), tanH = t0 * FILL * engine.getAspectRatio(cam), T = camTarget.position;
   // up the picture they may go to FILL; down only to just above the gun panel at the bottom of the screen
-  const gp = $('gunp').getBoundingClientRect(), H = canvas.clientHeight || innerHeight, hb = gp.height ? gp.top / H : 1;
+  const hb = gunPanel();
   const tUp = t0 * FILL, tDown = t0 * Math.max(.15, Math.min(FILL, (2 * hb - 1) * .9));   // hb: where the panel starts, from the top
   let need = 60;
   for (const s of live) { const half = (s.C.Z1 - s.C.Z0) / 2 + 4;   // her own length, and a little sea round her

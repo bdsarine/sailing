@@ -12,6 +12,7 @@ try {
   const { raidGrid } = await server.ssrLoadModule('/src/land/kit/grid.ts');
   const { navFields, addSolids } = await server.ssrLoadModule('/src/land/nav.ts');
   const map = await server.ssrLoadModule('/src/land/terrain.ts');
+  const { coastPixels } = await server.ssrLoadModule('/src/land/kit/coastData.ts');
   const { townData } = await server.ssrLoadModule('/src/land/kit/townData.ts');
   const townStart = performance.now(), directTown = townData(map);
   console.log('direct town ms', Math.round(performance.now()-townStart));
@@ -23,13 +24,14 @@ try {
       import('./dist/assets/${file}').then(() => self.onmessage({ data: ${n} }));
     `, { eval:true });
     try {
-      const [{ grid, fields, town }] = await once(worker, 'message');
+      const [{ grid, fields, town, pixels }] = await once(worker, 'message');
       const start = performance.now(), direct = raidGrid(n);
       console.log(n, 'direct mesh generation ms', Math.round(performance.now() - start));
       for (const [key, value] of Object.entries({ ...direct, ...navFields() })) {
         const actual = grid[key] ?? fields[key];
         assert(Buffer.from(value.buffer).equals(Buffer.from(actual.buffer)), key);
       }
+      for (const [name, { d }] of Object.entries(coastPixels())) assert(Buffer.from(d.buffer).equals(Buffer.from(pixels[name].d.buffer)), name);
       for (const [name, batch] of Object.entries(directTown.batches)) {
         for (const [key, value] of Object.entries(batch)) {
           assert(Buffer.from(value.buffer).equals(Buffer.from(town.batches[name][key].buffer)), name + key);

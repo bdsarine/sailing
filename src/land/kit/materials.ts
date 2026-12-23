@@ -5,8 +5,9 @@
 import { B, C3, useGPU } from '../../game/core';
 import { n3, fbm3 } from './rocks';
 
-function tex(scene, name, N, draw, scale) { const t = new B.DynamicTexture(name, { width: N, height: N }, scene, true), g = t.getContext(), im = g.createImageData(N, N);
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const v = Math.max(0, Math.min(255, draw(i / N, j / N, i, j) * 255)), k = (j * N + i) * 4; im.data[k] = im.data[k + 1] = im.data[k + 2] = v; im.data[k + 3] = 255; }
+const drawn = {};   // (each is drawn once: the island seen from the sea and the raid use the same)
+function tex(scene, name, N, draw, scale) { const t = new B.DynamicTexture(name, { width: N, height: N }, scene, true), g = t.getContext(), had = drawn[name], im = drawn[name] ||= g.createImageData(N, N);
+  if (!had) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const v = Math.max(0, Math.min(255, draw(i / N, j / N, i, j) * 255)), k = (j * N + i) * 4; im.data[k] = im.data[k + 1] = im.data[k + 2] = v; im.data[k + 3] = 255; }
   g.putImageData(im, 0, 0); t.update(); t.wrapU = t.wrapV = B.Texture.WRAP_ADDRESSMODE; t.uScale = t.vScale = 1 / scale; t.anisotropicFilteringLevel = 4; return t; }
 // tileable value noise: the lattice wraps every f cells
 function wrapN(x, y, f, s) { const L = (p, q, t) => p + (q - p) * t, ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);

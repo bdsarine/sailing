@@ -37,12 +37,15 @@ import { updateWakes, resetWakes } from './game/wakes';
 import { chartHooks } from './campaign/map';
 import { primeGround } from './land/kit/ground';
 import { prepareRaid } from './land/prepare';
+import { ISLE_PREP } from './game/isle/prepare';
 import { start as startLand } from './land/land';
 import { stepPort, portHooks } from './game/port';
 import * as PORTM from './game/port';
 import { Q, watchFrame, resetWatch, bindResolution } from './render/quality';
 import { perfHud } from './render/perfhud';
+import { onlyShown } from './render/shown';
 
+onlyShown(scene);
 let paused = false, last = performance.now(), hud = 0;
 document.addEventListener('visibilitychange', () => { paused = document.hidden; resetWatch(); last = performance.now(); });
 /* ================= loop ================= */
@@ -104,14 +107,21 @@ addEventListener('resize', fit); fit();
 windTo.set(-Math.sin(wf), 0, -Math.cos(wf));
 randomizeWorld(); SHIPS.forEach(resetShip); benchReserves();
 for (const s of SHIPS) sailShip(s, 0);
-engine.runRenderLoop(() => { if (mode !== 'battle') return; try { scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
-useSloopModel(SHIPS).finally(() => { setupLighting(SHIPS); prepareHands();   // (the crews: the battle does not wait for them)
+// (nothing is drawn behind the loading screen until the ships wear their models: it was seconds of drawing, and of building
+// shaders, for stand-ins nobody sees)
+let dressed = false;
+engine.runRenderLoop(() => { if (mode !== 'battle' || !dressed) return; try { scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
+useSloopModel(SHIPS).finally(() => { dressed = true; setupLighting(SHIPS); prepareHands();   // (the crews: the battle does not wait for them)
   scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); load.classList.add('gone'); setTimeout(() => load.remove(), 900);
   const land = () => startLand();
   portHooks({ land: o => startLand(o) });
   chartHooks({ battle: campaignBattle, skirmish: restart, land, ship: P.C.kind }); $('landb').addEventListener('click', land);
+  aheadOfRaid();
   resetSeed();
   if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else if (location.hash === '#land') land(); else setMode('chart'); }); });
+// The raid's island (its ground, town and cliffs) is worked out by a worker as soon as the page is free for it, so that a raid opened
+// from the chart, too, finds it ready and does not stand still for it. (A battle that comes near the port asks for it anyway: tick().)
+function aheadOfRaid() { setTimeout(() => { if (mode === 'chart' && ISLE_PREP.state === 'busy') return aheadOfRaid(); if (mode !== 'land') prepareRaid(Q.cur.ground); }, 2500); }
 // the captains' debug overlay, only when asked for (?aidebug): their plans, goal points and your gun arcs
 if (/[?&]aidebug\b/.test(location.search)) import('./game/aidebug').then(m => m.start());
 // dev-only handle for poking at the scene from the console or test scripts
