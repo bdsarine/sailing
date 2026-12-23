@@ -124,6 +124,7 @@ export function hitShip(sh, tgt, hp, lp) {
   // a great ship's sides are two feet of oak and her frames close-set: the same hit hurts her hull and rig far less
   const tough = (tgt.C.tough || 1) / (sh.bk || 1), rigTough = tgt.C.rigTough || 1;   // (bk: batteryK)
   const vol = sh.volley, mine = sh.owner === P, onUs = tgt === P;
+  tgt.hitAt = { z: lp.z, t };   // (for the men on her deck: hands.ts)
   // raking: a ball travelling along her length rather than across it
   const dl = V3.TransformNormal(sh.v, tgt.inv); const along = Math.abs(dl.z) / Math.max(1e-6, Math.hypot(dl.x, dl.z));
   const rake = along > .8 && pen > 14, fromStern = dl.z > 0;
