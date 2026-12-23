@@ -16,3 +16,6 @@ Built by `tools/blender/build_men.py` (clip notes in `men.json`).
   (`build_men.py`, `men_costumes.py`), no outside assets.
 
 The CMU data may be used in free or paid products but not sold on by itself as motion data. CC0 means no permission or credit is needed, in a free or a paid game; the credit is kept here as a courtesy.
+
+`hands.glb` (the ships' crews in the battles) is made from `men.glb` by `tools/crew/build_hands.mjs`: the same bodies, costumes and clips made lighter, with the work
+at guns, ropes, helm and shrouds, the rammer, the glass and the ropes added there (original). The same credits hold for it.

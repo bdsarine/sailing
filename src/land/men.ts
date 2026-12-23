@@ -135,6 +135,23 @@ finalWorld=finalWorld*VATInfluence;}
 function spells() { let spell = 6, until = performance.now() + spell;
   return async () => { const now = performance.now(); if (now < until) return; await new Promise(resolve => setTimeout(resolve, 0)); const then = performance.now(); spell = Math.max(6, Math.min(250, (then - now) / 4)); until = then + spell; }; }
 
+/** A figure seen from far off hangs on the n bones that move each corner the most: that many fewer places in the texture to read. */
+function fewerBones(m, n) {
+  const K = B.VertexBuffer, J = Array.from(m.getVerticesData(K.MatricesIndicesKind)), W = Array.from(m.getVerticesData(K.MatricesWeightsKind));
+  for (let i = 0; i < W.length; i += 4) { const q = [0, 1, 2, 3].map(c => [W[i + c], J[i + c]]).sort((a, b) => b[0] - a[0]), sum = q.slice(0, n).reduce((a, b) => a + b[0], 0) || 1;
+    q.forEach(([w, j], c) => { W[i + c] = c < n ? w / sum : 0; J[i + c] = j; }); }
+  m.setVerticesData(K.MatricesIndicesKind, J); m.setVerticesData(K.MatricesWeightsKind, W); m.numBoneInfluencers = n;
+}
+/** A figure that only throws a shadow needs no colours and no edges: its corners are joined, which leaves a quarter of them to pose. */
+function weld(m) {
+  const K = B.VertexBuffer, P = m.getVerticesData(K.PositionKind), J = m.getVerticesData(K.MatricesIndicesKind), W = m.getVerticesData(K.MatricesWeightsKind), I = m.getIndices();
+  const at = new Map(), of = [], p = [], j = [], w = [], idx = [];
+  for (let i = 0; i < P.length / 3; i++) { const k = [0, 1, 2].map(c => Math.round(P[i * 3 + c] * 1e4)).join(); let q = at.get(k);
+    if (q === undefined) { at.set(k, q = p.length / 3); for (let c = 0; c < 3; c++) p.push(P[i * 3 + c]); for (let c = 0; c < 4; c++) { j.push(J[i * 4 + c]); w.push(W[i * 4 + c]); } } of.push(q); }
+  for (let t = 0; t < I.length; t += 3) { const a = of[I[t]], b = of[I[t + 1]], c = of[I[t + 2]]; if (a !== b && b !== c && a !== c) idx.push(a, b, c); }
+  for (const k of m.getVerticesDataKinds()) m.removeVerticesData(k);
+  m.setVerticesData(K.PositionKind, p); m.setVerticesData(K.MatricesIndicesKind, j); m.setVerticesData(K.MatricesWeightsKind, w); m.setIndices(idx, p.length / 3);
+}
 /** max: the most men of one look at once. o, for figures that are not the raid's (the ships' crews: game/hands.ts):
  *  meta: where their json is; material: what to draw them with, linear: which takes its colours as light, not as a screen has them; own: a set apart, which leaves LOOKS and the raid's kept palette alone. */
 export async function loadMen(scene, url, max = 260, o: any = {}) {
@@ -198,7 +215,10 @@ export async function loadMen(scene, url, max = 260, o: any = {}) {
   const crowds = {};
     for (const name of names) { const m = meshes[name]; if (!m) continue;
     await breathe();
-    finishFigure(m, anyMesh, o.linear);
+    if (!m.shade) finishFigure(m, anyMesh, o.linear);
+    if (!m.shade && o.bones?.(name)) fewerBones(m, o.bones(name));
+    // o.shades: a copy of the lightest figure that is never seen, only thrown as a shadow (hands.ts)
+    if (o.shades && name.endsWith('_f')) { const c2 = m.clone(name.slice(0, -1) + 's', null); c2.makeGeometryUnique(); weld(c2); c2.numBoneInfluencers = m.numBoneInfluencers; c2.shade = true; c2.layerMask = 0; meshes[c2.name] = c2; names.push(c2.name); c.meshes.push(c2); visible.push(true); c2.isVisible = false; }
     m.material = mat; m.isPickable = false; m.alwaysSelectAsActiveMesh = true; m.bakedVertexAnimationManager = mgr;
     m.hasVertexAlpha = false;   // glTF's RGBA vertex colours would put the men in the blended pass, drawn over the water they wade in
     const W = m.computeWorldMatrix(true).clone(), Wi = W.clone().invert();
