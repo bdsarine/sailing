@@ -5,6 +5,7 @@ import { B, V3, scene } from './core';
 import { addShadow } from './lighting';
 import { loadMen } from '../land/men';
 import { Anim, gaitTable } from '../land/anim';
+import { handsUp } from './hands';
 
 let figures, gaits, loading;
 export function prepareBoarders() {
@@ -18,6 +19,8 @@ export function prepareBoarders() {
       gaits = { crew: ['', 'h', 'q'].map(k => gaitTable(f.clips, k)), drill: gaitTable(f.clips, 'd') }; figures = f;   // (three ways of going among the crew: see land/anim.ts)
     }).catch(e => { loading = null; console.warn('Boarding figures unavailable, keeping markers', e); });
 }
+/** Whether they can be drawn yet: until then the ships' own hands keep the decks (hands.ts). */
+export const boardersReady = () => !!figures;
 export function clearBoarders() { figures?.flush(); }
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -47,7 +50,7 @@ function deckPoint(out, pos, ours, board, P, E, offset) {
 }
 
 export function drawBoarders(board, P, E, offset, time, dt, crossing, deckZone, width, zones) {
-  if (!figures) return;
+  if (!figures) { for (const man of board.men) { const on = man.st === 'cross' || !handsUp(); if (man.m.isEnabled(false) !== on) man.m.setEnabled(on); } return; }
   const ranks = new Map(), visible = [];
   const stride = Math.max(1, Math.ceil(board.men.length / 42));
   for (let i = 0; i < board.men.length; i++) {

@@ -6,6 +6,7 @@ import { instrument } from './render/metrics';
 import { RESERVE, bench, P3, P4, E3, E4, E5, E6 } from './game/ship';
 import { fleet, benchReserves } from './game/game';
 import { stepDebris } from './game/debris';
+import { prepareHands, stepHands } from './game/hands';
 import { stepWeather, W, setStorm } from './game/weather';
 import { stepWindFx } from './game/windfx';
 import { stepRain } from './game/rain';
@@ -87,6 +88,7 @@ function tick(dt, visualDt = dt) {
   TP('wakes', () => updateWakes(dt));
   TP('aim', updateAim);
   TP('camera', () => { updateCamera(dt); stepWindFx(dt, SHIPS); seaHear(dt); }); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
+  TP('hands', () => stepHands(dt));   // the men on deck, where the ships and the camera now are
   TP('storm', () => { stepRain(dt); stepLightning(dt); stormLight(dt); stepNight(dt); });
   TP('worldvis', () => updateWorldVisuals(seaAt.x, seaAt.z));
   if (!globalThis.__HEADLESS && PORTM.PORT.on && !PORTM.PORT.raided && PORTM.harbourDist() < 1250) {
@@ -103,7 +105,8 @@ windTo.set(-Math.sin(wf), 0, -Math.cos(wf));
 randomizeWorld(); SHIPS.forEach(resetShip); benchReserves();
 for (const s of SHIPS) sailShip(s, 0);
 engine.runRenderLoop(() => { if (mode !== 'battle') return; try { scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
-useSloopModel(SHIPS).finally(() => { setupLighting(SHIPS); scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); load.classList.add('gone'); setTimeout(() => load.remove(), 900);
+useSloopModel(SHIPS).finally(() => { setupLighting(SHIPS); prepareHands();   // (the crews: the battle does not wait for them)
+  scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); load.classList.add('gone'); setTimeout(() => load.remove(), 900);
   const land = () => startLand();
   portHooks({ land: o => startLand(o) });
   chartHooks({ battle: campaignBattle, skirmish: restart, land, ship: P.C.kind }); $('landb').addEventListener('click', land);

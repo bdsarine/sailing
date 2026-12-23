@@ -55,7 +55,7 @@ class FleetShadows extends B.CascadedShadowGenerator {
     const half = k => Math.ceil((_hi[k] - _lo[k]) / 2 / ROUND) * ROUND, h = _c.set(half('x'), half('y'), half('z')), m = k => (_lo[k] + _hi[k]) / 2;
     this._cascadeMaxExtents[i].copyFrom(h); this._cascadeMinExtents[i].copyFrom(h).scaleInPlace(-1);
     this._frustumCenter[i].copyFrom(_r).scaleInPlace(m('x')).addInPlace(_u.scale(m('y'))).addInPlace(this.along.scale(m('z'))); }
-  /** The meshes of the ships whose shadows can fall into cascade i, and whatever isn't a ship's (the men boarding). None
+  /** The meshes of the ships whose shadows can fall into cascade i, and whatever isn't a ship's (the men). None
    *  while no ship is at the depths it is for. The last leaves out what is too small to throw a shadow you could see there. */
   castersIn(i, list, n) { if (!this.along || everyone) return null;
     const c = this._frustumCenter[i], b = this._cascadeMaxExtents[i], far = i === this._numCascades - 1;
@@ -65,7 +65,7 @@ class FleetShadows extends B.CascadedShadowGenerator {
     const used = shipList.some(s => s._cast.on && deep(s) + s._cast.r > from && deep(s) - s._cast.r < to);
     for (const s of shipList) { const q = s._cast; q.in = used && q.on && (far || (Math.abs(q.c[0] - x) < b.x + q.r && Math.abs(q.c[1] - y) < b.y + q.r && q.c[2] - z < b.x + q.r)); }
     const out = (this.lists ??= [])[i] ??= []; out.length = 0;
-    for (let k = 0; k < n; k++) { const m = list[k], s = m._ship; if (!s || (s._cast.in && !(far && m._fine))) out.push(m); }
+    for (let k = 0; k < n; k++) { const m = list[k], s = m._ship; if ((!s || s._cast.in) && !(far && m._fine)) out.push(m); }
     return out; }
 }
 /** Parts of a ship (model.ts, by the names in her model) whose shadows are lost in the last cascade's texels. */
