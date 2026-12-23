@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Package the vite artifact build (/tmp/artdist) into the artifact folder (default /home/claude/art).
 Ship models load with the page; the crew is fetched only when the land raid opens."""
-import base64, glob, os, shutil, sys
+import base64, glob, os, re, shutil, sys
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = sys.argv[1] if len(sys.argv) > 1 else '/home/claude/art'
 SHIPS = ['sloop', 'brigantine', 'manofwar', 'schooner', 'frigate', 'seventyfour']   # needed for every battle
@@ -32,6 +32,6 @@ wasm = ('let W = false; try { W = !/rawmodels/.test(location.search) && !!new We
         'new Uint8Array([0,97,115,109,1,0,0,0]))); } catch (e) {} const X = W ? "" : ".raw";')
 lazy = ' '.join(f'window.{n.upper()}_LOAD = () => import("./models/{n}" + X + ".js").then(m => m.default);' for n in SHIPS + LAZY)
 loader = f'<script>{wasm} {lazy} window.MEN_META_URL = "./models/men.json"; window.HANDS_META_URL = "./models/hands.json";</script>'
-html = open('/tmp/artdist/index.html').read().replace('<script type="module" crossorigin', loader + '\n<script type="module" crossorigin', 1)
+html = re.sub(r'<script>/\* the ships.*?</script>\n?', '', open('/tmp/artdist/index.html').read(), flags=re.S).replace('<script type="module" crossorigin', loader + '\n<script type="module" crossorigin', 1)
 open(OUT + '/index.html', 'w').write(html)
 print('assets:', os.listdir(OUT + '/assets'))

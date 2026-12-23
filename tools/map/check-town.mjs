@@ -12,6 +12,7 @@ const { townData } = await import('../../src/land/kit/townData.ts');
 const { plantTown } = await import('../../src/land/kit/gardens.ts');
 hooks.deregister();
 
+for (const p of map.PIERS.slice(2)) assert.deepEqual([p.z0, p.z1], map.wharf(p.x), 'the wharf at ' + p.x);   // (written down in terrain.ts)
 const town = townData(map);
 let triangles = 0;
 for (const [key, batch] of Object.entries(town.batches)) {

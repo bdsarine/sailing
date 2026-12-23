@@ -22,9 +22,14 @@ const hash = str => [...str].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 167
  *  material (reefOverlay), so a course or a spritsail does not wear a topsail's reef points.
  *  The soft layers (blotches, stains, patches) are painted small and scaled up: a blur costs by its area, and these are
  *  all soft, so a quarter (half for the finer stains) of the size looks the same and paints many times faster. */
-let _lo = null, _mid = null;
-function layer(c, n) { if (!c) { c = document.createElement('canvas'); c.width = c.height = n; } const g = c.getContext('2d');
-  g.globalCompositeOperation = 'source-over'; g.filter = 'none'; g.clearRect(0, 0, n, n); return [c, g]; }
+const _soft = {};
+/** A canvas n across, wiped, with a margin (m) for what is drawn over its edges. */
+function blank(key, n, m) { const c = _soft[key] ||= document.createElement('canvas'), g = c.getContext('2d'); if (c.width !== n + 2 * m) c.width = c.height = n + 2 * m;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.filter = 'none'; g.clearRect(0, 0, n + 2 * m, n + 2 * m); g.translate(m, m); return [c, g]; }
+/** What draw(g) paints at 1/q of the cloth's size, softened by px (of the cloth's pixels), laid over the cloth. The lot is
+ *  softened at once: a filter on every stroke is a hundred passes of the graphics card for each ship. */
+function soft(g, q, px, draw) { const n = CW / q, m = Math.ceil(px / q * 3) + 1, [a, l] = blank('a', n, m), [b, h] = blank('b', n, 0);
+  draw(l); h.filter = `blur(${px / q}px)`; h.drawImage(a, -m, -m); h.filter = 'none'; g.drawImage(b, 0, 0, n, n, 0, 0, CW, CW); }
 export function paintCanvas(g, base, seed) {
   const r = rng(hash(seed)), W = CW, H = CW, cw = H / CLOTHS;
   g.globalCompositeOperation = 'source-over'; g.filter = 'none'; g.clearRect(0, 0, W, H);
@@ -40,21 +45,19 @@ export function paintCanvas(g, base, seed) {
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
   // blotches of grime and wet, densest low on the sail (a quarter-size layer). Warm and light: tide marks and old wet,
   // not soot (in the shade a dark blotch reads as burnt)
-  { const q = 4, [c, l] = (_lo = layer(_lo && _lo[0], W / q)); l.filter = `blur(${14 / q}px)`;
+  { const q = 4; soft(g, q, 14, l => {
     for (let k = 0; k < 70; k++) { const x = Math.pow(r(), 1.8) * W * .7, y = r() * H, rad = 20 + r() * 90;
       l.fillStyle = r() < .7 ? `rgba(108,86,56,${.018 + r() * .03})` : `rgba(255,248,230,${.04 + r() * .07})`;
-      l.beginPath(); l.ellipse(x / q, y / q, rad * (1.4 + r()) / q, rad / q, r() * 3, 0, 7); l.fill(); }
-    l.filter = 'none'; g.drawImage(c, 0, 0, W, H); }
+      l.beginPath(); l.ellipse(x / q, y / q, rad * (1.4 + r()) / q, rad / q, r() * 3, 0, 7); l.fill(); } }); }
   // running stains: rain and spray carrying dirt down the cloth from the yard; patches of newer (paler) or older
   // (browner) cloth sewn over a tear (a half-size layer)
-  { const q = 2, [c, l] = (_mid = layer(_mid && _mid[0], W / q)); l.filter = `blur(${3 / q}px)`;
+  { const q = 2; soft(g, q, 3, l => {
     for (let k = 0; k < 26; k++) { const y = r() * H, x0 = W * (.35 + r() * .65), len = 60 + r() * 260;
       gr = l.createLinearGradient(x0 / q, 0, (x0 - len) / q, 0); gr.addColorStop(0, `rgba(104,82,54,${.05 + r() * .055})`); gr.addColorStop(1, 'rgba(104,82,54,0)');
-      l.fillStyle = gr; l.fillRect((x0 - len) / q, y / q, len / q, (3 + r() * 6) / q); }
-    l.filter = `blur(${2 / q}px)`;
+      l.fillStyle = gr; l.fillRect((x0 - len) / q, y / q, len / q, (3 + r() * 6) / q); } });
+    soft(g, q, 2, l => {
     for (let k = 0; k < 2 + Math.floor(r() * 2); k++) { const pw = 60 + r() * 90, ph = cw * (1 + Math.floor(r() * 2)) - 6, x = W * (.1 + r() * .7), y = Math.floor(r() * (CLOTHS - 2)) * cw + 3;
-      l.fillStyle = r() < .5 ? 'rgba(170,160,140,.06)' : 'rgba(130,104,70,.045)'; l.fillRect(x / q, y / q, pw / q, ph / q); }
-    l.filter = 'none'; g.drawImage(c, 0, 0, W, H); }
+      l.fillStyle = r() < .5 ? 'rgba(170,160,140,.06)' : 'rgba(130,104,70,.045)'; l.fillRect(x / q, y / q, pw / q, ph / q); } }); }
   // tablings (doubled cloth round the edges) and the boltrope sewn to them
   g.fillStyle = 'rgba(90,70,44,.13)'; g.fillRect(0, 0, W, 16); g.fillRect(0, H - 16, W, 16); g.fillRect(0, 0, 20, H); g.fillRect(W - 20, 0, 20, H);
   g.fillStyle = 'rgba(46,36,24,.42)'; g.fillRect(0, 0, W, 4); g.fillRect(0, H - 4, W, 4); g.fillRect(0, 0, 5, H); g.fillRect(W - 5, 0, 5, H);

@@ -5,7 +5,7 @@
 // whenIsle(cb) calls back with the prepared data (index.ts drawIsland's `prepared`) once the worker is done, or with null
 // when there is no worker (no module workers, the headless lab, a worker that failed or stalled): the parts then work
 // their data out on the main thread as they always did.
-import { terrainFields } from '../../land/terrain';
+import { terrainFields, haveTerrain, adoptTerrain } from '../../land/terrain';
 import { adoptBake } from '../../land/kit/island';
 import { Q } from '../../render/quality';
 import { groundN } from './ground';
@@ -34,16 +34,18 @@ export function prepareIsle() {
       if (w !== worker) return;
       if (data.error) ISLE_PREP.errors.push((data.name || '') + ' ' + String(data.error).slice(0, 300));
       if (data.name) ISLE_PREP.jobs[data.name] = data.ms;
-      if (data.name === 'bake' && data.out) adoptBake(data.out);   // the page's own lookups (port.ts ground()) need no bake now
+      if (data.name === 'land') adoptTerrain(data.out);   // the raid map's ground: seconds of erosion this thread is spared
+      else if (data.name === 'bake' && data.out) adoptBake(data.out);   // the page's own lookups (port.ts ground()) need no bake now
       else if (data.name && data.out) got[data.name] = data.out;
       if (data.done) { ISLE_PREP.workerMs = data.ms || 0; if (ISLE_PREP.errors.length) console.warn('port island worker: ' + ISLE_PREP.errors.join(' | ')); finish(!/^load/.test(data.error || '')); }
     };
     w.onerror = w.onmessageerror = e => { if (w !== worker) return; ISLE_PREP.errors.push('worker: ' + (e && e.message || 'failed')); finish(false); };
     // a worker that never answers (a browser that will not run module workers but does not say so): work it out here
     timer = setTimeout(() => { ISLE_PREP.errors.push('worker: timed out'); finish(false); }, 90000);
-    // the raid map's ground fields, already built on this thread (terrain.ts builds them as it loads): copies, handed over
-    const f = terrainFields(), fields = { HG: f.HG.slice(), DG: f.DG.slice(), KG: f.KG.slice() };
-    w.postMessage({ fields, opts: isleOpts() }, [fields.HG.buffer, fields.DG.buffer, fields.KG.buffer]);
+    // the raid map's ground fields if this thread has built them already: copies, handed over. If not (as the page loads) the
+    // worker builds them, and hands copies back
+    const f = haveTerrain() ? terrainFields() : null, fields = f && { HG: f.HG.slice(), DG: f.DG.slice(), KG: f.KG.slice() };
+    w.postMessage({ fields, opts: isleOpts() }, f ? [fields.HG.buffer, fields.DG.buffer, fields.KG.buffer] : []);
   } catch (e) { ISLE_PREP.errors.push('start: ' + e); finish(false); }
   ISLE_PREP.mainMs = Math.round(performance.now() - t0);
 }
