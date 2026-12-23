@@ -69,12 +69,16 @@ export function paintCanvas(g, base, seed) {
 /* Overlays the sail materials multiply over the shared cloth (PBR lightmap used as a shadow map: final colour x overlay).
  * Linear values (gammaSpace off), level 1.25: 204 leaves the cloth as it is, lower darkens, higher lightens a little.
  * Each is one small tile, shared by every ship: x runs foot to head as on the cloth, and one tile spans 1/32 of the
- * sail's width (vScale 32), the spacing of the reef points. */
+ * sail's width, the spacing of the reef points. */
 const NEUTRAL = 204, lin = f => Math.round(NEUTRAL * Math.pow(f, 2.2));
 function overlay(name, draw) {
-  const t = new B.DynamicTexture(name, { width: CW, height: 32 }, scene, true), g = t.getContext();
-  g.fillStyle = `rgb(${NEUTRAL},${NEUTRAL},${NEUTRAL})`; g.fillRect(0, 0, CW, 32); draw(g); t.update();
-  t.gammaSpace = false; t.level = 1.25; t.vScale = 32; t.wrapU = B.Texture.CLAMP_ADDRESSMODE; t.wrapV = B.Texture.WRAP_ADDRESSMODE; return t; }
+  const t = new B.DynamicTexture(name, { width: CW, height: CW }, scene, true), g = t.getContext();
+  g.fillStyle = `rgb(${NEUTRAL},${NEUTRAL},${NEUTRAL})`; g.fillRect(0, 0, CW, 32); draw(g);
+  // the tile is laid out 32 times here, not by vScale: a scaled texture has coordinates of its own, and with those a topsail in
+  // a shadowed, hazy scene takes 17 inputs where WebGPU allows 16, and then nothing at all is drawn
+  for (let y = 32; y < CW; y *= 2) g.drawImage(g.canvas, 0, 0, CW, y, 0, y, CW, y);
+  t.update();
+  t.gammaSpace = false; t.level = 1.25; t.wrapU = B.Texture.CLAMP_ADDRESSMODE; t.wrapV = B.Texture.WRAP_ADDRESSMODE; return t; }
 const grey = (f, f2 = f, f3 = f) => `rgb(${lin(f)},${lin(f2)},${lin(f3)})`;
 /** Topsails: two reef bands near the head (the only sails reefed in the 1660s), each with its row of reef points. */
 let _reef = null;
