@@ -27,6 +27,8 @@ import { treeKit } from './kit/trees';
 import { cliffPlants } from './kit/cliffPlants';
 import { W, live, SHIP, SWING, ashore } from './sim';
 import { loadMen } from './men';
+import { LandShadows } from './shadows';
+import { onlyShown } from '../render/shown';
 import { Anim, gaitTable, oneGait, manner } from './anim';
 import { newBody, pinBody, stepBody, footing, calmBody } from './motion';
 import { onQuay, addSolids } from './nav';
@@ -47,7 +49,7 @@ export function initView() { if (!V.scene) Object.assign(V, create()); return V;
 
 function create() {
   const D2R = Math.PI / 180, rnd = (a = 1) => (Math.random() * 2 - 1) * a;
-  const scene = new B.Scene(engine);
+  const scene = new B.Scene(engine); onlyShown(scene);
   scene.clearColor = new B.Color4(.86, .8, .74, 1);
   scene.fogMode = B.Scene.FOGMODE_EXP2; scene.fogDensity = .00055; scene.fogColor = new C3(.8, .79, .76);   // a cool grey haze: far hills fall back in layers
   scene.skipPointerMovePicking = true;
@@ -126,10 +128,10 @@ function create() {
   /* ---------- the land ---------- */
   const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
   const { grid, town, coast: rockAndShore } = takeGrid(QL.cur.ground);
-  const { mesh: ground } = buildGround(scene, { prepared: grid, lite: QL.level === 0 });
+  const { mesh: ground } = buildGround(scene, { prepared: grid, lite: QL.level === 0, tiles: 110 });
   /* ---------- the coast: cliffs, caves, crags, shallows, surf, swash, the river (kit/coast.ts) ---------- */
   const KM = kitMaterials(scene);
-  const coast = buildCoast(scene, MAP, KM, { prepared: rockAndShore });
+  const coast = buildCoast(scene, MAP, KM, { prepared: rockAndShore, tiles: 160 });
   ground.receiveShadows = true; ground.isPickable = false;
 
   /* ---------- helpers ---------- */
@@ -482,13 +484,13 @@ function create() {
   }
 
   /* ---------- shadows ---------- */
-  const sg = new B.CascadedShadowGenerator(QL.cur.shadow, sun);
+  const sg = new LandShadows(QL.cur.shadow, sun);
   // Include casters beyond the camera slice (low sun, tall walls), with a
   // small depth bias now that each slice spans the island toward the sun. (Under .001 the
   // low sun, nearly in line with the town's north walls, striped them with their own shadow.)
   Object.assign(sg, { depthClamp: false, numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .0012, normalBias: .07, darkness: .13 });
   bindShadows(scene, sg, { cascades: false });   // map size live; the cascade count at the next raid's start (build)
-  for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, boat, shipped, oarMesh, ...PLANT_CASTERS, ...TOWN.casters, ...GUNS.RUIN.casters, ...ROCKS, ...(coast.cliffs ? [coast.cliffs] : [])]) sg.addShadowCaster(m, false);
+  for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, boat, shipped, oarMesh, ...PLANT_CASTERS, ...TOWN.casters, ...GUNS.RUIN.casters, ...ROCKS, ...coast.faces]) sg.addShadowCaster(m, false);
   loadShip();
   /* compile every plant's shaders (and their shadow casters') now, while the raid loads, rather than the first time a level
      comes into view: the leaves' alpha-cut shaders are slow to build and would hitch the frame. A level that has no copies
@@ -501,7 +503,9 @@ function create() {
 
   /* ---------- the people: real figures once they have loaded (the block men stand in until then) ---------- */
   let FIG = null, GT = null;
-  assetUrl('MEN', './models/men.glb').then(u => loadMen(scene, u)).then(r => { FIG = r; const g = (set, up) => gaitTable(r.clips, set, up); GT = { crew: g(''), raised: g('', true), heavy: g('h'), heavyUp: g('h', true), quick: g('q'), quickUp: g('q', true), drill: g('d'), gun: g('b'), flee: oneGait(r.clips, 'flee') }; for (const m of r.meshes) { sg.addShadowCaster(m, false); m.receiveShadows = true; } })
+  assetUrl('MEN', './models/men.glb').then(u => loadMen(scene, u, 260, { far: true })).then(r => { FIG = r; const g = (set, up) => gaitTable(r.clips, set, up); GT = { crew: g(''), raised: g('', true), heavy: g('h'), heavyUp: g('h', true), quick: g('q'), quickUp: g('q', true), drill: g('d'), gun: g('b'), flee: oneGait(r.clips, 'flee') }; 
+      // (the lightest figure throws the shadow of whichever is seen: men.ts show)
+      const light = r.meshes.some(m => m.name.endsWith('_s')); for (const m of r.meshes) { const s = m.name.endsWith('_s'); if (s || !light) sg.addShadowCaster(m, false); m.receiveShadows = !s; } })
     .catch(e => console.warn('Figures not loaded for the raid:', e));
   /* which look each man wears: the looks of his company (men.json says which look dresses which), the first man of a
      company of soldiers in the officer's coat and the first of a pirate crew in the captain's; and his own height and build */
@@ -677,7 +681,7 @@ function create() {
   const FIGS3 = [MEN, BLADES, FOLK];
   function drawPeople(dt) {
     for (const F of FIGS3) { F.coat.thinInstanceCount = F.kit.thinInstanceCount = 0; if (F.arm) F.arm.thinInstanceCount = F.blade.thinInstanceCount = 0; }
-    const c = cam.globalPosition, far2 = 110 * 110;
+    const c = cam.globalPosition, far2 = 110 * 110, mid2 = 45 * 45, off2 = (x, y, z) => (x - c.x) ** 2 + (y - c.y) ** 2 + (z - c.z) ** 2 > mid2;   // (past 45 m the lighter figure: men.ts FAR)
     // Keep the animator ticking outside the view. Only submit figures that
     // can be seen or cast a shadow into the view (low dawn sun).
     const planes = B.Frustum.GetPlanes(cam.getTransformationMatrix(true));
@@ -692,14 +696,14 @@ function create() {
         if (!inView(_mx,_my,_mz)) continue;
         if (m.alive && !m.ride && !m.onShip && m.y == null) shadeBoots(_mx,_my,_mz);
         const lod = (_mx - c.x) ** 2 + (_mz - c.z) ** 2 > far2 ? 1 : 0;   // far off: one baked frame, no mixing
-        FIG.putPose(FIG.crowds[m.figLook], _mx, _my, _mz, m.pyaw, _pitch, P, lod, m.figBuild); } }
+        FIG.show(m.figLook, off2(_mx, _my, _mz), _mx, _my, _mz, m.pyaw, _pitch, P, lod, m.figBuild); } }
     feel = -feel;   // (the ground is felt ahead one frame and behind the next)
     let fi = 0;
     for (const p of W.folk) { fi++; if (p.gone || p.delay > 0) continue;
       if (!inView(p.x,hAt(p.x,p.z),p.z)) continue;
       wearLook(p, 'folk', fi, 5);
       const A = p.A || (p.manner = manner(fi, .8), p.A = new Anim(FIG.clips, fi % 5 < 3 ? GT.flee : fi % 5 === 3 ? GT.heavy : GT.quick)); if (p.figBuild) A.s = p.figBuild.s * p.figBuild.w; A.out.twist = A.out.side = A.out.bend = 0; A.move(p.v || 3.2); A.update(dt); const y = walkHeight(p.x, p.z); _pitch = footing(p, A, p.figBuild ? p.figBuild.s * p.figBuild.w : 1, p.x, y, p.z, p.yaw, 0, p.v || 3.2, dt, true, feel, walkHeight, p);
-      FIG.putPose(FIG.crowds[p.figLook], p.x, y, p.z, p.yaw, _pitch, A.out, (p.x - c.x) ** 2 + (p.z - c.z) ** 2 > far2 ? 1 : 0, p.figBuild); }
+      FIG.show(p.figLook, off2(p.x, y, p.z), p.x, y, p.z, p.yaw, _pitch, A.out, (p.x - c.x) ** 2 + (p.z - c.z) ** 2 > far2 ? 1 : 0, p.figBuild); }
     // the forts' standing posts: gunners by their guns, sentries on the bastions, the guard at the gate; gone once the fort falls
     for (const p of POSTS) { if (p.gone || p.fort.taken || (p.fort.silenced && p.role === 'gunner')) continue;
       if ((p.x - c.x) ** 2 + (p.z - c.z) ** 2 > 260 * 260) continue;
@@ -711,7 +715,7 @@ function create() {
       if (p.role === 'sentry' || p.role === 'officer') p.yaw = p.pyaw + (Math.sin(T * .09) * .55 + Math.sin(T * .23) * .2) * (p.role === 'sentry' ? 1 : .6);
       if (p.role === 'gunner' && W.alarm && FIG.clips.reload) A.stand('reload'); else { A.stand('idle', .9);
         const want = Math.floor(T / 3.3) % 3 === 0 ? Math.sin(p.i * 2.7 + Math.floor(T / 9.9)) * .8 : 0; A.out.twist += (want - A.out.twist) * (1 - Math.exp(-dt * 3));   /* a look round */ }
-      A.update(dt); FIG.putPose(FIG.crowds[p.figLook], p.x, p.y, p.z, p.yaw, 0, A.out, (p.x - c.x) ** 2 + (p.z - c.z) ** 2 > far2 ? 1 : 0, p.figBuild); }
+      A.update(dt); FIG.show(p.figLook, off2(p.x, p.y, p.z), p.x, p.y, p.z, p.yaw, 0, A.out, (p.x - c.x) ** 2 + (p.z - c.z) ** 2 > far2 ? 1 : 0, p.figBuild); }
     contact.d.setEnabled(contact.n > 0); flush(contact);
     FIG.flush();
   }

@@ -142,18 +142,34 @@ function fewerBones(m, n) {
     q.forEach(([w, j], c) => { W[i + c] = c < n ? w / sum : 0; J[i + c] = j; }); }
   m.setVerticesData(K.MatricesIndicesKind, J); m.setVerticesData(K.MatricesWeightsKind, W); m.numBoneInfluencers = n;
 }
-/** A figure that only throws a shadow needs no colours and no edges: its corners are joined, which leaves a quarter of them to pose. */
-function weld(m) {
-  const K = B.VertexBuffer, P = m.getVerticesData(K.PositionKind), J = m.getVerticesData(K.MatricesIndicesKind), W = m.getVerticesData(K.MatricesWeightsKind), I = m.getIndices();
-  const at = new Map(), of = [], p = [], j = [], w = [], idx = [];
-  for (let i = 0; i < P.length / 3; i++) { const k = [0, 1, 2].map(c => Math.round(P[i * 3 + c] * 1e4)).join(); let q = at.get(k);
-    if (q === undefined) { at.set(k, q = p.length / 3); for (let c = 0; c < 3; c++) p.push(P[i * 3 + c]); for (let c = 0; c < 4; c++) { j.push(J[i * 4 + c]); w.push(W[i * 4 + c]); } } of.push(q); }
+/** A figure that only throws a shadow needs no colours and no edges: its corners are joined, which leaves a quarter of them to pose.
+ *  edges: only those that face the same way as well (a shadow generator with a normalBias draws a figure in by the way its corners face). */
+function weld(m, edges = false) {
+  const K = B.VertexBuffer, P = m.getVerticesData(K.PositionKind), J = m.getVerticesData(K.MatricesIndicesKind), W = m.getVerticesData(K.MatricesWeightsKind), I = m.getIndices(), N = edges && m.getVerticesData(K.NormalKind);
+  const at = new Map(), of = [], p = [], j = [], w = [], idx = [], nn = [];
+  for (let i = 0; i < P.length / 3; i++) { const k = [0, 1, 2].map(c => Math.round(P[i * 3 + c] * 1e4)).join() + (N ? [0, 1, 2].map(c => Math.round(N[i * 3 + c] * 50)).join() : ''); let q = at.get(k);
+    if (q === undefined) { at.set(k, q = p.length / 3); for (let c = 0; c < 3; c++) p.push(P[i * 3 + c]), N && nn.push(N[i * 3 + c]); for (let c = 0; c < 4; c++) { j.push(J[i * 4 + c]); w.push(W[i * 4 + c]); } } of.push(q); }
   for (let t = 0; t < I.length; t += 3) { const a = of[I[t]], b = of[I[t + 1]], c = of[I[t + 2]]; if (a !== b && b !== c && a !== c) idx.push(a, b, c); }
   for (const k of m.getVerticesDataKinds()) m.removeVerticesData(k);
-  m.setVerticesData(K.PositionKind, p); m.setVerticesData(K.MatricesIndicesKind, j); m.setVerticesData(K.MatricesWeightsKind, w); m.setIndices(idx, p.length / 3);
+  m.setVerticesData(K.PositionKind, p); if (N) m.setVerticesData(K.NormalKind, nn); m.setVerticesData(K.MatricesIndicesKind, j); m.setVerticesData(K.MatricesWeightsKind, w); m.setIndices(idx, p.length / 3);
 }
+/** The same figure with the triangles left out that can't be missed at a distance: no corner of what is left stands farther than
+ *  off (m) from the figure as it was, and its colours keep their edges. The corners stay the figure's own, so it is lit alike. */
+function lighten(simplifier, m, off) {
+  const K = B.VertexBuffer, P = Float32Array.from(m.getVerticesData(K.PositionKind)), C = m.getVerticesData(K.ColorKind), I = Uint32Array.from(m.getIndices()), n = P.length / 3;
+  const A = new Float32Array(n * 3); if (C) for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) A[i * 3 + k] = C[i * 4 + k];
+  const [idx] = simplifier.simplifyWithAttributes(I, P, 3, A, 3, C ? [.03, .03, .03] : [0, 0, 0], null, 0, off, ['ErrorAbsolute', 'Permissive']);
+  const [of, left] = simplifier.compactMesh(idx);   // (idx is renumbered in place; of: where each corner went)
+  const kept = m.getVerticesDataKinds().map(k => { const d = m.getVerticesData(k), w = d.length / n, o = new Float32Array(left * w); for (let i = 0; i < n; i++) if (of[i] !== 0xffffffff) for (let c = 0; c < w; c++) o[of[i] * w + c] = d[i * w + c]; return [k, o, w]; });
+  for (const [k] of kept) m.removeVerticesData(k);
+  for (const [k, o, w] of kept) m.setVerticesData(k, o, false, w);
+  m.setIndices(idx, left);
+}
+/** The lighter figures, and how far (m) their surface may stand from the full one's: less than half a pixel of a sharp screen at 45 m
+ *  for the one that is seen, less than a texel of the nearest shadow for the other. */
+const FAR = [['_m', .008], ['_s', .012]];
 /** max: the most men of one look at once. o, for figures that are not the raid's (the ships' crews: game/hands.ts):
- *  meta: where their json is; material: what to draw them with, linear: which takes its colours as light, not as a screen has them; own: a set apart, which leaves LOOKS and the raid's kept palette alone. */
+ *  meta: where their json is; far: two lighter figures of each look besides, one to be seen at a distance and one that only throws the shadow (view.ts); material: what to draw them with, linear: which takes its colours as light, not as a screen has them; own: a set apart, which leaves LOOKS and the raid's kept palette alone. */
 export async function loadMen(scene, url, max = 260, o: any = {}) {
   const metaUrl = o.meta || window.MEN_META_URL || url.replace(/\.glb$/, '.json');   // the packaged game gives the model as data, so it names the json separately
   const [c, meta] = await Promise.all([B.LoadAssetContainerAsync(url, scene, { pluginExtension: '.glb' }),
@@ -206,19 +222,24 @@ export async function loadMen(scene, url, max = 260, o: any = {}) {
     return rows;
   }).catch(error => { c.dispose(); throw error; });
   for (const k of Object.values(clips)) delete k.g;
+  // the poses are in the picture now: the bones never move again, and need not be worked out anew for every frame
+  skel.prepare(true); skel.prepare = () => {};
   const tex = B.RawTexture.CreateRGBATexture(data, (nb + 1) * 4, total, scene, false, false, B.Texture.NEAREST_SAMPLINGMODE, B.Constants.TEXTURETYPE_FLOAT);
   const mgr = new B.BakedVertexAnimationManager(scene); mgr.texture = tex; mgr.time = 0;
   // the figures: stay where the loader put them (their world matrix turns glTF's right hand into Babylon's left);
   // each man's placement D is carried through that: instance = W D W^-1
   let mat = o.material?.(cloth(scene));
   if (!mat) { mat = new B.StandardMaterial('menM', scene); mat.specularColor = new B.Color3(.06, .06, .06); mat.diffuseTexture = cloth(scene); }
-  const crowds = {};
-    for (const name of names) { const m = meshes[name]; if (!m) continue;
+  const crowds = {}, all = [...names];   // (names is LOOKS: the figures made here are no looks of their own)
+  const simplifier = o.far && await import('meshoptimizer/simplifier').then(async ({ MeshoptSimplifier: q }) => { await q.ready; return q; }).catch(e => (console.warn('No lighter figures:', e), null));
+    for (const name of all) { const m = meshes[name]; if (!m) continue;
     await breathe();
     if (!m.shade) finishFigure(m, anyMesh, o.linear);
     if (!m.shade && o.bones?.(name)) fewerBones(m, o.bones(name));
     // o.shades: a copy of the lightest figure that is never seen, only thrown as a shadow (hands.ts)
-    if (o.shades && name.endsWith('_f')) { const c2 = m.clone(name.slice(0, -1) + 's', null); c2.makeGeometryUnique(); weld(c2); c2.numBoneInfluencers = m.numBoneInfluencers; c2.shade = true; c2.layerMask = 0; meshes[c2.name] = c2; names.push(c2.name); c.meshes.push(c2); visible.push(true); c2.isVisible = false; }
+    if (o.shades && name.endsWith('_f')) { const c2 = m.clone(name.slice(0, -1) + 's', null); c2.makeGeometryUnique(); weld(c2); c2.numBoneInfluencers = m.numBoneInfluencers; c2.shade = true; c2.layerMask = 0; meshes[c2.name] = c2; all.push(c2.name); c.meshes.push(c2); visible.push(true); c2.isVisible = false; }
+    if (simplifier && !m.of) for (const [suf, off] of FAR) { const c2 = m.clone(name + suf, null); c2.parent = m.parent; c2.makeGeometryUnique(); if (suf === '_s') { weld(c2, true); c2.layerMask = 0; } lighten(simplifier, c2, off); c2.numBoneInfluencers = m.numBoneInfluencers; c2.of = name; c2.shade = true;
+      meshes[c2.name] = c2; all.push(c2.name); c.meshes.push(c2); visible.push(true); c2.isVisible = false; await breathe(); }
     m.material = mat; m.isPickable = false; m.alwaysSelectAsActiveMesh = true; m.bakedVertexAnimationManager = mgr;
     m.hasVertexAlpha = false;   // glTF's RGBA vertex colours would put the men in the blended pass, drawn over the water they wade in
     const W = m.computeWorldMatrix(true).clone(), Wi = W.clone().invert();
@@ -266,6 +287,11 @@ export async function loadMen(scene, url, max = 260, o: any = {}) {
     const o = cr.n * 16; if (P.uw > .004) { cr.M[o + 3] = lod ? Math.round(row(P.u, P.tu, P.lu)) : row(P.u, P.tu, P.lu); cr.M[o + 11] = lod ? Math.round(P.uw) : P.uw; }
     if (P.gx || P.gz || P.q && P.q !== 1) cr.M[o + 7] = packGround(P.gx || 0, P.gz || 0, P.q || 1);
     cr.n++; }
+  /** The same, for a man of this look: the lighter figure if he is far (loadMen's o.far), and his shadow thrown by the lightest. */
+  function show(look, far, ...pose) {
+    const cr = far && crowds[look + '_m'] || crowds[look], i = cr.n; putPose(cr, ...pose); if (cr.n === i) return;
+    const sh = crowds[look + '_s']; if (!sh || sh.n >= sh.max) return;
+    for (let k = 0; k < 16; k++) sh.M[sh.n * 16 + k] = cr.M[i * 16 + k]; for (let k = 0; k < 4; k++) sh.S[sh.n * 4 + k] = cr.S[i * 4 + k]; sh.n++; }
   // a mesh with no thin instances would be drawn once as itself, at the origin: hide a look nobody wears this frame
   function flush() { for (const name in crowds) flushLook(crowds[name]); }
   /** For tests: where each foot's heel and ball are in the world for a pose (as the shader would put them).
@@ -289,5 +315,5 @@ export async function loadMen(scene, url, max = 260, o: any = {}) {
       B.Vector3.TransformCoordinatesToRef(_v, cr.W, _v); { const f = fall(_v.y), dz = _v.z * ((P.q || 1) - 1) * f; _v.z += dz; _v.y += ((P.gx || 0) * _v.x + (P.gz || 0) * _v.z) * f; }
       B.Vector3.TransformCoordinatesToRef(_v, _d, _v); res.push([_v.x, _v.y, _v.z]); }
     return res; }
-  return { crowds, clips, put, putPose, flush, probe, build, groups: lookGroups, looks: lookMeta, meshes: Object.values(crowds).map(c => c.mesh), FPS };
+  return { crowds, clips, put, putPose, show, flush, probe, build, groups: lookGroups, looks: lookMeta, meshes: Object.values(crowds).map(c => c.mesh), FPS };
 }
