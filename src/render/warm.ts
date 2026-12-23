@@ -35,6 +35,27 @@ function install() {
 }
 install();
 
+/** WebGPU gives a draw everything its shader reads in one bundle, and Babylon throws if a part of it was never handed over (a
+ *  light or a picture that came or went while a new shader was still being built, as the game loads). That stopped the game with
+ *  a wall of red text, some times and not others. Now that one thing is left out until the part is there: the bundle is looked
+ *  up by what is in it, so once it is complete a new one is made. What was missing is named once in the console. */
+function guard() {
+  const cache = engine._cacheBindGroups; if (!engine.isWebGPU || !cache?.getBindGroups || !engine._draw) return;
+  const get = cache.getBindGroups, draw = engine._draw, PART = Symbol('incomplete'), told = new Set(); let again = 0;
+  const lacks = (pc, dc, mc) => { const c = pc.shaderProcessingContext;
+    return [...c.bufferNames.filter(n => !dc.buffers[n]?.underlyingResource), ...c.textureNames.filter(n => !mc.textures[n]?.texture?._hardwareTexture?.view), ...c.samplerNames.filter(n => !mc.samplers[n]?.sampler)]; };
+  cache.getBindGroups = function (pc, dc, mc) {
+    let r, err; try { r = get.call(this, pc, dc, mc); } catch (e) { err = e; }
+    if (!err && r.length === pc.shaderProcessingContext.bindGroupLayoutEntries.length) return r;
+    const names = lacks(pc, dc, mc);
+    const key = (engine._currentEffect?.key || '').slice(0, 60) + names; if (!told.has(key) && told.size < 20) { told.add(key); console.warn('Not drawn until it is complete: ' + (engine._currentEffect?.name?.vertexElement || engine._currentEffect?.name || 'a shader') + ' lacks ' + (names.join(', ') || err?.message)); }
+    // (nothing missing that we can see: forget the half-made bundles, now and then, so that it is tried afresh)
+    mc.isDirty = true; if (!names.length && performance.now() - again > 500) { again = performance.now(); cache.constructor.ResetCache?.(); }
+    throw PART; };
+  engine._draw = function (...a) { try { return draw.apply(this, a); } catch (e) { if (e !== PART) throw e; } };
+}
+guard();
+
 let busy = Promise.resolve();
 /** Draw these meshes, wherever they are and at any distance, until nothing more has to be built for them; then put them
  *  back as they were. Waits its turn if another set is being drawn. Gives up at the time until() says (performance.now()),
