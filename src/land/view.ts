@@ -482,13 +482,11 @@ function create() {
   }
 
   /* ---------- shadows ---------- */
-  // (WebGPU lets a shader pass 16 things from its corners to its pixels, and the ship at anchor needs 17 with three cascades: nothing at all was drawn)
-  const cascades = () => scene.getEngine().isWebGPU ? Math.min(2, QL.cur.cascades) : QL.cur.cascades;
   const sg = new B.CascadedShadowGenerator(QL.cur.shadow, sun);
   // Include casters beyond the camera slice (low sun, tall walls), with a
   // small depth bias now that each slice spans the island toward the sun. (Under .001 the
   // low sun, nearly in line with the town's north walls, striped them with their own shadow.)
-  Object.assign(sg, { depthClamp: false, numCascades: cascades(), lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .0012, normalBias: .07, darkness: .13 });
+  Object.assign(sg, { depthClamp: false, numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .0012, normalBias: .07, darkness: .13 });
   bindShadows(scene, sg, { cascades: false });   // map size live; the cascade count at the next raid's start (build)
   for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, boat, shipped, oarMesh, ...PLANT_CASTERS, ...TOWN.casters, ...GUNS.RUIN.casters, ...ROCKS, ...(coast.cliffs ? [coast.cliffs] : [])]) sg.addShadowCaster(m, false);
   loadShip();
@@ -721,7 +719,7 @@ function create() {
   /* ---------- per raid ---------- */
   let flags = [], chests = new Map();
   function build() { loadShip();
-    if (sg.numCascades !== cascades()) sg.numCascades = cascades();   // (a quality change takes its cascades here, behind the fade: see bindShadows)
+    if (sg.numCascades !== QL.cur.cascades) sg.numCascades = QL.cur.cascades;   // (a quality change takes its cascades here, behind the fade: see bindShadows)
     for (const f of flags) f.dispose(); flags = []; for (const c of chests.values()) c.dispose(); chests.clear();
     for (const F of [MEN, BLADES, FOLK]) { F.n = 0; F.coat.thinInstanceCount = F.kit.thinInstanceCount = 0; if (F.arm) F.arm.thinInstanceCount = F.blade.thinInstanceCount = 0; }
     for (const ps of [smoke, flash, dust, spray, sparks]) ps.q.clear(); bellT = -1; GUNS.clear();
