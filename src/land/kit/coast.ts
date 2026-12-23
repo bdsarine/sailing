@@ -6,6 +6,7 @@
 // swash running up the sand and back, white water and spray at the cliffs' feet; and the river's water. All of it is built
 // from the map data (CLIFFS, CRAGS, COAST, RIVER) and the ground's height, so a new map gets its coast by describing it.
 // buildCoast(scene, map, mats) -> { meshes, update(t), cliffs, caves, tris }. About ten draw calls in all.
+import { steady } from './steady';
 import { cliffRock } from './cliffRock';
 import { Q } from '../../render/quality';
 import { B, V3, C3 } from '../../game/core';
@@ -97,6 +98,7 @@ export function buildCoast(scene, M, mats, o = {}) {
   const rip = ptex(scene, 'kRippleT', X.rip);
   const river = toMesh(D.RV, 'kRiver', scene); if (river) { const m = new B.StandardMaterial('kRiverM', scene); m.diffuseTexture = rip; m.specularColor = new C3(.75, .72, .65); m.specularPower = 80; m.backFaceCulling = false;
     m.emissiveColor = new C3(.04, .07, .07); river.material = m; river.hasVertexAlpha = true; river.receiveShadows = true; meshes.push(river); }
+  for (const m of [shallows, sand, wet, waves, swash, foam, river]) steady(m?.material);
   lap('river'); const ms = { ...D.ms, ...mt, data: Math.round(t1 - t0), pixels: Math.round(t2 - t1), meshes: Math.round(performance.now() - t2) };
 
   let next = 0;

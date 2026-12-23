@@ -24,8 +24,20 @@ function buildPart(ctx, name) {
 }
 function finish(ctx) {
   if (!RAW) tune(ctx.meshes);
+  veil(ctx.meshes);
   const { parts, meshes } = ctx, update = (t, cam) => { for (const p of Object.values(parts)) if (p.update) p.update(t, cam); };
   return { meshes, parts, update, ms: Object.values(ctx.ms).reduce((a, b) => a + b, 0), msBy: ctx.ms, KM: ctx.KM };
+}
+/* ---------- the air between ---------- */
+// The battle's own haze (light.ts) is kept thin so that ships a kilometre off stay crisp; land needs more, or an island a mile
+// away stands as sharp as one alongside. So hers is thickened by VEIL, on top of whatever haze the day has (little is added in a
+// storm, whose haze is thick already), and it clears as you stand in toward her.
+const VEIL = .0004;
+function veil(meshes) {
+  const all = new Set(); for (const m of meshes) for (const c of [m, ...(m.getChildMeshes ? m.getChildMeshes(false) : [])]) if (c.material) all.add(c.material);
+  for (const m of all) m.onBindObservable.add(() => { const e = m._activeEffect || m.getEffect?.(); if (!e || !scene.fogEnabled) return;
+    const up = Math.max(0, scene.activeCamera?.globalPosition.y || 0), v = VEIL * 500 / (500 + up);   // (thinned with height, as light.ts does)
+    e.setFloat4('vFogInfos', scene.fogMode, scene.fogStart, scene.fogEnd, Math.hypot(scene.fogDensity, v)); });
 }
 /* ---------- what the island costs to draw ---------- */
 // The battle's sun shadows (game/lighting.ts) are cast only by ships, and no ship ever comes onto the island (port.ts
