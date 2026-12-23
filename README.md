@@ -110,6 +110,7 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | `src/game/world.ts` | Clock, wind and swell, sky and sea |
 | `src/game/camera.ts` | Lights, cameras (orbit and gunner on deck), post-processing, views, camera shake |
 | `src/game/materials.ts` | Materials and procedural textures |
+| `src/game/canvas.ts`, `src/game/tears.ts` | The sails' painted cloth, and shot damage: each sail torn in its own places, from small holes to panels blown out |
 | `src/game/fx.ts` | Particles (smoke, splashes, splinters, trails) and sound |
 | `src/game/ship.ts` | Hull, sails and rigging, building the ships (yours, your consorts, the Spaniards), sailing, buoyancy, flooding, collisions; `E` is your current target |
 | `src/game/wash.ts` | The sea against the ships: the water a bow lifts and throws aside, splashes that climb and run along the planking, and their spray, all from how fast the water rises up each side |

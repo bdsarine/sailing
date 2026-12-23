@@ -133,7 +133,7 @@ export function hitShip(sh, tgt, hp, lp) {
   if (rake) { vol.rake = (vol.rake || 0) + 1;
     tgt.hull -= 4 * wk / tough; const extra = 2 + Math.round(Math.random() * 4 * wk); tgt.crew = Math.max(0, tgt.crew - extra); vol.crew += extra;
     // raking still tells on a great ship: down her length, through the stern windows, at her tiller and her masts
-    if (fromStern) tgt.steerF = Math.max(.35, tgt.steerF - .2 / Math.sqrt(tough)); else tgt.rig = Math.max(0, tgt.rig - 8 * wk / rigTough);
+    if (fromStern) tgt.steerF = Math.max(.35, tgt.steerF - .2 / Math.sqrt(tough)); else { tgt.rig = Math.max(0, tgt.rig - 8 * wk / rigTough); tgt.sm.hole(true, false, null, null, null, tgt.rig); }
     if (!vol.rakeSaid && (mine || onUs)) { vol.rakeSaid = true;
       say(mine ? `Raked her from ${fromStern ? 'astern' : 'ahead'}! ${fromStern ? 'Her steering is hurt.' : 'Shot tears down her length.'}`
                : `She rakes us from ${fromStern ? 'astern' : 'ahead'}! ${fromStern ? 'The tiller is damaged.' : 'Shot tears down our length.'}`, !mine); } }
@@ -197,7 +197,7 @@ export function stepShots(dt) {
       for (const tgt of SHIPS) { if (tgt === sh.owner || tgt.gone) continue;
         const a = V3.TransformCoordinates(sh.p, tgt.inv), b = V3.TransformCoordinates(np, tgt.inv);
         if (!sh.rigDone && segBox(a, b, tgt.C.RIG_BOX[0], tgt.C.RIG_BOX[1]) >= 0) { sh.rigDone = true;
-          if (Math.random() < sh.a.rigP) { tgt.rig = Math.max(0, tgt.rig - sh.a.rigD * (sh.k || 1) * (sh.bk || 1) / (tgt.C.rigTough || 1)); sh.volley.rig++; impactSound('rig', np, .4); tgt.sm.hole(sh.kind !== 'grape'); if (sh.kind === 'chain') tgt.sm.hole(true); } }
+          if (Math.random() < sh.a.rigP) { tgt.rig = Math.max(0, tgt.rig - sh.a.rigD * (sh.k || 1) * (sh.bk || 1) / (tgt.C.rigTough || 1)); sh.volley.rig++; impactSound('rig', np, .4); tgt.sm.hole(sh.kind !== 'grape', sh.kind === 'chain', a, b.subtract(a), tgt.root, tgt.rig); } }
         if (segBox(a, b, tgt.C.CREW_BOX[0], tgt.C.CREW_BOX[1]) >= 0 && !sh.crewDone) { sh.crewDone = true;
           const pc = sh.kind === 'grape' ? .45 : .2; if (Math.random() < pc) { const hurt = 1 + (Math.random() < .3 ? 1 : 0); tgt.crew = Math.max(0, tgt.crew - hurt); sh.volley.crew += hurt; } }
         const th = segBox(a, b, tgt.C.HULL_BOX[0], tgt.C.HULL_BOX[1]);
