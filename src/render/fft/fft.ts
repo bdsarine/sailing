@@ -61,6 +61,10 @@ export class FFT {
         this._createComputeShaders();
     }
 
+    /** The twiddle factors (onepass.ts), and whether they have been worked out yet. */
+    public get twiddles(): BABYLON.BaseTexture { return this._precomputedData; }
+    public prepared(): boolean { if (!this._twiddled) this._twiddle(); return !!this._twiddled; }
+
     public IFFT2D(input: BABYLON.BaseTexture, buffer: BABYLON.BaseTexture): void {
         if (!this._twiddled) this._twiddle();
         const logSize = Math.log2(this._size) | 0;

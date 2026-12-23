@@ -10,6 +10,7 @@
 // Also exported: rockSurface(material), the same triplanar rock (colour and normal) for boulders (kit/rocks.ts).
 import { B, C3 } from '../../game/core';
 import { grid } from './grid';
+import { parted } from './tiles';
 export { splatAt } from './grid';
 
 /** The layers, in texture-array order, with the size of one tile in metres and how strongly their relief shows. */
@@ -175,7 +176,7 @@ export function buildGround(scene, o) {
   ground.setVerticesData(B.VertexBuffer.NormalKind, nm);
   ground.setVerticesData(B.VertexBuffer.UVKind, uv);
   ground.setVerticesData('splatA', A, false, 4); ground.setVerticesData('splatB', Bw, false, 4);
-  ground.setIndices(indices);
+  if (o.tiles) { parted(ground, p, indices, o.tiles); ground.freezeWorldMatrix(); } else ground.setIndices(indices);
   const mat = new B.StandardMaterial('lgroundM', scene); mat.specularColor = new C3(.035, .035, .03); mat.specularPower = 14;
   mat.diffuseColor = new C3(1, 1, 1);
   const plug = new GroundSplat(mat); plug.lite = !!o.lite; mat.groundSplat = plug; ground.material = mat;

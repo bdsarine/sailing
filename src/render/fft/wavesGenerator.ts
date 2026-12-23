@@ -3,6 +3,7 @@
 import * as BABYLON from '../../babylon';
 import { FFT } from "./fft";
 import { WavesCascade } from "./wavesCascade";
+import { OnePass } from "./onepass";
 import { WavesSettings } from "./wavesSettings";
 
 export class WavesGenerator {
@@ -12,6 +13,7 @@ export class WavesGenerator {
     private _startTime: number;
     private _rttDebug: any;
     private _fft: FFT;
+    private _one: OnePass | null;
     private _noise: BABYLON.Texture;
     private _cascades: WavesCascade[];
     private _displacementMap: BABYLON.Nullable<Uint16Array>;
@@ -29,7 +31,7 @@ export class WavesGenerator {
         return this.lengthScale[0];
     }
 
-    constructor(size: number, wavesSettings: WavesSettings, scene: BABYLON.Scene, rttDebug: any, noise: BABYLON.Nullable<ArrayBuffer>) {
+    constructor(size: number, wavesSettings: WavesSettings, scene: BABYLON.Scene, rttDebug: any, noise: BABYLON.Nullable<ArrayBuffer>, steps = false) {   // steps: the old way, one butterfly step at a time (to compare)
         this._engine = scene.getEngine();
         this._rttDebug = rttDebug;
         this._startTime = new Date().getTime() / 1000;
@@ -49,6 +51,7 @@ export class WavesGenerator {
             new WavesCascade(size, this._noise, this._fft, this._rttDebug, 22, this._engine),
         ];
 
+        this._one = !steps && OnePass.fits(this._engine, size) ? new OnePass(this._engine, size, this._fft, this._cascades) : null;
         this.initializeCascades();
     }
 
@@ -62,7 +65,7 @@ export class WavesGenerator {
     }
 
     public update(time: number = (new Date().getTime() / 1000) - this._startTime): void {
-        for (let i = 0; i < this._cascades.length; ++i) {
+        if (!this._one?.run(time)) for (let i = 0; i < this._cascades.length; ++i) {
             this._cascades[i].calculateWavesAtTime(time);
         }
         this._getDisplacementMap();
@@ -72,6 +75,7 @@ export class WavesGenerator {
         for (let i = 0; i < this._cascades.length; ++i) {
             this._cascades[i].dispose();
         }
+        this._one?.dispose();
         this._noise.dispose();
         this._fft.dispose();
     }

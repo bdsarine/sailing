@@ -263,11 +263,13 @@ function dress(s, parts) {
   s.proc = [...keep];
 }
 
+/** The model's file, if index.html sent for it as the page opened. */
+async function early(kind) { const b = window.__early?.[kind]; if (!b) return null; delete window.__early[kind]; const d = await b; return d && new Uint8Array(d); }
 /** A class's model, loaded once for good (into the battle's scene; dress() copies it into whichever scene a ship is in). */
 export async function loadModel(cls) {
   const kind = cls.model, K = kind.toUpperCase();
   if (PARTS[kind]) return PARTS[kind];
-  const url = await (window[K + '_LOAD'] ? window[K + '_LOAD']() : window[K + '_URL'] || `./models/${kind}.glb`);   // _LOAD: the packaged game picks a copy
+  const url = await (window[K + '_LOAD'] ? window[K + '_LOAD']() : window[K + '_URL'] || await early(kind) || `./models/${kind}.glb`);   // _LOAD: the packaged game picks a copy
   return PARTS[kind] ||= await loadParts(url, cls).then(p => mergeParts(p, kind, cls));
 }
 /** Put the class's model on a ship of another scene (inside core.ts onStage). False if it has not been loaded. */
@@ -279,10 +281,10 @@ export const hullOf = C => PARTS[C.model]?.hull;
 /** Load the models and dress every ship. Resolves to true when every model is in use; a class whose model is missing
  *  or broken keeps its placeholders (and the loading screen still goes: main.ts waits on this with finally). */
 export async function useSloopModel(ships) {
-  let ok = true;
-  for (const kind of [...new Set(ships.map(s => s.C.model))]) {
-    const cls = ships.find(s => s.C.model === kind).C;
-    try { await loadModel(cls); ships.filter(s => s.C.model === kind).forEach(s => dress(s, PARTS[kind])); }
+  let ok = true; const kinds = [...new Set(ships.map(s => s.C.model))], of = kind => ships.find(s => s.C.model === kind).C;
+  const coming = kinds.map(kind => { const p = loadModel(of(kind)); p.catch(() => {}); return p; });   // (all sent for at once; the ships are dressed in turn)
+  for (const [i, kind] of kinds.entries()) {
+    try { await coming[i]; ships.filter(s => s.C.model === kind).forEach(s => dress(s, PARTS[kind])); }
     catch (e) { console.warn(`${kind} model not loaded, keeping placeholder ships:`, e); ok = false; }
   }
   return ok;

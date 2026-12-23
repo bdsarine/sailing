@@ -1,7 +1,7 @@
 // @ts-nocheck
 // The port island's data, worked out off the page's main thread (prepare.ts starts this at page load). The page sends the
 // raid map's ground fields it already has (terrain.ts terrainFields), so terrain.ts takes them rather than building its
-// own (seconds of erosion); then each job (jobs.ts) runs in turn and is posted back as soon as it is done, its typed
+// own (seconds of erosion), or else sends back those built here; then each job (jobs.ts) runs in turn and is posted back as soon as it is done, its typed
 // arrays handed over rather than copied.
 self.onmessage = async ({ data }) => {
   const t0 = performance.now();
@@ -9,6 +9,8 @@ self.onmessage = async ({ data }) => {
   let JOBS;
   try { ({ JOBS } = await import('./jobs')); } catch (e) { self.postMessage({ error: 'load: ' + (e && e.stack || e), done: true }); return; }
   self.postMessage({ name: '_load', ms: Math.round(performance.now() - t0) });
+  if (!data.fields) { const t = performance.now(), f = (await import('../../land/terrain')).terrainFields(), out = { HG: f.HG.slice(), DG: f.DG.slice(), KG: f.KG.slice() };
+    self.postMessage({ name: 'land', out, ms: Math.round(performance.now() - t) }, buffers(out)); }
   for (const [name, job] of Object.entries(JOBS)) {
     const t = performance.now(); let out;
     try { out = job(data.opts); } catch (e) { self.postMessage({ name, error: String(e && e.stack || e) }); continue; }

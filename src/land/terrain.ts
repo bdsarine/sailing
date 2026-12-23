@@ -360,7 +360,10 @@ const NO_ERODE = typeof location !== 'undefined' && /[?&]noerode/.test(location.
 /** The ground grid's fields as built here (heights, shore distance, kinds), to hand to a worker: a worker sets
  *  globalThis.__terrainFields to them before it imports this module, which then takes them instead of building its own. */
 export function terrainFields() { if (!HG) build(); return { HG, DG, KG }; }
-function adoptTerrain(f) { if (f && f.HG && f.HG.length === GNX * GNZ && f.DG.length === GNX * GNZ && f.KG.length === GNX * GNZ) { HG = f.HG; DG = f.DG; KG = f.KG; } }
+/** Built, or taken over, already. */
+export const haveTerrain = () => !!HG;
+/** Take over the fields another thread built (the same ones: every build gives the same land). */
+export function adoptTerrain(f) { if (!HG && f && f.HG && f.HG.length === GNX * GNZ && f.DG.length === GNX * GNZ && f.KG.length === GNX * GNZ) { HG = f.HG; DG = f.DG; KG = f.KG; } }
 adoptTerrain(globalThis.__terrainFields);
 function sample(A, x, z) { const fx = Math.max(0, Math.min(GNX - 1.001, (x - GX0) / G)), fz = Math.max(0, Math.min(GNZ - 1.001, (z - GZ0) / G));
   const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * GNX + i;
@@ -452,9 +455,12 @@ BUILDINGS.forEach((b, i) => { b.id = i; const o = { n: [0, -1], s: [0, 1], e: [1
   b.entrance = { x: b.doorX - b.dx*3, z: b.doorZ - b.dz*3, nx: b.dx, nz: b.dz };
 });
 export const FORTS = BUILDINGS.filter(b => b.kind === 'fort');
-/* more wharves along the town front: each from the quay wall straight out to about 3 m of water (to look at, like PIERS above) */
-for (const [x, w] of [[-92, 3.2], [-62, 3.6], [72, 3.4], [104, 3]]) { let z = -40; while (coastD(x, z) > 0 && z > -140) z -= .5; const z1 = z + 1.4; let z0 = z1 - 18;
-  while (hAt(x, z0) > -3 && z0 > z1 - 60) z0 -= 2; PIERS.push({ x, z0, z1, w }); }
+/* more wharves along the town front: each from the quay wall straight out to about 3 m of water (to look at, like PIERS above).
+ Where they start and end is what wharf() finds, written down: asking it here built the whole ground before the page could start. */
+for (const [x, w, z0, z1] of [[-92, 3.2, -103.6, -85.6], [-62, 3.6, -88.1, -70.1], [72, 3.4, -78.6, -60.6], [104, 3, -88.6, -70.6]]) PIERS.push({ x, z0, z1, w });
+/** (tools/map/check-town.mjs holds the wharves above to it) */
+export function wharf(x) { let z = -40; while (coastD(x, z) > 0 && z > -140) z -= .5; const z1 = z + 1.4; let z0 = z1 - 18;
+  while (hAt(x, z0) > -3 && z0 > z1 - 60) z0 -= 2; return [z0, z1]; }
 
 /* ---------- cover: rocks, walls, jungle and mangrove ---------- */
 export const COVER = [{ ...W2(40, 196), r: 10, kind: 'rocks' }, { x: -262, z: -70, r: 9, kind: 'rocks' }].map(c => ({ ...c, k: .4 }));

@@ -48,6 +48,8 @@ export { CascadedShadowGenerator } from '@babylonjs/core/Lights/Shadows/cascaded
 export { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader';
 export { LinesMesh } from '@babylonjs/core/Meshes/linesMesh';
 export { Mesh } from '@babylonjs/core/Meshes/mesh';
+export { SubMesh } from '@babylonjs/core/Meshes/subMesh';
+export { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo';
 export { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 export { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 export { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';

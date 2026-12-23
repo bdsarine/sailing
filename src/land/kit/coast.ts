@@ -11,6 +11,7 @@ import { cliffRock } from './cliffRock';
 import { Q } from '../../render/quality';
 import { B, V3, C3 } from '../../game/core';
 import { batch, toMesh } from './mesh';
+import { tiles } from './tiles';
 import { coastData, coastPixels } from './coastData';
 export { coastData, coastPixels };
 
@@ -60,7 +61,7 @@ export function buildCoast(scene, M, mats, o = {}) {
   cliffRock(rockM, { lite: o.lite || Q.level === 0 }).ready = () => { rockM.diffuseTexture = null; rockM.bumpTexture = null; };
   rockM.specularColor = new C3(.05, .05, .045); rockM.specularPower = 20; rockM.backFaceCulling = false;
   lap('rockMat');
-  const cliffs = toMesh(D.RF, 'kCliffs', scene, rockM); if (cliffs) { cliffs.receiveShadows = true; meshes.push(cliffs); }
+  let faces = []; const cliffs = toMesh(D.RF, 'kCliffs', scene, rockM); if (cliffs) { cliffs.receiveShadows = true; faces = o.tiles ? tiles(cliffs, o.tiles) : [cliffs]; meshes.push(...faces); }
   lap('cliffMesh');
   const shallows = toMesh(D.SH, 'kShallows', scene); if (shallows) { const m = new B.StandardMaterial('kShallowM', scene); m.specularColor = new C3(.7, .66, .58); m.specularPower = 120; m.emissiveColor = new C3(.1, .14, .14);
     m.backFaceCulling = false; m.disableDepthWrite = true; shallows.material = m; shallows.hasVertexAlpha = true; shallows.alphaIndex = 1; meshes.push(shallows); }
@@ -110,5 +111,5 @@ export function buildCoast(scene, M, mats, o = {}) {
     rip.uOffset = -t * .05;
     if (up.spray && t > next) { next = t + .3 + Math.random() * .9; const f = up.spray.feet[Math.floor(Math.random() * up.spray.feet.length)]; if (Math.random() < f.k) { up.spray.set(f); spray.manualEmitCount = Math.floor((20 + Math.random() * 40) * f.k); } }
   }
-  return { meshes, update, cliffs, caves: D.caves, ledges: D.ledges, ms, spray, tris: meshes.reduce((a, m) => a + (m.getTotalIndices() / 3), 0) };
+  return { meshes, update, cliffs, faces, caves: D.caves, ledges: D.ledges, ms, spray, tris: meshes.reduce((a, m) => a + (m.getTotalIndices() / 3), 0) };
 }

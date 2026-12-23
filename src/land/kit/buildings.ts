@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { buildDoors } from './doors';
 import { toMesh } from './mesh';
+import { tiles } from './tiles';
 import { townData } from './townData';
 
 /** opt.far: the town as a ship sees it (townData's far version); prepared data must have been made with the same opt. */
@@ -9,7 +10,7 @@ export function buildTown(scene, M, mats, prepared = null, opt = undefined) {
   const { PL, TL, WD, ST, RB, CB, TH, IR, DK, GL, CL, GW, GI } = batches;
   for (const post of posts) post.fort = M.FORTS[post.fort];
   for (const flag of flags) flag.f = M.FORTS[flag.f];
-  const meshes = [], add = (T, name, mat) => { const m = toMesh(T, name, scene, mat, !opt?.far); if (m) { m.receiveShadows = true; meshes.push(m); } return m; };
+  const meshes = [], add = (T, name, mat) => { const m = toMesh(T, name, scene, mat, !opt?.far); if (m) { m.receiveShadows = true; meshes.push(...(!opt?.far && T.i.length > 60000 ? tiles(m, 90) : [m])); } return m; };
   const whole: any = {};   // (updatable ashore: a building the cannon break is taken out of them, kit/damage.ts)
   whole.PL = add(PL, 'kTownPlaster', mats.plaster); whole.TL = add(TL, 'kTownTiles', mats.tiles); whole.WD = add(WD, 'kTownWood', mats.wood); whole.ST = add(ST, 'kTownStone', mats.stone); whole.RB = add(RB, 'kTownRubble', mats.rubble);
   const cob = add(CB, 'kTownCobbles', mats.cobble); if (cob) { cob.material.zOffset = -1; }

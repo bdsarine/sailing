@@ -5,8 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Brethren of the Coast: Bermuda Sloop</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&family=Spectral:wght@400;600&display=swap" rel="stylesheet">
+<!-- (the page does not wait for the lettering: it comes in when it has loaded) -->
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&family=Spectral:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="/src/style.css">
+<script>/* the ships' models are sent for at once, behind the game's own code: it needs them first (src/game/model.ts) */
+{ const q = location.search, m = /[?&](?:ship=)?(sloop|brigantine|brig|schooner|frigate|seventyfour|74)(?=&|$)/.exec(q); let s = m && m[1]; if (!m && !/[?&](mow|ship=manofwar)\b/.test(q)) try { s = localStorage.getItem('sailing.ship'); } catch (e) {}
+  s = { brig: 'brigantine', 74: 'seventyfour' }[s] || s; window.__early = {};
+  for (const k of new Set(['sloop', 'manofwar', /^(brigantine|schooner|frigate|seventyfour)$/.test(s) ? s : 'sloop'])) __early[k] = fetch('./models/' + k + '.glb', { priority: 'low' }).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null); }</script>
 </head>
 <body>
 <canvas id="c" aria-label="Two sloops in a sea fight"></canvas>

@@ -54,6 +54,21 @@ export class WavesCascade {
 
         this._initialSpectrum = new InitialSpectrum(engine, rttDebug, debugFirstIndex, size, gaussianNoise);
 
+        this._displacement = ComputeHelper.CreateStorageTexture("displacement", this._engine, this._size, this._size, BABYLON.Constants.TEXTUREFORMAT_RGBA, BABYLON.Constants.TEXTURETYPE_HALF_FLOAT, BABYLON.Constants.TEXTURE_BILINEAR_SAMPLINGMODE);
+        this._derivatives = ComputeHelper.CreateStorageTexture("derivatives", this._engine, this._size, this._size, BABYLON.Constants.TEXTUREFORMAT_RGBA, BABYLON.Constants.TEXTURETYPE_HALF_FLOAT, BABYLON.Constants.TEXTURE_TRILINEAR_SAMPLINGMODE, true);
+        this._turbulence = ComputeHelper.CreateStorageTexture("turbulence", this._engine, this._size, this._size, BABYLON.Constants.TEXTUREFORMAT_RGBA, BABYLON.Constants.TEXTURETYPE_HALF_FLOAT, BABYLON.Constants.TEXTURE_TRILINEAR_SAMPLINGMODE, true);
+        this._turbulence2 = ComputeHelper.CreateStorageTexture("turbulence", this._engine, this._size, this._size, BABYLON.Constants.TEXTUREFORMAT_RGBA, BABYLON.Constants.TEXTURETYPE_HALF_FLOAT, BABYLON.Constants.TEXTURE_TRILINEAR_SAMPLINGMODE, true);
+    }
+
+    /** What onepass.ts works on. turnAbout(): the folding is read from one picture and written to the other from now on. */
+    public pictures() { return { h0: this._initialSpectrum.initialSpectrum, waves: this._initialSpectrum.wavesData, displacement: this._displacement, derivatives: this._derivatives, turbulence: this._turbulence, turbulence2: this._turbulence2 }; }
+    public get lambda(): number { return this._lambda; }
+    public get turn(): boolean { return this._pingPongTurbulence; }
+    public turnAbout(): boolean { return this._pingPongTurbulence = !this._pingPongTurbulence; }
+
+    /** The programs and pictures for doing it one butterfly step at a time (calculateWavesAtTime): only made where onepass.ts can't be used. */
+    private _makeSteps(): void {
+        const rttDebug = { setTexture() {} } as any, debugFirstIndex = 0;
         this._timeDependentSpectrum = new BABYLON.ComputeShader("timeDependentSpectrumCS", this._engine, { computeSource: timeDependentSpectrumCS }, {
             bindingsMapping: {
                 "H0": { group: 0, binding: 1 },
@@ -107,11 +122,6 @@ export class WavesCascade {
             entryPoint: "fillResultTextures"
         });
 
-        this._displacement = ComputeHelper.CreateStorageTexture("displacement", this._engine, this._size, this._size, BABYLON.Constants.TEXTUREFORMAT_RGBA, BABYLON.Constants.TEXTURETYPE_HALF_FLOAT, BABYLON.Constants.TEXTURE_BILINEAR_SAMPLINGMODE);
-        this._derivatives = ComputeHelper.CreateStorageTexture("derivatives", this._engine, this._size, this._size, BABYLON.Constants.TEXTUREFORMAT_RGBA, BABYLON.Constants.TEXTURETYPE_HALF_FLOAT, BABYLON.Constants.TEXTURE_TRILINEAR_SAMPLINGMODE, true);
-        this._turbulence = ComputeHelper.CreateStorageTexture("turbulence", this._engine, this._size, this._size, BABYLON.Constants.TEXTUREFORMAT_RGBA, BABYLON.Constants.TEXTURETYPE_HALF_FLOAT, BABYLON.Constants.TEXTURE_TRILINEAR_SAMPLINGMODE, true);
-        this._turbulence2 = ComputeHelper.CreateStorageTexture("turbulence", this._engine, this._size, this._size, BABYLON.Constants.TEXTUREFORMAT_RGBA, BABYLON.Constants.TEXTURETYPE_HALF_FLOAT, BABYLON.Constants.TEXTURE_TRILINEAR_SAMPLINGMODE, true);
-
         this._texturesMergerParams = new BABYLON.UniformBuffer(this._engine);
 
         this._texturesMergerParams.addUniform("Lambda", 1);
@@ -136,6 +146,7 @@ export class WavesCascade {
     }
 
     public calculateWavesAtTime(time: number): void {
+        if (!this._texturesMerger) this._makeSteps();
         // Calculating complex amplitudes
         this._timeDependentSpectrumParams.updateFloat("Time", time);
         this._timeDependentSpectrumParams.update();
@@ -171,12 +182,12 @@ export class WavesCascade {
 
     public dispose(): void {
         this._initialSpectrum.dispose();
-        this._timeDependentSpectrumParams.dispose();
-        this._buffer.dispose();
-        this._DxDz.dispose();
-        this._DyDxz.dispose();
-        this._DyxDyz.dispose();
-        this._DxxDzz.dispose();
-        this._texturesMergerParams.dispose();
+        this._timeDependentSpectrumParams?.dispose();
+        this._buffer?.dispose();
+        this._DxDz?.dispose();
+        this._DyDxz?.dispose();
+        this._DyxDyz?.dispose();
+        this._DxxDzz?.dispose();
+        this._texturesMergerParams?.dispose();
     }
 }
