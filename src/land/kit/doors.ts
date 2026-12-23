@@ -18,7 +18,7 @@ export function buildDoors(scene, buildings, entrances, material) {
   function update(time: number) {
     let changed = false;
     for (let i = 0; i < entrances.length; i++) {
-      const d = entrances[i], start = buildings[d.id].openedAt, lost = buildings[d.id].down ? 1 : 0;
+      const d = entrances[i], start = buildings[d.id].openedAt, lost = buildings[d.id].down || buildings[d.id].stove ? 1 : 0;
       const t = start == null ? 0 : Math.max(0,Math.min(1,(time-start)/.58));
       if (angles[i] === t && gone[i] === lost) continue;
       gone[i] = lost;

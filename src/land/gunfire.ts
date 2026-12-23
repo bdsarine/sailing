@@ -15,6 +15,7 @@ import { AMMO, G, dragK } from '../sim/ballistics';
 import { SMOKE_DAY, SMOKE_GOLDEN } from '../render/palette';
 import { hAt, inside, kindAt } from './terrain';
 import { SHIP } from './sim';
+import { townFire } from './kit/fire';
 
 /** The air over the bay at dawn, m/s: the lightest the naval battle sails in (world.ts), so smoke hangs and drifts alike. */
 const AIR = 3.5;
@@ -40,6 +41,9 @@ export function gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide, town }
   const bits = F.chipsOf('stoneChips', 1500, [.5, .45, .38], [.26, .23, .2], [.38, .34, .29]), clods = F.chipsOf('clods', 1500, [.36, .27, .18], [.2, .15, .1], [.28, .21, .14]);
   const STUFF = { stone: { chips: bits, splinter: bits, dust: grey, bits: STONE }, house: { chips: bits, splinter: F.splinter, dust: brick, bits: HOUSE }, roof: { chips: F.chips, splinter: bits, dust: brick, bits: ROOF },
     hut: { chips: F.chips, splinter: F.splinter, dust: F.hitDust, bits: undefined }, earth: { chips: clods, splinter: clods, dust: soil, bits: EARTH }, sand: { chips: bits, splinter: bits, dust: pale, bits: SAND } };
+  // what hangs about after masonry is struck, long after the burst: a thin grey pall rolling off on the wind
+  const pall = F.hitDustOf('pall', 700, [.6, .54, .46], { alpha: .42, thin: .25, paint: .35, haze: .9, disperse: [.1, .6], edgeLate: .5, alphaLate: .3 }); Object.assign(pall, { minLifeTime: 6, maxLifeTime: 10, jit: 1 });
+  const FIRE = townFire({ scene, F, wind: windTo, hAt });
   // drawn after the sheets of clear water (Babylon draws particles before see-through meshes, and the shallows, the surf and the
   // flat sea of WebGL are all see-through: they would lie over the smoke and wash it out)
   scene.setRenderingAutoClearDepthStencil(1, false, false);
@@ -118,12 +122,25 @@ export function gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide, town }
       const pen = .5 * a.m * v.lengthSquared() * shotK(b) / (dcm * dcm * 46);   // (gunnery.ts hitShip: cm of oak)
       kick(.55); hurtFlash(); if (pen > 14 && her.holesM.length < 80) hullHole(her, lp, scene, rim, black);
       D.shatter(hp, v, nrm, pen > 14, her, Math.min(1.2, .25 + a.m / 3.5), PLANK); hitBurst(hp, v, nrm, a.m); impactSound('hull', hp); return; }
-    if (e.wall) { const M = masonry(b, e.wall); strike(M.hp, M.v, M.nrm, M.stuff, b.grape ? AMMO.grape.m : undefined); if (!b.grape) RUIN?.hit(e.wall, M.hp, M.nrm.x, M.nrm.z); impactSound(e.wall.kind === 'fort' ? 'stone' : 'house', M.hp); return; }
+    if (e.wall) { const M = masonry(b, e.wall); strike(M.hp, M.v, M.nrm, M.stuff, b.grape ? AMMO.grape.m : undefined); if (!b.grape) { RUIN?.hit(e.wall, M.hp, M.nrm.x, M.nrm.z); const w = e.wall, base = hAt(M.hp.x, M.hp.z);
+        if (w.kind !== 'hut') burst(pall, new V3(M.hp.x + M.nrm.x, Math.max(base + 1, M.hp.y - .8), M.hp.z + M.nrm.z), 4, () => new V3(M.nrm.x * 3 + rnd(2), .3 + Math.random(), M.nrm.z * 3 + rnd(2)), () => .6 + Math.random() * .4);
+        // the doors burst if the shot goes in near them
+        const d = w.entrance; if (d && !w.stove && w.kind !== 'fort' && Math.hypot(d.x - M.hp.x, d.z - M.hp.z) < 4.5) { w.stove = true; const p = new V3(d.x, (Number.isFinite(d.y) ? d.y : hAt(d.x, d.z)) + 1.3, d.z);
+          burst(F.splinter, p, 26, () => new V3(d.nx * (2 + Math.random() * 6) + rnd(3), 1 + Math.random() * 4, d.nz * (2 + Math.random() * 6) + rnd(3))); burst(F.hitDust, p, 4, () => new V3(d.nx * 3 + rnd(1), .4, d.nz * 3 + rnd(1)), .7); } } impactSound(e.wall.kind === 'fort' ? 'stone' : 'house', M.hp); return; }
     if (b.grape) { const S = ground(e.x, e.z), p = new V3(e.x, hAt(e.x, e.z) + .1, e.z);
       burst(S.chips, p, 8, () => new V3(rnd(1.5), 2 + Math.random() * 4, rnd(1.5))); burst(S.dust, p, 2, () => new V3(rnd(.6), 1 + Math.random() * 1.5, rnd(.6)), () => .5); return; }
     // round shot skims on along the ground (sim.ts land: e.len metres), then buries itself
     graze(e.x, e.z, v); impactSound('earth', new V3(e.x, hAt(e.x, e.z), e.z)); v.scaleInPlace(.72); letRun(b, new V3(e.x, hAt(e.x, e.z) + .3, e.z), v, { x: e.x, z: e.z, len: e.len || 30 });
   }
+  /** A church's bell tower is struck through (it stands a moment yet), or comes down. t: its place (townData.ts belfry). */
+  function towerHit(t) { for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; burst(grey, new V3(t.x + Math.cos(a) * t.r, (t.y0 + t.by) / 2 + rnd(1.5), t.z + Math.sin(a) * t.r), 3, () => new V3(Math.cos(a) * 3 + rnd(1), rnd(.5), Math.sin(a) * 3 + rnd(1))); } kick(.15); }
+  function towerFall(b) { const t = b.belfry; RUIN?.topple(b); if (!t) return; towerHit(t); falls.push({ t, k: 0 }); kick(.4 * far(new V3(t.x, 5, t.z)) + .1); impactSound('stone', new V3(t.x, 8, t.z)); }
+  const falls = [];
+  /** The dust of a tower: rolling out from its foot as the bell stage comes down on it, and boiling up round where it stood. */
+  function stepFalls(dt) { for (let i = falls.length - 1; i >= 0; i--) { const q = falls[i], a = q.k; q.k += dt; if (q.k > 4) { falls.splice(i, 1); continue; }
+    const n = q.k > .35 && q.k < 2.1 ? 7 : Math.random() < .6 ? 1 : 0; for (let j = 0; j < n; j++) { const c = Math.random() * 6.283, r = q.t.r + Math.random() * 2, g = hAt(q.t.x, q.t.z), hi = q.k < 1.4 ? Math.max(1, (q.t.by - g) * (1 - q.k / 1.5)) : 1;
+      burst(j % 2 ? pall : lime, new V3(q.t.x + Math.cos(c) * r, g + 1 + Math.random() * hi, q.t.z + Math.sin(c) * r), 1, () => new V3(Math.cos(c) * (3 + Math.random() * 5), .4 + Math.random() * 1.6, Math.sin(c) * (3 + Math.random() * 5)), 1); }
+    if (a < 1.25 && q.k >= 1.25) { kick(.5 * far(new V3(q.t.x, 2, q.t.z))); impactSound('stone', new V3(q.t.x, 1, q.t.z)); } } }
   /** Would a ball skipping on from (x, z) run into our own ship? (The sim has called it a miss.) */
   function ahead(x, z, dx, dz) { const m = shipNode.position, ax = m.x - x, az = m.z - z, s = ax * dx + az * dz; return s > 0 && s < 500 && Math.abs(ax * dz - az * dx) < SHIP.L * .6 + 3; }
 
@@ -148,16 +165,16 @@ export function gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide, town }
 
   const prev = new V3(), was = { C: null };
   return {
-    F, D, LOOK, RUIN, gun, follow, landed, kick, her, sidePoint,
+    F, D, LOOK, RUIN, FIRE, towerHit, towerFall, gun, follow, landed, kick, her, sidePoint,
     /** Every frame, after the sim's news: the shot in the air (balls: W.ship.balls), what skips on, the pieces, the shake. */
     step(dt, balls) {
       for (const b of balls) { const sh = seen.get(b); if (!sh) continue; prev.copyFrom(sh.p); fly(b, sh, Math.max(0, b.t)); LOOK.place(sh); LOOK.wisps(prev, sh.p, sh.kind, seen.size + loose.length); }
       if (seen.size > balls.length) for (const b of seen.keys()) if (!balls.includes(b)) done(b);
-      if (dt > 0) { stepLoose(dt); D.stepDebris(dt, F.drops); RUIN?.step(dt); }
+      if (dt > 0) { stepLoose(dt); D.stepDebris(dt, F.drops); RUIN?.step(dt); stepFalls(dt); }
       if (shake > .01) { cam.targetScreenOffset.set(rnd(shake * .9), rnd(shake * .9)); shake *= Math.exp(-(dt || 1 / 60) * 5); }
       else if (shake) { shake = 0; cam.targetScreenOffset.set(0, 0); } },
     /** A new raid: nothing left in the air, on the water or in her side. */
-    clear() { for (const ps of [...F.systems, LOOK.trail]) ps.q.clear(); F.clearFoam(); D.clearDebris(); RUIN?.clear(); for (const b of [...seen.keys()]) done(b); for (const sh of loose) LOOK.drop(sh); loose.length = 0;
+    clear() { for (const ps of [...F.systems, LOOK.trail]) ps.q.clear(); F.clearFoam(); D.clearDebris(); RUIN?.clear(); FIRE.clear(); falls.length = 0; for (const b of [...seen.keys()]) done(b); for (const sh of loose) LOOK.drop(sh); loose.length = 0;
       for (const m of her.holesM) m.dispose(); her.holesM.length = 0; shake = 0; cam.targetScreenOffset.set(0, 0); },
     /** While the raid loads, behind its curtain: draw one of everything out of sight, so that nothing is compiled at the first shot. */
     async warm() {

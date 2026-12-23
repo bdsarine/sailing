@@ -7,10 +7,11 @@
 import { B } from '../../game/core';
 import { PARTS, solve, lossField } from './ruin';
 
-const G = 9.8, FALL = 7000;   // the most triangles in the air
+const G = 9.8, FALL = 12000;   // the most triangles in the air
 const KINDS = [['position', 'p', 3], ['normal', 'n', 3], ['color', 'c', 4], ['uv', 'u', 2]];
 const MESH = { PL: 'plaster', TL: 'tiles', WD: 'wood', ST: 'stone', RB: 'rubble', TH: 'thatch', IR: 'iron', DK: 'dark', GL: 'glow', CL: 'cloth' };
 // (the pieces in the air are drawn as rubble: their own materials' colours, given to them here)
+const LIME = { PL: [1.42, 1.38, 1.32], ST: [1.2, 1.16, 1.08], RB: [1.15, 1.1, 1] };   // (a bell tower's falling top, seen whole: limewashed as it stood)
 const TINT = { PL: [1.05, 1, .92], TL: [.95, .55, .4], WD: [.5, .38, .27], ST: [1, .95, .86], RB: [1, .95, .86], TH: [.75, .62, .4], IR: [.2, .19, .18], CL: [.8, .75, .65] };
 
 /** whole: { PL: the town's plaster mesh ... }, batches, ranges: townData's, mats: kitMaterials, dust({ x, y, z }, size, b): a puff where a piece of building b comes down,
@@ -58,7 +59,7 @@ export function townDamage(scene, town, mats, MAP, dust, changed) {
   function fall(fell, S) {
     if (used && !bits.length) used = 0;
     const lumps = new Map(), o0 = used; const N = [], C = [], U = [];
-    for (const q in fell) { const d = fell[q], c = TINT[q] || [1, 1, 1], every = Math.max(1, d.count / 3 / 2600);
+    for (const q in fell) { const d = fell[q], c = (S.falling && LIME[q]) || TINT[q] || [1, 1, 1], every = Math.max(1, d.count / 3 / (S.falling ? 5200 : 2600));
       for (let f = 0; f < d.count / 3 && used < FALL; f += every) { const i = Math.floor(f) * 3, p = d.p, x = (p[i * 3] + p[i * 3 + 3] + p[i * 3 + 6]) / 3, y = (p[i * 3 + 1] + p[i * 3 + 4] + p[i * 3 + 7]) / 3, z = (p[i * 3 + 2] + p[i * 3 + 5] + p[i * 3 + 8]) / 3;
         const key = Math.floor(x / 1.1 + Math.sin(y * 3) * .3) + ',' + Math.floor(y / .9) + ',' + Math.floor(z / 1.1 + Math.sin(y * 2) * .3); let L = lumps.get(key);
         if (!L) { lumps.set(key, L = { t: [], x: 0, y: 0, z: 0, n: 0 }); }
@@ -66,13 +67,16 @@ export function townDamage(scene, town, mats, MAP, dust, changed) {
         for (let k = 0; k < 3; k++) { const j = i + k; N.push(d.n[j * 3], d.n[j * 3 + 1], d.n[j * 3 + 2]); C.push(d.c[j * 4] * c[0], d.c[j * 4 + 1] * c[1], d.c[j * 4 + 2] * c[2], 1); U.push(d.u[j * 2], d.u[j * 2 + 1]); } } }
     if (used === o0) return;
     put(air, 'normal', new Float32Array(N), o0 * 9); put(air, 'color', new Float32Array(C), o0 * 12); put(air, 'uv', new Float32Array(U), o0 * 6);
-    const h = S.hits[S.hits.length - 1], b = S.b;
+    const b = S.b, h = S.hits[S.hits.length - 1] || { x: b.x, y: MAP.hAt(b.x, b.z) + b.h, z: b.z }, T = S.falling && ranges[b.id].belfry, cut = T ? T.y0 + (T.by - T.y0) * .5 : 0;
     for (const L of lumps.values()) { L.x /= L.n; L.y /= L.n; L.z /= L.n; const m = L.t.length / 3; L.at = new Float32Array(m * 9); L.tri = new Int32Array(m);
       for (let k = 0; k < m; k++) { const [t, d, i] = [L.t[k * 3], L.t[k * 3 + 1], L.t[k * 3 + 2]]; L.tri[k] = t; for (let c = 0; c < 9; c += 3) { L.at[k * 9 + c] = d.p[i * 3 + c] - L.x; L.at[k * 9 + c + 1] = d.p[i * 3 + c + 1] - L.y; L.at[k * 9 + c + 2] = d.p[i * 3 + c + 2] - L.z; } }
       L.t = null; const dx = L.x - h.x, dz = L.z - h.z, dist = Math.hypot(dx, L.y - h.y, dz), out = Math.hypot(L.x - b.x, L.z - b.z) || 1, r = Math.random;
       // the struck place goes first and what rested on it after; mostly straight down, a little outward
       L.wait = Math.min(.9, dist * .07) + r() * .18; L.age = 0; const o = r() * 1.6 + (dist < 2 ? 1.5 : 0); L.vx = (L.x - b.x) / out * o + (r() - .5); L.vz = (L.z - b.z) / out * o + (r() - .5);
-      L.w = [(r() - .5) * 3.4, (r() - .5) * 1.6, (r() - .5) * 3.4]; L.floor = MAP.hAt(L.x, L.z) + .25; L.big = m; L.b = b; bits.push(L); } }
+      L.w = [(r() - .5) * 3.4, (r() - .5) * 1.6, (r() - .5) * 3.4]; L.floor = MAP.hAt(L.x, L.z) + .25; L.big = m; L.b = b;
+      // a bell tower: its middle bursts, and all above drops straight down after it, in one piece, into its own dust
+      if (T && Math.abs(L.x - T.x) < T.r + .3 && Math.abs(L.z - T.z) < T.r + .3 && L.y > cut - 2) { const mid = L.y < cut + 2.5; L.wait = mid ? r() * .22 : .28; L.floor += 1.2; if (!mid) { L.vx = .25; L.vz = -.15; L.w = [0, 0, 0]; } else { L.vx *= 2; L.vz *= 2; } }
+      bits.push(L); } }
   function step(dt) {
     if (!bits.length) { if (used) { used = 0; AP.fill(0); air.subMeshes[0].indexCount = 3; put(air, 'position', AP.subarray(0, 9), 0); } return; }
     let keep = 0;
@@ -85,19 +89,25 @@ export function townDamage(scene, town, mats, MAP, dust, changed) {
     bits.length = keep; put(air, 'position', used === FALL ? AP : AP.subarray(0, used * 9), 0); air.subMeshes[0].indexCount = Math.max(3, used * 3); }
 
   /* ---------- hits, and the working out ---------- */
-  const state = new Map(); let raid = 0;   // building -> { b, hits, breach, done: hits shown, was: the breach shown, busy }
-  function shown(S, r) { if (!S.done) swap(S.b.id, false); for (const q in pools) write(pools[q], S.b.id, r.parts[q]); fall(r.fell, S); S.done = r.n; S.was = r.breach; S.b.down = r.down; changed(S.b, lossField(S.b, S.hits.slice(0, r.n), r.breach)); }
-  function ask(S) { S.busy = true; const job = { id: S.b.id, hits: S.hits.slice(), breach: S.breach, from: S.done, before: S.was, raid };
+  const state = new Map(); let raid = 0;   // building -> { b, hits, breach, char, drop, done: hits shown, was: the breach shown, charWas, dropWas, busy, out: taken out of the town }
+  const of = b => { let S = state.get(b.id); if (!S) state.set(b.id, S = { b, hits: [], breach: 0, char: 0, drop: false, done: 0, was: 0, charWas: 0, dropWas: false, busy: false }); return S; };
+  const due = S => S.hits.length > S.done || S.char > S.charWas || S.drop && !S.dropWas;
+  function shown(S, r) { if (!S.out) { S.out = true; swap(S.b.id, false); } S.falling = r.drop && !S.dropWas; S.charWas = r.char; S.dropWas = r.drop; for (const q in pools) write(pools[q], S.b.id, r.parts[q]); fall(r.fell, S); S.done = r.n; S.was = r.breach; S.b.down = r.down; changed(S.b, lossField(S.b, S.hits.slice(0, r.n), r.breach)); }
+  function ask(S) { S.busy = true; const job = { id: S.b.id, hits: S.hits.slice(), breach: S.breach, from: S.done, before: S.was, char: S.char, char0: S.charWas, drop: S.drop, drop0: S.dropWas, raid };
     const worker = town.worker;   // (it may come up after the raid has begun: prepare.ts wrecker)
     if (worker) { worker.onmessage = ({ data }) => { if (data.parts) answer(data); }; worker.postMessage({ wreck: job }); } else setTimeout(() => answer(solve(job, batches, ranges, MAP)), 0); }
-  function answer(r) { if (r.raid !== raid) return; const S = state.get(r.id); if (!S) return; S.busy = false; shown(S, r); if (S.hits.length > S.done) ask(S); }
+  function answer(r) { if (r.raid !== raid) return; const S = state.get(r.id); if (!S) return; S.busy = false; shown(S, r); if (due(S)) ask(S); }
   return {
     meshes: [...Object.values(pools).map(P => P.m), air], casters: [...['PL', 'TL', 'WD', 'ST', 'RB', 'TH'].map(q => pools[q]?.m).filter(Boolean), air],
     /** A round shot has struck building b at p, its wall facing (nx, nz). */
-    hit(b, p, nx, nz) { if (!ranges[b.id]) return; let S = state.get(b.id); if (!S) state.set(b.id, S = { b, hits: [], breach: 0, done: 0, was: 0, busy: false });
+    hit(b, p, nx, nz) { if (!ranges[b.id]) return; const S = of(b);
       if (S.hits.length >= 60) return; S.hits.push({ x: p.x, y: p.y, z: p.z, nx, nz }); S.breach = b.breach || 0; if (!S.busy) ask(S); },
+    /** Fire has eaten this much of it (0..1). */
+    burn(b, char) { if (!ranges[b.id]) return; const S = of(b); S.char = char; S.breach = Math.max(S.breach, b.breach || 0); if (!S.busy) ask(S); },
+    /** Its bell tower comes down. */
+    topple(b) { if (!ranges[b.id]?.belfry) return; const S = of(b); S.drop = true; if (!S.busy) ask(S); },
     offThread: () => !!town.worker, step, busy: () => bits.length > 0 || [...state.values()].some(S => S.busy),
     /** A new raid: the town whole again. */
-    clear() { raid++; for (const S of state.values()) { if (S.done) swap(S.b.id, true); S.b.down = null; changed(S.b, null); } state.clear(); bits = []; step(0);
+    clear() { raid++; for (const S of state.values()) { if (S.out) swap(S.b.id, true); S.b.down = null; changed(S.b, null); } state.clear(); bits = []; step(0);
       for (const q in pools) { const P = pools[q]; if (P.end) put(P.m, 'position', new Float32Array(P.end * 3), 0); P.at.clear(); P.end = 0; show(P); } } };
 }

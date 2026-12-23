@@ -41,7 +41,9 @@ const N = 11;
 /** b: the building, batches and range: where its triangles are (townData.ts), hits: [{ x, y, z, nx, nz }] where it was struck,
  *  breach: 0..1 how near its end it is, hAt: the ground. Returns { parts: { PL: { p, n, c, u } ... } as loose triangles, gone(x, z): how
  *  much is down at a place, down: the pieces that fell since the hits before (from: how many hits those were) }. */
-export function wreck(b, batches, range, hits, breach, hAt, from = 0, before = 0) {
+/*  o: char, char0: 0..1 how far fire has eaten it, now and before; drop, drop0: its bell tower is down, now and before. */
+export function wreck(b, batches, range, hits, breach, hAt, from = 0, before = 0, o = {}) {
+  const char = o.char || 0, char0 = o.char0 || 0, T0 = range.belfry, first = !from && !char0 && !o.drop0;
   const K = MAKE[b.kind] || MAKE.house, fort = b.kind === 'fort';
   // its foot and its height
   let base = 1e9, tip = -1e9;
@@ -50,16 +52,20 @@ export function wreck(b, batches, range, hits, breach, hAt, from = 0, before = 0
   for (const q of ORDER) { const R = range[q]; if (!R || q === 'IR') continue; const P = batches[q].p; for (let i = R[0]; i < R[1]; i++) tip = Math.max(tip, P[i * 3 + 1]); }
   const wallTop = Math.min(tip, hAt(b.x, b.z) + b.h + (fort ? 1.4 : .4)), tall = Math.max(1, tip - base);
   const lossOf = (list, br) => lossField(b, list, br);
-  const loss = lossOf(hits, breach), old = from ? lossOf(hits.slice(0, from), before) : () => 0;
+  const nearT = (x, z) => Math.exp(-((x - T0.x) ** 2 + (z - T0.z) ** 2) / ((T0.r + 1.6) ** 2)), withT = (L, drop) => T0 && drop ? (x, z) => Math.min(K.most, L(x, z) + .85 * nearT(x, z)) : L;
+  const loss = withT(lossOf(hits, breach), o.drop), old = first ? () => 0 : withT(lossOf(hits.slice(0, from), before), o.drop0);
+  // the bell tower stands, holed, until its middle gives way; then all above that is down
+  const inT = (x, y, z) => T0 && Math.abs(x - T0.x) < T0.r && Math.abs(z - T0.z) < T0.r && y > base + b.h * .8, cutT = T0 ? T0.y0 + (T0.by - T0.y0) * .5 : 0;
   // is this place down? roof: tiles, thatch; the ragged line comes from two sizes of noise, the small one squared off a little, as courses break
   const rag = (x, y, z) => .3 * (noise(x * .55, y * .3, z * .55) - .5) + .16 * (noise(Math.floor(x * 2.2) / 1.2, Math.floor(y * 3) / 1.6, Math.floor(z * 2.2) / 1.2) - .5);
-  const down = (list, L, x, y, z, roof) => { const D = L(x, z); if (D < .06) return false;
+  const down = (list, L, x, y, z, roof, ch, drop) => { const D = L(x, z) + (roof ? ch * (.3 + .45 * noise(x * .4, 2, z * .4)) : ch * .1); if (D < .06) return false;
+    const tower = inT(x, y, z); if (tower && drop && y > cutT + (noise(x * 1.1, y * .4, z * 1.1) - .5) * 3) return true;
     for (const h of list) { const dx = x - h.x, dy = y - h.y, dz = z - h.z, r = K.hole * (.75 + .6 * noise(x * 1.7 + h.x, y * 1.7, z * 1.7 + h.z)); if (dx * dx + dy * dy + dz * dz < r * r) return true; }
-    if (D < .2) return false;
+    if (D < .2 || tower) return false;
     if (roof) return D * 1.25 + rag(x, 0, z) * 1.3 > (K.roof || .46);
     const up = fort ? (y - base) / Math.max(1, wallTop - base) : (y - base) / tall;   // 0 at the foot .. 1 at the top
     return up > 1.02 - (D - .16) * (fort ? .95 : 1.12) + rag(x, y, z) * (.35 + D); };
-  const was = hits.slice(0, from), isDown = (x, y, z, roof) => down(hits, loss, x, y, z, roof), wasDown = (x, y, z, roof) => from > 0 && down(was, old, x, y, z, roof);
+  const was = hits.slice(0, from), isDown = (x, y, z, roof) => down(hits, loss, x, y, z, roof, char, o.drop), wasDown = (x, y, z, roof) => !first && down(was, old, x, y, z, roof, char0, o.drop0);
 
   const out = {}, fell = {}; for (const q of ORDER) { out[q] = []; fell[q] = []; }
   const push = (A, v) => { for (let i = 0; i < N; i++) A.push(v[i]); };
@@ -76,7 +82,7 @@ export function wreck(b, batches, range, hits, breach, hAt, from = 0, before = 0
       const over = roof || !fort && A[4] * A[4] > .1 && wall && y > base + b.h * .5;   // (a vault under the tiles goes with them)
       // (eaves, beams and ridge go with whichever of wall and roof goes first; and what is dark behind a church's openings with its walls)
       const hung = !fort && !wall && y > base + b.h * .55, dn = (f, L) => f(x, y, z, over) || hung && f(x, y, z, true) || b.kind === 'church' && q === 'DK' && L(x, z) > .3;
-      if (dn(isDown, loss)) { if (!(from && dn(wasDown, old)) && q !== 'DK' && q !== 'GL') { push(fell[q], A); push(fell[q], B); push(fell[q], C); }
+      if (dn(isDown, loss)) { if (!(!first && dn(wasDown, old)) && q !== 'DK' && q !== 'GL') { push(fell[q], A); push(fell[q], B); push(fell[q], C); }
         if (big) for (const [a, c] of [[A, B], [B, C], [C, A]]) { const k1 = key(a), k2 = key(c); edges.set(k1 < k2 ? k1 + '|' + k2 : k2 + '|' + k1, 1); }
         return; }
       kept.push([A, B, C, big]); };
@@ -86,19 +92,24 @@ export function wreck(b, batches, range, hits, breach, hAt, from = 0, before = 0
       leaf(A, B, C, big); };
     // whole pieces (a window, a beam, a moulding) go or stay together, by where their middle is: their triangles share corners' neighbourhood
     for (let i = R[2]; i < R[3]; i += 3) { const A = at(T.i[i]), B = at(T.i[i + 1]), C = at(T.i[i + 2]), x = (A[0] + B[0] + C[0]) / 3, z = (A[2] + B[2] + C[2]) / 3, size = Math.sqrt(Math.max(d2(A, B), d2(B, C), d2(C, A)));
-      const near = loss(x, z) > .05 || size > 3 && (loss(A[0], A[2]) > .05 || loss(B[0], B[2]) > .05 || loss(C[0], C[2]) > .05 || hits.some(h => Math.hypot(h.x - x, h.z - z) < size));
+      const near = loss(x, z) > .05 || char > 0 && !(T0 && inT(x, A[1], z)) || o.drop && Math.abs(x - T0.x) < T0.r + 1 && Math.abs(z - T0.z) < T0.r + 1 || size > 3 && (loss(A[0], A[2]) > .05 || loss(B[0], B[2]) > .05 || loss(C[0], C[2]) > .05 || hits.some(h => Math.hypot(h.x - x, h.z - z) < size));
       // (a wall or a roof, which has a thickness and an inside, is a broad face; a moulding's strips are not)
       const ax = B[0] - A[0], ay = B[1] - A[1], az = B[2] - A[2], bx = C[0] - A[0], by = C[1] - A[1], bz = C[2] - A[2], broad = Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx) / size > (fort ? 1.6 : .7)
         && A[4] > -.5 && (!fort || A[4] > .5 || A[3] * (x - b.x) + A[5] * (z - b.z) > 0);   // (nor the back of a slab, or a fort's inner walls: theirs is the rampart's earth)
+      // (what stands above a bell tower's burst middle comes down whole, so it is not cut up)
+      const whole = v => Math.abs(v[0] - T0.x) < T0.r + .7 && Math.abs(v[2] - T0.z) < T0.r + .7 && v[1] > cutT + 1.6;
+      if (o.drop && T0 && whole(A) && whole(B) && whole(C)) { if (!o.drop0 && q !== 'DK' && q !== 'GL') { push(fell[q], A); push(fell[q], B); push(fell[q], C); } continue; }
       if (near && size > fine) cut(A, B, C, 15, wall && broad); else leaf(A, B, C, false); }
     const O = out[q], heart = out.RB, thick = roof ? .14 : K.thick, rim = q === 'TL' ? out.WD : q === 'TH' ? O : heart, rc = roof ? [.42, .3, .2] : K.stone;
     for (const [A, B, C, big] of kept) {
       // soot and dust, and broken plaster, near where it was struck
       for (const v of [A, B, C]) if (wall || q === 'WD') { let s = 0; for (const h of hits) { const e = (v[0] - h.x) ** 2 + (v[1] - h.y) ** 2 + (v[2] - h.z) ** 2; s = Math.max(s, Math.exp(-e / 3.2)); }
         const g = 1 - .42 * s * (.5 + noise(v[0] * 2, v[1] * 2, v[2] * 2)); if (s > .02) { v[6] *= g; v[7] *= g * .97; v[8] *= g * .93; } }
+      // and burnt: black over the openings and up toward the eaves, timber blackest
+      if (char) for (const v of [A, B, C]) { const up = clamp((v[1] - base) / Math.max(1, b.h), 0, 1.2), s = clamp(char * (q === 'WD' || roof ? .95 : .25 + .75 * up) * (.45 + 1.1 * noise(v[0] * .8, v[1] * .5, v[2] * .8)), 0, .9); v[6] *= 1 - s; v[7] *= 1 - s * 1.02; v[8] *= 1 - s; }
       push(O, A); push(O, B); push(O, C);
       if (!big) continue;
-      const L = loss((A[0] + B[0] + C[0]) / 3, (A[2] + B[2] + C[2]) / 3); if (L < .05) continue;
+      const L = loss((A[0] + B[0] + C[0]) / 3, (A[2] + B[2] + C[2]) / 3); if (L < .05 && !char) continue;
       // the inside face, a wall's thickness in, darker
       const inn = v => { const w = v.slice(); w[0] -= v[3] * thick; w[1] -= v[4] * thick; w[2] -= v[5] * thick; w[3] = -v[3]; w[4] = -v[4]; w[5] = -v[5]; const k = roof ? .45 : .62; w[6] *= k; w[7] *= k * .96; w[8] *= k * .9; return w; };
       const a = inn(A), c = inn(B), e = inn(C); push(O, a); push(O, e); push(O, c);
@@ -157,5 +168,5 @@ function heap(b, K, loss, hAt, base, out, fort, tall) {
 }
 
 /** The working out of one building (on the worker, or here if there is none). down: is its door down with the wall round it? */
-export function solve(job, batches, ranges, MAP) { const b = MAP.BUILDINGS[job.id], r = wreck(b, batches, ranges[job.id], job.hits, job.breach, MAP.hAt, job.from, job.before);
-  return { id: job.id, raid: job.raid, n: job.hits.length, breach: job.breach, parts: r.parts, fell: r.fell, down: r.loss(b.doorX ?? b.x, b.doorZ ?? b.z) > .45 }; }
+export function solve(job, batches, ranges, MAP) { const b = MAP.BUILDINGS[job.id], r = wreck(b, batches, ranges[job.id], job.hits, job.breach, MAP.hAt, job.from, job.before, job);
+  return { id: job.id, raid: job.raid, char: job.char, drop: job.drop, n: job.hits.length, breach: job.breach, parts: r.parts, fell: r.fell, down: r.loss(b.doorX ?? b.x, b.doorZ ?? b.z) > .45 }; }

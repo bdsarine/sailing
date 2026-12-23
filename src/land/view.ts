@@ -181,7 +181,8 @@ function create() {
   const poleMat = new B.StandardMaterial('lpoleM', scene); poleMat.diffuseColor = new C3(.35, .26, .16); poleMat.specularColor = new C3(0, 0, 0);
 
   /* ---------- the town: houses, church, forts, waterfront, streets, bridges (kit/buildings.ts) ---------- */
-  const TOWN = buildTown(scene, MAP, KM, town); if (!TOWN.worker) wrecker(w => { TOWN.worker = w; });
+  const TOWN = buildTown(scene, MAP, KM, town); for (const id in TOWN.ranges) MAP.BUILDINGS[id].belfry = TOWN.ranges[id].belfry || null;
+  if (!TOWN.worker) wrecker(w => { TOWN.worker = w; });
   addSolids(TOWN.solids);   // (the raid worker's nav fields have them already: then this does nothing)
   // The combat simulation is horizontal. Project figures and standards onto
   // the same sloping stone surface as the fixed guards, including during a raid.
@@ -443,7 +444,7 @@ function create() {
   // the cannon: flash, smoke, shot, sound and every kind of hit, by the naval battle's own code (gunfire.ts)
   // A fort's guns and their crews go with the rampart they stand on (kit/damage.ts), and it fires the fewer for it.
   const toppling = [];
-  function wrecked(b, loss) { if (b.kind !== 'fort') return; const T = TOWN.towers[b.id];
+  function wrecked(b, loss) { b.lossAt = loss; if (b.kind !== 'fort') return; const T = TOWN.towers[b.id];
     for (const p of POSTS) if (p.fort === b) p.gone = !!loss && loss(p.x, p.z) > .34;
     if (!loss) { toppling.length = 0; for (const g of T.guns) if (g.down) TOWN.topple(g, 0, 0); b.lost = 0; return; }
     for (const g of T.guns) if (!g.down && loss(g.x + g.nx * 1.5, g.z + g.nz * 1.5) > .34) { g.down = true; toppling.push({ g, k: 0, y: hAt(g.x + g.nx * 5, g.z + g.nz * 5) + .5 }); }
@@ -481,11 +482,13 @@ function create() {
   }
 
   /* ---------- shadows ---------- */
+  // (WebGPU lets a shader pass 16 things from its corners to its pixels, and the ship at anchor needs 17 with three cascades: nothing at all was drawn)
+  const cascades = () => scene.getEngine().isWebGPU ? Math.min(2, QL.cur.cascades) : QL.cur.cascades;
   const sg = new B.CascadedShadowGenerator(QL.cur.shadow, sun);
   // Include casters beyond the camera slice (low sun, tall walls), with a
   // small depth bias now that each slice spans the island toward the sun. (Under .001 the
   // low sun, nearly in line with the town's north walls, striped them with their own shadow.)
-  Object.assign(sg, { depthClamp: false, numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .0012, normalBias: .07, darkness: .13 });
+  Object.assign(sg, { depthClamp: false, numCascades: cascades(), lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .0012, normalBias: .07, darkness: .13 });
   bindShadows(scene, sg, { cascades: false });   // map size live; the cascade count at the next raid's start (build)
   for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, boat, shipped, oarMesh, ...PLANT_CASTERS, ...TOWN.casters, ...GUNS.RUIN.casters, ...ROCKS, ...(coast.cliffs ? [coast.cliffs] : [])]) sg.addShadowCaster(m, false);
   loadShip();
@@ -556,7 +559,9 @@ function create() {
       // his man is away before the stroke is done: his arms finish it as he goes after him
       if (A.busy() && !pinned && m.v > 1.2 && Math.hypot(m.x - D.px, m.z - D.pz) > .5) A.lift();
       // a soldier loads as he marches
-      if (gun && !pinned && m.load < 1 && W.alarm && D.mode === 'go' && D.v > .5 && D.v < 2.7 && !A.busy()) A.upper('reload', { loop: true, fade: .35, t0: m.i * .7 }); else A.rest(true);
+      if (gun && !pinned && m.load < 1 && W.alarm && D.mode === 'go' && D.v > .5 && D.v < 2.7 && !A.busy()) A.upper('reload', { loop: true, fade: .35, t0: m.i * .7 });
+      else if (m.duckT > W.t && !m.foe && !pinned && !A.busy()) A.upper('flee', { loop: true, fade: .12, t0: m.i * .3 });   // a shot close by: his arms go up over his head
+      else A.rest(true);
     }
     // what he does with his hands and feet when he isn't going anywhere
     const rest = () => {
@@ -578,6 +583,7 @@ function create() {
     else if (m.alive && !A.busy()) stepBody(D, m, A, FIG.clips, A.G, { top: u.T.run, moving: !!u.march || !!(u.sq && u.sq.moving), foe: !!(m.foe && m.foe.alive), wade: an === 'wade', glance }, dt, rest);
     else if (m.alive) { D.mode = 'stand'; D.v = 0; D.sx = m.x; D.sz = m.z; const dy = wrapA(m.yaw - D.yaw); D.yaw += Math.max(-4 * dt, Math.min(4 * dt, dy)); calmBody(D, dt); }   // a stroke, a blow taken: his feet are the clip's
     else calmBody(D, dt);
+    if (!m.alive && m.blown) { const q = m.blown, a = W.t - m.deadT, L = Math.hypot(q.x, q.z) || 1; if (a < .75) { const v = 5.5 * q.k * (1 - a / .75); D.px += q.x / L * v * dt; D.pz += q.z / L * v * dt; } }
     A.update(dt);
     const [mf, ml] = A.take(); if (!pinned && (mf || ml)) { const sn = Math.sin(D.yaw), cs = Math.cos(D.yaw); D.px += sn * mf - cs * ml; D.pz += cs * mf + sn * ml; }
     m.px = D.px; m.pz = D.pz; m.pyaw = D.yaw; _pitch += D.lean; const o = A.out; o.roll = D.bank; o.twist = D.twist; o.bend = D.bend; o.side = -D.bank * .55;
@@ -589,6 +595,8 @@ function create() {
   /** Where his feet are drawn: on the sloop's deck, in a skiff, at m.y (climbing, hopping), on the quay, on the ground, or
    *  on the bottom in the shallows. */
   let feel = 1;
+  /** A shot has come down here: whoever is near throws up his arms and ducks. */
+  function startle(x, z, r = 15) { for (const u of W.units) if (Math.hypot(u.cx - x, u.cz - z) < r + 25) for (const m of u.men) if (m.alive && Math.hypot(m.x - x, m.z - z) < r) m.duckT = W.t + .9 + Math.random() * 1.1; }
   function place(u, m, dt) {
     _mx = m.x; _mz = m.z; const S = W.ship, an = m.anim, A = m.A;
     if (m.onShip && S) { const dx = m.x - S.x, dz = m.z - S.z, c = Math.cos(S.hdg), sn = Math.sin(S.hdg), lx = dx * c - dz * sn, lz = dx * sn + dz * c;
@@ -598,6 +606,7 @@ function create() {
     if (m.ride) { _my = (m.y ?? (m.ride.y ?? 0) + SEAT_TOP) + skiffDY(m.ride, m.x, m.z); if (an === 'sit') _my -= SIT_DROP; return; }
     if (m.y != null && m.alive) { _my = m.y; if (an === 'sit') _my -= SIT_DROP; return; }
     _mx = m.px; _mz = m.pz; _my = soleAt(_mx, _mz, m);
+    if (!m.alive && m.blown) { const a = W.t - m.deadT; if (a < .75) _my += m.blown.k * 5.6 * a * (1 - a / .75); }   // thrown off his feet
     if (m.anim !== 'wade' && m.D) _pitch = footing(m.D, A, m.figBuild ? m.figBuild.s * m.figBuild.w : 1, _mx, _my, _mz, m.pyaw, _pitch, m.D.v, dt, m.alive, feel, soleAt, m);
   }
   /* wading: small splashes at the knees as they push through, rings spreading on the water round their legs */
@@ -712,7 +721,7 @@ function create() {
   /* ---------- per raid ---------- */
   let flags = [], chests = new Map();
   function build() { loadShip();
-    if (sg.numCascades !== QL.cur.cascades) sg.numCascades = QL.cur.cascades;   // (a quality change takes its cascades here, behind the fade: see bindShadows)
+    if (sg.numCascades !== cascades()) sg.numCascades = cascades();   // (a quality change takes its cascades here, behind the fade: see bindShadows)
     for (const f of flags) f.dispose(); flags = []; for (const c of chests.values()) c.dispose(); chests.clear();
     for (const F of [MEN, BLADES, FOLK]) { F.n = 0; F.coat.thinInstanceCount = F.kit.thinInstanceCount = 0; if (F.arm) F.arm.thinInstanceCount = F.blade.thinInstanceCount = 0; }
     for (const ps of [smoke, flash, dust, spray, sparks]) ps.q.clear(); bellT = -1; GUNS.clear();
@@ -801,8 +810,13 @@ function create() {
         if (b.atShip && b.y1 > 0) b.lp = GUNS.sidePoint(b.x1, b.z1, b.x0, b.z0);
         if (b.muzzle) GUNS.follow(b, b.muzzle); }
       if (e.kind === 'impact' || e.kind === 'splash' || e.kind === 'shiphit') GUNS.landed(e);
+      if (e.kind === 'impact' && !(e.b && e.b.grape)) startle(e.x, e.z);
+      if (e.kind === 'charred') GUNS.RUIN?.burn(e.b, e.char);
+      if (e.kind === 'towerhit') GUNS.towerHit(e.b.belfry);
+      if (e.kind === 'towerfall') { GUNS.towerFall(e.b); startle(e.b.belfry.x, e.b.belfry.z, 26); }
       if (e.kind === 'sunk') puff(spray, S.x, 0, S.z, 30);
     }
+    if (dt > 0) GUNS.FIRE.step(dt, W.buildings || []);
     if (S) GUNS.step(dt, S.balls);
     for (let i = toppling.length - 1; i >= 0; i--) { const q = toppling[i]; q.k = Math.min(1, q.k + dt * 1.1); TOWN.topple(q.g, q.k, q.y); if (q.k >= 1) toppling.splice(i, 1); }
     // a fort's guns run in as they fire and out again as they are loaded, as hers do (ship.ts showShip)

@@ -586,6 +586,7 @@ export function townData(M, opt = {}) {
       townHouse(W, s0, s1, D, yg, h, { id, lo, main: b.main, plaza, row: true, endL, endR, roof: endL && endR ? 'hip' : undefined }); }); }
 
   /* ---------- the church: nave, buttresses, a raised gable front, the belfry tower, a dome over the crossing ---------- */
+  const belfry = {};   // building -> its tower: where, half its width, its foot and the foot of its bell stage
   function church(b) {
     const h = b.h + .4, W = [.97, .94, .86], fx = b.dx, fz = b.dz, ry = Math.atan2(fx, fz), f = rot(b.x, b.z, ry);
     // the floor is level with the square before the door; where the hill falls away behind, it stands on a rubble plinth
@@ -625,7 +626,7 @@ export function townData(M, opt = {}) {
         const cc = P(e * (across * .42 - .25), y0 + h + .65, tz + .14); let q = null; for (let k = 0; k <= 10; k++) { const t = k / 10 * Math.PI * 1.7, rr = .42 - k * .02, pt = [cc[0] + Math.cos(ry) * e * Math.cos(t) * rr, cc[1] + Math.sin(t) * rr, cc[2] - Math.sin(ry) * e * Math.cos(t) * rr]; if (q) rod(ST, q, pt, .13, 4, STONE); q = pt; } }
       { const c = P(0, 0, tz + .28); box(ST, c[0], y0 + 6.05, c[2], 1, 1.15, .2, STONE, ry, 3); box(CL, ...P(0, y0 + 6.1, tz + .4), .62, .72, .05, [.62, .16, .12], ry); box(CL, ...P(0, y0 + 6.1, tz + .43), .2, .5, .03, [.86, .7, .25], ry); } }
     // the belfry tower at the front corner: shaft, cornices, an open belfry with a bell in each arch, a tiled pyramid cap
-    const tw = 5.6, th = h + 12, tp = P(across / 2 - tw / 2 + .9, 0, along / 2 - tw / 2 + .6), by = y0 + th - 5.2; towers.church = { x: tp[0], z: tp[2], h: th + 6, r: tw / 2 + .3 };
+    const tw = 5.6, th = h + 12, tp = P(across / 2 - tw / 2 + .9, 0, along / 2 - tw / 2 + .6), by = y0 + th - 5.2; towers.church = { x: tp[0], z: tp[2], h: th + 6, r: tw / 2 + .3 }; belfry[b.id] = { x: tp[0], z: tp[2], r: tw / 2 + .5, y0, by };
     { const Tc = rot(tp[0], tp[2], ry); shell(PL, [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, c]) => { const q = Tc(a * tw / 2, 0, c * tw / 2); return [q[0], q[2]]; }), y0, y0 + .4, by, W, '', 9); }
     box(RB, tp[0], (foot + y0 + 1.2) / 2, tp[2], tw + .3, y0 + 1.2 - foot, tw + .3, [.9, .88, .84], ry, 2.5); solid(tp[0], tp[2], tw + .45, tw + .45, ry); const kb = PL.p.length / 3;
     for (const yy of [y0 + h, by]) box(ST, tp[0], yy, tp[2], tw + .45, .35, tw + .45, STONE, ry, 3);
@@ -1236,7 +1237,7 @@ export function townData(M, opt = {}) {
   const KEEP = { '-8,-50': 1433863284, '-39,-39.4': 1433863284, '-68,-36': 958150605, '-95,-7': 1232916298, '-95,27': 24687594, '-95,61': 1731372474, '-95,75': 618873652,
     '-28.9,-24.9': 1801144108, '34,-24.9': 796232599, '-44.4,0': 1610901055 };
   for (const b of BUILDINGS) { seed = KEEP[+b.x.toFixed(1) + ',' + +b.z.toFixed(1)] || seed; cur = b; const e0 = FAR ? null : ends(); if (b.kind === 'fort') fort(b); else if (b.kind === 'church') church(b); else if (b.kind === 'row') rowHouses(b); else house(b);
-    if (e0) { const e1 = ends(), R = ranges[b.id] = {}; for (const k in e1) if (e1[k][1] > e0[k][1]) R[k] = [e0[k][0], e1[k][0], e0[k][1], e1[k][1]]; } }
+    if (e0) { const e1 = ends(), R = ranges[b.id] = {}; for (const k in e1) if (e1[k][1] > e0[k][1]) R[k] = [e0[k][0], e1[k][0], e0[k][1], e1[k][1]]; if (belfry[b.id]) R.belfry = belfry[b.id]; } }
   seed = 902942028; waterfront(); streets(); for (const bd of BRIDGES) bridge(bd);
 
   // the gardens, now that the roofs stand: a 1 m grid of the roofs' heights (tiles and thatch) keeps the crowns off them
