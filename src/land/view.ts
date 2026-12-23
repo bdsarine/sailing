@@ -49,7 +49,7 @@ function create() {
   const D2R = Math.PI / 180, rnd = (a = 1) => (Math.random() * 2 - 1) * a;
   const scene = new B.Scene(engine);
   scene.clearColor = new B.Color4(.86, .8, .74, 1);
-  scene.fogMode = B.Scene.FOGMODE_EXP2; scene.fogDensity = .00085; scene.fogColor = new C3(.8, .79, .76);   // a cool grey haze: far hills fall back in layers
+  scene.fogMode = B.Scene.FOGMODE_EXP2; scene.fogDensity = .00055; scene.fogColor = new C3(.8, .79, .76);   // a cool grey haze: far hills fall back in layers
   scene.skipPointerMovePicking = true;
   // dawn: the sun just up over the sea to the east, long shadows west across the town
   const SUN_AZ = 104 * D2R, SUN_EL = 27 * D2R;   // (a little after sunrise: low enough for long shadows, high enough to light the streets)
