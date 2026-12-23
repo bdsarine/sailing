@@ -62,7 +62,7 @@ float around=(d.r+d.g+d.b+s.g)*.25;
 direct=mix(direct,around*(IN_vLit.x+dot(IN_vSide,vec4(1.,1.,1.,1.))),.25*soft);
 direct=direct*direct*(1.12-.85*IN_vLit.x*(1.-around));
 float open=(d.b*.6+s.g*.25+(d.r+d.g)*.075)*(.35+.65*IN_vLit.z)*(.45+.55*s.b); open=mix(open*(.3+.7*open),.42*(.35+.65*IN_vLit.z),.35*soft);
-vec3 col=U_smokeSun.rgb*direct+mix(U_smokeSky.rgb,U_smokeDeep.rgb,(1.-open)*(1.-open))*(open*(.8-.4*direct))+U_smokeSea.rgb*(s.r*s.b)+U_smokeBody.rgb*((.4+.66*around)*(.74+.26*IN_vLit.z));
+vec3 col=U_smokeSun.rgb*direct+mix(U_smokeSky.rgb,U_smokeDeep.rgb,(1.-open)*(1.-open))*(open*(.8-.4*direct))+U_smokeSea.rgb*(s.r*s.b)+U_smokeBody.rgb*((.4+.66*around)*(.74+.26*IN_vLit.z)*(1.+.5*IN_vLit.y));
 col=col+U_smokeRim.rgb*IN_vLit.y*(.75*around*around+(.4+.8*thin)*thin);
 col=col*((.9+.2*n.b)/(1.+.07*col.r*col.r));
 col=col+vec3(1.,.47,.2)*(IN_vHot.y*(.03+.4*around*around*around)*(.8+.4*n.g));
@@ -101,12 +101,14 @@ function tint(o, c, g, k, w) { const x = c.x * c.x * g, y = c.y * c.y * g, z = c
 function lightNow(SMOKE, GLOW) {
   const s = SMOKE.sun, a = SMOKE.amb, r = SMOKE.rim, hi = Math.max(s.x, s.y, s.z), lo = Math.min(s.x, s.y, s.z), dim = 1 - Math.min(1, hi), night = dim * dim * dim * dim, up = 1 + 10 * night;
   let k = Math.min(1, Math.max(0, (1 - lo * lo / (hi * hi) - .4) / .48)); k = s.x > s.z ? .66 * k * k * (3 - 2 * k) : 0;   // how much a fiery sun is drawn to white
-  const mauve = k; if (s.x > s.z && dim < .6) k = Math.max(k, .45 * Math.min(1, Math.max(0, dim - .1) * 5));   // (the last pink light after the sun has gone, too)
+  const mauve = k, last = s.x > s.z && dim < .6 ? Math.min(1, Math.max(0, dim - .1) * 5) : 0; if (s.x > s.z && dim < .6) k = Math.max(k, .75 * last);   // (the last pink light after the sun has gone, too)
   const m = k + 1.6 * night, w = 1 - .3 * k;
   const b = Math.min(1, Math.max(0, (a.z / a.x - 1) / .4)), grey = (1 - b) * (1 - Math.min(1, (1 - lo / hi) / .2)), over = 1 - .55 * grey;   // b: how blue the sky is; grey: an overcast, with no sun to strike
   tint(0, s, 1.34 * up * over * (1 + .12 * k), m, w); tint(3, r, 1.6 * up * over * (1 + .35 * k), m, w);
   const g = (up + 4 * night) * (1 + .9 * Math.min(1, Math.max(0, 1 - a.z / .56))); const l = .33 * (a.x * a.x + a.y * a.y + a.z * a.z), e = .8 * night;
   LIT[6] = (a.x * a.x * (1 - e) + l * e) * g * (1 - .25 * mauve); LIT[7] = (a.y * a.y * (1 - e) + l * e) * g * (1 + .5 * mauve); LIT[8] = (a.z * a.z * (1 - e) + l * e) * g;
+  // after sunset there is only a dull pink and a dull blue left, which mix to a dirty mauve: powder smoke is the palest thing out there
+  if (last > 0) { const y = .3 * LIT[6] + .5 * LIT[7] + .2 * LIT[8]; for (let i = 6; i < 9; i++) LIT[i] += (y - LIT[i]) * .6 * last; for (let i = 0; i < 9; i++) LIT[i] *= 1 + .42 * last; }
   if (grey > 0) for (let i = 0; i < 9; i++) LIT[i] *= 1 + grey * ((i % 3 === 0 ? GLOW.r * 1.42 : (i % 3 === 1 ? GLOW.g : GLOW.b) * 1.27) - 1);   // (under a storm: as dim as the hour)
   LIT[9] = 1 + .5 * dim; LIT[10] = b; LIT[11] = Math.max(.2, 1 - 1.7 * night) * (1 - .2 * grey); }   // (by night only the moon and the guns light it)
 
@@ -134,7 +136,7 @@ export function litSmoke(ps, o, scene, light, glow) {
     ef.setFloat4('smokeSky', LIT[6] * (1 - .02 * b), LIT[7] * (.97 + .22 * b), LIT[8] * (.97 + .18 * b), 0);
     ef.setFloat4('smokeDeep', LIT[6] * (.7 - .14 * b), LIT[7] * (.7 + .3 * b), LIT[8] * (.76 + .4 * b), 0);
     // powder smoke is white all through: light that has bounced about inside it fills every shadow, however deep in the bank
-    const q = LIT[11] * .78; ef.setFloat4('smokeBody', (LIT[6] * 1.15 + LIT[0] * .08) * q, (LIT[7] * (1.08 + .09 * b) + LIT[1] * .08) * q, (LIT[8] * 1.08 + LIT[2] * .08) * q, 0);
+    const q = LIT[11] * .95; ef.setFloat4('smokeBody', (LIT[6] * 1.15 + LIT[0] * .08) * q, (LIT[7] * (1.08 + .09 * b) + LIT[1] * .08) * q, (LIT[8] * 1.08 + LIT[2] * .08) * q, 0);
     ef.setFloat4('smokeSea', LIT[6] * .1, LIT[7] * .18, LIT[8] * .21, 0);
     ef.setFloat4('smokeK', performance.now() / 1000 % 3600, o.alpha ?? .74, o.haze ?? .28, LIT[9]); });
   const warm = scene.onAfterParticlesRenderingObservable.add(() => {

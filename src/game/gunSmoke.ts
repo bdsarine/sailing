@@ -34,6 +34,8 @@ const PAIRS = 600, PAIRS_PER = 2;
 const SINE = new Float32Array(1024).map((_, i) => Math.sin(i / 1024 * 2 * Math.PI)), sn = a => SINE[Math.floor(a * 162.9747) & 1023], cs = a => SINE[(Math.floor(a * 162.9747) + 256) & 1023];
 const slot = (x, z) => (Math.floor(x / CELL) & 63) << 6 | Math.floor(z / CELL) & 63;
 const CELL = 28;
+/** The last of a gun's smoke: once the billows have gone soft they hang on this much longer (s) as a wide, thin haze. */
+const HAZE = 7;
 
 /** Take over a particle system made by fx.ts fx(): its puffs are born, moved, lit, sorted and drawn from here. Each scene that
  *  has guns makes its own (fx.ts shotFx: the battle's, and the raid's ashore). env: the world it is in, as shotFx has it. */
@@ -44,7 +46,8 @@ const F = () => new Float32Array(CAP);
 // drag; the air's velocity it has taken up, and the one it is taking up; rise; turn and tumble; seed; light; and draw order
 const T = F(), LIFE = F(), SZ = F(), SZ0 = F(), SW = F(), GROW = F(), IN = F(), PACE = F(), F0 = F(), S0 = F(), S1 = F(), SOFT0 = F(), VIS = F(), HEAT = F(),
   JX = F(), JY = F(), JZ = F(), DRAG = F(), AX = F(), AY = F(), AZ = F(), WX = F(), WY = F(), WZ = F(), RISE = F(), TURN = F(), SPIN = F(), SEED = F(),
-  SUN = F(), SKY = F(), SUN1 = F(), SKY1 = F(), KEY = F(), PX = F(), PY = F(), PZ = F(), NOW = F(), MASS = F(), LEFT = F(), SOFT = F(), GROUND = F(), FOOT = F();
+  SUN = F(), SKY = F(), SUN1 = F(), SKY1 = F(), KEY = F(), PX = F(), PY = F(), PZ = F(), NOW = F(), MASS = F(), LEFT = F(), SOFT = F(), GROUND = F(), FOOT = F(), HANG = F();
+// (HANG: how much longer than its own life it hangs about as haze, spreading, s)
 const SEQ = new Uint8Array(CAP), FLIP = new Uint8Array(CAP), SHED = new Uint8Array(CAP), LIT = new Uint8Array(CAP);
 // the puffs by where they are: a table of 28 m squares, each the head of a chain
 const HEAD = new Int16Array(4096), NEXT = new Int16Array(CAP);
@@ -62,7 +65,7 @@ function puff(seq, x, y, z, dx, dy, dz, reach, size, life) {
   const s = ps.q.reserve(); if (!s) return;
   s.k = 1; s.p.set(x, y, z); s.d = s.age0 = undefined;
   s.dx = dx; s.dy = dy; s.dz = dz; s.reach = reach; s.size = size; s.life = life; s.seq = seq;
-  s.vx = s.vy = s.vz = 0; s.drag = 7; s.sz0 = .2; s.sw = 3.4; s.grow = .35; s.in = .04; s.pace = 5; s.f0 = 0; s.s0 = 1.8; s.s1 = 9; s.soft0 = 0; s.vis = 1; s.heat = 0; s.rise = .45; s.shed = 0;
+  s.vx = s.vy = s.vz = 0; s.drag = 7; s.sz0 = .2; s.sw = 3.4; s.grow = .35; s.in = .04; s.pace = 5; s.f0 = 0; s.s0 = 1.8; s.s1 = 9; s.soft0 = 0; s.vis = 1; s.heat = 0; s.rise = .45; s.shed = 0; s.hang = 0;
   return s;
 }
 
@@ -70,9 +73,9 @@ function born(s, pos, p) {
   if (!s) { pos.set(0, -500, 0); if (p._i === undefined) p._i = ids++; T[p._i] = LIFE[p._i] = 1; return; }
   pos.copyFrom(s.p);
   if (p._i === undefined) p._i = ids++;
-  if (!s.k) { plain(s); }
+  if (!s.k) { s.hang = 0; plain(s); }
   const i = p._i;
-  T[i] = s.age0 ? s.age0 : 0; LIFE[i] = s.life; SZ[i] = s.size; SZ0[i] = s.sz0; SW[i] = s.sw; GROW[i] = s.grow; IN[i] = s.in; PACE[i] = s.pace * span(.8, 1.25); F0[i] = s.f0;
+  T[i] = s.age0 ? s.age0 : 0; LIFE[i] = s.life + s.hang; HANG[i] = s.hang; SZ[i] = s.size; SZ0[i] = s.sz0; SW[i] = s.sw; GROW[i] = s.grow; IN[i] = s.in; PACE[i] = s.pace * span(.8, 1.25); F0[i] = s.f0;
   S0[i] = s.s0; S1[i] = s.s1; SOFT0[i] = s.soft0; VIS[i] = s.vis; HEAT[i] = s.heat; DRAG[i] = s.drag; RISE[i] = s.rise * span(.4, 1.7);
   const v = s.reach * s.drag; JX[i] = s.dx * v; JY[i] = s.dy * v; JZ[i] = s.dz * v;
   AX[i] = WX[i] = s.vx; AY[i] = WY[i] = s.vy; AZ[i] = WZ[i] = s.vz;
@@ -105,7 +108,7 @@ function gunPuffs(m, d, lb, vel, guns) {
     s.vx = vel.x; s.vy = 0; s.vz = vel.z; s.f0 = R() * 2; return s; };
   const take = R() < .5 ? 0 : 1; let s; nth++;
   // the rolling head
-  if (s = throwOut(take, .8, span(6, 8), span(7.6, 9.4), span(18, 27), .07)) { s.shed = R() < .9 * spray ? 2 : spray > .5 ? 1 : 0; s.heat = .5; s.rise = .55; }
+  if (s = throwOut(take, .8, span(6, 8), span(7.6, 9.4), span(18, 27), .07)) { s.shed = R() < .9 * spray ? 2 : spray > .5 ? 1 : 0; s.heat = .5; s.rise = .55; s.hang = HAZE; }
   // behind it, the body of the jet
   if (s = throwOut(1 - take, .6, span(3.4, 4.8), span(6, 7.6), span(8, 11), .08)) { s.heat = .9; s.sw = 3; s.s0 = 1.8; s.s1 = 8; }
   if (!lean && (!great || nth % 2) && (s = throwOut(take, .4, span(1.7, 2.6), span(4.6, 5.8), span(5, 8), .1))) { s.heat = 1; s.sw = 2.6; s.s0 = 1.5; s.s1 = 6; }
@@ -113,7 +116,7 @@ function gunPuffs(m, d, lb, vel, guns) {
   if (!lean && (s = throwOut(1 - take, .25, span(.5, 1.1), span(3, 4), span(3, 5), .12))) { s.heat = 1; s.sz0 = .25; s.sw = 2.2; s.grow = .5; s.pace = 3.5; s.s0 = 1.4; s.s1 = 4; }
   // the bank they all sink into
   if ((few || nth % (great ? 3 : 2) === 0) && (s = throwOut(BANK, 3 * k, span(1.5, 3), span(10, 12.5), span(18, 27), .3))) {
-    s.p.y = Math.max(2.5, m.y - .5); s.in = 2.6; s.sz0 = .55; s.sw = .7; s.drag = 2; s.grow = .4; s.pace = 7; s.s0 = 2; s.s1 = 9; s.vis = .8; s.rise = .2; s.shed = R() < .6 * spray ? 1 : 0; }
+    s.p.y = Math.max(2.5, m.y - .5); s.in = 2.6; s.sz0 = .55; s.sw = .7; s.drag = 2; s.grow = .4; s.pace = 7; s.s0 = 2; s.s1 = 9; s.vis = .8; s.rise = .2; s.hang = HAZE; s.shed = R() < .6 * spray ? 1 : 0; }
 }
 
 /** A powder explosion on deck: no fire, a tall soft billow that climbs off her and leans away on the wind. */
@@ -131,7 +134,7 @@ function peel() {
   for (let n = 0; n < shedN; n++) { const j = n * 5, z = shed[j + 3];
     const s = puff(WISP, shed[j], shed[j + 1], shed[j + 2], 0, 0, 0, 0, z, span(10, 16)); if (!s) break;
     s.vx = AX[shed[j + 4]]; s.vy = AY[shed[j + 4]]; s.vz = AZ[shed[j + 4]];
-    s.sz0 = .75; s.sw = .35; s.grow = .5; s.in = 1.6; s.pace = 8; s.f0 = 1; s.s0 = 0; s.s1 = 12; s.soft0 = .35; s.vis = .85; s.rise = .75; }
+    s.sz0 = .75; s.sw = .35; s.grow = .5; s.in = 1.6; s.pace = 8; s.f0 = 1; s.s0 = 0; s.s1 = 12; s.soft0 = .35; s.vis = .85; s.rise = .75; s.hang = HAZE; }
   shedN = 0;
 }
 
@@ -162,11 +165,11 @@ function step(parts) {
     P.x = x + AX[i] * dt; P.y = y + AY[i] * dt; P.z = z + AZ[i] * dt;
     if (t * DRAG[i] < 9) { const k = Math.exp(-DRAG[i] * dt), g = (1 - k) / DRAG[i];   // the jet, until its drag has spent it
       P.x += JX[i] * g; P.y += JY[i] * g; P.z += JZ[i] * g; JX[i] *= k; JY[i] *= k; JZ[i] *= k; }
-    const sw = t * SW[i], size = SZ[i] * (sw < 7 ? 1 - (1 - SZ0[i]) * Math.exp(-sw) : 1) * (1 + GROW[i] * (1 - Math.exp(-t / 9))) * (1 + .75 * SOFT[i]); NOW[i] = size;   // (as it turns to haze it spreads, and thins)
+    const sw = t * SW[i], size = SZ[i] * (sw < 7 ? 1 - (1 - SZ0[i]) * Math.exp(-sw) : 1) * (1 + GROW[i] * (1 - Math.exp(-t / 9))) * (1 + .75 * SOFT[i]) * (HANG[i] ? 1 + .6 * ease((t - 8) / 16) : 1); NOW[i] = size;   // (as it turns to haze it spreads, and thins)
     const floor = size * (SEQ[i] === BANK ? .2 : .27) + .3 + GROUND[i]; if (P.y < floor) P.y += (floor - P.y) * Math.min(1, dt * 2);
     TURN[i] += SPIN[i] * dt;
     PX[i] = P.x; PY[i] = P.y; PZ[i] = P.z; KEY[i] = (P.x - cp.x) * fwd.x + (P.y - cp.y) * fwd.y + (P.z - cp.z) * fwd.z;
-    const a1 = t / LIFE[i], vis = VIS[i] * ease(t / IN[i]) * (1 - ease((a1 - .3) / .7)), soft = SOFT0[i] + (1 - SOFT0[i]) * ease((t - S0[i]) / (S1[i] - S0[i]));
+    const own = (LIFE[i] - HANG[i]) * .3, vis = VIS[i] * ease(t / IN[i]) * (1 - ease((t - own) / (LIFE[i] - own))), soft = SOFT0[i] + (1 - SOFT0[i]) * ease((t - S0[i]) / (S1[i] - S0[i]));
     LEFT[i] = vis; SOFT[i] = soft; MASS[i] = vis * (1 - .7 * soft) * (SEQ[i] === WISP ? .4 : 1);
     if (SHED[i] && t > S0[i] + (SHED[i] > 1 ? .4 : 2.6) && shedN < 64) { SHED[i]--; const j = shedN++ * 5;
       shed[j] = P.x + ax * size * .15; shed[j + 1] = P.y + size * .14; shed[j + 2] = P.z + az * size * .15; shed[j + 3] = size * span(1, 1.3); shed[j + 4] = i; }
