@@ -29,11 +29,6 @@ const others = () => SHIPS.filter(s => s !== P);
 const short = s => (s.tagName || s.Name).replace(/^The /, '');
 let built = false; // built on first use: hud.ts loads before ship.ts in the module cycle
 const ORDER_WORDS = { target: 'your target', free: 'at will', follow: 'following' };
-const ORDER_SHORT = { target: 'your target', free: 'at will', follow: 'follow' };
-const ORDER_ICON = { // crosshair, burst, wake
-  target: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 3v5M12 16v5M3 12h5M16 12h5"/></svg>',
-  free: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v6M12 15v6M3 12h6M15 12h6M6 6l3.5 3.5M14.5 14.5L18 18M18 6l-3.5 3.5M9.5 14.5L6 18"/></svg>',
-  follow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c4-1 6-5 8-9s4-5 8-5"/><path d="M15 3h5v5"/></svg>' };
 function build() { built = true; const g = $('dots'), ns = 'http://www.w3.org/2000/svg';
   // a dot on the compass for each other ship
   for (const s of others()) { const d = document.createElementNS(ns, 'g'), c = document.createElementNS(ns, 'circle');
@@ -93,7 +88,7 @@ function updateTagText() {
   for (const s of others()) { const dx = s.x - P.x, dz = s.z - P.z;
     s.dot.setAttribute('transform', `rotate(${Math.atan2(dx, dz) / D2R})`); s.dot.style.opacity = s === E || s.gone ? 0 : fighting(s) ? .9 : .35; }
   if ($('orderb').dataset.o !== P2.order) { const b = $('orderb'); b.dataset.o = P2.order;
-    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V3l12 4-12 4"/></svg>${ORDER_ICON[P2.order]}<span>${ORDER_SHORT[P2.order]}</span><kbd>C</kbd>`;
+    b.innerHTML = `Swallow: ${ORDER_WORDS[P2.order]} <kbd>C</kbd>`;
     b.title = `The Swallow's orders: ${ORDER_WORDS[P2.order]} · C or click to change`; }
 }
 export const updateFleet = updateTagText;
@@ -117,22 +112,18 @@ export function updateHud(off, lee) {
   $('shipArrow').setAttribute('transform', `rotate(${deg})`); $('windArrow').setAttribute('transform', `rotate(${(wf / D2R + 360) % 360})`);
   const dx = E.x - P.x, dz = E.z - P.z;
   $('foeDot').setAttribute('transform', `rotate(${Math.atan2(dx, dz) / D2R})`); $('foeDot').style.opacity = E.gone ? 0 : 1;
-  // broadsides: a brass ring fills as the guns are loaded; the loaded shot shows in the middle when ready
-  for (const [i, side, arc, lab, ic] of [[0, 'sideP', 'lp', 'tp', 'ip'], [1, 'sideS', 'ls', 'ts', 'is']]) { const ready = P.load[i] >= 1;
-    $(arc).style.strokeDashoffset = ARC * (1 - Math.min(1, P.load[i])); $(side).classList.toggle('ready', ready);
-    $(ic).setAttribute('href', '#i-' + (ready ? P.loaded[i] : P.ammo));
-    // while a broadside ripples down her side (a great ship's 30-odd guns take 8-10 s) the ring counts the guns gone off
+  // broadsides: a brass ring fills as the guns are loaded, and shines when they are ready
+  for (const [i, side, arc, tap] of [[0, 'sideP', 'lp', 'tfp'], [1, 'sideS', 'ls', 'tfs']]) { const ready = P.load[i] >= 1;
+    $(arc).style.strokeDashoffset = ARC * (1 - Math.min(1, P.load[i])); $(side).classList.toggle('ready', ready); $(tap).classList.toggle('ready', ready);
+    // while a broadside ripples down her side (a great ship's 30-odd guns take 8-10 s): the guns gone off so far
     const left = P.pending.reduce((n, pd) => n + (pd.g.side === side_(i) ? 1 : 0), 0), n = battery(i).n;
-    const l = $(lab); l.textContent = ready ? '' : left ? `${n - left}/${n}` : Math.round(P.load[i] * 100) + '%'; $(side).classList.toggle('first', !!P.first[i]);
-    $(side).title = (i ? 'Starboard' : 'Port') + ' broadside · ' + (i ? 'L' : 'J') + ' · ' + battery(i).text + (ready ? ` · ${AMMO[P.loaded[i]].name.toLowerCase()} shot loaded` : '') + (P.first[i] ? ' · first broadside, loaded with care: it flies truer' : ''); }
-  { const sd = E.gone ? 1 : (wrap(Math.atan2(E.x - P.x, E.z - P.z) - P.hdg) > 0 ? 1 : -1), si = sd < 0 ? 0 : 1, rate = P.tiltRate[si], dev = P.tilt[si] - P.tiltAvg[si];
-    $('rollind').innerHTML = `<b class="${rate >= 0 ? 'up' : 'dn'}">${rate >= 0 ? '▲' : '▼'}</b> ${dev >= 0 ? '+' : ''}${dev.toFixed(1)}°`; $('rollind').title = `${sd < 0 ? 'Port' : 'Starboard'} deck is ${rate >= 0 ? 'rising: shot goes higher' : 'falling: shot goes lower'}`; }
-  $('elev').innerHTML = `<i class="ico-elev"></i><b>${P.elev >= 0 ? '+' : ''}${P.elev.toFixed(1)}°</b>`; $('elev').title = 'Gun elevation above the horizon; your gun captains allow for the heel';
+    $(side).title = (i ? 'Starboard' : 'Port') + ' broadside · ' + (i ? 'L' : 'J') + ' · ' + battery(i).text + (ready ? ` · ${AMMO[P.loaded[i]].name.toLowerCase()} shot loaded` : left ? ` · ${n - left} of ${n} fired` : ` · loading, ${Math.round(P.load[i] * 100)}%`) + (P.first[i] ? ' · first broadside, loaded with care: it flies truer' : ''); }
 }
 /** Show the shot to load next on the console (called when it changes). */
 let shownShot = null;
 export function showShot(k, flip = true) { shownShot = k;
   $('shoti').setAttribute('href', '#i-' + k); $('shotn').textContent = AMMO[k].name + (k === 'double' ? ' shot' : k === 'grape' ? 'shot' : ' shot');
+  $('shotb').title = $('shotn').textContent + ' · Q changes it (or 1–4)';
   if (flip) { const b = $('shotb'); b.classList.remove('flip'); void b.offsetWidth; b.classList.add('flip'); } }
 
 export let helpOn = true;

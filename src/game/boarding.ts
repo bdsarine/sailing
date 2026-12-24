@@ -261,7 +261,7 @@ export function boardCam(dt) { const dir = new V3(P.x - E.x, 0, P.z - E.z), gap 
 export function updateBoardHud() {
   const r = boardReady(), bb = $('boardb'), near = !E.gone && Math.hypot(E.x - P.x, E.z - P.z) < 120;
   // the boarding prompt appears only when it matters: ready, or close enough to be worth a hint
-  bb.hidden = !(r.ok || (near && r.why)); bb.textContent = (r.why || 'Board') + (r.ok ? ' · B' : ''); bb.title = 'Close to 30 m at about her speed, then press B'; bb.disabled = !r.ok; bb.classList.toggle('ready', r.ok);
+  bb.hidden = !!board || !(r.ok || (near && r.why)); bb.textContent = (r.why || 'Board') + (r.ok ? ' · B' : ''); bb.title = 'Close to 30 m at about her speed, then press B'; bb.disabled = !r.ok; bb.classList.toggle('ready', r.ok);
   if (!board) return;
   const hands = (team, zone, crossing = false) => strength(board.men.filter(m =>
     m.team === team && m.zone === zone && m.st !== 'dead' && (m.st === 'cross') === crossing));

@@ -44,6 +44,7 @@ import * as PORTM from './game/port';
 import { Q, watchFrame, resetWatch, bindResolution } from './render/quality';
 import { perfHud } from './render/perfhud';
 import { onlyShown } from './render/shown';
+import { PHONE } from './render/device';
 
 onlyShown(scene);
 let paused = false, last = performance.now(), hud = 0;
@@ -116,7 +117,7 @@ useSloopModel(SHIPS).finally(() => { dressed = true; setupLighting(SHIPS); prepa
   const land = () => startLand();
   portHooks({ land: o => startLand(o) });
   chartHooks({ battle: campaignBattle, skirmish: restart, land, ship: P.C.kind }); $('landb').addEventListener('click', land);
-  aheadOfRaid();
+  if (!PHONE) aheadOfRaid();
   resetSeed();
   if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else if (location.hash === '#land') land(); else setMode('chart'); }); });
 // The raid's island (its ground, town and cliffs) is worked out by a worker as soon as the page is free for it, so that a raid opened
