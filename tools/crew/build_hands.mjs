@@ -75,7 +75,8 @@ function rod(a, b, r0, r1, rgb, bone, n = 5) { const V = { P: [], N: [], C: [], 
   for (let i = 0; i < n; i++) { const q = [0, 1].map(k => { const an = (i + k) / n * Math.PI * 2; return [0, 1, 2].map(c => Math.cos(an) * s[c] + Math.sin(an) * u[c]); }); const id = [add([0, 1, 2].map(c => a[c] + q[0][c] * r0), q[0]), add([0, 1, 2].map(c => a[c] + q[1][c] * r0), q[1]), add([0, 1, 2].map(c => b[c] + q[1][c] * r1), q[1]), add([0, 1, 2].map(c => b[c] + q[0][c] * r1), q[0])];
     V.I.push(id[0], id[1], id[2], id[0], id[2], id[3]); const c0 = add(a, d.map(x => -x)), c1 = add(b, d); V.I.push(c0, id[1], id[0], c1, id[3], id[2]); }
   return V; }
-const join2 = (...L) => { const O = { P: [], N: [], C: [], J: [], W: [], I: [] }; for (const V of L) { const o = O.P.length / 3; for (const k of 'PNCJW') O[k].push(...V[k]); if (V.fine) (O.fine ??= []).push(...V.fine); O.I.push(...V.I.map(i => i + o)); } return O; };
+const join2 = (...L) => { const O = { P: [], N: [], C: [], J: [], W: [], I: [] }, put = (to, from) => { for (const x of from) to.push(x); };   // (one by one: a head has too many to spread into a call)
+  for (const V of L) { const o = O.P.length / 3; for (const k of 'PNCJW') put(O[k], V[k]); if (V.fine) put(O.fine ??= [], V.fine); put(O.I, V.I.map(i => i + o)); } return O; };
 
 const scene = R.listScenes()[0], men = R.listNodes().find(n => n.getName() === 'Men'), old = R.listNodes().filter(n => n.getMesh()), looks = {};
 for (const n of old) { const name = n.getName(); const face = FIGHTERS.includes(name); if (face || SAILORS.includes(name) || ARMED.includes(name)) { let m = read(n.getMesh().listPrimitives()[0]); if (face || SAILORS.includes(name)) m = disarm(m); const got = [];

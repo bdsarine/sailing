@@ -31,6 +31,8 @@ const LEADS = ['pirate_capt', 'officer'], MARINES = [null, ['soldier_a', 'soldie
 const POSTS = [['captain_'], ['tiller', 'helm', 'officer'], ['ram'], ['haul'], ['captain']];
 const HOLDS = { haul: 'prop_rope', ram: 'prop_rammer', glass: 'prop_glass' };
 const IDLES = ['idle', 'hidle', 'qidle'], GAIT = ['', 'h', 'q'];
+/** What men on a ship are drawn with: lit by the sky as the ship is, so that a man in the shade is still to be seen (the boarders too: boarders.ts). */
+export function menCloth(cloth) { const m = new B.PBRMaterial('handsM', scene); m.albedoTexture = cloth; m.metallic = 0; m.roughness = .85; m.directIntensity = 1.6; return m; }
 /** How far a man holds himself upright when the deck is not: all the way would be 1. */
 const PLUMB = .7;
 
@@ -40,9 +42,7 @@ const built = new Set();
 export function prepareHands() {
   if (loading || globalThis.__HEADLESS) return;
   loading = Promise.resolve().then(() => window.HANDS_LOAD ? window.HANDS_LOAD() : window.HANDS_URL || './models/hands.glb')
-    .then(url => loadMen(scene, url, MOST, { own: true, linear: true, shades: true, bones: n => n.endsWith('_f') ? 1 : n.endsWith('_m') ? 2 : 0, meta: window.HANDS_META_URL || './models/hands.json', material: cloth => {
-      // lit as the ships are, by the sky and the sun, so they belong on the deck they stand on
-      const m = new B.PBRMaterial('handsM', scene); m.albedoTexture = cloth; m.metallic = 0; m.roughness = .85; m.directIntensity = 1.6; return m; } }))
+    .then(url => loadMen(scene, url, MOST, { own: true, linear: true, shades: true, bones: n => n.endsWith('_f') ? 1 : n.endsWith('_m') ? 2 : 0, meta: window.HANDS_META_URL || './models/hands.json', material: menCloth }))
     .then(f => { f.flush();
       // the near and the middling throw their shadows as the lightest figure does (_s, never seen itself): drawn into every cascade, they are the dearer half
       for (const m of f.meshes) { m._fine = true; if (m.name.endsWith('_s')) { addShadow(m); m.receiveShadows = false; } else m.receiveShadows = !m.name.endsWith('_f'); }

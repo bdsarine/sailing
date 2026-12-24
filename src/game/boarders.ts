@@ -5,13 +5,13 @@ import { B, V3, scene } from './core';
 import { addShadow } from './lighting';
 import { loadMen, FIGHTERS } from '../land/men';
 import { Anim, gaitTable } from '../land/anim';
-import { handsUp } from './hands';
+import { handsUp, menCloth } from './hands';
 
 let figures, gaits, loading;
 export function prepareBoarders() {
   if (loading || figures || globalThis.__HEADLESS) return;
   loading = Promise.resolve().then(() => window.MEN_LOAD ? window.MEN_LOAD() : window.MEN_URL || './models/men.glb')
-    .then(url => loadMen(scene, url, 64)).then(f => {
+    .then(url => loadMen(scene, url, 64, { linear: true, material: menCloth })).then(f => {
       f.flush();
       for (const m of f.meshes) addShadow(m);
       if (!f.groups.crew?.length || !f.groups.soldier?.length) throw new Error('Missing crew metadata');
