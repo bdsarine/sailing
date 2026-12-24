@@ -29,6 +29,7 @@ export function offing({ scene, sky, hemi, windTo, cam, her, guns, day, seaShip,
       if (!o.others) return; her.trim(P);
       const near = o.others().map(S => [Math.hypot(S.x - P.x, S.z - P.z), S]).filter(q => q[0] < 1100).sort((a, b) => a[0] - b[0]).slice(0, PHONE ? 1 : 3);
       for (const [, S] of near) if (!L.some(q => q.S === S)) add(S).R.load();
+      for (const q of L) q.R.trim(q.S);
       o.show({
         gun: (S, mz, out, lb, k) => { const p = at(mz).clone(), u = way(out).clone(); guns.gun(p, u, lb, S.guns.length, S === P, k); },
         splash: (p, u, kind, lb) => guns.I.water(at(p).clone().addInPlaceFromFloats(0, .1 - p.y, 0), way(u).clone(), kind, lb),
@@ -38,7 +39,7 @@ export function offing({ scene, sky, hemi, windTo, cam, her, guns, day, seaShip,
     has: S => L.some(q => q.S === S && q.kind === S.C.kind),
     /** Rig ship S ahead of the raid. False if there are enough. */
     prepare(S) { if (L.length >= (PHONE ? 1 : 4)) return false; const o = add(S); o.R.load(); o.node.setEnabled(false); return true; },
-    end() { if (sea?.others) her.trim(P, true); sea?.show?.(null); sea?.say?.(null); sea = null; for (const q of L) { q.node.setEnabled(false); q.on = false; } },
+    end() { if (sea?.others) { her.trim(P, true); for (const q of L) if (q.on) q.R.trim(q.S, true); } sea?.show?.(null); sea?.say?.(null); sea = null; for (const q of L) { q.node.setEnabled(false); q.on = false; } },
     /** Every frame, the raid's ship placed. */
     step(dt, t) {
       if (!sea?.others) return;

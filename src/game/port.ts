@@ -253,7 +253,7 @@ function stepAshore(dt, S) {
  *  r: the raid's result; c: where its camera stood, and through what lens, in its own map. */
 function backToSea({ landed, result: r, cam: c, fov }) {
   ASHORE.on = ASHORE.going = false; ASHORE.show = ASHORE.say = null; PORT.lock = null; PORT.raided = !!landed; if (tag) tag.hidden = false;
-  clearBursts(); resetWakes(); P.sail = 0;
+  clearBursts(); resetWakes(); P.sail = P.sail && P.spd > .3 ? P.sail : 0;   // (under way she keeps the canvas she has)
   setView(3); camTarget.position.set(P.x, c.y, P.z);
   cam.alpha = c.alpha - TH; cam.beta = c.beta; cam.radius = c.radius; cam.inertialAlphaOffset = cam.inertialBetaOffset = cam.inertialRadiusOffset = 0;
   const lost = r ? r.dead + r.left : 0; P.crew = Math.max(1, P.crew - lost);
@@ -266,7 +266,7 @@ function backToSea({ landed, result: r, cam: c, fov }) {
     if (n === 4) { back = { t: 0, from: cam.fov, to: full, ob: o }; dissolve(1.5); }
     back.t = Math.min(1, back.t + engine.getDeltaTime() / 3500); cam.fov = back.from + (back.to - back.from) * ease(back.t);
     if (back.t >= 1) { cam.fov = full; scene.onBeforeRenderObservable.remove(o); } });
-  setTimeout(() => { setTimeout(() => { P.stow = false; }, 5000); if (P.gone || P.sinking) return; P.sail = 1; if (!landed) say('We stand out to sea again.'); else if (r) say(r.banked ? `The boats are back from ${PORT.name} with ${Math.round(r.banked).toLocaleString('en')} pieces of eight.${lost ? ` ${lost} men lost.` : ''}` : `The boats are back from ${PORT.name} with nothing.${lost ? ` ${lost} men lost.` : ''}`, !r.banked); }, 1500);
+  setTimeout(() => { setTimeout(() => { P.stow = false; }, 5000); if (P.gone || P.sinking) return; P.sail ||= 1; if (!landed) say('We stand out to sea again.'); else if (r) say(r.banked ? `The boats are back from ${PORT.name} with ${Math.round(r.banked).toLocaleString('en')} pieces of eight.${lost ? ` ${lost} men lost.` : ''}` : `The boats are back from ${PORT.name} with nothing.${lost ? ` ${lost} men lost.` : ''}`, !r.banked); }, 1500);
 }
 let back = null;
 /** For tests and the dev console: put her just outside the harbour, standing in. */

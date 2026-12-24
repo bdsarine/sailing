@@ -148,17 +148,17 @@ vec3 rainRings(vec2 q, float dist){
 // ships[i], shipK[i]: a hull for hullFoam (hullWater.ts), far away when unused
 ` + LACE_GLSL + HULL_GLSL + `
 void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
-  vec2 q=vPos.xz; float t=time; vec2 gx=dFdx(q), gy=dFdy(q); float inside=0., hd=0., hf=0.; vec3 lc=vec3(0.);
+  vec2 q=vPos.xz; vec2 mq=q; float t=time; vec2 gx=dFdx(mq), gy=dFdy(mq); float inside=0., hd=0., hf=0.; vec3 lc=vec3(0.);
   if(hullNear(ships[0],shipK[0],q)||hullNear(ships[1],shipK[1],q)||hullNear(ships[2],shipK[2],q)||hullNear(ships[3],shipK[3],q)){
-    lc=laceAt(q,t,gx,gy); for(int i=0;i<4;i++) hd+=hullFoam(ships[i],shipK[i],q,lc.z,inside);
+    lc=laceAt(mq,t,gx,gy); for(int i=0;i<4;i++) hd+=hullFoam(ships[i],shipK[i],q,lc.z,inside);
     if(inside>.5) discard; // never draw the sea inside a hull
     hf=laceFoam(lc,hd,dist); } vec2 r=vec2(0);
-  r+=vec2(.6,.8)*cos(dot(q,vec2(.6,.8))*2.1-t*3.1);
-  r+=vec2(-.7,.7)*cos(dot(q,vec2(-.7,.7))*3.3-t*3.9)*.7;
-  r+=vec2(.95,-.3)*cos(dot(q,vec2(.95,-.3))*5.2-t*4.7)*.5;
-  r+=vec2(noise(q*.9+t*.3)-.5,noise(q*.9-t*.25+7.)-.5)*1.6;
+  r+=vec2(.6,.8)*cos(dot(mq,vec2(.6,.8))*2.1-t*3.1);
+  r+=vec2(-.7,.7)*cos(dot(mq,vec2(-.7,.7))*3.3-t*3.9)*.7;
+  r+=vec2(.95,-.3)*cos(dot(mq,vec2(.95,-.3))*5.2-t*4.7)*.5;
+  r+=vec2(noise(mq*.9+t*.3)-.5,noise(mq*.9-t*.25+7.)-.5)*1.6; /*turn*/
   // (the swell runs in sets: higher here, lower there, so that far off it is not one long corduroy)
-  float sets=.55+.8*noise(q*.021+vec2(t*.02,-t*.013)); vec3 n=normalize(vec3(vNrm.x*sets,vNrm.y,vNrm.z*sets)+vec3(r.x,0.,r.y)*.07*rough*(.25+.75*vSh.g)*exp(-dist*.006));vec3 rr=rainRings(q,dist); n=normalize(n+vec3(rr.x,0.,rr.y));
+  float sets=.55+.8*noise(mq*.021+vec2(t*.02,-t*.013)); vec3 n=normalize(vec3(vNrm.x*sets,vNrm.y,vNrm.z*sets)+vec3(r.x,0.,r.y)*.07*rough*(.25+.75*vSh.g)*exp(-dist*.006));vec3 rr=rainRings(q,dist); n=normalize(n+vec3(rr.x,0.,rr.y));
   float ndv=max(dot(n,v),0.); float fres=.02+.98*pow(1.-ndv,5.);
   vec3 rd=reflect(-v,n); rd.y=abs(rd.y);
   vec3 sky=skyRefl(normalize(vec3(rd.x,max(rd.y,.02)+.02,rd.z)),4.6+2.*clamp(dist/500.,0.,1.));
@@ -170,10 +170,10 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
   vec3 col=mix(body,sky,fres)+glitter(n,v,sunDir,dist);
   // whitecaps: on the steepest crests only, here and there where a gust has caught them, whatever the height of the sea; and of the
   // same torn lace as the froth about a hull, not white patches
-  float ws=max((rough-.7)/.3,.3), up=vCrest/ws, gust=smoothstep(.42,.72,noise(q*.013+vec2(t*.012,0.)));
-  float cov=smoothstep(.13,.3,up+(noise(q*.06+t*.05)-.5)*.14)*(.18+.82*gust)*clamp(ws*.75,.25,1.)*vSh.r;
+  float ws=max((rough-.7)/.3,.3), up=vCrest/ws, gust=smoothstep(.42,.72,noise(mq*.013+vec2(t*.012,0.)));
+  float cov=smoothstep(.13,.3,up+(noise(mq*.06+t*.05)-.5)*.14)*(.18+.82*gust)*clamp(ws*.75,.25,1.)*vSh.r;
   float fm=smoothstep(.1,.28,vCrest*rough+(fbm(q*.18+t*.04)-.5)*.35);
-  if(storm.x<=0.){ fm=0.; if(cov>.01){ vec3 wl=hd>0.?lc:laceAt(q,t,gx,gy); fm=laceFoam(wl,cov*.8,dist); col=mix(col,foamC*vec3(.3,.6,.62),cov*.3); col=mix(col,foamC*frothTone(wl),fm*.8); } }
+  if(storm.x<=0.){ fm=0.; if(cov>.01){ vec3 wl=hd>0.?lc:laceAt(mq,t,gx,gy); fm=laceFoam(wl,cov*.8,dist); col=mix(col,foamC*vec3(.3,.6,.62),cov*.3); col=mix(col,foamC*frothTone(wl),fm*.8); } }
   else { // a gale: the breaking crests' foam is torn downwind into streaks, under the overcast's grey light (not white
     // blotches); spindrift lies in long streaks along the wind between them
     vec2 w=stormB.zw, wq=vec2(dot(q,w),dot(q,vec2(-w.y,w.x)));
@@ -200,7 +200,8 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
 // the same sea on the raid's map (land/view.ts, WebGL): the battle's waves, each with the phase it has there (wph), drawn as bright as the raid's picture wants (outK), on a smaller patch
 { const V = B.Effect.ShadersStore.seaVertexShader, F = B.Effect.ShadersStore.seaFragmentShader, swap = (s, a, b) => { if (!s.includes(a)) throw new Error('seaL: ' + a); return s.replace(a, b); };
   B.Effect.ShadersStore.seaLVertexShader = swap(V, 'uniform vec4 waves[5];', 'uniform vec4 waves[5]; uniform float wph[5];').replace('-c*time), a', '-c*time)+wph[i], a');
-  B.Effect.ShadersStore.seaLFragmentShader = swap(swap(F, 'uniform float focus;', 'uniform float focus; uniform float outK;'), 'gl_FragColor=vec4(col,1.);', 'gl_FragColor=vec4(col*outK,1.);').replace('/1300.)', '/850.)'); }
+  // (mapR: how this map lies on the battle's sea, so that its ripples and whitecaps are the same ones in the same places)
+  B.Effect.ShadersStore.seaLFragmentShader = swap(swap(swap(swap(F, 'vec2 mq=q;', 'vec2 mq=vec2(q.x*mapR.x+q.y*mapR.y+mapR.z,q.y*mapR.x-q.x*mapR.y+mapR.w);'), '/*turn*/', 'r=vec2(r.x*mapR.x-r.y*mapR.y,r.x*mapR.y+r.y*mapR.x);'), 'uniform float focus;', 'uniform float focus; uniform float outK; uniform vec4 mapR;'), 'gl_FragColor=vec4(col,1.);', 'gl_FragColor=vec4(col*outK,1.);').replace('/1300.)', '/850.)'); }
 B.Effect.ShadersStore.frothVertexShader = FROTH_V_GLSL;
 B.Effect.ShadersStore.frothFragmentShader = frothGLSL(SKY_FN(true));
 }

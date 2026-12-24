@@ -248,7 +248,8 @@ export function startAboard(at = null) {
       shipToWorld(p.lx, p.lz, P); m.x = P.x; m.z = P.z; m.y = deckH(p.lz, p.lx); m.yaw = S.hdg; }
     u.x = u.cx = S.x; u.z = u.cz = S.z; if (u.anchor) { u.anchor.x = S.x; u.anchor.z = S.z; } u.goal = null; if (u.way) u.way.length = 0;
     u.onShip = true; u.home = true; u.bHome = true; }
-  W.skiffs.forEach((sk, j) => { Object.assign(sk, { tow: true, towK: j, state: 'alongside', phase: 'idle', way: [], goal: null, speed: S.spd, y: 0, pitch: 0, slot: -1 });
+  W.veer = at ? W.skiffs.length * (LEN + 2) + 9 : 0; W.haul = false;   // (from the battle: they are veered out from under her counter as she stands in)
+  W.skiffs.forEach((sk, j) => { Object.assign(sk, { tow: true, under: !!at, towK: j, state: 'alongside', phase: 'idle', way: [], goal: null, speed: S.spd, y: 0, pitch: 0, slot: -1 });
     shipToWorld((j % 2 ? 1.2 : -1.2), RS.Z0 - 6.5 - j * (LEN + 2), Q); sk.x = Q.x; sk.z = Q.z; sk.hdg = S.hdg; });
 }
 /** These squads, from the sloop's deck, go down her side into boats: the one given if it has room, else each squad's own
@@ -420,6 +421,7 @@ function boatPath(ax, az, bx, bz) {
 export function stepBoats(dt) {
   if (!W.skiffs || !dt) return;
   if (!inited) initCrews();
+  if (W.haul) W.veer = Math.min(W.skiffs.length * (LEN + 2) + 9, (W.veer || 0) + dt * 18); else if (W.veer > 0) W.veer = Math.max(0, W.veer - dt * Math.min(5, 1 + W.veer * .5));
   for (const sk of W.skiffs) { rowStep(sk, dt); loadStep(sk, dt); }
   for (let i = 0; i < W.skiffs.length; i++) for (let j = i + 1; j < W.skiffs.length; j++) keepApart(W.skiffs[i], W.skiffs[j], dt);
   for (const sk of W.skiffs) for (const st of sk.seats) if (st.man) riderStep(sk, st, dt);
@@ -524,8 +526,9 @@ function alongside(sk, dt) {
 function towStep(sk, dt) {
   const S = W.ship; if (!S || S.sunk) { sk.tow = false; sk.state = 'afloat'; return; }
   sk.state = 'alongside';
-  shipToWorld((sk.towK % 2 ? 1.2 : -1.2), RS.Z0 - 6.5 - sk.towK * (LEN + 2), Q);
-  const k = Math.min(1, dt * .8); sk.x += (Q.x - sk.x) * k; sk.z += (Q.z - sk.z) * k; sk.hdg = wrapA(sk.hdg + wrapA(S.hdg - sk.hdg) * k * .7); sk.speed = S.spd || 0; settle(sk);
+  const v = W.veer || 0, lz = RS.Z0 - 6.5 - sk.towK * (LEN + 2) + v, in0 = Math.min(lz, RS.Z0 + 3); sk.under = v > 0 && lz > RS.Z0 + 3;
+  shipToWorld((sk.towK % 2 ? 1.2 : -1.2) * (v > 0 ? Math.max(.25, Math.min(1, (RS.Z0 - in0) / 12)) : 1), in0, Q);
+  const k = v > 0 ? 1 : Math.min(1, dt * .8); sk.x += (Q.x - sk.x) * k; sk.z += (Q.z - sk.z) * k; sk.hdg = wrapA(sk.hdg + wrapA(S.hdg - sk.hdg) * k * .7); sk.speed = S.spd || 0; settle(sk);
 }
 function keepApart(a, b, dt) {
   if (a.state === 'beached' && b.state === 'beached') return; if ((a.tow || a.phase === 'alongside' || a.phase === 'man' || a.phase === 'manned') && (b.tow || b.phase === 'alongside' || b.phase === 'man' || b.phase === 'manned')) return;

@@ -221,9 +221,9 @@ fn rainRings(q: vec2f, dist: f32) -> vec3f {
   let jac = textureSample(turb0, turb0Sampler, uv0).x + textureSample(turb1, turb1Sampler, uv1).x + textureSample(turb2, turb2Sampler, uv2).x;
   let sh = textureSample(shore, shoreSampler, ((q - uniforms.shoreM.zw) * mat2x2f(uniforms.shoreM.x, -uniforms.shoreM.y, uniforms.shoreM.y, uniforms.shoreM.x) - uniforms.shoreB.xy) * uniforms.shoreB.zw); let calm = sh.r;   // as in the vertex shader
   var inside = 0.;
-  let gx = dpdx(q); let gy = dpdy(q); var lc = vec3f(0.); var hd = 0.; var hf = 0.; let dist = length(uniforms.camPos - p);
+  let gx = dpdx(mq); let gy = dpdy(mq); var lc = vec3f(0.); var hd = 0.; var hf = 0.; let dist = length(uniforms.camPos - p);
   if (hullNear(uniforms.ship0, uniforms.shipK0, q) || hullNear(uniforms.ship1, uniforms.shipK1, q) || hullNear(uniforms.ship2, uniforms.shipK2, q) || hullNear(uniforms.ship3, uniforms.shipK3, q)) {
-    lc = laceAt(q, t, gx, gy);
+    lc = laceAt(mq, t, gx, gy);
     hd = hullFoam(uniforms.ship0, uniforms.shipK0, q, lc.z, &inside) + hullFoam(uniforms.ship1, uniforms.shipK1, q, lc.z, &inside) + hullFoam(uniforms.ship2, uniforms.shipK2, q, lc.z, &inside) + hullFoam(uniforms.ship3, uniforms.shipK3, q, lc.z, &inside);
     if (inside > .5) { discard; } // never draw the sea inside a hull
     hf = laceFoam(lc, hd, dist); }
@@ -243,7 +243,7 @@ ${baked ? `  // whitecaps: only the few crests that fold hardest, and thin and f
   let tb = textureSample(turb0, turb0Sampler, uv0).y; let ta = textureSampleLevel(turb0, turb0Sampler, vec2f(.5), 12.).yz;
   let ts = sqrt(max(ta.y - (1. - ta.x) * (1. - ta.x), 1e-5));
   let cap = clamp((ta.x - tb) / ts - uniforms.capAt, 0., 1.) * calm * calm * (1. - uniforms.storm.x);
-  if (cap > .01) { let l = laceAt(q, t, gx, gy); foam = max(foam, .5 * smoothstep(.6, 1.08, l.x * .62 + l.z * .16 + cap * .5)); }` : ''}
+  if (cap > .01) { let l = laceAt(mq, t, gx, gy); foam = max(foam, .5 * smoothstep(.6, 1.08, l.x * .62 + l.z * .16 + cap * .5)); }` : ''}
   // water body: deep blue-green, lit from within where a crest stands up against the sun
   let L = uniforms.sunDir;
   let H = normalize(-n + L);

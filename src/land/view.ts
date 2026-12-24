@@ -60,6 +60,7 @@ export function initView() { if (!V.scene) { making ??= create(); let q; do q = 
 /** The next piece of it. True once it is all there. */
 export function makeSome() { if (V.scene) return true; making ??= create(); const q = making.next(); if (q.done) { Object.assign(V, q.value); making = null; } return !!q.done; }
 
+const _mapR = new B.Vector4(1, 0, 0, 0);
 function* create() {
   const D2R = Math.PI / 180, rnd = (a = 1) => (Math.random() * 2 - 1) * a;
   const scene = new B.Scene(engine); onlyShown(scene);
@@ -135,12 +136,12 @@ function* create() {
     sm.backFaceCulling = false; sm.disableDepthWrite = true; sky.material = sm; sm.setFloat('outK', DAY.outK);
     // the battle's own sea (render/shaders.ts seaL): the very waves your ship was riding out there, on this map
     const SIZE = 1700, N = PHONE ? 210 : 288, cell = SIZE / N, water = B.MeshBuilder.CreateGround('lwater', { width: SIZE, height: SIZE, subdivisions: N }, scene);
-    const wm = new B.ShaderMaterial('lwaterM', scene, { vertex: 'seaL', fragment: 'seaL' }, { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'wph', 'shoreR', 'shoreM', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', 'rainK', 'outK', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', 'shoreT', ...SKY_SAMPLERS] });
+    const wm = new B.ShaderMaterial('lwaterM', scene, { vertex: 'seaL', fragment: 'seaL' }, { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'wph', 'shoreR', 'shoreM', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', 'rainK', 'outK', 'mapR', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', 'shoreT', ...SKY_SAMPLERS] });
     wm.setTexture('lace', laceTexture(scene)); wm.setTexture('shoreT', shoreT); wm.setVector4('shoreR', new B.Vector4(SHORE.x0, SHORE.z0, SHORE.w, SHORE.h)); wm.setVector4('shoreM', new B.Vector4(1, 0, 0, 0)); wm.setFloat('outK', DAY.outK); wm.backFaceCulling = false; water.material = wm; water.isPickable = false; water.alwaysSelectAsActiveMesh = true;
     const wv = new Float32Array(20), wp = new Float32Array(5);
     sheet = () => { for (const m of [sm, wm]) { applySky(m, DAY.pal); m.setTexture('skyAir', SKY.air); m.setTexture('skyCl', SKY.clouds); m.setVector3('sunDir', sunDir); m.setFloat('time', seaT); }
       DAY.swell(wv, wp); wm.setArray4('waves', Array.from(wv)); wm.setFloats('wph', Array.from(wp)); wm.setArray4('ships', ships); wm.setArray4('shipK', shipK); wm.setVector4('rainK', DAY.rainK);
-      wm.setVector3('camPos', cam.globalPosition); wm.setFloat('focus', Math.max(0, cam.radius - 150)); wm.setFloat('rough', DAY.rough);
+      wm.setVector3('camPos', cam.globalPosition); wm.setFloat('focus', Math.max(0, cam.radius - 150)); wm.setFloat('rough', DAY.rough); { const o = DAY.origin, a = o ? DAY.turn || 0 : 0; wm.setVector4('mapR', _mapR.set(Math.cos(a), Math.sin(a), o ? o.x : 0, o ? o.z : 0)); }
       const k = Math.max(1, cam.radius / 420), c = cell * k; water.scaling.x = water.scaling.z = k; water.position.x = Math.round(cam.target.x / c) * c; water.position.z = Math.round(cam.target.z / c) * c; }; }
   /** Where each hull lies (0 her own, 1 to 3 others), for the sea about it: x, z, heading, speed, and her class's seaK. */
   const ships = new Array(16).fill(1e6), shipK = new Array(16).fill(0);
@@ -422,7 +423,7 @@ function* create() {
   function drawSkiffs() {
     const L = W.skiffs; if (!L || !L.length) { if (!coveShown) showCove(); return; }
     coveShown = false; let nh = 0, ns = 0, no = 0;
-    for (const s of L) { if (nh >= BOAT_MAX) break; skiffPose(s); _bm.copyToArray(HB, nh++ * 16);
+    for (const s of L) { if (nh >= BOAT_MAX) break; if (s.tow && s.under) continue; skiffPose(s); _bm.copyToArray(HB, nh++ * 16);
       const k = s.oars ?? (s.state === 'rowing' ? 1 : 0);
       if (k < .5) _bm.copyToArray(SB, ns++ * 16);                                // oars lying along the thwarts
       if (k > .02) { const o = oarPh(s), sweep = -.42 * Math.cos(o) * k, elev = (-.1 - .12 * Math.sin(o)) * k + (1 - k) * .25, inb = (1 - k) * 2.4;

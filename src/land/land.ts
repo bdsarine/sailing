@@ -105,7 +105,7 @@ function exit() {
   if (sea && !W.result) sailAway();   // leaving from the sea: whoever is at the boats comes off, anyone else is left
   cancelReady(); held = false;
   if (!sea || !sea.leave) { close(); opts = {}; if (sea?.onReturn) sea.onReturn(W.result); else setMode('chart'); return; }
-  leaving = true; const V = initView(), cam = V.cam, S = W.ship, C = SIM.SHIP.C;
+  leaving = true; W.haul = true; const V = initView(), cam = V.cam, S = W.ship, C = SIM.SHIP.C;
   unmount(); cam.upperBetaLimit = 1.25; cam.lowerRadiusLimit = 30; still(cam);
   const d = Math.hypot(cam.target.x - S.x, cam.target.z - S.z), out = Math.atan2(S.z, S.x);   // from the town's side of her, the open sea beyond
   V.shot = { kind: 'home', t: 0, T: Math.min(4.2, 2 + d / 220), y: 7 * Math.max(1, Math.pow(C.L / 17.4, .9)), a: out + Math.PI + .5, r: 130 * Math.pow(Math.max(1, C.L / 17.4), .5),
