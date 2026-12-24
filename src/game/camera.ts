@@ -62,10 +62,11 @@ export const kick = a => { shake = Math.min(1.6, shake + a); };
  *  back or closes in so the farthest masthead or hull stays well inside the picture: as the ships draw together it
  *  zooms in by itself. */
 const FILL = .7;   // the ships may fill this much of the picture, from the centre to the edge
-/** How far down the screen the gun panel starts (0 to 1), looked up a few times a second: asking makes the browser lay the page out on the spot. */
+/** How far down the screen the ships may be (0 to 1): to the foot of it, or on a touch screen to the steering buttons. Looked
+ *  up a few times a second: asking makes the browser lay the page out on the spot. */
 let _hb = 1, _hbAt = -1e9;
-function gunPanel() { const now = performance.now(); if (now - _hbAt < 200) return _hb;
-  _hbAt = now; const gp = $('gunp').getBoundingClientRect(), H = canvas.clientHeight || innerHeight; return _hb = gp.height ? gp.top / H : 1; }
+function footOfView() { const now = performance.now(); if (now - _hbAt < 200) return _hb;
+  _hbAt = now; const b = document.querySelector('.touch.steer')?.getBoundingClientRect(), H = canvas.clientHeight || innerHeight; return _hb = b?.height ? b.top / H : 1; }
 function battleFrame(dt) {
   // On an upright phone there is no width to put a fleet side by side in: every ship was a speck, kilometres off. There it
   // stands behind our own ship and looks past her at her target, who is then farther up the tall picture.
@@ -89,9 +90,9 @@ function battleFrame(dt) {
   const right = new V3(fwd.z, 0, -fwd.x).normalize(), up = V3.Cross(fwd, right).normalize(); if (up.y < 0) up.scaleInPlace(-1);
   // (cam.fov is the picture's width when it is upright, its height when it lies: main.ts fit())
   const f0 = Math.tan(cam.fov / 2), t0 = tall ? f0 / aspect : f0, tanH = (tall ? f0 : f0 * aspect) * FILL, T = camTarget.position;
-  // up the picture they may go to FILL; down only to just above the gun panel at the bottom of the screen
-  const hb = gunPanel();
-  const tUp = t0 * FILL, tDown = t0 * Math.max(.15, Math.min(FILL, (2 * hb - 1) * .9));   // hb: where the panel starts, from the top
+  // up the picture they may go to FILL; down only to just above the steering buttons, if there are any
+  const hb = footOfView();
+  const tUp = t0 * FILL, tDown = t0 * Math.max(.15, Math.min(FILL, (2 * hb - 1) * .9));   // hb: where they start, from the top
   let need = 60;
   for (const s of live) { const half = (s.C.Z1 - s.C.Z0) / 2 + 4;   // her own length, and a little sea round her
     for (const y of [0, s.C.flagY + 3]) { const p = new V3(s.x - T.x, y - T.y, s.z - T.z), d = V3.Dot(p, fwd), xs = Math.abs(V3.Dot(p, right)) + half, ys = V3.Dot(p, up);

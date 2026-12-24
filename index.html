@@ -25,6 +25,7 @@
     <button id="lightb" type="button" title="Five lights: two by day, two at dusk, one by night (the next battles keep it)">Light: Trade wind</button>
     <button id="weatherb" type="button" title="Fair weather or a storm: gale, squalls and rain">Weather: Fair</button>
     <button id="fleetb" type="button" title="A two-ship fight or a fleet action">Battle: 2 v 2</button>
+    <button id="orderb" type="button" title="The Swallow's orders · C">Swallow: your target</button>
     <button id="shipb" type="button" title="The ship you sail (the page reloads to rig her)">Ship: Man-of-war</button>
     <button id="gfxb" type="button" title="Graphics quality: lower it if the game runs slowly">Graphics: High</button>
     <button id="aimb" type="button" aria-pressed="true">Aim guide <kbd>G</kbd></button>
@@ -39,7 +40,7 @@
 <!-- name and health over every ship, placed each frame -->
 <div id="tags" aria-label="Ships in the action"></div>
 <div id="log" aria-live="polite"></div>
-<!-- top-left: compass, speed, the Swallow's orders -->
+<!-- top-left: compass, speed, the guns -->
 <div class="hud inst">
   <svg viewBox="-62 -62 124 124" aria-hidden="true">
     <circle r="58" fill="rgba(8,18,28,.42)" stroke="rgba(243,234,214,.35)"/>
@@ -51,25 +52,16 @@
     <g id="shipArrow"><path d="M0 -30 C7 -18 7 10 5 22 L-5 22 C-7 10 -7 -18 0 -30z" fill="#d2a64a"/></g>
   </svg>
   <div class="nav"><b id="spd">0 kn</b><em id="pos"></em><span id="hdg" hidden></span></div>
-  <button id="orderb" type="button" title="The Swallow's orders · C"></button>
-</div>
-<!-- bottom-centre: the guns -->
-<div class="hud gun" id="gunp">
-  <button id="boardb" type="button" hidden>Board · B</button>
-  <div class="console">
-    <div class="side" id="sideP" title="Port broadside · J" role="button" tabindex="-1" data-fire="-1">
-      <svg viewBox="0 0 52 52" aria-hidden="true"><circle class="trk" cx="26" cy="26" r="22"/><circle class="arc" id="lp" cx="26" cy="26" r="22"/><use id="ip" href="#i-round" x="14" y="14" width="24" height="24"/></svg>
-      <span><kbd>J</kbd><em id="tp"></em></span></div>
-    <button class="shot" id="shotb" type="button" title="Shot to load next · Q (or 1–4)">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><use id="shoti" href="#i-round"/></svg>
-      <b id="shotn">Round shot</b><kbd>Q</kbd></button>
-    <div class="side" id="sideS" title="Starboard broadside · L" role="button" tabindex="-1" data-fire="1">
-      <svg viewBox="0 0 52 52" aria-hidden="true"><circle class="trk" cx="26" cy="26" r="22"/><circle class="arc" id="ls" cx="26" cy="26" r="22"/><use id="is" href="#i-round" x="14" y="14" width="24" height="24"/></svg>
-      <span><kbd>L</kbd><em id="ts"></em></span></div>
+  <!-- the guns: how far each side is loaded (a click fires it), and between them the shot to load next -->
+  <div class="gun" id="gunp">
+    <div class="side" id="sideP" title="Port broadside · J" role="button" aria-label="Fire the port broadside" tabindex="-1" data-fire="-1">
+      <svg viewBox="0 0 52 52" aria-hidden="true"><circle class="trk" cx="26" cy="26" r="22"/><circle class="arc" id="lp" cx="26" cy="26" r="22"/></svg></div>
+    <button class="shot" id="shotb" type="button" title="Shot to load next · Q (or 1–4)"><svg viewBox="0 0 24 24" aria-hidden="true"><use id="shoti" href="#i-round"/></svg><span class="sr" id="shotn">Round shot</span></button>
+    <div class="side" id="sideS" title="Starboard broadside · L" role="button" aria-label="Fire the starboard broadside" tabindex="-1" data-fire="1">
+      <svg viewBox="0 0 52 52" aria-hidden="true"><circle class="trk" cx="26" cy="26" r="22"/><circle class="arc" id="ls" cx="26" cy="26" r="22"/></svg></div>
   </div>
-  <div class="gunline"><span id="elev"></span><span id="rollind"></span><span id="aimtxt"></span></div>
-  <div id="roll"></div>
 </div>
+<button class="hud" id="boardb" type="button" hidden>Board · B</button>
 <!-- shot icons -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
   <radialGradient id="g-iron" cx=".35" cy=".32" r=".75"><stop offset="0" stop-color="#f6efe0"/><stop offset=".45" stop-color="#cfc3a8"/><stop offset="1" stop-color="#6d6352"/></radialGradient>
@@ -93,7 +85,7 @@
 </div>
 <div class="hud panel" id="cmdhint" hidden></div>
 <div class="hud panel" id="help"><kbd>A</kbd><kbd>D</kbd> helm · <kbd>W</kbd><kbd>S</kbd> sail · <kbd>J</kbd><kbd>L</kbd> fire port / starboard<br><kbd>R</kbd><kbd>F</kbd> elevation · <kbd>Q</kbd> shot (or <kbd>1</kbd>–<kbd>4</kbd>) · <kbd>V</kbd> view · <kbd>G</kbd> aim guide<br><kbd>T</kbd> next target (or click her name) · <kbd>C</kbd> Swallow's orders<br>click an ally's name to command her · right-click the sea: sail there · click an enemy: attack<br><kbd>B</kbd> board · then <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> zone, <kbd>Space</kbd> wave, <kbd>Q</kbd> swivels, <kbd>X</kbd> cut loose<br>drag to look · <kbd>H</kbd> hide these keys</div>
-<div class="touch steer"><button data-k="left" aria-label="Steer to port">◀</button><button data-k="right" aria-label="Steer to starboard">▶</button></div>
+<div class="touch steer"><button data-k="fireP" id="tfp" aria-label="Fire the port broadside"><svg viewBox="0 0 24 24"><path d="M21 9H9l-5 1.5v3L9 15h12zM15 15v3"/></svg></button><button data-k="fireS" id="tfs" aria-label="Fire the starboard broadside"><svg viewBox="0 0 24 24"><path d="M3 9h12l5 1.5v3L15 15H3zM9 15v3"/></svg></button><button data-k="left" aria-label="Steer to port">◀</button><button data-k="right" aria-label="Steer to starboard">▶</button></div>
 <div class="touch trim">
   <button data-k="sail" aria-label="More sail"><svg viewBox="0 0 24 24"><path d="M12 3v18M12 4c5 3 6 9 5 13H12M12 4C8 7 7 12 7.5 15H12"/></svg>+</button>
   <button data-k="furl" aria-label="Less sail"><svg viewBox="0 0 24 24"><path d="M12 3v18M12 4c5 3 6 9 5 13H12M12 4C8 7 7 12 7.5 15H12"/></svg>−</button>

@@ -3,7 +3,7 @@
    PICTURE: two sloops trading broadsides on trade-wind swell, smoke drifting downwind under a low sun.
    COLOUR/TYPE: canvas cream on translucent navy, brass accent, powder-red for the enemy; IM Fell English italic for names,
      IM Fell small caps for labels, Spectral numerals.
-   LAYOUT: centre kept clear; compass top-left, ship names over the ships, gun console bottom-centre, captions above it. */
+   LAYOUT: centre kept clear; compass and guns top-left, ship names over the ships, captions at the foot. */
 :root{--ink:#f3ead6;--muted:#c9bda3;--brass:#d2a64a;--red:#d0573f;--friend:#e2c46a;--panel:rgba(10,22,34,.42);--line:rgba(243,234,214,.14);
   --script:'IM Fell English',Georgia,serif;--caps:'IM Fell English SC',Georgia,serif}
 *{box-sizing:border-box;min-width:0}
@@ -38,42 +38,23 @@ kbd{font:600 10px Spectral,serif;color:var(--ink);border:1px solid rgba(243,234,
 .tag.hit .hp i:first-child{box-shadow:0 0 6px rgba(255,120,90,.9)}
 .tag.out{opacity:.4}.tag.out .hp{display:none}
 
-/* ---------- compass, speed, orders: top-left ---------- */
+/* ---------- compass, speed, guns: top-left ---------- */
 .inst{left:14px;top:12px;display:grid;grid-template-columns:auto auto;gap:4px 10px;align-items:center}
 .inst svg{width:92px;height:92px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.35))}
 .nav{display:grid;gap:1px}
 .nav b{font:600 22px/1 Spectral,serif;font-variant-numeric:tabular-nums}
 .nav em{font:italic 15px var(--script);color:var(--ink)}
-#orderb{grid-column:1/3;justify-self:start;display:flex;align-items:center;gap:4px;min-height:28px;padding:0 8px 0 6px;font:italic 400 14px var(--script);color:var(--friend)}
-#orderb svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-#orderb svg:first-child{color:var(--friend);fill:rgba(226,196,106,.35)}#orderb kbd{margin-left:3px}
 
-/* ---------- gun console: bottom-centre ---------- */
-.gun{left:50%;bottom:12px;transform:translateX(-50%);display:grid;justify-items:center;gap:4px;width:max-content;max-width:calc(100vw - 24px)}
-.console{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px;padding:6px 16px;border-radius:40px;
-  background:var(--panel);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid var(--line)}
-.side{display:grid;justify-items:center;gap:1px;font:12px var(--caps);color:var(--muted)}
-.side svg{width:52px;height:52px;transform:rotate(-90deg)}
-.side use{transform:rotate(90deg);transform-origin:26px 26px;opacity:.35;transition:opacity .2s}
-.trk{fill:rgba(8,18,28,.35);stroke:rgba(243,234,214,.16);stroke-width:4}
-.arc{fill:none;stroke:var(--brass);stroke-width:4;stroke-linecap:round;stroke-dasharray:138.2;stroke-dashoffset:138.2;transition:stroke-dashoffset .15s}
-.side.ready .arc{stroke:#f2dc96;filter:drop-shadow(0 0 4px rgba(242,220,150,.8))}.side.ready use{opacity:1}
-.side{position:relative;cursor:pointer;touch-action:none}
-.side span{display:flex;gap:4px;align-items:center;white-space:nowrap;height:16px}.side em{font:600 11px Spectral,serif;font-style:normal;color:var(--muted)}.side em:empty{display:none}
-.side.first::after{content:'✦';position:absolute;top:-2px;right:-3px;font-size:13px;color:var(--brass);text-shadow:0 0 6px rgba(242,220,150,.8)}
-.shot{display:grid;justify-items:center;gap:0;min-height:0;padding:4px 10px 3px;border:none;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:12px}
-.shot svg{width:40px;height:40px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5))}
-.shot b{font:italic 400 14px/1.1 var(--script);color:var(--ink)}
-.shot kbd{margin-top:2px}
-.shot:hover{background:rgba(210,166,74,.12)}
+/* ---------- the guns: two small rings and the shot between them, as wide as the compass and right under it ---------- */
+.gun{grid-column:1;justify-self:center;display:flex;align-items:center;gap:9px;margin-top:-1px}.gun[hidden]{display:none}
+.side,.shot{position:relative;display:block;width:16px;height:16px;min-height:0;padding:0;border:none;border-radius:50%;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;cursor:pointer;touch-action:none}
+.side::before,.shot::before{content:'';position:absolute;inset:-6px -4px}   /* (easier to hit than it looks) */
+.inst .side svg,.inst .shot svg{display:block;width:16px;height:16px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+.side svg{transform:rotate(-90deg)}
+.side circle{fill:none;stroke-width:7}.side .trk{stroke:rgba(243,234,214,.22);fill:rgba(8,18,28,.42)}.side .arc{stroke:var(--brass);stroke-dasharray:138.2;stroke-dashoffset:138.2;transition:stroke-dashoffset .15s linear}
+.side.ready .arc{stroke:#f2dc96}.side:hover .trk,.shot:hover{background:none;stroke:rgba(243,234,214,.5)}
 .shot.flip svg{animation:flip .25s ease-out}@keyframes flip{from{transform:rotateY(90deg) scale(.8)}to{transform:none}}
-.gunline{display:flex;gap:14px;align-items:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;text-shadow:0 1px 3px rgba(0,0,0,.8)}
-.gunline b{color:var(--ink)}#aimtxt b{color:#ffd27a}#aimtxt b.on{color:#ff5a46}#aimtxt:empty{display:none}
-.ico-elev{display:inline-block;width:12px;height:10px;margin-right:3px;border-left:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);position:relative;vertical-align:-1px}
-.ico-elev::after{content:'';position:absolute;left:0;bottom:0;width:13px;border-top:1.5px solid var(--brass);transform:rotate(-30deg);transform-origin:0 0}
-#rollind b{color:var(--ink)}#rollind .up{color:#9fd3f0}#rollind .dn{color:#f2b58a}
-#roll{display:none}
-#boardb{min-height:34px;padding:0 16px;font:italic 400 17px var(--script);border-color:rgba(243,234,214,.25)}
+#boardb{left:50%;bottom:14px;transform:translateX(-50%);min-height:34px;padding:0 16px;font:italic 400 17px var(--script);border-color:rgba(243,234,214,.25)}
 #boardb[hidden]{display:none}#boardb.ready{border-color:#e8b14d;background:rgba(210,166,74,.32);animation:pulse 1.4s ease-in-out infinite}
 #boardb:disabled{opacity:.6;cursor:default}
 @keyframes pulse{50%{box-shadow:0 0 14px rgba(232,177,77,.6)}}
@@ -104,7 +85,7 @@ button:hover{border-color:var(--brass)}button:focus-visible{outline:2px solid va
 button[aria-pressed=true]{border-color:rgba(210,166,74,.7);background:rgba(210,166,74,.16)}
 
 /* ---------- captions, help, end screen, touch, loading ---------- */
-#log{position:fixed;left:50%;bottom:132px;transform:translateX(-50%);width:min(520px,92vw);display:grid;gap:2px;pointer-events:none;text-align:center}
+#log{position:fixed;left:50%;bottom:60px;transform:translateX(-50%);width:min(520px,92vw);display:grid;gap:2px;pointer-events:none;text-align:center}
 #log div{font:italic 16px var(--script);color:rgba(243,234,214,.92);text-shadow:0 1px 4px rgba(0,0,0,.8);transition:opacity .9s}
 #log div.foe-hit{color:#f2b3a4}
 #help{position:fixed;left:12px;bottom:12px;max-width:340px;padding:8px 12px;font-size:12px;color:var(--muted);line-height:1.9;transition:opacity .6s}
@@ -119,14 +100,14 @@ button[aria-pressed=true]{border-color:rgba(210,166,74,.7);background:rgba(210,1
 .touch button{width:52px;height:52px;padding:0;font-size:16px;touch-action:none;border-radius:50%;display:grid;place-items:center}
 .touch svg{width:20px;height:20px;fill:none;stroke:var(--ink);stroke-width:1.6;margin-bottom:-6px}
 .touch.steer{left:12px;bottom:14px;grid-template-columns:52px 52px}.touch.trim{right:12px;bottom:14px;grid-template-columns:44px 44px}.touch.trim button{width:44px;height:44px;font-size:12px}
-body.is-touch .touch{display:grid}body.is-touch .gun{bottom:122px}body.is-touch #log{bottom:240px}body.is-touch #help{display:none}
+body.is-touch .touch{display:grid}#tfp,#tfs{opacity:.45}#tfp.ready,#tfs.ready{opacity:1;border-color:rgba(242,220,150,.8)}#tfp svg,#tfs svg{margin:0;width:24px;height:24px}.board:not([hidden])~.touch{display:none!important}body.is-touch #log{bottom:136px}body.is-touch #boardb{bottom:28px}body.is-touch #help{display:none}
 #load{position:fixed;inset:0;display:grid;place-items:center;background:#0b1a26;font:italic 22px var(--script);color:var(--muted);transition:opacity .8s}
 #load.gone{opacity:0;pointer-events:none}
 @media(max-width:640px){
  .inst{left:8px;top:8px;gap:2px 6px}.inst svg{width:64px;height:64px}.nav b{font-size:17px}.nav em{font-size:13px}
  .top{top:8px;right:8px}.top button{min-height:30px;padding:0 7px;font-size:11px}#moreb{width:30px}
- .gun{bottom:8px}.console{gap:8px;padding:4px 10px}.side svg{width:44px;height:44px}.shot svg{width:32px;height:32px}.shot b{font-size:13px}.shot kbd,.side kbd{display:none}
- .gunline{gap:8px;font-size:11px}#log{bottom:116px}#log div{font-size:14px}
+ .gun{gap:6px}.side,.shot,.inst .side svg,.inst .shot svg{width:14px;height:14px}
+ #log div{font-size:14px}
  .tag .nm{font-size:14px}.tag .hp{width:48px}
 }
 /* ================= campaign chart ================= */
