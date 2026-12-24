@@ -88,7 +88,7 @@ const all = Object.values(kinds);
 /** One piece. ship: the ship whose deck it may land on. o: q, w: how it is turned and turns; drag, light (0 to 1: how far it goes with the
  *  wind), stay: how long it lies where it lands (s); onSea(p, v): what happens when it meets the water. */
 function piece(kind, pos, vel, scale, col, ship = null, o = {}) {
-  const K = kinds[kind]; if (K.list.length >= K.max) K.list.shift();
+  const K = kinds[kind]; if (K.list.length >= K.max) K.list.shift(); K.fresh = true;   // (its colours go to the graphics card again only when pieces come or go)
   const spin = 14 / (1 + scale.z * 6);
   K.list.push({ pos, vel, q: o.q || B.Quaternion.FromEulerAngles(rand() * 6.3, rand() * 6.3, rand() * 6.3), w: o.w || new V3(rnd(spin), rnd(spin), rnd(spin)), scale, col, ship, state: 0, age: 0, life: 0,
     drag: o.drag ?? .35 + .025 / (scale.z + .1), light: o.light ?? .15, stay: o.stay ?? 0, onSea: o.onSea, size: scale.z, kind, ph: rand() * 6.3 });
@@ -112,7 +112,7 @@ function stepDebris(dt, white) { let any = false; for (const K of all) any ||= K
 function move(dt, white) {
   invs.clear(); env.wind(1, wind);
   for (const K of all) {
-    const L = K.list; if (!L.length && !K.mesh.isVisible) continue;
+    const L = K.list, had = L.length; if (!had && !K.mesh.isVisible) continue;
     for (let i = L.length - 1; i >= 0; i--) { const d = L[i]; d.age += dt;
       if (d.state === 0) { // in the air
         d.vel.y -= 9.8 * dt;
@@ -155,7 +155,7 @@ function move(dt, white) {
       d.scale.scaleToRef(k, tmpS); B.Matrix.ComposeToRef(tmpS, d.q, d.pos, tmpM); tmpM.copyToArray(K.mats, i * 16);
       K.cols[i * 4] = d.col[0]; K.cols[i * 4 + 1] = d.col[1]; K.cols[i * 4 + 2] = d.col[2]; K.cols[i * 4 + 3] = 1; }
     K.mesh.isVisible = L.length > 0; K.mesh.thinInstanceCount = Math.max(1, L.length); if (!L.length) continue;
-    K.mesh.thinInstanceBufferUpdated('matrix'); K.mesh.thinInstanceBufferUpdated('color');
+    K.mesh.thinInstanceBufferUpdated('matrix'); if (K.fresh || L.length !== had) K.mesh.thinInstanceBufferUpdated('color'); K.fresh = false;
   }
 }
 const clearDebris = () => { for (const K of all) { K.list.length = 0; K.mats.fill(0, 0, 16); K.mesh.thinInstanceCount = 1; K.mesh.isVisible = false; } };

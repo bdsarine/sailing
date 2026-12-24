@@ -112,7 +112,9 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | `src/game/camera.ts` | Lights, cameras (orbit and gunner on deck), post-processing, views, camera shake |
 | `src/game/materials.ts` | Materials and procedural textures |
 | `src/game/canvas.ts`, `src/game/tears.ts` | The sails' painted cloth, and shot damage: each sail torn in its own places, from small holes to panels blown out |
-| `src/game/fx.ts` | Particles (smoke, splashes, splinters, trails) and sound |
+| `src/game/fx.ts` | Particles (smoke, dust, water, chips, trails) and sound |
+| `src/game/impact.ts` | What a shot does where it strikes: hull, rail, stern, masts and sails, the sea, and ashore earth, sand, stone, houses and roofs, each by how hard and at what slant it was hit |
+| `src/game/debris.ts` | The pieces that fly: splinters, plank, blocks, spars, canvas, the ball itself |
 | `src/game/ship.ts` | Hull, sails and rigging, building the ships (yours, your consorts, the Spaniards), sailing, buoyancy, flooding, collisions; `E` is your current target |
 | `src/game/wash.ts` | The sea against the ships: the water a bow lifts and throws aside, splashes that climb and run along the planking, and their spray, all from how fast the water rises up each side |
 | `src/game/wakes.ts` | Foam trails astern (ribbons on the swell), and the hulls the sea shader is told about |
