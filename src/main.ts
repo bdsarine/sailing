@@ -5,7 +5,7 @@ import { benchmark, resetSeed } from './render/benchmark';
 import { instrument } from './render/metrics';
 import { RESERVE, bench, P3, P4, E3, E4, E5, E6 } from './game/ship';
 import { fleet, benchReserves } from './game/game';
-import { stepDebris } from './game/debris';
+import { IMPACT } from './game/impact';
 import { prepareHands, stepHands } from './game/hands';
 import { stepWeather, W, setStorm } from './game/weather';
 import { stepWindFx } from './game/windfx';
@@ -14,7 +14,7 @@ import { stepLightning } from './game/lightning';
 import { stormLight } from './game/light';
 import { stepNight } from './game/night';
 import { rehearse, rehearsing } from './game/rehearse';
-import { drops, seaHear } from './game/fx';
+import { seaHear } from './game/fx';
 import './errors';
 import { AMMO, RELOAD } from './sim/ballistics';
 import { wrap } from './sim/sailing';
@@ -84,7 +84,7 @@ function tick(dt, visualDt = dt) {
     const crewF = Math.max(.25, Math.min(1, s.crew / (s.crew0 * .5)));
     for (let i = 0; i < 2; i++) if (s.load[i] < 1 && !s.sinking) s.load[i] = Math.min(1, s.load[i] + dt / (s.C.reload || RELOAD) * crewF); } });
   TP('separate', separateShips);
-  TP('shots', () => { stepShots(dt); stepAmmo(dt); }); TP('debris', () => stepDebris(dt, drops)); TP('board', () => stepBoard(dt));
+  TP('shots', () => { stepShots(dt); stepAmmo(dt); }); TP('debris', () => IMPACT.step(dt)); TP('board', () => stepBoard(dt));
   TP('misc', () => { aiMorale(); checkEnd(); });
   if (visualDt === null) return;
   // Only the final substep updates the camera, wakes and other presentation.
@@ -129,6 +129,8 @@ if (/[?&]aidebug\b/.test(location.search)) import('./game/aidebug').then(m => m.
 if (import.meta.env.DEV) Object.assign(window, { __game: { B, Q, resetSeed, get mode() { return mode; }, get ended() { return ended; }, tick, advanceFrame, BATTLE_TIME: () => t, scene, engine, cam, gunCam, camTarget, P, P2, E1, E2, P3, P4, E3, E4, E5, E6, SHIPS, fire, startBoard, sendWave, ZONES, get board() { return board; }, boardTest, restart, get view() { return view; }, setView, setTarget, hitShip, ammoBlast, shots, get E() { return E; },
 W, setStorm, get weather() { return import('./game/weather'); }, get windfx() { return import('./game/windfx'); }, get lightning() { return import('./game/lightning'); }, get rain() { return import('./game/rain'); },
   get fx() { return import('./game/fx'); },
+  get impact() { return import('./game/impact'); },
+  get debris() { return import('./game/debris'); },
   get world() { return import('./game/world'); },
   get land() { return Promise.all([import('./land/sim'), import('./land/view').then(m => m.V), import('./land/ui')]); },
   sim(sec) { for (let i = 0; i < sec * 20; i++) tick(.05); } } });

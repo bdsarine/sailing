@@ -2,7 +2,7 @@
 // Battle flow: random setup, end screens, restart, boarding test.
 import { ASHORE } from './ashore';
 import { RESERVE, enemies, allies, bench, P3, P4, E3, E4, E5, E6 } from './ship';
-import { clearDebris } from './debris';
+import { IMPACT } from './impact';
 import { clearHands } from './hands';
 import { pickLight, lightSay } from './light';
 import { battleShadows } from './lighting';
@@ -76,7 +76,7 @@ export function announce() { const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom
  *  two sloops is no fight). Campaign fights keep their own numbers. */
 export const greatFight = () => P.C.rig === 'ship' && !fleet && !campaignFight;
 export function benchReserves() { RESERVE.forEach(s => bench(s, (!fleet || campaignFight) && !(s === E3 && greatFight()))); }
-function resetAll() { clearBursts(); clearDebris(); clearHands(); setMode('battle'); P2.root.setEnabled(true); resetWakes(); for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
+function resetAll() { clearBursts(); IMPACT.clear(); clearHands(); setMode('battle'); P2.root.setEnabled(true); resetWakes(); for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
   endBoard(); randomizeWorld(); SHIPS.forEach(resetShip); benchReserves(); battleShadows(); setTarget(E1); seen.clear(); resetCommands(); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = ''; }
 // testing: skip the approach and start lashed alongside, ready to board
 export function boardTest() {

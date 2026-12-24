@@ -15,8 +15,10 @@ export function offing({ scene, sky, hemi, windTo, cam, her, guns, day, seaShip,
   /** A place or a way on the battle's sea, on this map. */
   const at = (p, o = v) => { const q = sea.toMap(p.x, p.z); return o.set(q.x, p.y, q.z); };
   const way = (u, o = d) => { const c = Math.cos(sea.turn), s = Math.sin(sea.turn); return o.set(u.x * c - u.z * s, u.y, u.x * s + u.z * c); };
-  function add(S) { const node = new B.TransformNode('l' + S.o.id + 'at', scene), o = { S, node, on: false, pose: { y: 0, pitch: 0, roll: 0 }, casts: false };
+  function add(S) { const node = new B.TransformNode('l' + S.o.id + 'at', scene), o = { S, node, on: false, marks: [], pose: { y: 0, pitch: 0, roll: 0 }, casts: false };
     o.R = raidShip({ scene, sky, hemi, node, windTo, flat: false, lit: her, of: () => S, day, caster: () => {} }); L.push(o); return o; }
+  /** Ship S as a target for the raid's hits (game/impact.ts), or null if she is not in sight. */
+  const hulk = S => { if (S === P) { guns.her.C = P.C; return guns.her; } const o = L.find(q => q.S === S && q.on); return o && { C: S.C, root: o.node, holesM: o.marks }; };
   const range = S => { const q = at(S); return Math.hypot(q.x - cam.globalPosition.x, q.z - cam.globalPosition.z); };
   return {
     /** A raid begins from the battle (o: game/port.ts sea), or from the chart (null). Ships already near are rigged now, behind the held picture. */
@@ -27,9 +29,9 @@ export function offing({ scene, sky, hemi, windTo, cam, her, guns, day, seaShip,
       for (const [, S] of near) add(S).R.load();
       o.show({
         gun: (S, mz, out, lb, k) => { const p = at(mz).clone(), u = way(out).clone(); guns.gun(p, u, lb, S.guns.length, S === P, k); },
-        splash: (p, u, kind) => guns.F.waterSplash(at(p).clone().addInPlaceFromFloats(0, .1 - p.y, 0), way(u).clone(), kind),
-        hit: (S, p, u, nrm, m, pen, lp) => { const o = L.find(q => q.S === S); if (S === P) guns.struck(lp, way(u).clone(), m, pen);
-          else if (o?.on) guns.F.hitBurst(at(p).clone(), way(u).clone(), way(nrm, n).clone(), m); } });
+        splash: (p, u, kind, lb) => guns.I.water(at(p).clone().addInPlaceFromFloats(0, .1 - p.y, 0), way(u).clone(), kind, lb),
+        hit: (S, lp, u, kind, lb, pen) => { if (S === P) { guns.struck(lp, way(u).clone(), kind, lb, pen); return; } const t = hulk(S); if (t) guns.I.hull(t, lp, way(u).clone(), kind, lb, pen); },
+        rig: (S, a, b, u, kind, lb) => { const t = hulk(S); if (t) guns.I.rig(t, a, b, way(u).clone(), kind, lb); } });
     },
     end() { if (sea?.others) her.trim(P, true); sea?.show?.(null); sea?.say?.(null); sea = null; for (const q of L) { q.node.setEnabled(false); q.on = false; } },
     /** Every frame, the raid's ship placed. */

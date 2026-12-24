@@ -4,8 +4,8 @@
 // it the first zoom in on a ship, the first broadside and the first night each stopped the game (render/warm.ts).
 import { B, V3, scene } from './core';
 import { SHIPS } from './ship';
-import { blackMat } from './materials';
-import { clearBursts, waterSplash } from './fx';
+import { clearBursts } from './fx';
+import { IMPACT } from './impact';
 import { NIGHT, setNight } from './night';
 import { allCast } from './lighting';
 import { warm } from '../render/warm';
@@ -31,8 +31,8 @@ export async function rehearse() {
     for (const [pass, dark] of [false, true, false].entries()) {
       setNight(dark);
       if (pass < 2) { // what is made new in the middle of a fight, by day and by night: a patch of foam, a shot hole
-        waterSplash(new V3(0, 0, 0), new V3(10, -30, 0), 'plunge');   // (its drops are cleared below)
-        for (const m of [scene.getMaterialByName('holeRim'), blackMat]) { const d = B.MeshBuilder.CreateDisc('hole', { radius: .2, tessellation: 13, sideOrientation: B.Mesh.DOUBLESIDE, updatable: true }, scene); d.material = m; tmp.push(d); } }
+        IMPACT.water(new V3(0, 0, 0), new V3(10, -30, 0), 'plunge');   // (its drops are cleared below)
+        tmp.push(IMPACT.mark('hole')); }
       // one particle from every kind of smoke and spray
       for (const ps of scene.particleSystems) if (!systems.some(s => s[0] === ps)) systems.push([ps, ps.manualEmitCount, ps.isStarted()]);
       for (const [ps, , on] of systems) { if (!on) ps.start(); ps.manualEmitCount = 1; }
@@ -44,7 +44,7 @@ export async function rehearse() {
   } finally {
     allCast(false);
     for (const [ps, n, on] of systems) { ps.manualEmitCount = n; if (!on) ps.stop(); ps.reset(); }
-    clearBursts();
+    clearBursts(); IMPACT.clear();
     for (const [m, n] of thin) m.thinInstanceCount = n;
     for (const d of tmp) d.dispose();
     for (const [r, on] of roots) r.setEnabled(on);
