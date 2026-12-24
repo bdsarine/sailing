@@ -10,7 +10,7 @@ import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
 import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';
 import { AMMO, RHO, G, RELOAD, cdSphere, dragK, RANGE, rangeFor, elevFor } from '../sim/ballistics';
 import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
-import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals, ocean } from './world';
+import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals, ocean, seaMul, setSeaMul } from './world';
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
 import { dot, stream, fx, rnd, burst, smoke, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound } from './fx';
@@ -96,11 +96,11 @@ $('lightb').addEventListener('click', () => { toggleLight(); $('lightb').textCon
   $('weatherb').addEventListener('click', () => { const on = !stormWanted(); setStorm(on, false); show();
     if (mode === 'battle') say(on ? 'The sky is going black to windward. A storm is coming down on us.' : 'The storm is blowing itself out; the sky is clearing to windward.'); });
   show(); }
-// test slider: wave height on the WebGPU ocean (x the wind's usual sea; shown with the significant wave height)
+// the Waves slider: wave height on the WebGPU ocean (x the wind's usual sea, drawn at random for each battle; shown with the significant wave height)
 if (ocean) {
   const el = $('waves'), out = $('wavesv'); let timer = 0; $('wavesl').hidden = false;
-  const show = () => { out.textContent = (+el.value).toFixed(2).replace(/0$/, '') + '× · ' + (4 * ocean.sigma()).toFixed(1) + ' m'; };
-  el.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { ocean.setWaveMul(+el.value); show(); }, 120); show(); });
+  const show = () => { if (!timer) el.value = seaMul; out.textContent = (+el.value).toFixed(2).replace(/0$/, '') + '× · ' + (4 * ocean.sigma()).toFixed(1) + ' m'; };
+  el.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { setSeaMul(+el.value); timer = 0; show(); }, 120); show(); });
   el.addEventListener('keydown', e => e.stopPropagation()); // arrow keys move the slider, not the ship
   setInterval(show, 500); show();
 }

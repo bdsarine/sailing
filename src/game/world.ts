@@ -40,6 +40,10 @@ const live = (i, k) => { if (i !== windIdx) return BASE[i][k];
   return m * (1 + (k === 'f' ? GUST_F : GUST_MS) * W.gust); };
 export const WINDS = BASE.map((b, i) => ({ name: b.name, q: b.q, sub: b.sub, sea: b.sea ?? i, get f() { return live(i, 'f'); }, get ms() { return live(i, 'ms'); } }));
 export let windIdx = 1, waveScale = .8, wf = 65 * D2R;
+/** How much higher than usual for her wind the sea runs in this battle: drawn afresh for each (randomizeWind), or set by the
+ *  Waves slider in the menu. */
+export let seaMul = 1; const SEA_LOW = 1.2, SEA_HIGH = 1.7;
+export function setSeaMul(m) { seaMul = m; ocean?.setWaveMul(m); }
 export let WIND_FROM = 65 * D2R; // set at random for each battle
 registerShaders(B); initSky(scene);
 export const sky = B.MeshBuilder.CreateSphere('sky', { diameter: 5000, segments: 24, sideOrientation: B.Mesh.BACKSIDE }, scene);
@@ -76,7 +80,7 @@ export function advanceWorld(dt) {
   if (mix > .5 && windIdx !== 3) { fairIdx = windIdx; windIdx = 3; showWind(); }
   else if (mix < .5 && windIdx === 3) { windIdx = fairIdx ?? 2; fairIdx = windIdx; showWind(); }
   if (mix <= 0 && windIdx !== 3) fairIdx = null;
-  waveScale += (WINDS[windIdx].q - waveScale) * Math.min(1, dt * .4); setWaves(WIND_FROM, waveScale);
+  waveScale += (WINDS[windIdx].q * seaMul - waveScale) * Math.min(1, dt * .4); setWaves(WIND_FROM, waveScale);
   // the wind wanders a few degrees; in a storm it is restless, and each gust and squall swings it round a little more
   wf = WIND_FROM + Math.sin(t * .05) * 5 * D2R + Math.sin(t * .13) * 2 * D2R + W.storm * (Math.sin(t * .31) * 2 + Math.sin(t * .83) * 1) * D2R + veer;
   windTo.set(-Math.sin(wf), 0, -Math.cos(wf));
@@ -88,7 +92,8 @@ export function randomizeWind(storm = stormWanted()) {
   // a storm battle opens in the gale; if the storm is called off, the wind falls to a fresh or steady breeze
   if (storm) { windIdx = 3; fairIdx = Math.max(1, fair); } else { windIdx = fair; fairIdx = null; }
   mix = storm ? 1 : 0; lastGale = W.gale;
-  waveScale = WINDS[windIdx].q; setWaves(WIND_FROM, waveScale);
+  setSeaMul(SEA_LOW + Math.random() * (SEA_HIGH - SEA_LOW));
+  waveScale = WINDS[windIdx].q * seaMul; setWaves(WIND_FROM, waveScale);
   windTo.set(-Math.sin(wf), 0, -Math.cos(wf));
   showWind();
 }
