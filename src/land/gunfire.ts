@@ -29,11 +29,11 @@ const SAND = { fresh: [[.62, .50, .39], [.56, .48, .34], [.50, .42, .31]], old: 
 /** Broken planking, white as it shows at sea (debris.ts), in the same odds of splinters and blocks. */
 const PLANK = { fresh: [[.9, .9, .9]], old: [[.9, .9, .9]], chunks: .22, thick: 0 };
 
-export function gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide, town }) {
-  const env = { sun: sunDir, wind: (k, out) => windTo.scaleToRef(AIR * k, out), sea: () => .1, ground: hAt,
+export function gunfire({ scene, cam, sunDir, windTo, day, shipNode, shipSide, town }) {
+  const env = { sun: sunDir, wind: (k, out) => windTo.scaleToRef((day?.air.ms ?? AIR) * k, out), sea: () => .1, ground: hAt,
     // the light on the smoke and the white water: between the naval battle's Trade wind and its Golden afternoon (light.ts), so that with
     // the raid's own warm grade over it the smoke comes out on screen the colour it is at sea, and the brown dust of a hull hit likewise (always dawn: no gun lights the dark)
-    light: Object.fromEntries(Object.keys(SMOKE_DAY).map(k => [k, V3.Lerp(new V3(...SMOKE_DAY[k]), new V3(...SMOKE_GOLDEN[k]), .33)])), glow: { r: 1, g: .98, b: .94 }, woodDust: [.62, .5, .39], hook: { glow: null, active: () => false } };
+    light: day?.smoke || Object.fromEntries(Object.keys(SMOKE_DAY).map(k => [k, V3.Lerp(new V3(...SMOKE_DAY[k]), new V3(...SMOKE_GOLDEN[k]), .33)])), glow: day?.glow || { r: 1, g: .98, b: .94 }, woodDust: [.62, .5, .39], hook: { glow: null, active: () => false } };
   const F = shotFx(scene, env), D = debrisFor(scene, env, true), LOOK = shotLook(scene);
   const { waterSplash, gunFlame, gunSmoke, hitBurst } = F;
   // the hull hit's dust and chips, in the colours of the shore: dark on pale walls, pale on dark paving, so a hit is plain from above
@@ -165,6 +165,10 @@ export function gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide, town }
 
   const prev = new V3(), was = { C: null };
   return {
+    /** A shot from the ships outside goes into her side at lp (her own frame): what 'shiphit' shows. */
+    struck(lp, v, m, pen) { const wm = shipNode.getWorldMatrix(), hp = V3.TransformCoordinates(lp, wm), nrm = V3.TransformNormal(new V3(Math.sign(lp.x) || 1, 0, 0), wm).normalize(); her.C = SHIP.C;
+      kick(.55); hurtFlash(); if (pen > 14 && Math.abs(lp.x) > 1 && her.holesM.length < 80) hullHole(her, lp, scene, rim, black);
+      D.shatter(hp, v, nrm, pen > 14, her, Math.min(1.2, .25 + m / 3.5), PLANK); hitBurst(hp, v, nrm, m); impactSound('hull', hp); },
     F, D, LOOK, RUIN, FIRE, towerHit, towerFall, gun, follow, landed, kick, her, sidePoint,
     /** Every frame, after the sim's news: the shot in the air (balls: W.ship.balls), what skips on, the pieces, the shake. */
     step(dt, balls) {

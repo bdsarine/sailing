@@ -115,7 +115,7 @@ engine.runRenderLoop(() => { if (mode !== 'battle' || !dressed) return; try { sc
 useSloopModel(SHIPS).finally(() => { dressed = true; setupLighting(SHIPS); prepareHands();   // (the crews: the battle does not wait for them)
   scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); load.classList.add('gone'); setTimeout(() => load.remove(), 900);
   const land = () => startLand();
-  portHooks({ land: o => startLand(o) });
+  portHooks({ land: o => startLand(o), tick });
   chartHooks({ battle: campaignBattle, skirmish: restart, land, ship: P.C.kind }); $('landb').addEventListener('click', land);
   if (!PHONE) aheadOfRaid();
   resetSeed();

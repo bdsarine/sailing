@@ -617,9 +617,9 @@ const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v)
 export function orderSail(x, z) { const S = W.ship; S.target = null; S.why = '';
   // stop short of the shoals: walk back along the line toward her until the water is deep enough
   let tx = x, tz = z; for (let k = 0; k < 60 && !hullDeep(tx, tz, Math.atan2(tx - S.x, tz - S.z)); k++) { tx += (S.x - tx) * .08; tz += (S.z - tz) * .08; }
-  S.goal = { x: tx, z: tz }; }
+  S.goal = { x: tx, z: tz }; S.legs = null; }
 /** t: a unit, a building, or a point { x, z } on land. */
-export function orderBombard(t) { const S = W.ship; S.target = t; S.goal = null; S.why = ''; }
+export function orderBombard(t) { const S = W.ship; S.target = t; S.goal = null; S.legs = null; S.why = ''; }
 export function ceaseFire() { W.ship.target = null; W.ship.why = ''; }
 export function setShot(a) { W.ship.ammo = a; }
 export const targetPoint = t => !t ? null : t.men ? (live(t) ? { x: t.cx, z: t.cz } : null) : t.w !== undefined && t.d !== undefined && !t.pile ? { x: t.x, z: t.z } : { x: t.x, z: t.z };
@@ -638,12 +638,16 @@ function shipStep(dt) {
     else { S.why = '';
       const rel = wrapA(brg - S.hdg), side = rel > 0 ? 1 : 0; wantHdg = brg - (side ? 1 : -1) * Math.PI / 2;
       if (Math.abs(wrapA(wantHdg - S.hdg)) < .12 && S.load[side] >= 1) broadside(side, tp, d); } }
-  else if (S.goal) { const d = Math.hypot(S.goal.x - S.x, S.goal.z - S.z); wantHdg = Math.atan2(S.goal.x - S.x, S.goal.z - S.z); want = d > 8 ? SHIP.speed : 0; if (d < 8) S.goal = null; }
+  else if (S.goal) { const d = Math.hypot(S.goal.x - S.x, S.goal.z - S.z); wantHdg = Math.atan2(S.goal.x - S.x, S.goal.z - S.z); const more = S.legs?.length || 0; want = d > 8 ? S.legs ? Math.min(6.5, SHIP.speed + (more ? 90 : d) / 26) : SHIP.speed : 0;   // (standing in from the sea she carries her way in, and takes it off as she nears her berth)
+    if (d < (more ? 25 : 8)) { S.goal = more ? S.legs.shift() : null; if (!S.goal) S.legs = null; } }
+  // an enemy in reach while she lies at anchor: a spring on the cable brings her broadside round to him (port.ts stepAshore)
+  else if (S.threat) { const brg = Math.atan2(S.threat.x - S.x, S.threat.z - S.z), a = brg - Math.PI / 2, b = brg + Math.PI / 2; wantHdg = Math.abs(wrapA(a - S.hdg)) < Math.abs(wrapA(b - S.hdg)) ? a : b; if (Math.abs(wrapA(wantHdg - S.hdg)) < .06) wantHdg = null; }
   // a big ship turns hard on the spot (way off her) rather than swinging her ends across a shoal; she never turns her
   // bow or stern onto shallower ground than it lies on now
   if (wantHdg != null) { const err = wrapA(wantHdg - S.hdg), tr = RS.turn * (S.spd > 1 ? 1 : .6), h1 = S.hdg + clamp(err, -dt * tr, dt * tr);
     if (hullDeep(S.x, S.z, h1) || hullDepth(S.x, S.z, h1) >= hullDepth(S.x, S.z, S.hdg) - 1e-3) S.hdg = h1;
     const sharp = Math.abs(err); if (sharp > .5) want = Math.min(want, RS.L > 22 ? .35 : .9); if (sharp > 1.2) want = Math.min(want, RS.L > 22 ? .2 : .6); }
+  if (S.hull <= 0 && !S.sunk) { S.sunk = true; W.events.push({ kind: 'sunk' }); }   // (sunk by the ships outside)
   S.spd += clamp(want - S.spd, -dt * .5, dt * .3);
   const nx = S.x + Math.sin(S.hdg) * S.spd * dt, nz = S.z + Math.cos(S.hdg) * S.spd * dt;
   // a move into deep water, or (touching ground) one that is no shallower under her than where she lies: she works off;
@@ -683,7 +687,8 @@ function leave(b) {
 function land(b) {
   const x = b.x1, z = b.z1;
   if (b.atShip) { const S = W.ship; // a fort's shot at the sloop: a hit if it falls within her length
-    if (!S.sunk && onHull(S, x, z)) { S.hull = Math.max(0, S.hull - (2.5 + Math.random() * 2) / RS.tough); W.events.push({ kind: 'shiphit', x, z, from: b.from, b });
+    if (!S.sunk && onHull(S, x, z)) { S.hull = Math.max(0, S.hull - (2.5 + Math.random() * 2) * (W.fromSea ? .5 : 1) / RS.tough);   // (from the sea it is the battle's own hull, and has to last)
+      W.events.push({ kind: 'shiphit', x, z, from: b.from, b });
       if (S.hull <= 0) { S.sunk = true; W.events.push({ kind: 'sunk' }); } }
     else W.events.push({ kind: 'splash', x, z, grape: false, b });
     return; }
@@ -708,7 +713,9 @@ function land(b) {
  search, while there is anything left), and the wind may carry it to the houses to leeward. A church's bell tower takes three shots
  or so through it: it stands a moment, then drops, and whoever is under it is killed. */
 const TINDER = { hut: .5, warehouse: .36, house: .24, row: .24, governor: .2, customs: .24, church: .14 };
-const WIND = { x: -.406, z: .914 }, MOST_FIRES = 9;   // (view.ts windTo)
+const WIND = { x: -.406, z: .914 }, MOST_FIRES = 9;
+/** The way the wind blows (view.ts), for the sparks. */
+export function setLandWind(x, z) { WIND.x = x; WIND.z = z; }
 function ignite(b, x, z) { if (b.burning || b.burnt || !TINDER[b.kind] || BUILDINGS.reduce((n, q) => n + (q.burning ? 1 : 0), 0) >= MOST_FIRES) return false;
   b.burning = true; b.fire = .05; b.fireAt = { x, z }; W.events.push({ kind: 'fire', b });
   for (const f of W.folk) if (f.at === 'home' && f.home.b === b) f.delay = Math.min(f.delay, Math.random() * 2);   // everybody out

@@ -48,8 +48,8 @@ export let WIND_FROM = 65 * D2R; // set at random for each battle
 registerShaders(B); initSky(scene);
 export const sky = B.MeshBuilder.CreateSphere('sky', { diameter: 5000, segments: 24, sideOrientation: B.Mesh.BACKSIDE }, scene);
 sky.infiniteDistance = true;
-export const skyMat = new B.ShaderMaterial('skyM', scene, { vertex: 'skyB', fragment: 'skyB' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: SKY_SAMPLERS });
-skyMat.backFaceCulling = false; skyMat.disableDepthWrite = true; sky.material = skyMat; sky.applyFog = false;
+export const skyMat = new B.ShaderMaterial('skyM', scene, { vertex: 'skyB', fragment: 'skyB' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', 'outK', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: SKY_SAMPLERS });
+skyMat.setFloat('outK', 1); skyMat.backFaceCulling = false; skyMat.disableDepthWrite = true; sky.material = skyMat; sky.applyFog = false;
 export const SEA = 2600, CELLS = 440;
 export const sea = B.MeshBuilder.CreateGround('sea', { width: SEA, height: SEA, subdivisions: CELLS }, scene);
 export const seaMat = new B.ShaderMaterial('seaM', scene, { vertex: 'sea', fragment: 'sea' },

@@ -1,5 +1,6 @@
 // @ts-nocheck
 // Particle effects (smoke, flashes, splashes, splinters, trails) and synthesised sound.
+import { ASHORE } from './ashore';
 import { Emissions } from '../render/emissions';
 import { GLOW, SMOKE } from '../render/palette';
 import { paintSmoke } from './smokePaint';
@@ -26,7 +27,7 @@ const bursts = new Set();
 export function clearBursts() { for (const q of bursts) q.clear(); }
 const makeFx = fx;   // (shotFx makes its own by this name)
 export function fx(name, cap, o, sc = scene) { const ps = new B.ParticleSystem(name, cap, sc); ps.particleTexture = dot; ps.emitter = V3.Zero();
-  ps.emitRate = 0; ps.q = new Emissions(ps, () => ({ p: V3.Zero() }));
+  ps.atSea = sc === scene; ps.emitRate = 0; ps.q = new Emissions(ps, () => ({ p: V3.Zero() }));
   bursts.add(ps.q);
   ps.onDisposeObservable.add(() => bursts.delete(ps.q));
   ps.startPositionFunction = (wm, pos, p) => { const it = ps.q.take(); if (!it) { pos.set(0, -500, 0); return; } pos.copyFrom(it.p); p._qd = it.d; p._a = it.a ?? 1; p._age0 = it.age0 || 0; p._s = it.s; p._z = 0; p._gk = 0; p.direction.copyFrom(it.d); };
@@ -37,6 +38,7 @@ export const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
  *  billow can be built from many faint puffs that merge instead of a few dense ones. age0: a fraction of its life the
  *  puff is born at (smoke and dust only): past the crisp, dense young billow of a gun's muzzle, already soft. */
 export function burst(ps, pos, n, dirFn, a = 1, age0 = 0) {
+  if (ASHORE.on && ps.atSea) return;   // (the battle is not being drawn: it would all go up at once when it is again)
   const jitter = ps.jit || 0;
   let last;
   for (let i = 0; i < n; i++) {

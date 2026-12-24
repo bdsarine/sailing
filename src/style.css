@@ -55,7 +55,9 @@ kbd{font:600 10px Spectral,serif;color:var(--ink);border:1px solid rgba(243,234,
 .side.ready .arc{stroke:#f2dc96}.side:hover .trk,.shot:hover{background:none;stroke:rgba(243,234,214,.5)}
 .shot.flip svg{animation:flip .25s ease-out}@keyframes flip{from{transform:rotateY(90deg) scale(.8)}to{transform:none}}
 #boardb{left:50%;bottom:14px;transform:translateX(-50%);min-height:34px;padding:0 16px;font:italic 400 17px var(--script);border-color:rgba(243,234,214,.25)}
-#boardb[hidden]{display:none}#boardb.ready{border-color:#e8b14d;background:rgba(210,166,74,.32);animation:pulse 1.4s ease-in-out infinite}
+#boardb[hidden]{display:none}
+#landing{left:50%;bottom:14px;transform:translateX(-50%);min-height:34px;padding:0 14px;display:inline-flex;align-items:center;gap:7px;font:italic 400 17px var(--script);border-color:rgba(232,177,77,.55);z-index:3}
+#landing svg{width:17px;height:17px;fill:none;stroke:var(--brass);stroke-width:1.7;stroke-linecap:round}#landing[hidden]{display:none}#boardb:not([hidden])~#landing{bottom:56px}body.is-touch #landing{bottom:140px}body.is-touch #landing kbd{display:none}#boardb.ready{border-color:#e8b14d;background:rgba(210,166,74,.32);animation:pulse 1.4s ease-in-out infinite}
 #boardb:disabled{opacity:.6;cursor:default}
 @keyframes pulse{50%{box-shadow:0 0 14px rgba(232,177,77,.6)}}
 
@@ -158,8 +160,15 @@ button.primary{background:rgba(210,166,74,.28);border-color:rgba(210,166,74,.7)}
 @media(max-width:760px){#chart{grid-template-columns:1fr;grid-template-rows:55% 45%}.cpanel{margin:6px}#encounter,#cnote{left:50%}}
 body.is-touch kbd{display:none}
 /* ================= land battle ================= */
-body.on-land .hud,body.on-land #tags,body.on-land .top,body.on-land #log,body.on-land #help,body.on-land .touch,body.on-land #end{display:none!important}
+body.on-land .hud:not(.inst),body.on-land:not(.from-sea) .inst,body.on-land:not(.from-sea) #tags,body.on-land .top,body.on-land #log,body.on-land #help,body.on-land .touch,body.on-land #end{display:none!important}
 #landui{display:none}body.on-land #landui{display:block}
+/* a raid from the sea keeps the battle's instruments: her compass, speed and guns, the names over the ships (land/ui.ts, offing.ts) */
+body.on-land .inst,body.on-land .tag{pointer-events:none}
+.lstate,#lcards,.lctl #lsail{transition:opacity .8s}
+body.aboard .lstate,body.aboard #lcards,body.aboard .lctl #lsail{opacity:0;pointer-events:none}body.aboard .lctl #lsail,body.aboard .lhouse,body.aboard .lban.es{display:none!important}
+#lland{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);min-height:34px;padding:0 14px;display:inline-flex;align-items:center;gap:7px;font:italic 400 17px var(--script);border-color:rgba(232,177,77,.55);z-index:3;opacity:.75;transition:bottom .6s,opacity .4s}
+#lland svg{width:19px;height:19px;color:var(--brass)}#lland[hidden]{display:none}#lland.ready{opacity:1;background:rgba(210,166,74,.3);border-color:#e8b14d}body:not(.aboard) #lland{bottom:118px}body.is-touch #lland kbd{display:none}
+#ldrawer{position:absolute;top:calc(100% + 6px);right:0;display:grid;gap:6px;padding:8px;min-width:150px}#ldrawer[hidden]{display:none}#ldrawer button{justify-content:flex-start;width:100%}#lmore{width:34px;padding:0}
 #landui svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .lstate{position:fixed;left:50%;top:10px;transform:translateX(-50%);display:grid;justify-items:center;gap:3px;text-shadow:0 1px 3px rgba(0,0,0,.75);pointer-events:none}
 #ltown{display:flex;align-items:center;gap:6px;font:italic 16px var(--script);color:var(--ink)}#ltown svg{width:16px;height:16px;color:#f2b35a}
@@ -183,7 +192,8 @@ body.on-land .hud,body.on-land #tags,body.on-land .top,body.on-land #log,body.on
 .lban.targ{animation:targ .8s ease-out}@keyframes targ{0%{box-shadow:0 0 0 0 rgba(255,110,80,.9)}100%{box-shadow:0 0 0 14px rgba(255,110,80,0)}}
 #lbox{position:fixed;border:1px solid var(--brass);background:rgba(210,166,74,.1);pointer-events:none}
 #lpaused{position:fixed;left:50%;top:52px;transform:translateX(-50%);padding:4px 14px;border-radius:8px;background:rgba(8,18,28,.55);font:italic 15px var(--script)}
-#llog{position:fixed;left:50%;bottom:112px;transform:translateX(-50%);width:min(560px,92vw);display:grid;gap:2px;text-align:center;pointer-events:none}
+body.aboard #llog{bottom:60px}
+#llog{position:fixed;left:50%;bottom:112px;transition:bottom .6s;transform:translateX(-50%);width:min(560px,92vw);display:grid;gap:2px;text-align:center;pointer-events:none}
 #llog div{font:italic 16px var(--script);text-shadow:0 1px 4px rgba(0,0,0,.85);transition:opacity .9s}#llog .bad{color:#f2b3a4}
 #lcards{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:6px;max-width:calc(100vw - 20px);overflow-x:auto;padding:2px}
 .lcard{position:relative;display:grid;grid-template-columns:auto 1fr auto;grid-template-rows:auto auto auto;align-items:center;gap:2px 6px;width:190px;min-height:62px;padding:6px 8px 7px;text-align:left;font-weight:400}
@@ -196,6 +206,7 @@ body.on-land .hud,body.on-land #tags,body.on-land .top,body.on-land #log,body.on
 .lcard i{grid-row:4}
 .lcard .st{grid-row:2;grid-column:3;width:18px;height:18px;color:#ffd27a}.lcard .st svg{width:18px;height:18px}
 .lcard.sel{border-color:var(--brass);background:rgba(210,166,74,.2)}.lcard.waver{box-shadow:inset 0 0 0 1px #e8a050}.lcard.rout{opacity:.55}.lcard.rout .st{color:#ff6a50}.lcard.out{opacity:.4}
+body.from-sea #lhelp{top:150px;max-height:calc(100vh - 270px);overflow:auto}
 #lhelp{position:fixed;left:12px;top:12px;max-width:430px;padding:8px 12px;font-size:12px;color:var(--muted);line-height:1.9;background:var(--panel);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid var(--line);border-radius:10px}
 #lhelp[hidden],#lend[hidden],#lpaused[hidden],#lbox[hidden]{display:none}#lhelp b{color:var(--ink);font-weight:600}
 #lend{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);padding:24px 28px;max-width:420px;text-align:center;background:rgba(10,22,34,.78)}

@@ -1,6 +1,7 @@
 // @ts-nocheck
 // Broadsides: firing, shot flight with drag and ricochet, hit detection, damage, raking and volley reports.
 import { shatter } from './debris';
+import { ASHORE } from './ashore';
 import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
@@ -78,6 +79,7 @@ export function discharge(s, g, volley) {
     volley.live++;
   }
   const out = V3.TransformNormal(new V3(g.side, 0, 0), wm).normalize();
+  if (ASHORE.show) { ASHORE.show.gun(s, mz, out, g.lb, volley.sn = (volley.sn || 0) + 1); return; }   // (your men are ashore: the raid draws it)
   gunFlame(mz, out);
   gunFlash(mz, out, g.lb || 6);   // at night: the flash lights the dark (night.ts)
   gunSmoke(mz, out, s.guns.length, g.lb, s.vel);
@@ -128,7 +130,7 @@ export function hitShip(sh, tgt, hp, lp) {
   // raking: a ball travelling along her length rather than across it
   const dl = V3.TransformNormal(sh.v, tgt.inv); const along = Math.abs(dl.z) / Math.max(1e-6, Math.hypot(dl.x, dl.z));
   const rake = along > .8 && pen > 14, fromStern = dl.z > 0;
-  if (tgt === P) { kick(rake ? .9 : .55); hurtFlash();
+  if (tgt === P && !ASHORE.on) { kick(rake ? .9 : .55); hurtFlash();
     if (view === 1) burst(splinter, gunCam.position.add(gunCam.getForwardRay(3).direction.scale(3)), 14, () => new V3(rnd(5), 2 + Math.random() * 4, rnd(5))); }
   if (rake) { vol.rake = (vol.rake || 0) + 1;
     tgt.hull -= 4 * wk / tough; const extra = 2 + Math.round(Math.random() * 4 * wk); tgt.crew = Math.max(0, tgt.crew - extra); vol.crew += extra;
@@ -141,7 +143,7 @@ export function hitShip(sh, tgt, hp, lp) {
   // wood, not fire: splinters and torn plank off the struck face (and across the deck if it went through), a spray of
   // chips, and a little plume of wood dust
   const wmT = tgt.root.getWorldMatrix(), nrm = Math.abs(lp.x) > .6 ? V3.TransformNormal(new V3(Math.sign(lp.x), 0, 0), wmT).normalize() : sh.v.normalizeToNew().scale(-1);
-  shatter(hp, sh.v, nrm, pen > 14, tgt, Math.min(1.2, .25 + a.m / 3.5));
+  if (ASHORE.show) ASHORE.show.hit(tgt, hp, sh.v, nrm, a.m, pen, lp); else shatter(hp, sh.v, nrm, pen > 14, tgt, Math.min(1.2, .25 + a.m / 3.5));
   hitBurst(hp, sh.v, nrm, a.m);   // the burst out of her side: chips, splinters and a brown cloud of wood dust
   impactSound('hull', hp);
   if (pen > 14) { // through the planking: splinters fly across the deck
@@ -207,8 +209,8 @@ export function stepShots(dt) {
         if (np.y <= surf) { const hv = Math.hypot(sh.v.x, sh.v.z), graze = Math.atan2(-sh.v.y, hv) / D2R;
           if (graze < 8 && hv > 100 && sh.kind !== 'grape') { // shallow angle: the ball skips off the sea
             sh.v.y = Math.abs(sh.v.y) * .4; sh.v.x *= .72; sh.v.z *= .72; np.y = surf + .05;
-            waterSplash(np, sh.v, 'skip'); impactSound('skip', np, .5);
-          } else { noteSplash(sh, np); waterSplash(np, sh.v, sh.kind === 'grape' ? 'grape' : 'plunge');
+            (ASHORE.show?.splash || waterSplash)(np, sh.v, 'skip'); impactSound('skip', np, .5);
+          } else { noteSplash(sh, np); (ASHORE.show?.splash || waterSplash)(np, sh.v, sh.kind === 'grape' ? 'grape' : 'plunge');
             if (sh.kind !== 'grape') impactSound('water', np); dead = true; } } }
       sh.p.copyFrom(np);
     }

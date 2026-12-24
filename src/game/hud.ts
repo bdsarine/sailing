@@ -17,10 +17,12 @@ import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, 
 import { ZONES, deckAt, K_FIGHT, WAVE, CROSS, WAVE_CD, SWIVEL_CD, HANDS_AT_SAILS, makeMan, MAN, barMat, board, zoneDefs, boardReady, homeIn, DECK, homeOnP, zoneMid, reserveCount, spawnMan, startBoard, endBoard, killIn, count, pois, sendWave, swivel, cutLoose, stepBoard, boardCam, updateBoardHud } from './boarding';
 import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld } from './game';
 import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './input';
+import { ASHORE } from './ashore';
 import { clickAlly, hasSelection, orderAttack, cmdText } from './command';
 
 /* ================= messages, end of action ================= */
-export function say(text, bad) { const el = document.createElement('div'); el.textContent = text; if (bad) el.className = 'foe-hit';
+export function say(text, bad) { if (ASHORE.say) { ASHORE.say(text, bad); return; }
+  const el = document.createElement('div'); el.textContent = text; if (bad) el.className = 'foe-hit';
   const log = $('log'); log.append(el); while (log.children.length > 2) log.firstChild.remove();
   setTimeout(() => { el.style.opacity = 0; setTimeout(() => el.remove(), 900); }, 3600); }
 /* ================= HUD ================= */
@@ -44,16 +46,17 @@ function build() { built = true; const g = $('dots'), ns = 'http://www.w3.org/20
 // where the tags go: over the masthead, in screen pixels; run after each frame is drawn
 const _p = new V3(), _o = new V3();
 let sized = '', cw = 1, ch = 1;
-export function updateTags() { if (!built) build();
-  const cam = scene.activeCamera; if (!cam) return;
+/** With no arguments, on the battle's own picture. While a raid is on, on the raid's: its scene and camera, and nodeOf(s), where ship s stands in it (or null). */
+export function updateTags(sc = scene, nodeOf = s => s.root) { if (!built) build();
+  const cam = sc.activeCamera; if (!cam) return;
   const w = engine.getRenderWidth(), h = engine.getRenderHeight();
   // (the canvas's size on the page, asked for only when it may have changed: asking makes the browser lay the page out again)
   if (sized !== w + 'x' + h + 'x' + innerWidth + 'x' + innerHeight) { sized = w + 'x' + h + 'x' + innerWidth + 'x' + innerHeight; cw = canvas.clientWidth; ch = canvas.clientHeight; }
-  const vp = cam.viewport.toGlobal(w, h), m = scene.getTransformMatrix(), cp = cam.globalPosition;
-  for (const s of SHIPS) { const el = s.tag;
-    if (s.gone || (s === P && view === 1) || board) { el.style.display = 'none'; continue; }
+  const vp = cam.viewport.toGlobal(w, h), m = sc.getTransformMatrix(), cp = cam.globalPosition;
+  for (const s of SHIPS) { const el = s.tag, at = nodeOf(s);
+    if (s.gone || !at || (s === P && view === 1) || board) { el.style.display = 'none'; continue; }
     s.tagH ||= tagHeight(s);
-    B.Vector3.TransformCoordinatesFromFloatsToRef(0, s.tagH, s.C.tagZ, s.root.getWorldMatrix(), _o);
+    B.Vector3.TransformCoordinatesFromFloatsToRef(0, s.tagH, s.C.tagZ, at.getWorldMatrix(), _o);
     B.Vector3.ProjectToRef(_o, B.Matrix.IdentityReadOnly, m, vp, _p);
     const d = B.Vector3.Distance(_o, cp);
     if (_p.z < 0 || _p.z > 1 || d > 2600) { el.style.display = 'none'; continue; }
