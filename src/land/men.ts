@@ -13,6 +13,9 @@ import { settleKnees } from './knees';
 
 /** The looks in men.glb (one mesh each), as men.json lists them once loaded. */
 export let LOOKS = ['pirate_a', 'pirate_b', 'pirate_c', 'pirate_d', 'bucc', 'soldier', 'militia_a', 'militia_b', 'folk'];
+/** The five fighters (tools/men/build_fighters.py): one of each, always on the player's side: the raid's crews (view.ts), his own
+ *  ship's hands (game/hands.ts) and his boarders (game/boarders.ts). */
+export const FIGHTERS = ['fighter_bstylez', 'fighter_bill', 'fighter_chefry', 'fighter_chaz', 'fighter_dpop'];
 const FPS = 30;
 /** Clips that hardly stir (a man standing, on guard, at his oar) are kept at so many rows a second instead: the shader fills in between. */
 const SLOW = { idle: 5, didle: 5, hidle: 5, qidle: 5, bidle: 5, gguard: 5, guard: 10, idle2: 15, sit: 10 };

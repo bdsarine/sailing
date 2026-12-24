@@ -1,7 +1,7 @@
 <!doctype html><html><body style="margin:0"><canvas id="c" style="width:100vw;height:100vh;display:block"></canvas>
 <script type="module">
 // A lineup of every look, facing the camera: for comparing figures. ?glb= another men.glb, ?clip=idle|guard, ?t=, ?r= distance,
-// ?looks=a,b,c to pick and order them, ?var=1 to show each man's own height and build. ?n=260 fills a crowd of that many
+// ?looks=a,b,c to pick and order them, ?x= and ?y= where to look, ?var=1 to show each man's own height and build. ?n=260 fills a crowd of that many
 // (the looks repeated, rank behind rank, each walking) and ?bench=10 then measures frame time into window.bench.
 import { B, V3 } from '/src/game/core';
 import { loadMen, LOOKS } from '/src/land/men';
@@ -11,7 +11,7 @@ scene.clearColor = new B.Color4(.62, .72, .8, 1);
 let looks = (q.get('looks') || '').split(',').filter(Boolean);
 const men = await loadMen(scene, q.get('glb') || '/models/men.glb'); if (!looks.length) looks = LOOKS;
 const gap = +(q.get('gap') || .95), W = (looks.length - 1) * gap;
-const cam = new B.ArcRotateCamera('cam', -Math.PI / 2 + (+(q.get('a') || 0)), +(q.get('b') || 1.42), +(q.get('r') || W * .95 + 1.6), new V3(W / 2, +(q.get('y') || .85), 0), scene);
+const cam = new B.ArcRotateCamera('cam', -Math.PI / 2 + (+(q.get('a') || 0)), +(q.get('b') || 1.42), +(q.get('r') || W * .95 + 1.6), new V3(W / 2 + (+(q.get('x') || 0)), +(q.get('y') || .85), 0), scene);
 cam.fov = +(q.get('fov') || .6);
 const hemi = new B.HemisphericLight('h', new V3(.3, 1, -.4), scene); hemi.intensity = .55; hemi.groundColor = new B.Color3(.35, .3, .25);
 const sun = new B.DirectionalLight('s', new V3(-.4, -1, .6), scene); sun.intensity = 1.25; sun.position = new V3(20, 40, -30);

@@ -7,7 +7,7 @@
 //  - As many stand as she has crew left: they fall as she loses men.
 // They are only to be looked at: nothing here is read by the fighting (which counts s.crew), so a battle goes the same without them.
 import { B, V3, scene } from './core';
-import { loadMen } from '../land/men';
+import { loadMen, FIGHTERS } from '../land/men';
 import { Anim, gaitTable, manner } from '../land/anim';
 import { SHIPS, P, E, fighting, RUN_OUT } from './ship';
 import { runOut } from '../sim/broadside';
@@ -27,6 +27,8 @@ const NEAR = 28, MID = 120, GONE = 1100;
 const MOST = 72;            // of one look at one distance (ten sail: about 260 men in a dozen looks)
 const SAILORS = [['pirate_long', 'pirate_gunner', 'pirate_lanky', 'pirate_locs', 'pirate_jerkin', 'pirate_old', 'pirate_frog'], ['militia_a', 'folk_a', 'militia_b', 'folk_b', 'militia_c']];
 const LEADS = ['pirate_capt', 'officer'], MARINES = [null, ['soldier_a', 'soldier_b']];   // (a pirate has no soldiers: more hands instead)
+/** Where the five fighters stand on the player's own ship, in their order: B-Stylez has the quarterdeck. (The man-of-war shows no helmsman, so Bill is her officer.) */
+const POSTS = [['captain_'], ['tiller', 'helm', 'officer'], ['ram'], ['haul'], ['captain']];
 const HOLDS = { haul: 'prop_rope', ram: 'prop_rammer', glass: 'prop_glass' };
 const IDLES = ['idle', 'hidle', 'qidle'], GAIT = ['', 'h', 'q'];
 /** How far a man holds himself upright when the deck is not: all the way would be 1. */
@@ -67,13 +69,14 @@ const rnd = (a, b) => a + Math.random() * (b - a), clamp = (x, a, b) => Math.max
 const standing = (s, H) => s.crew <= 0 ? 0 : Math.max(1, Math.ceil(H.all * Math.min(1, s.crew / s.crew0)));
 function muster(s) {
   const plan = STATIONS[s.C.kind]; if (!plan) return null;
+  const own = s === P ? POSTS.map(r => plan.findIndex(st => st.role === r.find(k => plan.some(o => o.role === k)))) : [];
   const team = s.team === 0 ? 0 : 1, H = { men: [], side: s.team === 0 ? 1 : -1, sideAt: -9, load: [1, 1], hitZ: 0, hitAt: -9, sail: s.sail, sailAt: -9, crew: s.crew, foes: 0 }; let nth = SHIPS.indexOf(s) * 3;
   // on a slow machine a part of the watch stays below: the lookers-on first
   const idlers = m => m.role === 'watch' || m.role === 'marine' || m.role === 'top', few = Q.level === 0;
   plan.forEach((st, i) => { if (few && (idlers(st) || st.role === 'heave' && i % 2)) return;
-    const lead = st.role === 'captain_' || st.role === 'officer', marine = st.role === 'marine' && MARINES[team];
-    const look = st.role === 'captain_' || lead && team ? LEADS[team] : marine ? marine[i % 2] : SAILORS[team][nth++ % SAILORS[team].length], k = i % 3;
-    const build = F.build(look, i * 7 + nth), G = marine || team && lead ? F.drill : F.G[team][k], A = new Anim(F.clips, G); A.s = build.s * build.w;
+    const lead = st.role === 'captain_' || st.role === 'officer', marine = st.role === 'marine' && MARINES[team], fighter = FIGHTERS[own.indexOf(i)];
+    const look0 = st.role === 'captain_' || lead && team ? LEADS[team] : marine ? marine[i % 2] : SAILORS[team][nth++ % SAILORS[team].length], k = i % 3;
+    const look = fighter && F.crowds[fighter] ? fighter : look0, build = F.build(look, i * 7 + nth), G = marine || team && lead ? F.drill : F.G[team][k], A = new Anim(F.clips, G); A.s = build.s * build.w;
     H.men.push({ st, look, build, A, idle: marine || team && lead ? 'didle' : IDLES[k], man: manner(i * 13 + nth, marine ? .3 : 1), role: st.role === 'captain_' ? 'officer' : st.role === 'marine' && !marine ? 'watch' : st.role,
       x: st.at[0] * (st.side || !st.gun && st.gun !== 0 ? 1 : H.side), y: st.at[1], z: st.at[2], yaw: st.yaw, side: st.side || H.side, way: null, u: rnd(0, .8), up: 1, till: 0, busy: '', late: rnd(0, 1.1), alive: true, diedAt: 0, h: Math.random() }); });
   for (const m of H.men) { const p = post(m, m.side); m.x = p[0]; m.yaw = p[3]; }

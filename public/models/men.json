@@ -95,6 +95,31 @@
    "h": 1.0,
    "w": 1.02,
    "group": "folk"
+  },
+  "fighter_bstylez": {
+   "h": 1.04,
+   "w": 1.0,
+   "group": "fighter"
+  },
+  "fighter_bill": {
+   "h": 1.03,
+   "w": 0.93,
+   "group": "fighter"
+  },
+  "fighter_chefry": {
+   "h": 0.97,
+   "w": 1.08,
+   "group": "fighter"
+  },
+  "fighter_chaz": {
+   "h": 1.01,
+   "w": 0.97,
+   "group": "fighter"
+  },
+  "fighter_dpop": {
+   "h": 1.0,
+   "w": 1.0,
+   "group": "fighter"
   }
  },
  "clips": {

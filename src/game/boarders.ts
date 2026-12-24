@@ -3,7 +3,7 @@
 // retaining their identity as they change zones, cross the rail and fall.
 import { B, V3, scene } from './core';
 import { addShadow } from './lighting';
-import { loadMen } from '../land/men';
+import { loadMen, FIGHTERS } from '../land/men';
 import { Anim, gaitTable } from '../land/anim';
 import { handsUp } from './hands';
 
@@ -31,7 +31,9 @@ const deck = new B.Matrix();
 
 function dress(man, board, i) {
   const looks = figures.uniforms[man.team];
-  const name = looks[i % looks.length];
+  // the first five of the player's men to be drawn are the fighters, and stay so
+  if (man.own === undefined) man.own = man.team === 0 && (board.fighters ??= FIGHTERS.filter(k => figures.crowds[k])).shift() || '';
+  const name = man.own || looks[i % looks.length];
   man.look = name;
   man.build = figures.build(name, i + 1);
   man.A = new Anim(figures.clips, man.team ? gaits.drill : gaits.crew[i % 3]);

@@ -45,7 +45,8 @@ export function finishFigure(mesh: Mesh, reference: Mesh, linear = false) {
   const uv = new Float32Array(p.length / 3 * 2);
   const sums = new Map<number, number[]>(), weld: number[][] = [];
   const plain = mesh.name.startsWith('prop_');   // (a rope, a rammer: only put on the rig's scale and coloured)
-  const blade = /^(pirate|militia)/.test(mesh.name), armed = !mesh.name.startsWith('folk');
+  const own = mesh.name.startsWith('fighter_');   // (his head is made as it should look: tools/men/build_fighters.py)
+  const blade = /^(pirate|militia|fighter)/.test(mesh.name), armed = !mesh.name.startsWith('folk');
   for (let i = 0; i < p.length / 3; i++) {
     const a = i * 3, b = i * 4;
     p[a] = p[a]*scale + dx;
@@ -56,7 +57,7 @@ export function finishFigure(mesh: Mesh, reference: Mesh, linear = false) {
     const r = c[b], g = c[b+1], blue = c[b+2];
     const metal = blue > .7 && r > .65 && g > .68;
     // Scale the entire head, hat and hair together around the base of the skull.
-    if (span > .001 && head && !plain) {
+    if (span > .001 && head && !plain && !own) {
       const k = clamp((y - 1.51) / .07);
       p[a] *= 1 - .14 * k;
       p[a+1] -= (y - 1.56) * .12 * k;
@@ -73,7 +74,7 @@ export function finishFigure(mesh: Mesh, reference: Mesh, linear = false) {
       const prop = right && armed && (metal || (r > .68 && blue < .25 && g > .48) ||
         (blade ? Math.abs(r - .22) < .005 : Math.abs(r - .42) < .005 || Math.abs(r - .16) < .005));
       if (prop && blade) {
-        if (metal && mesh.name.startsWith('pirate')) {
+        if (metal && !mesh.name.startsWith('militia')) {
           // Join the six stepped sections of the cutlass into one tapered arc.
           const t = clamp(Math.round((z - .172) / .104) / 6);
           const edge = y > 1.462 - .07 * Math.max(0, t - 1/12) ** 2 ? 1 : -1;
@@ -107,7 +108,7 @@ export function finishFigure(mesh: Mesh, reference: Mesh, linear = false) {
     // Salt-faded cloth, cool occlusion under the brim, belt and cuffs, earth at the hem.
     const dirt = clamp((.38 - y) * 3);
     let light = plain ? 1 : 1.105 - .25*dirt - .14*bell((y-.94)/.06) - .16*bell((y-1.51)/.045);
-    if (head && z > .09) light -= .28*bell((y-1.7)/.027) + .14*bell((y-1.615)/.009);
+    if (head && z > .09 && !own) light -= .28*bell((y-1.7)/.027) + .14*bell((y-1.615)/.009);
     if (mesh.name.startsWith('pirate_lanky') && y > 1.005 && y < 1.54 && ax < .57 && blue > .06) {
       // Replace the triangle-by-triangle stripes with faded indigo linen.
       c[b] = .19; c[b+1] = .24; c[b+2] = .28;
