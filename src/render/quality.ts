@@ -3,6 +3,7 @@
 // A preset change updates both cached scenes. Ground topology and tree meshes
 // stay at the detail used to build the raid until the page is reloaded.
 import { locked, benchmark } from './benchmark';
+import { PHONE } from './device';
 // seaShadow: the battle's shadow map, larger than the raid's: one of its pictures holds every ship in the fight.
 export const LEVELS = [
   { name: 'Low', scale: 1.5, ssao: false, shadow: 512, seaShadow: 1024, cascades: 2, ground: 320, lod: 2, cull: .6, spray: .45 },
@@ -11,7 +12,7 @@ export const LEVELS = [
 ];
 const KEY = 'sailing.quality';
 const presets = new Set(), scales = new Set();
-let level = 2;
+let level = PHONE && !benchmark ? 0 : 2;
 try {
   const value = localStorage.getItem(KEY);
   if (!benchmark && value != null && LEVELS[+value]) level = +value;

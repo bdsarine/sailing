@@ -75,18 +75,34 @@ export class WavesGenerator {
         for (let i = 0; i < this._cascades.length; ++i) {
             this._cascades[i].dispose();
         }
-        this._one?.dispose();
+        this._one?.dispose(); this._readBuf?.b.destroy(); this._readBuf = null; this._failed = 9;
         this._noise.dispose();
         this._fft.dispose();
     }
 
     private _reading = false;
-    // the largest cascade read back to the CPU (half floats), for buoyancy and shot splashes; one read in flight at a time
+    private _readBuf: any = null;
+    private _failed = 0;
+    // The largest cascade read back to the CPU (half floats), for buoyancy and shot splashes; one read in flight at a time.
+    // Done here and not with Babylon's readPixels, which leaves an error in the reading uncaught (an iPhone whose graphics
+    // process had been stopped) and makes a buffer for every read.
     private _getDisplacementMap(): void {
-        if (this._reading) return; this._reading = true;
-        this._cascades[0].displacement.readPixels(undefined, undefined, undefined, undefined, true)?.then((buffer: ArrayBufferView) => {
-            this._displacementMap = new Uint16Array(buffer.buffer, buffer.byteOffset, buffer.byteLength / 2); this._reading = false; this.reads = (this.reads || 0) + 1;
-        }).catch(() => { this._reading = false; });
+        if (this._reading || this._failed > 3) return; this._reading = true;
+        this._readBack().then(() => { this._failed = 0; }, () => { this._failed++; this._readBuf = null; }).then(() => { this._reading = false; });
+    }
+
+    private async _readBack(): Promise<void> {
+        const engine = this._engine as any, device = engine._device, tex = this._cascades[0].displacement.getInternalTexture() as any, texture = tex?._hardwareTexture?.underlyingResource;
+        if (!texture) return;
+        const N = tex.width, row = Math.ceil(N * 8 / 256) * 256, size = row * N;
+        if (this._readBuf?.device !== device) this._readBuf = { device, b: device.createBuffer({ label: 'sea heights', size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }) };
+        const b = this._readBuf.b, enc = device.createCommandEncoder({});
+        enc.copyTextureToBuffer({ texture }, { buffer: b, bytesPerRow: row }, [N, N, 1]); device.queue.submit([enc.finish()]);
+        await b.mapAsync(GPUMapMode.READ);
+        const src = new Uint16Array(b.getMappedRange()), wide = N * 4, step = row / 2;
+        let out: Uint16Array;
+        if (step === wide) out = src.slice(); else { out = new Uint16Array(wide * N); for (let y = 0; y < N; y++) out.set(src.subarray(y * step, y * step + wide), y * wide); }
+        b.unmap(); this._displacementMap = out; (this as any).reads = ((this as any).reads || 0) + 1;
     }
 
     private _normalRandom(): number {

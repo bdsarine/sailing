@@ -257,6 +257,9 @@ body.on-land .lban{pointer-events:none}
 .lcard.lsq.hold{box-shadow:inset 0 -2px 0 #e2c46a}.lcard.lsq.hold .st{color:#e2c46a}
 .lban .hd{display:none;width:12px;height:12px;color:#e2c46a;grid-row:1/3}.lban.hold .hd{display:block}
 .lcard.lship kbd{position:absolute;top:4px;right:5px;opacity:.6}
+/* an upright phone: the raid's buttons across the top, and what is happening under them */
+@media(max-width:640px){.lctl{left:8px;right:8px;top:8px;gap:4px;justify-content:space-between}.lctl button{min-width:30px;padding:0 6px;font-size:12px;white-space:nowrap}#lland svg,#lsail svg{display:none}#lexit,#lsail{font-size:13px}
+.lstate{top:56px;width:calc(100vw - 16px)}#ltown{font-size:14px;gap:4px;white-space:nowrap}#ltown b{font-size:14px}#lpaused{top:108px;width:max-content;max-width:92vw}}
 @media(max-width:640px){.lcard.lsq{width:48px;min-height:42px}.lcard.lsq b{display:none}.lcrewn{font-size:11px}}
 
 /* a game, not a page: dragging the camera across labels and buttons must never select text (the page hosting the

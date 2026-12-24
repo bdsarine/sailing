@@ -2,6 +2,7 @@
 // Engine, scene and small DOM helpers shared by everything.
 import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
+import { IOS } from '../render/device';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
 import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';
 import { AMMO, RHO, G, RELOAD, cdSphere, dragK, RANGE, rangeFor, elevFor } from '../sim/ballistics';
@@ -11,13 +12,18 @@ export const $ = id => document.getElementById(id);
 export const load = $('load');
 export const B = BABYLON, V3 = B.Vector3, C3 = B.Color3, D2R = Math.PI / 180;
 export const canvas = $('c');
-/** WebGPU when the browser has it (the FFT ocean needs compute shaders); WebGL 2 otherwise, or with ?webgl in the URL. */
-const wantGPU = !/[?&]webgl\b/.test(location.search) && !!navigator.gpu && await B.WebGPUEngine.IsSupportedAsync.catch(() => false);
+/** WebGPU when the browser has it (the FFT ocean needs compute shaders); WebGL 2 otherwise, or with ?webgl in the URL.
+ *  Also WebGL 2 on an iPhone or iPad (?webgpu forces the other), and after WebGPU was lost while the game was loading. */
+const GAVE_UP = 'sailing.webgpuLost';
+const lostBefore = () => { try { return sessionStorage.getItem(GAVE_UP) === '1'; } catch { return false; } };
+const wantGPU = !/[?&]webgl\b/.test(location.search) && (/[?&]webgpu\b/.test(location.search) || !IOS && !lostBefore()) && !!navigator.gpu && await B.WebGPUEngine.IsSupportedAsync.catch(() => false);
 export let engine, useGPU = false;
 if (wantGPU) try {
   engine = new B.WebGPUEngine(canvas, { antialias: true, stencil: true, adaptToDeviceRatio: false }); await engine.initAsync(); useGPU = true;
   if (import.meta.env.DEV) engine._device.addEventListener('uncapturederror', e => console.warn('GPU validation: ' + e.error.message.slice(0, 600)));
-  engine._device.lost.then(i => console.warn('WebGPU device lost: ' + i.reason + ' ' + i.message));
+  engine._device.lost.then(i => { console.warn('WebGPU device lost: ' + i.reason + ' ' + i.message);
+    // lost behind the loading screen, the game would never appear: start again, once, with WebGL
+    if (i.reason !== 'destroyed' && !load.classList.contains('gone') && !lostBefore()) try { sessionStorage.setItem(GAVE_UP, '1'); if (lostBefore()) location.reload(); } catch { /* no storage: it could go round for ever */ } });
 } catch (e) { console.warn('WebGPU failed to start, using WebGL:', e); engine?.dispose?.(); engine = null; }
 // the battle lab (tools/lab) runs the whole simulation in Node with no screen: a NullEngine draws nothing
 if (!engine && globalThis.__HEADLESS) engine = new B.NullEngine();
