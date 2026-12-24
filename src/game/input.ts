@@ -1,6 +1,7 @@
 // @ts-nocheck
 // Keyboard, touch and button controls.
 import { enemies, SHIP_KEY } from './ship';
+import { ASHORE, raidStyle, setRaidStyle } from './ashore';
 import { fleet, setFleet } from './game';
 import { toggleLight, lightName } from './light';
 import { W, setStorm, weatherName, stormWanted } from './weather';
@@ -30,7 +31,14 @@ export const cycleAmmo = () => setAmmo(ORDER[(ORDER.indexOf(P.ammo) + 1) % ORDER
 export function tryFire(side) { if (ended) return; const si = side < 0 ? 0 : 1;
   if (P.load[si] < 1 || P.sinking || P.struck) { say(P.load[si] < 1 ? `${side < 0 ? 'Port' : 'Starboard'} guns are still loading.` : 'The guns cannot fire.'); return; }
   fire(P, side); }
-addEventListener('keydown', e => { audio(); if (mode !== 'battle') return;
+/** The ship's own keys, in the battle and at her helm in a raid (where the arrows move the camera). */
+function shipKey(e) {
+  if (e.code === 'KeyA') keys.left = true; if (e.code === 'KeyD') keys.right = true; if (e.repeat) return;
+  if (e.code === 'KeyW') P.sail = Math.min(2, P.sail + 1); if (e.code === 'KeyS') P.sail = Math.max(0, P.sail - 1);
+  if (e.code === 'KeyJ') tryFire(-1); if (e.code === 'KeyL') tryFire(1); if (e.code === 'KeyG') setAim(!aimOn);
+  if (e.code === 'KeyR') P.elev = Math.min(9, P.elev + .5); if (e.code === 'KeyF') P.elev = Math.max(-3, P.elev - .5);
+  if (ammoKeys[e.code]) setAmmo(ammoKeys[e.code]); if (e.code === 'KeyQ') cycleAmmo(); if (e.code === 'KeyT') nextTarget(); }
+addEventListener('keydown', e => { audio(); if (mode === 'land' && ASHORE.on && ASHORE.helm && !e.ctrlKey && !e.metaKey && e.target.tagName !== 'INPUT') { shipKey(e); return; } if (mode !== 'battle') return;
   if (e.code === 'KeyB' && !e.repeat) { startBoard(); return; }
   if (board) { const k = e.code;
     if (k === 'Digit1' || k === 'Digit2' || k === 'Digit3') { board.sel = +k.slice(-1) - 1; return; }
@@ -90,6 +98,8 @@ $('fleetb').textContent = 'Battle: ' + (fleet ? '4 v 6' : '2 v 2');
     // every older way of choosing (?sloop, ?brig, ?mow, ?schooner, ?frigate, ?74) gives way to ?ship=
     const q = new URLSearchParams(location.search); for (const k of ['sloop', 'brig', 'brigantine', 'mow', 'manofwar', 'schooner', 'frigate', '74', 'seventyfour']) q.delete(k); q.set('ship', next);
     location.search = q.toString().replace(/=(?=&|$)/g, ''); }); }
+{ const show = () => { $('raidb').textContent = 'Raids: ' + (raidStyle() === 'captain' ? 'like the battles' : 'classic'); };
+  $('raidb').addEventListener('click', () => { setRaidStyle(raidStyle() === 'captain' ? 'classic' : 'captain'); show(); }); show(); }
 $('lightb').addEventListener('click', () => { toggleLight(); $('lightb').textContent = 'Light: ' + lightName(); });
 // the weather: a storm front comes over (or blows through) in half a minute or so, mid-battle
 { const show = () => { $('weatherb').textContent = 'Weather: ' + weatherName; };

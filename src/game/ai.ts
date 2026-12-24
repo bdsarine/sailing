@@ -91,7 +91,7 @@ let ashoreT = 0;
 function keepWatch(dt) { if ((ashoreT -= dt) > 0 || P.sinking || P.struck || P.gone) return; ashoreT = .4;
   let F = null, d = 330; for (const f of foesOf(P)) if (fighting(f) && dist2(P, f) < d) { d = dist2(P, f); F = f; }
   ASHORE.near = F; if (F) { const am = P.ammo; tryBroadside(P, F); P.ammo = am; } }
-export function thinkAI(dt) { if (ASHORE.on) keepWatch(dt); thinkAll(dt); }
+export function thinkAI(dt) { if (ASHORE.on && !ASHORE.helm) keepWatch(dt); thinkAll(dt); }
 function thinkAll(dt) { for (const S of SHIPS) if (S !== P || window.__autoP) thinkShip(S, dt); } // __autoP: dev tests let a captain sail your ship
 function thinkShip(S, dt) {
   if (S.gone || (S.think -= dt) > 0) return;

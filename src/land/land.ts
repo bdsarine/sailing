@@ -15,7 +15,7 @@ import { startAboard } from './boats';
 import { setRaidShip, landingSquads, RS } from './vessel';
 import { waitForRaid } from './ready';
 import { navWarm } from './nav';
-import { initView, RAID_CAM, V as V_ } from './view';
+import { initView, RAID_CAM, HELM_CAM, V as V_ } from './view';
 import { resetWatch } from '../render/quality';
 import { mount, unmount, frame, ui, landSay } from './ui';
 import { hold } from '../game/passage';
@@ -35,19 +35,19 @@ export function start(o = {}) {
   V.day.adapt = sea ? 0 : 1; V.day.begin(sea ? sea.turn ?? null : null, sea?.origin);   // the light and the weather out there, or the raid's own morning
   V.loadShip(); mark('ship');   // (before the crew are set out along her deck)
   (window as any).__land = { V, W, SIM, opts, leave: () => exit() };   // for headless looks and tests (tools/map/shoot.cjs)
-  setupRaid(sea ? { squads: landingSquads(sea.crew) } : {}); if (sea) startAboard(sea.at); navWarm(); build(); resetWatch(); mark('build');
+  setupRaid(sea ? { squads: landingSquads(sea.crew) } : {}); if (sea) startAboard({ ...sea.at, helm: sea.helm }); navWarm(); build(); resetWatch(); mark('build');
   if (sea) { if (sea.hull != null) W.ship.hull = sea.hull; if (sea.load) W.ship.load = [...sea.load]; }
   document.body.classList.add('on-land'); document.body.classList.toggle('from-sea', !!sea); setMode('land');
   mount({ exit, again: () => start(opts), sea }); mark('mount');
   if (sea?.at?.roll) V.rideFrom(sea.at.roll);
-  V.off.begin(sea); sea?.say?.(landSay); mark('off');
+  V.off.begin(sea); if (sea?.helm) V.gunnery.begin(sea);  sea?.say?.(landSay); mark('off');
   madeAlready(); active = true; held = !!sea; V.shot = null; V.room = sea ? BOUNDS.z0 - 420 : null;   // (how far out over the sea the camera may go)
-  cam.upperBetaLimit = RAID_CAM.betaMax; cam.lowerRadiusLimit = RAID_CAM.rMin; lens();
+  const R = sea?.helm ? helmCam() : RAID_CAM; Object.assign(cam, { lowerBetaLimit: R.betaMin, upperBetaLimit: R.betaMax, lowerRadiusLimit: R.rMin, upperRadiusLimit: R.rMax }); lens();
   if (sea) { // the camera where the battle's stood
     const c = sea.cam || { x: W.ship.x, y: 2, z: W.ship.z, alpha: -Math.PI / 2, beta: 1.2, radius: 200 };
-    cam.upperBetaLimit = Math.max(RAID_CAM.betaMax, c.beta + .02); cam.lowerRadiusLimit = Math.min(RAID_CAM.rMin, c.radius);
+    cam.upperBetaLimit = Math.max(R.betaMax, c.beta + .02); cam.lowerRadiusLimit = Math.min(R.rMin, c.radius); cam.upperRadiusLimit = Math.max(R.rMax, c.radius);
     cam.target.set(c.x, c.y, c.z); cam.alpha = c.alpha; cam.beta = c.beta; cam.radius = c.radius; still(cam);
-    V.shot = { kind: 'in', t: 0, y: c.y, from: [c.alpha, c.beta, c.radius] };
+    if (sea.helm) V.room = BOUNDS.z0 - 1500; else V.shot = { kind: 'in', t: 0, y: c.y, from: [c.alpha, c.beta, c.radius] };
     // the picture above it is let go once the town is on screen (its first frames can take a moment while shaders compile)
     cancelReady = waitForRaid(scene, () => { held = false; if (sea.lens) V.shot && (V.shot.lens = cam.fov); if (sea.reveal) sea.reveal(quick); }, quick ? 1 : 3); }
   else cancelReady = () => {};
@@ -62,7 +62,7 @@ export function start(o = {}) {
       if (S?.step && !leaving) S.step(on ? elapsed : 0, W.ship);
       if (held && S?.lens) cam.fov = S.lens();   // (what the held picture shows, as it creeps in)
       if (S) V.day.adapt = held ? 0 : Math.max(0, Math.min(1, V.day.adapt + (leaving ? -real / 2.5 : real / 7)));
-      sync(held ? real : dt); frame(real); if (V.shot) shoot(V, held ? 0 : real); else settleTilt(cam, real); W.events.length = 0; });
+      sync(held ? real : dt); frame(real); if (V.shot) shoot(V, held ? 0 : real); else { settleTilt(cam, real); if (S?.helm && !held) cam.fov += (FOV - cam.fov) * Math.min(1, real * 1.5); } W.events.length = 0; });
     engine.runRenderLoop(() => { if (mode === 'land') scene.render(); }); }
 }
 const still = cam => { cam.inertialAlphaOffset = cam.inertialBetaOffset = cam.inertialRadiusOffset = 0; };
@@ -94,10 +94,14 @@ function shoot(V, dt) {
 }
 /** After the shot in from the sea: bring the tilt limit (and with it the camera) back up to the player's range, gently. */
 function settleTilt(cam, dt) {
-  if (cam.upperBetaLimit > RAID_CAM.betaMax) cam.upperBetaLimit = Math.max(RAID_CAM.betaMax, Math.min(cam.upperBetaLimit, cam.beta) - dt * .25);
+  const R = opts.sea?.helm ? helmCam() : RAID_CAM; if (cam.upperBetaLimit > R.betaMax) cam.upperBetaLimit = Math.max(R.betaMax, Math.min(cam.upperBetaLimit, cam.beta) - dt * .16);
+  if (cam.upperRadiusLimit > R.rMax) cam.upperRadiusLimit = Math.max(R.rMax, Math.min(cam.upperRadiusLimit, cam.radius) * (1 - dt * .3));
 }
+/** (an upright phone sees much further up and down: looking no higher than this, the land fills it and not the sky) */
+const helmCam = () => engine.getRenderWidth() < engine.getRenderHeight() ? { ...HELM_CAM, betaMax: .9 } : HELM_CAM;
 /** The lens for the way the screen is held. */
-function lens() { const c = initView().cam, tall = !!opts.sea && engine.getRenderWidth() < engine.getRenderHeight(); FOV = V_.fov = tall ? .62 : .8; c.fovMode = tall ? 1 : 0; if (!V_.shot) c.fov = FOV; }
+function lens() { const c = initView().cam, tall = !!opts.sea && engine.getRenderWidth() < engine.getRenderHeight(); FOV = V_.fov = opts.sea?.helm ? tall ? 1.02 : .733 : tall ? .62 : .8;   // (at your own helm, the battle's own lens)
+  c.fovMode = tall ? 1 : 0; if (!V_.shot) c.fov = FOV; }
 addEventListener('resize', () => { if (active && !leaving) setTimeout(lens, 0); });
 let leaving = false;
 function exit() {
@@ -112,5 +116,5 @@ function exit() {
     from: [cam.alpha, cam.beta, cam.radius, cam.target.x, cam.target.y, cam.target.z],
     then: () => hold(() => { const c = { x: cam.target.x, y: cam.target.y, z: cam.target.z, alpha: cam.alpha, beta: cam.beta, radius: cam.radius }; close(); leaving = false; opts = {}; sea.leave({ landed: W.landed, result: W.result, cam: c, fov: cam.fov }); }) };
 }
-function close() { active = false; const V = initView(); V.off.end(); V.day.end(); V.shot = null; document.body.classList.remove('on-land', 'from-sea', 'aboard'); unmount(); }
+function close() { active = false; const V = initView(); V.off.end(); V.gunnery.end(); V.day.end(); V.shot = null; document.body.classList.remove('on-land', 'from-sea', 'aboard'); unmount(); }
 let cancelReady = () => {};

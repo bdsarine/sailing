@@ -12,7 +12,9 @@ import { PHONE, letGo } from '../render/device';
 import { $, B, V3, C3, D2R, scene, engine } from './core';
 import { P, SHIPS, syncShipPose } from './ship';
 import { say, updateHud } from './hud';
-import { ASHORE } from './ashore';
+import { ASHORE, raidStyle } from './ashore';
+import { hAt as bayH } from '../land/terrain';
+import { DRAUGHT } from '../land/vessel';
 import { stepLightning } from './lightning';
 import { W as SKYW } from './weather';
 import { hold, dissolve, through, crept } from './passage';
@@ -27,6 +29,7 @@ import { resetWakes } from './wakes';
 import { ISLE, baked } from '../land/kit/island';
 import { drawIslandSliced } from './isle';
 import { warm } from '../render/warm';
+import { outerOf } from './isle/outer';
 import { whenIsle, freeIsle, ISLE_PREP } from './isle/prepare';
 
 /** Within this many metres of the harbour mouth, you may anchor and raid the town. */
@@ -114,6 +117,7 @@ function build() {
 /** Get everything of hers ready to draw, her near details too, which used to stall the game as each came into view: a few
  *  meshes at a time, so it is spread thinly over the first seconds she stands on the horizon. */
 async function warmIsle(meshes) {
+  await outerOf(meshes);
   const all = [...new Set(meshes.flatMap(m => m ? [m, ...m.getChildMeshes(false)] : []))].filter(m => m.material && m.getTotalVertices());
   while ($('load')) await new Promise(r => setTimeout(r, 300));   // (the loading screen has enough to do without her)
   for (let i = 0; i < all.length; i += 3) await warm(all.slice(i, i + 3));
@@ -197,11 +201,15 @@ function ground(s) {
 /* ---------- into the raid, and back ---------- */
 /** The word is given: the camera comes in over her, looking past her at the town. */
 export function goIn() { if (PORT.lock || PORT.raided || !hooks.land) return;
-  PORT.lock = { t: 0, handed: false }; ASHORE.going = true; if (btn) btn.hidden = true; wasView = view; if (view !== 3) setView(3);
-  say(`Standing in for ${PORT.name}. Clear away the boats!`); }
+  ASHORE.helm = raidStyle() === 'captain'; PORT.lock = { t: 0, handed: false, own: ASHORE.helm }; ASHORE.going = true; if (btn) btn.hidden = true; wasView = view; if (view !== 3) setView(3);
+  say(ASHORE.helm ? `Standing in for ${PORT.name}. She is yours to sail, Captain.` : `Standing in for ${PORT.name}. Clear away the boats!`); }
 const ease = x => x * x * (3 - 2 * x);
 function lockStep(dt) {
   const L = PORT.lock; if (L.handed) return; L.t += dt;
+  // at your own helm: your own view of her too, only no lower or further off than the raid's may be (land/ui.ts)
+  if (L.own) { L.from ??= [cam.beta, cam.radius]; const k = ease(Math.min(1, L.t / 1.8)), b1 = Math.min(L.from[0], 1.2), r1 = Math.max(70, Math.min(L.from[1], 330 * Math.sqrt(sizeK(P.C))));
+    if (L.t < 1.85) { cam.beta = L.from[0] + (b1 - L.from[0]) * k; cam.radius = L.from[1] + (r1 - L.from[1]) * k; }
+    if (L.t > 9 || L.t > 1.9 && hooks.ahead?.(true) !== false) { L.handed = true; hold(enterRaid); } return; }
   // (the free view keeps her in the middle: camera.ts)
   L.from ??= [cam.alpha, cam.beta, cam.radius]; const [a0, b0, r0] = L.from, k = ease(Math.min(1, L.t / 3.2));
   const m = toMap(P.x, P.z), brg = Math.atan2(PORT.x - P.x, PORT.z - P.z), want = Math.atan2(-Math.cos(brg), -Math.sin(brg)) + .3;   // from over her quarter, the town beyond
@@ -217,9 +225,9 @@ function enterRaid() {
     ASHORE.on = true; ASHORE.hunter = null; for (const s of SHIPS) s.berth = null; ASHORE.near = null; ASHORE.station = station; ASHORE.told = false;
     { let d = 1e9; for (const f of foesOf(P)) if (fighting(f)) d = Math.min(d, Math.hypot(f.x - P.x, f.z - P.z)); ASHORE.quiet = d < 700 ? 100 : 240; }
     hooks.land({ sea: { port: PORT.name, ship: P.Name, cls: P.C.kind, crew: P.crew, turn: TH, origin: { x: TX, z: TZ }, hull: P.hull, load: [...P.load],
-      at: { x: p.x, z: p.z, hdg: P.hdg - TH, spd: P.spd, roll: [P.y, P.pitch, P.heel, P.roll] }, cam: camMap(cam), lens: () => through(cam.fov), lensMode: cam.fovMode, reveal: quick => dissolve(quick ? .7 : 1.6),
+      at: { x: p.x, z: p.z, hdg: P.hdg - TH, spd: P.spd, roll: [P.y, P.pitch, P.heel, P.roll] }, cam: camMap(cam), helm: ASHORE.helm, heave: () => { P.sail = 0; }, fromMap, fov: cam.fov, lens: () => through(cam.fov), lensMode: cam.fovMode, reveal: quick => dissolve(quick ? .7 : 1.6),
       toMap, step: stepAshore, leave: r => backToSea(r), others: () => SHIPS.filter(s => s !== P && !s.gone), show: f => { ASHORE.show = f; }, say: f => { ASHORE.say = f; } } });
-  } catch (e) { console.error(e); ASHORE.on = ASHORE.going = false; ASHORE.show = ASHORE.say = null; PORT.lock = null; setMode('battle'); dissolve(.4); }
+  } catch (e) { console.error(e); ASHORE.on = ASHORE.going = ASHORE.helm = false; ASHORE.show = ASHORE.say = null; PORT.lock = null; setMode('battle'); dissolve(.4); }
 }
 /** How the raid's map lies on this battle's sea. */
 export const portFrame = () => ({ turn: TH, origin: { x: TX, z: TZ } });
@@ -233,6 +241,7 @@ function station(s) { if (s.team === P.team) { const k = SHIPS.indexOf(s), w = f
 let hudT = 0, shotAt = 'round';
 /** The battle while the raid is on, every frame of it. S: the raid's ship (land/sim.ts W.ship), which is this one. */
 function stepAshore(dt, S) {
+  if (ASHORE.helm) { sailAshore(dt, S); return; }
   const pin = () => { const w = fromMap(S.x, S.z); P.x = w.x; P.z = w.z; P.hdg = S.hdg + TH; P.spd = S.spd || 0; P.steer = P.rudder = 0; P.sail = S.spd > .3 ? 1 : 0; };
   pin(); P.ammo = S.ammo; P.load[0] = S.load[0]; P.load[1] = S.load[1];
   const had = P.hull; if (S.hull < P.hull) P.hull = S.hull;   // the forts' work
@@ -241,18 +250,39 @@ function stepAshore(dt, S) {
   S.hull = Math.max(0, Math.min(S.hull, P.hull)); if (P.sinking) S.hull = 0; pin(); syncShipPose(P);
   // her guns' other work: an enemy in reach, on this map (land/sim.ts swings her broadside to him)
   const F = ASHORE.near; S.threat = F && fighting(F) ? toMap(F.x, F.z) : null;
-  // the Spaniards watch for a while; then the nearest of them comes in
+  hunt(dt, S);
+  if ((hudT += dt) > .15) { hudT = 0; const rel = wrapA(wf - P.hdg); updateHud(Math.abs(rel) / D2R, rel > 0 ? -1 : 1); }
+}
+/** The Spaniards watch for a while; then the nearest of them comes in. */
+function hunt(dt, S) {
   if (ASHORE.hunter && !fighting(ASHORE.hunter)) { ASHORE.hunter = null; ASHORE.quiet = 150; }
   if (!ASHORE.hunter && !S.sunk) { ASHORE.quiet -= dt;
     const foes = foesOf(P).filter(fighting); { const far = f => Math.hypot(f.x - P.x, f.z - P.z) + (f.C.turn < .6 ? 700 : 0); foes.sort((a, b) => far(a) - far(b)); }   // (a handy ship sooner than a great one)
     if (foes.length && ASHORE.quiet < 40 && !ASHORE.told) { ASHORE.told = true; say(`${foes[0].Name} is getting under way outside. She means to come in.`, true); }
     if (foes.length && ASHORE.quiet <= 0) { ASHORE.hunter = foes[0]; ASHORE.told = false; say(`${foes[0].Name} is standing in for our anchorage!`, true); } }
-  if ((hudT += dt) > .15) { hudT = 0; const rel = wrapA(wf - P.hdg); updateHud(Math.abs(rel) / D2R, rel > 0 ? -1 : 1); }
+}
+/** At your own helm: she is sailed, fought and hurt here as in any battle, and the raid's ship is wherever this one is. */
+function sailAshore(dt, S) {
+  if (S.hull < P.hull) P.hull = S.hull;   // the forts' work
+  if (dt > 0 && !P.gone) { const n = Math.max(1, Math.ceil(dt / .05)), h = dt / n; for (let i = 0; i < n; i++) { const x = P.x, z = P.z, a = P.hdg; hooks.tick(h, null); keepOff(h, x, z, a); } if ((SKYW.storm || 0) > .2) stepLightning(dt); }
+  const m = toMap(P.x, P.z);
+  Object.assign(S, { helm: true, x: m.x, z: m.z, hdg: wrapA(P.hdg - TH), spd: P.spd, lean: P.heel * .8 / Math.max(.5, Math.min(6, P.spd)), sail: P.sail, goal: null, legs: null, target: null, threat: null, hull: P.sinking || P.gone ? 0 : Math.min(S.hull, P.hull) });
+  S.load[0] = P.load[0]; S.load[1] = P.load[1]; hunt(dt, S);
+  if ((hudT += dt) > .12) { hudT = 0; const rel = wrapA(wf - P.hdg); updateHud(Math.abs(rel) / D2R, rel > 0 ? -1 : 1); }
+}
+/** The bay's own shoals, by how deep she draws: she may not run her middle, bow or stern onto them (or, on them already, any further). She takes the ground softly, and is eased off. */
+function keepOff(dt, x0, z0, a0) {
+  const C = P.C, k = C.L * .42, lim = -(DRAUGHT[C.kind] || 2.2);
+  const high = (x, z, a) => { const p = toMap(x, z), q = toMap(x + Math.sin(a) * k, z + Math.cos(a) * k), r = toMap(x - Math.sin(a) * k, z - Math.cos(a) * k); return Math.max(bayH(p.x, p.z), bayH(q.x, q.z), bayH(r.x, r.z)); };
+  const now = high(P.x, P.z, P.hdg); if (now < lim) return; const was = high(x0, z0, a0); if (now <= was + 1e-3 && was >= lim) return;
+  if (high(x0, z0, P.hdg) > Math.max(lim, was)) P.hdg = a0; P.x = x0; P.z = z0; P.spd *= Math.max(0, 1 - dt * 1.6);
+  const e = 6, h = (x, z) => high(x, z, P.hdg), gx = h(P.x + e, P.z) - h(P.x - e, P.z), gz = h(P.x, P.z + e) - h(P.x, P.z - e), g = Math.hypot(gx, gz); if (g > .01) { P.x -= gx / g * dt * .9; P.z -= gz / g * dt * .9; }
+  syncShipPose(P); if (performance.now() - (ground.t || 0) > 7000) { ground.t = performance.now(); say('Shoal water! She touches the ground. Turn her away.', true); }
 }
 /** The raid is over (its last picture is held: land.ts): at sea again, seen from the same place, with what it cost and brought.
  *  r: the raid's result; c: where its camera stood, and through what lens, in its own map. */
 function backToSea({ landed, result: r, cam: c, fov }) {
-  ASHORE.on = ASHORE.going = false; ASHORE.show = ASHORE.say = null; PORT.lock = null; PORT.raided = !!landed; if (tag) tag.hidden = false;
+  ASHORE.on = ASHORE.going = ASHORE.helm = false; ASHORE.show = ASHORE.say = null; hooks.letGo?.(); PORT.lock = null; PORT.raided = !!landed; if (tag) tag.hidden = false;
   clearBursts(); resetWakes(); P.sail = P.sail && P.spd > .3 ? P.sail : 0;   // (under way she keeps the canvas she has)
   setView(3); camTarget.position.set(P.x, c.y, P.z);
   cam.alpha = c.alpha - TH; cam.beta = c.beta; cam.radius = c.radius; cam.inertialAlphaOffset = cam.inertialBetaOffset = cam.inertialRadiusOffset = 0;

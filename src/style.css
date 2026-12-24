@@ -160,10 +160,14 @@ button.primary{background:rgba(210,166,74,.28);border-color:rgba(210,166,74,.7)}
 @media(max-width:760px){#chart{grid-template-columns:1fr;grid-template-rows:55% 45%}.cpanel{margin:6px}#encounter,#cnote{left:50%}}
 body.is-touch kbd{display:none}
 /* ================= land battle ================= */
-body.on-land .hud:not(.inst),body.on-land:not(.from-sea) .inst,body.on-land:not(.from-sea) #tags,body.on-land .top,body.on-land #log,body.on-land #help,body.on-land .touch,body.on-land #end{display:none!important}
+body.on-land .hud:not(.inst):not(#cmdhint),body.on-land:not(.from-sea) .inst,body.on-land:not(.from-sea) #tags,body.on-land .top,body.on-land #log,body.on-land #help,body.on-land:not(.helm) #cmdhint,body.on-land:not(.helm) .touch,body.on-land #end{display:none!important}
 #landui{display:none}body.on-land #landui{display:block}
 /* a raid from the sea keeps the battle's instruments: her compass, speed and guns, the names over the ships (land/ui.ts, offing.ts) */
-body.on-land .inst,body.on-land .tag{pointer-events:none}
+body.on-land:not(.helm) .inst,body.on-land:not(.helm) .tag{pointer-events:none}
+/* at your own helm (land/ui.ts): her own controls stay, the crews answer to their names, and their cards are put away */
+body.helm #lcards{display:none}body.helm #llog{bottom:92px}body.helm.is-touch #llog{bottom:190px}body.helm #lland,body.helm:not(.aboard) #lland{bottom:14px}body.helm.is-touch #lland,body.helm.is-touch:not(.aboard) #lland{bottom:140px}
+#lhint{position:fixed;left:50%;bottom:56px;transform:translateX(-50%);padding:6px 12px;font-size:12.5px;white-space:nowrap;z-index:5;pointer-events:none}#lhint[hidden]{display:none}#lhint b{color:#bfe3ff}#lhint kbd{font-size:11px}body.on-land #cmdhint{top:64px}body.is-touch #lhint,body.is-touch.on-land #cmdhint{white-space:normal;width:min(320px,86vw);top:138px;bottom:auto;text-align:center}
+#lher[hidden]{display:none}#lher svg{width:16px;height:16px}
 .lstate,#lcards,.lctl #lsail{transition:opacity .8s}
 body.aboard .lstate,body.aboard #lcards,body.aboard .lctl #lsail{opacity:0;pointer-events:none}body.aboard .lctl #lsail,body.aboard .lhouse,body.aboard .lban.es{display:none!important}
 #lland{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);min-height:34px;padding:0 14px;display:inline-flex;align-items:center;gap:7px;font:italic 400 17px var(--script);border-color:rgba(232,177,77,.55);z-index:3;opacity:.75;transition:bottom .6s,opacity .4s}

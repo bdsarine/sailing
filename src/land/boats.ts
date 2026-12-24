@@ -227,8 +227,9 @@ export function startAboard(at = null) {
         if (from) { if (shipLine(from.x, from.z, gx, gz, spare)) return { sx: from.x, sz: from.z, gx, gz }; continue; }
         for (const ox of [0, 10, -10, 20, -20, 30, -30, 40, -40]) if (shipLine(gx + ox, -700, gx, gz, spare)) return { sx: gx + ox, sz: -700, gx, gz }; }
     return null; };
-  S.legs = [];
-  if (at) { // from the battle (game/port.ts): where she was there, with the way she had on
+  S.legs = []; S.helm = !!at?.helm;
+  if (S.helm) { S.x = at.x; S.z = at.z; S.hdg = at.hdg; S.spd = at.spd; S.goal = null; S.legs = null; S.sail = 1; S.lean = at.roll ? at.roll[2] * .8 / Math.max(.5, Math.min(6, at.spd)) : 0; }
+  else if (at) { // from the battle (game/port.ts): where she was there, with the way she had on
     S.x = at.x; S.z = at.z; S.hdg = at.hdg; S.spd = at.spd; S.lean = at.roll ? at.roll[2] / Math.max(1, at.spd) : 0;   // (how far she heels for her way, as the wind had her)
     const b = nearestBeach(at.x, at.z), near = b && Math.hypot(b.x - at.x, b.z - at.z) < 210 && at.z > -470;
     const one = near ? null : line(at), two = near || one ? null : line(null);

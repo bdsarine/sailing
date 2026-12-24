@@ -628,6 +628,7 @@ function shipStep(dt) {
   // guns waiting their turn, and shot in flight (a gun fires when its shot's t passes 0)
   for (let i = S.balls.length - 1; i >= 0; i--) { const b = S.balls[i]; b.t += dt; if (!b.fly) { if (b.t < 0) continue; leave(b); } if (b.t >= b.tf) { S.balls.splice(i, 1); land(b); } }
   if (S.sunk) { S.spd = 0; S.target = null; S.goal = null; return; }
+  if (S.helm) { if (S.hull <= 0) { S.sunk = true; W.events.push({ kind: 'sunk' }); } return; }   // (she is sailed and fought by the battle's own hand: game/port.ts)
   for (let i = 0; i < 2; i++) S.load[i] = Math.min(1, S.load[i] + dt / SHIP.reload);
   let wantHdg = null, want = 0;
   const tp = targetPoint(S.target); if (S.target && !tp) S.target = null;
@@ -683,6 +684,8 @@ function leave(b) {
   b.fly = layShot(b.grape ? 'grape' : 'round', b.L, b.y0, b.y1, clear); b.tf = b.fly.tf;
   W.events.push({ kind: 'gun', b });
 }
+/** A ball the battle's own guns sent ashore (shore.ts), at the place it struck. */
+export const strikeShot = b => land(b);
 /** Where a ball comes down: a wall, the water, or the ground and whoever stands on it (and on, if it skips). */
 function land(b) {
   const x = b.x1, z = b.z1;
@@ -692,7 +695,7 @@ function land(b) {
       if (S.hull <= 0) { S.sunk = true; W.events.push({ kind: 'sunk' }); } }
     else W.events.push({ kind: 'splash', x, z, grape: false, b });
     return; }
-  const hit = inside(x, z, .4);
+  const hit = b.wall !== undefined ? b.wall : inside(x, z, .4);
   const near = (px, pz, r) => { for (const u of W.units) if (live(u) && Math.hypot(u.cx - px, u.cz - pz) < r) u.shock += b.grape ? .6 : 2.5; };
   if (hit && !hit.pile) { if (!b.grape) hit.breach = Math.min(1, (hit.breach || 0) + (hit.kind === 'fort' ? .05 : .12)); near(x, z, 18); if (!b.grape) struck(hit, x, z); W.events.push({ kind: 'impact', x, z, wall: hit, grape: b.grape, b }); return; }
   if (hAt(x, z) < -.3) { W.events.push({ kind: 'splash', x, z, grape: b.grape, b }); return; }

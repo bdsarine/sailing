@@ -31,30 +31,29 @@ export const DOTS = 0, dots = [];
 // brass when laying, a clear red (well clear of the brass once tone-mapped) when she would strike
 const GOLD = new C3(1.45, 1.02, .5), RED = new C3(2.1, .2, .12);
 // colour comes from the material, the texture only says where it is (opacity): no dark fringes where the pattern fades out
-function glowMat(name, tex) { const m = new B.StandardMaterial(name, scene); m.disableLighting = true; m.opacityTexture = tex;
+function glowMat(name, tex, scene) { const m = new B.StandardMaterial(name, scene); m.disableLighting = true; m.opacityTexture = tex;
   m.diffuseColor = new C3(0, 0, 0); m.emissiveColor = GOLD.clone(); m.backFaceCulling = false; m.fogEnabled = false; m.alphaMode = B.Engine.ALPHA_COMBINE; return m; }
 // the line: a faint glow and a row of round dots (two to a tile; the tile is laid along the line in proportion to the
 // line's width, so the dots stay round on screen however near or far), running out toward the fall of shot
-const pathTex = new B.DynamicTexture('aimPathT', { width: 256, height: 64 }, scene, true); pathTex.hasAlpha = true; pathTex.wrapU = B.Texture.WRAP_ADDRESSMODE;
+function pathTexFor(scene) { const pathTex = new B.DynamicTexture('aimPathT', { width: 256, height: 64 }, scene, true); pathTex.hasAlpha = true; pathTex.wrapU = B.Texture.WRAP_ADDRESSMODE;
 { const g = pathTex.getContext(); g.clearRect(0, 0, 256, 64);
   const gr = g.createLinearGradient(0, 0, 0, 64); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.5, 'rgba(255,255,255,.12)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = gr; g.fillRect(0, 0, 256, 64);
   for (const cx of [64, 192]) { const rg = g.createRadialGradient(cx, 32, 0, cx, 32, 15); rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(.55, 'rgba(255,255,255,.95)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = rg; g.beginPath(); g.arc(cx, 32, 15, 0, 7); g.fill(); }
-  pathTex.update(); }
-const retTex = reticleTexFwd('aimRetT', false), lockTex = reticleTexFwd('aimLockT', true);
+  pathTex.update(); } return pathTex; }
 /** One guide (line and ring) for one broadside: each side has its own, so both show when enemies lie on both beams. */
-function makeGuide(side) {
-  const pathMat = glowMat('aimPathM' + side, pathTex), retMat = glowMat('aimRetM' + side, retTex);
+function makeGuide(side, scene, T) {
+  const pathMat = glowMat('aimPathM' + side, T.path, scene), retMat = glowMat('aimRetM' + side, T.ret, scene);
   const K = 60, ribbon = new B.Mesh('aimPath' + side, scene), rPos = new Float32Array(K * 2 * 3), rUV = new Float32Array(K * 2 * 2), rCol = new Float32Array(K * 2 * 4), rIdx = [];
   for (let i = 0; i < K - 1; i++) { const a = i * 2; rIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   const vd = new B.VertexData(); vd.positions = rPos; vd.indices = rIdx; vd.uvs = rUV; vd.colors = rCol; vd.applyToMesh(ribbon, true);
   ribbon.material = pathMat; ribbon.hasVertexAlpha = true; ribbon.isPickable = false; ribbon.alwaysSelectAsActiveMesh = true; ribbon.setEnabled(false);
   const ring = B.MeshBuilder.CreateGround('aimRing' + side, { width: 2, height: 2 }, scene); ring.material = retMat; ring.isPickable = false; ring.setEnabled(false);
-  return { side, si: side < 0 ? 0 : 1, pathMat, retMat, K, ribbon, rPos, rUV, rCol, ring, fade: 0, lockT: 0, vis: 0 };
+  return { side, T, si: side < 0 ? 0 : 1, pathMat, retMat, K, ribbon, rPos, rUV, rCol, ring, fade: 0, lockT: 0, vis: 0 };
 }
 // the ring on the water: a thin circle with four ticks pointing in; locked on, a firmer ring, longer ticks, a soft fill
-function reticleTexFwd(name, locked) { const N = 512, t = new B.DynamicTexture(name, { width: N, height: N }, scene, true), g = t.getContext(), c = N / 2; t.hasAlpha = true;
+function reticleTexFwd(name, locked, scene) { const N = 512, t = new B.DynamicTexture(name, { width: N, height: N }, scene, true), g = t.getContext(), c = N / 2; t.hasAlpha = true;
   g.clearRect(0, 0, N, N);
   let gr = g.createRadialGradient(c, c, 0, c, c, c * .84); gr.addColorStop(0, `rgba(255,255,255,${locked ? .16 : .04})`); gr.addColorStop(.8, `rgba(255,255,255,${locked ? .1 : .03})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = gr; g.fillRect(0, 0, N, N);
@@ -65,7 +64,9 @@ function reticleTexFwd(name, locked) { const N = 512, t = new B.DynamicTexture(n
   const t0 = locked ? .52 : .64, t1 = .76; g.lineWidth = locked ? 10 : 7;
   for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; g.beginPath(); g.moveTo(c + Math.cos(a) * c * t0, c + Math.sin(a) * c * t0); g.lineTo(c + Math.cos(a) * c * t1, c + Math.sin(a) * c * t1); g.stroke(); }
   t.update(); return t; }
-const guides = [makeGuide(-1), makeGuide(1)];
+/** A pair of guides (port, starboard) for a scene: the battle's here, the raid's in land/shore.ts. */
+export function makeGuides(sc) { const T = { path: pathTexFor(sc), ret: reticleTexFwd('aimRetT', false, sc), lock: reticleTexFwd('aimLockT', true, sc) }; return [makeGuide(-1, sc, T), makeGuide(1, sc, T)]; }
+const guides = makeGuides(scene), pathTex = guides[0].T.path;
 /** The guide's ring for each side (kept for callers that want the starboard one). */
 export const ring = guides[1].ring;
 
@@ -75,7 +76,8 @@ export function aimGun(s, side) { if (s._aimG?.[side]) return s._aimG[side];
   const list = s.guns.filter(q => q.side === side), mid = (s.C.Z0 + s.C.Z1) / 2;
   const g = list.some(q => q.tier === 'upper') ? list.filter(q => q.tier === 'upper').sort((a, b) => Math.abs(a.z - mid) - Math.abs(b.z - mid))[0] : list[1] || list[0];
   (s._aimG ||= {})[side] = g; return g; }
-export function predict(s, side, kind, elev, tgt = E, az = 0) {
+/** land(p, to): where the shot would meet the shore on its way, if it would (land/shore.ts). */
+export function predict(s, side, kind, elev, tgt = E, az = 0, land = null) {
   const list = Array.isArray(tgt) ? tgt : [tgt]; let hitS = null;
   const a = AMMO[kind], g = aimGun(s, side), wm = s.root.getWorldMatrix(), e = (elev + gunLay(s, side)) * D2R;
   let p = V3.TransformCoordinates(g.muzzle, wm);
@@ -87,9 +89,10 @@ export function predict(s, side, kind, elev, tgt = E, az = 0) {
     for (const T of list) { if (end || !T || T.gone) continue; const la = V3.TransformCoordinates(p, T.inv), lb = V3.TransformCoordinates(np, T.inv), th = segBox(la, lb, T.C.HULL_BOX[0], T.C.HULL_BOX[1]);
       if (th >= 0) { end = V3.Lerp(p, np, th); hit = 'hull'; hitS = T; }
       else if (!hit && segBox(la, lb, T.C.RIG_BOX[0], T.C.RIG_BOX[1]) >= 0) { hit = 'rig'; hitS = T; } }
+    if (!end && land) { const q = land(p, np); if (q) { end = q.p; hit = q.wall ? 'hull' : 'land'; } }
     if (!end && np.y < 2.5 && i > 2 && np.y <= waveHeight(np.x, np.z, t)) end = np;
     p = end || np; pts.push(p.clone()); }
-  return { pts, end: p, hit, ship: hitS, range: Math.hypot(p.x - pts[0].x, p.z - pts[0].z) };
+  return { pts, end: p, sea: { x: p.x, z: p.z }, hit, ship: hitS, range: Math.hypot(p.x - pts[0].x, p.z - pts[0].z) };
 }
 export let aimTick = 0;
 let flow = 0, lastNow = 0;
@@ -116,19 +119,20 @@ export function updateAim() {
     const visT = T ? Math.max(0, Math.min(1, (ARC_GONE - pk.err) / (ARC_GONE - ARC_FULL))) : 0;
     G_.vis = lerp(G_.vis, visT, Math.min(1, dt * (visT > G_.vis ? 3.5 : 3)));
     if (G_.vis < .01) { G_.ribbon.setEnabled(false); G_.ring.setEnabled(false); continue; }
-    drawGuide(G_, T, cp, dt, now); }
+    drawGuide(G_, T, cp, dt, now, foes); }
 }
-function drawGuide(G_, T, cp, dt, now) {
+/** see: how this picture shows the guide, if it is not the battle's: { land, to(p) -> the same place there, dim }. */
+export function drawGuide(G_, T, cp, dt, now, foes, see = null) {
   const { side, si, K, rPos, rUV, rCol } = G_;
-  const kind = P.load[si] >= 1 ? P.loaded[si] : P.ammo, r = predict(P, side, kind, P.elev, foes), n = r.pts.length;
-  const on = r.hit === 'hull';
+  const kind = P.load[si] >= 1 ? P.loaded[si] : P.ammo, r = predict(P, side, kind, P.elev, foes, 0, see?.land), n = r.pts.length;
+  const on = r.hit === 'hull', ashore = r.hit === 'land' || see && on && !r.ship, sea = waveHeight(r.end.x, r.end.z, t); if (see) { for (const p of r.pts) see.to(p); see.to(r.end); }
   // how near the fall of shot is to her: full strength laid on, fading toward a faint trace well off
   let target = 1;
-  if (!on && T && !T.gone) { const miss = Math.max(0, Math.hypot(r.end.x - T.x, r.end.z - T.z) - T.C.L * .5);
+  if (!on && !ashore && T && !T.gone) { const e = r.sea, miss = Math.max(0, Math.hypot(e.x - T.x, e.z - T.z) - T.C.L * .5);
     target = .35 + .65 * Math.max(0, 1 - miss / (25 + Math.hypot(T.x - P.x, T.z - P.z) * .35)); }
   G_.fade = lerp(G_.fade, target, Math.min(1, dt * 6)); G_.lockT = lerp(G_.lockT, on ? 1 : 0, Math.min(1, dt * (on ? 14 : 8)));
   const A = G_.fade * G_.vis, lockT = G_.lockT;
-  const col = C3.Lerp(GOLD, RED, lockT); G_.pathMat.emissiveColor.copyFrom(col); G_.retMat.emissiveColor.copyFrom(col);
+  const col = C3.Lerp(GOLD, RED, lockT); if (see) col.scaleInPlace(see.dim); G_.pathMat.emissiveColor.copyFrom(col); G_.retMat.emissiveColor.copyFrom(col);
   // the path, resampled evenly along its length, a ribbon turned to face the eye, kept a steady width on screen
   const L = [0]; for (let i = 1; i < n; i++) L.push(L[i - 1] + V3.Distance(r.pts[i - 1], r.pts[i]));
   const total = L[n - 1] || 1; let j = 0, uu = 0, lastS = 0;
@@ -146,8 +150,8 @@ function drawGuide(G_, T, cp, dt, now) {
   const spread = Math.max(2.5, r.range * Math.tan((AMMO[kind].spread + .18) * D2R)), pulse = 1 + .05 * Math.sin(now * 4);
   const rad = Math.max(7, spread * (1.05 + .35 * (1 - lockT))) * pulse;
   ring.scaling.set(rad, 1, rad);
-  if (!on) ring.position.y = waveHeight(r.end.x, r.end.z, t) + .2; else ring.position.y = Math.max(ring.position.y, waveHeight(r.end.x, r.end.z, t) + .2);
-  G_.retMat.opacityTexture = lockT > .5 ? lockTex : retTex; G_.retMat.alpha = A;
+  if (ashore) ring.position.y += .4; else if (!on) ring.position.y = sea + .2; else ring.position.y = Math.max(ring.position.y, sea + .2);
+  G_.retMat.opacityTexture = lockT > .5 ? G_.T.lock : G_.T.ret; G_.retMat.alpha = A;
 }
 
 export let aimOn = true;

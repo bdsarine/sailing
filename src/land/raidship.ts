@@ -140,6 +140,7 @@ export function raidShip({ scene, sky, hemi, node, windTo, flat, caster, of = ()
       if (day && own) { const h = day.fillK; fill.intensity = FILL * Math.pow(h[0], 1.5); fill.diffuse.copyFrom(hemi.diffuse); fill.groundColor.copyFrom(hemi.groundColor).scaleInPlace(.55); }
       if (!s) return;
       cast(inSight(S)); lamp();
+      if (S.helm) { under = S.sail > 0; s.sail = S.sail; s.load[0] = S.load[0]; s.load[1] = S.load[1]; air.t = t; air.windTo.copyFrom(windTo); showShip(s, Math.min(.1, dt), .9); return; }   // (yours to sail: as you have set her)
       // sail made when she gathers way, taken in once she lies still (at anchor, aground)
       const way = Math.abs(S.spd || 0); if (way > .3) under = true; else if (way < .15) under = false;
       s.sail = under && !S.sunk ? 2 : 0; s.load[0] = S.load[0]; s.load[1] = S.load[1];

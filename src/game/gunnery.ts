@@ -181,6 +181,7 @@ export function stepShots(dt) {
         const th = segBox(a, b, tgt.C.HULL_BOX[0], tgt.C.HULL_BOX[1]);
         if (th >= 0) { const lp = V3.Lerp(a, b, th); hitShip(sh, tgt, V3.Lerp(sh.p, np, th), lp); dead = true; break; } }
       if (dead) break;
+      if (ASHORE.strike && ASHORE.strike(sh, np)) { dead = true; break; }   // (the shore, or a house: land/shore.ts)
       if (np.y < 2.5 && sh.age > .04) { const surf = waveHeight(np.x, np.z, t);
         if (np.y <= surf) { const hv = Math.hypot(sh.v.x, sh.v.z), graze = Math.atan2(-sh.v.y, hv) / D2R;
           if (graze < 8 && hv > 100 && sh.kind !== 'grape') { // shallow angle: the ball skips off the sea
@@ -206,6 +207,7 @@ export function report(v) { if (v.done) return; v.done = true; const mine = v.s 
   if (v.rig) bits.push(`${v.rig} through ${mine ? 'her' : 'our'} rigging`);
   if (v.rake) bits.push(`${v.rake} raking`);
   if (v.crew) bits.push(`${v.crew} ${mine ? 'of her men' : 'of ours'} down`);
+  if (v.town) bits.push(`${v.town} into the town`); if (v.ashore) bits.push(`${v.ashore} ashore`);
   if (v.short) bits.push(`${v.short} short`); if (v.over) bits.push(`${v.over} over`);
   const what = v.kind === 'grape' ? 'grape' : v.kind === 'chain' ? 'chain shot' : 'broadside';
   say((mine ? `Your ${what}: ` : `${v.s.Name}'s ${what}: `) + (bits.join(', ') || 'lost in the smoke') + '.', !mine); }

@@ -120,7 +120,7 @@ engine.runRenderLoop(() => { if (mode !== 'battle' || !dressed) return; try { ge
 useSloopModel(PHONE ? SHIPS.filter(s => !s.benched) : SHIPS).finally(() => { dressed = true; setupLighting(SHIPS); prepareHands();   // (the crews: the battle does not wait for them)
   scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); load.classList.add('gone'); setTimeout(() => load.remove(), 900);
   const land = () => startLand();
-  portHooks({ land: o => startLand(o), tick, ahead: () => AHEAD.ready || AHEAD.stage === 'off' });
+  portHooks({ land: o => startLand(o), tick, letGo: () => { keys.left = keys.right = false; }, ahead: () => AHEAD.ready || AHEAD.stage === 'off' });
   chartHooks({ battle: campaignBattle, skirmish: restart, land, ship: P.C.kind }); $('landb').addEventListener('click', land);
   if (!PHONE) aheadOfRaid();
   resetSeed();
