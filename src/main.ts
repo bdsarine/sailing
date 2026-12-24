@@ -121,7 +121,7 @@ useSloopModel(PHONE ? SHIPS.filter(s => !s.benched) : SHIPS).finally(() => { dre
   scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); load.classList.add('gone'); setTimeout(() => load.remove(), 900);
   const land = () => startLand();
   portHooks({ land: o => startLand(o), tick, letGo: () => { keys.left = keys.right = false; }, ahead: () => AHEAD.ready || AHEAD.stage === 'off' });
-  chartHooks({ battle: campaignBattle, skirmish: restart, land, ship: P.C.kind }); $('landb').addEventListener('click', land);
+  chartHooks({ battle: campaignBattle, skirmish: restart, land, ship: P.C.kind });
   if (!PHONE) aheadOfRaid();
   resetSeed();
   if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else if (location.hash === '#land') land(); else setMode('chart'); }); });
