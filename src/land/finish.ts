@@ -104,7 +104,8 @@ export function finishFigure(mesh: Mesh, reference: Mesh, linear = false) {
     if (!v) { v = [0,0,0]; sums.set(key,v); }
     weld[i] = metal ? [n[a], n[a+1], n[a+2]] : v;
     v[0] += n[a]; v[1] += n[a+1]; v[2] += n[a+2];
-    uv[i*2] = (x + z*.69) * 1.8; uv[i*2+1] = (y + z*.37) * 1.8;
+    if (own && (head || bone === 'Neck')) uv[i*2] = uv[i*2+1] = .13;   // (no weave of cloth on a face)
+    else { uv[i*2] = (x + z*.69) * 1.8; uv[i*2+1] = (y + z*.37) * 1.8; }
     // Salt-faded cloth, cool occlusion under the brim, belt and cuffs, earth at the hem.
     const dirt = clamp((.38 - y) * 3);
     let light = plain ? 1 : 1.105 - .25*dirt - .14*bell((y-.94)/.06) - .16*bell((y-1.51)/.045);

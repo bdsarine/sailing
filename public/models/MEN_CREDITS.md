@@ -14,8 +14,9 @@ Built by `tools/blender/build_men.py` (clip notes in `men.json`).
   **KayKit Character Animations** by Kay Lousberg (www.kaylousberg.com), CC0 1.0, retargeted.
 - Costumes (coats, sashes, belts, boots, hair, beards, hats) and weapons: original designs modelled in the build scripts
   (`build_men.py`, `men_costumes.py`), no outside assets.
-- The five `fighter_` figures: their heads and faces are modelled in `tools/men/build_fighters.py` after the owner's own characters in TKA Fightz
-  and Street Brawl; their clothes are made from the figures above.
+- The five `fighter_` figures: heads shaped (`tools/men/human_head.py`) from the **MakeHuman** base mesh and targets, CC0 1.0
+  (github.com/makehumancommunity/makehuman, LICENSE.ASSETS.md), to look like the owner's five characters; hair, beards and hats are made
+  in the build script; their clothes are made from the figures above.
 
 The CMU data may be used in free or paid products but not sold on by itself as motion data. CC0 means no permission or credit is needed, in a free or a paid game; the credit is kept here as a courtesy.
 
