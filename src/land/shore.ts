@@ -6,9 +6,10 @@ import { V3 } from '../game/core';
 import { hAt, inside, BOUNDS } from './terrain';
 import { strikeShot, raiseAlarm, W } from './sim';
 import { ASHORE } from '../game/ashore';
-import { shots } from '../game/gunnery';
-import { makeGuides, drawGuide, aimOn } from '../game/aim';
-import { P, foesOf } from '../game/ship';
+import { shots, fire } from '../game/gunnery';
+import { say } from '../game/hud';
+import { makeGuides, drawGuide, aimOn, predict } from '../game/aim';
+import { P, foesOf, fighting } from '../game/ship';
 
 /** The bay's box: beyond it there is only sea. */
 const near = (x, z) => x > BOUNDS.x0 - 150 && x < BOUNDS.x1 + 150 && z > BOUNDS.z0 - 60 && z < BOUNDS.z1 + 150;
@@ -44,15 +45,37 @@ export function shore({ scene, cam, windTo, guns }) {
     for (const g of guides) { let T = null, best = .45; for (const f of foes) { const e = Math.atan2(f.x - P.x, f.z - P.z) - P.hdg - g.side * Math.PI / 2, d = Math.abs(Math.atan2(Math.sin(e), Math.cos(e))); if (d < best) { best = d; T = f; } }
       const want = T ? Math.min(1, (.45 - best) / .25) : bears(g.side) ? 1 : 0; g.vis += (want - g.vis) * Math.min(1, dt * 3.2);
       if (g.vis < .01) { g.ribbon.setEnabled(false); g.ring.setEnabled(false); continue; } drawGuide(g, T, cam.globalPosition, dt, now, foes, see); } }
+  /* ---------- her mate: while you look elsewhere she keeps firing on what you last fired on ---------- */
+  let mark = null, look = 0, laid = null, told = '';
+  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), tell = (k, t, bad) => { if (told !== k) { told = k; say(t, bad); } };
+  /** You have fired: that is her target from now on (if the guns were laid on anything). */
+  function fired(side) { const g = guides[side < 0 ? 0 : 1], t = g.vis < .3 ? null : g.ship ? { ship: g.ship } : g.fall ? { x: g.fall.x, z: g.fall.z, b: g.fall.wall } : null; if (t) { mark = t; laid = null; told = ''; } }
+  function mate(dt, now) {
+    ASHORE.steer = null; if (!ASHORE.away || !mark || now * 1000 - ASHORE.hand < 5000 || P.sinking || P.struck || W.ship.sunk || W.result) return;
+    const T = mark, b = T.b; if (T.ship ? !fighting(T.ship) : b && (b.silenced || b.burnt || (b.breach || 0) >= 1)) { mark = null; say(T.ship ? 'She is done for. Our guns fall silent.' : 'That is battered to ruin. Our guns fall silent.'); return; }
+    const w = T.ship || sea.fromMap(T.x, T.z), d = Math.hypot(w.x - P.x, w.z - P.z); if (d > 700) return;
+    ASHORE.steer = 0; if (!T.ship && P.sail) { P.sail = 0; tell('hold', 'She heaves to and keeps up her fire.'); }
+    // the side that takes the least turning
+    const brg = Math.atan2(w.x - P.x, w.z - P.z), e = s => wrap(brg - P.hdg - s * Math.PI / 2), side = Math.abs(e(1)) < Math.abs(e(-1)) ? 1 : -1, err = e(side); if (Math.abs(err) > .012) ASHORE.steer = Math.max(-1, Math.min(1, err * 5));
+    if ((look -= dt) > 0 || P.load[side < 0 ? 0 : 1] < 1 || Math.abs(err) > .05 || P.pending.length) return; look = .7;
+    // never among your own men
+    if (!T.ship && W.units.some(u => !u.team && u.men.some(m => m.alive && !m.onShip && Math.hypot(m.x - T.x, m.z - T.z) < 32))) { tell('men', 'Our men are too near the mark. The ship holds her fire.', true); return; }
+    let best = null, bd = T.ship ? 25 : 22; const kind = P.loaded[side < 0 ? 0 : 1];
+    for (let el = -1.5; el <= 9; el += .5) { const r = predict(P, side, kind, el, foesOf(P), 0, land), q = T.ship ? Math.hypot(r.sea.x - w.x, r.sea.z - w.z) - (r.ship === T.ship ? 20 : 0) : r.wall && r.wall === b ? 0 : Math.hypot(r.sea.x - w.x, r.sea.z - w.z); if (q < bd) { bd = q; best = el; } }
+    if (best === null) { tell('far', 'The mark is out of her reach from here.', true); return; }
+    P.elev = best; if (fire(P, side) && told !== 'hold') told = ''; }
   return {
-    begin(o) { sea = o; ASHORE.strike = strike; },
-    end() { ASHORE.strike = null; sea = null; for (const [, q] of air) guns.LOOK.drop(q); air.clear(); for (const g of guides) { g.ribbon.setEnabled(false); g.ring.setEnabled(false); g.vis = 0; } },
+    get mate() { return ASHORE.steer !== null; },
+    begin(o) { sea = o; ASHORE.strike = strike; ASHORE.fired = fired; ASHORE.steer = null; ASHORE.hand = -1e9; mark = null; told = ''; },
+    end() { ASHORE.strike = ASHORE.fired = ASHORE.steer = null; sea = null; for (const [, q] of air) guns.LOOK.drop(q); air.clear(); for (const g of guides) { g.ribbon.setEnabled(false); g.ring.setEnabled(false); g.vis = 0; } },
     get on() { return !!sea; },
+    /** Where a loaded broadside laid on the shore would come down (the surer side of the two), or null. */
+    aimed() { const g = guides.filter(g => g.vis > .3 && g.fall).sort((a, b) => b.vis - a.vis)[0]; return g ? g.fall : null; },
     /** Every frame: the balls in the air, and the guide. */
     step(dt) { if (!sea) return; const now = performance.now() / 1000, real = last ? Math.min(.1, now - last) : 0; last = now;
       for (const sh of shots) { let q = air.get(sh); if (!q) air.set(sh, q = { p: new V3(), v: new V3(), kind: sh.kind, mesh: guns.LOOK.ball(sh.p, sh.kind, sh.lb), streak: guns.LOOK.streak(sh.kind), fresh: true });
         prev.copyFrom(q.p); q.p.copyFrom(sh.p); to(q.p); way(sh.v, q.v); guns.LOOK.place(q); if (!q.fresh) guns.LOOK.wisps(prev, q.p, q.kind, shots.length); q.fresh = false; }
       if (air.size > shots.length) for (const [sh, q] of air) if (!shots.includes(sh)) { guns.LOOK.drop(q); air.delete(sh); }
       if (!W.alarm && shots.some(s => s.owner === P) && Math.hypot(W.ship.x, W.ship.z) < 800) raiseAlarm('guns');
-      aim(real, now); } };
+      mate(real, now); aim(real, now); } };
 }

@@ -282,7 +282,7 @@ function keepOff(dt, x0, z0, a0) {
 /** The raid is over (its last picture is held: land.ts): at sea again, seen from the same place, with what it cost and brought.
  *  r: the raid's result; c: where its camera stood, and through what lens, in its own map. */
 function backToSea({ landed, result: r, cam: c, fov }) {
-  ASHORE.on = ASHORE.going = ASHORE.helm = false; ASHORE.show = ASHORE.say = null; hooks.letGo?.(); PORT.lock = null; PORT.raided = !!landed; if (tag) tag.hidden = false;
+  ASHORE.steer = null; ASHORE.on = ASHORE.going = ASHORE.helm = false; ASHORE.show = ASHORE.say = null; hooks.letGo?.(); PORT.lock = null; PORT.raided = !!landed; if (tag) tag.hidden = false;
   clearBursts(); resetWakes(); P.sail = P.sail && P.spd > .3 ? P.sail : 0;   // (under way she keeps the canvas she has)
   setView(3); camTarget.position.set(P.x, c.y, P.z);
   cam.alpha = c.alpha - TH; cam.beta = c.beta; cam.radius = c.radius; cam.inertialAlphaOffset = cam.inertialBetaOffset = cam.inertialRadiusOffset = 0;

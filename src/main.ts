@@ -40,6 +40,7 @@ import { prepareRaid } from './land/prepare';
 import { ahead, AHEAD } from './land/ahead';
 import { ISLE_PREP } from './game/isle/prepare';
 import { start as startLand } from './land/land';
+import { ASHORE } from './game/ashore';
 import { stepPort, portHooks } from './game/port';
 import * as PORTM from './game/port';
 import { Q, watchFrame, resetWatch, bindResolution } from './render/quality';
@@ -79,7 +80,7 @@ function frame() {
 const TP = !import.meta.env.DEV ? (k, f) => f() : (k, f) => { const P_ = window.__tprof; if (!P_) return f(); const a = performance.now(); f(); P_[k] = (P_[k] || 0) + performance.now() - a; };
 function tick(dt, visualDt = dt) {
   TP('weather', () => { stepWeather(dt); advanceWorld(dt); });
-  if (!window.__autoP) P.steer = (keys.left ? -1 : 0) + (keys.right ? 1 : 0);   // (dev tests: under __autoP her captain's helm stands between his orders)
+  if (!window.__autoP) P.steer = ASHORE.steer ?? (keys.left ? -1 : 0) + (keys.right ? 1 : 0);   // (dev tests: under __autoP her captain's helm stands between his orders)
   TP('ai', () => { thinkAI(dt); watchRoll(dt); });
   TP('sail', () => { for (const s of SHIPS) { sailShip(s, dt, visualDt);
     const crewF = Math.max(.25, Math.min(1, s.crew / (s.crew0 * .5)));

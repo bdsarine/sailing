@@ -30,9 +30,10 @@ export function setAmmo(k) { if (!AMMO[k] || k === P.ammo) return; P.ammo = k; s
 export const cycleAmmo = () => setAmmo(ORDER[(ORDER.indexOf(P.ammo) + 1) % ORDER.length]);
 export function tryFire(side) { if (ended) return; const si = side < 0 ? 0 : 1;
   if (P.load[si] < 1 || P.sinking || P.struck) { say(P.load[si] < 1 ? `${side < 0 ? 'Port' : 'Starboard'} guns are still loading.` : 'The guns cannot fire.'); return; }
-  fire(P, side); }
+  if (fire(P, side)) ASHORE.fired?.(side); }
 /** The ship's own keys, in the battle and at her helm in a raid (where the arrows move the camera). */
 function shipKey(e) {
+  if (/^Key[ADWSJLRFQ]$|^Digit[1-4]$/.test(e.code)) ASHORE.hand = performance.now();
   if (e.code === 'KeyA') keys.left = true; if (e.code === 'KeyD') keys.right = true; if (e.repeat) return;
   if (e.code === 'KeyW') P.sail = Math.min(2, P.sail + 1); if (e.code === 'KeyS') P.sail = Math.max(0, P.sail - 1);
   if (e.code === 'KeyJ') tryFire(-1); if (e.code === 'KeyL') tryFire(1); if (e.code === 'KeyG') setAim(!aimOn);
@@ -73,7 +74,7 @@ moreb.addEventListener('click', e => { e.stopPropagation(); openDrawer(drawer.hi
 addEventListener('pointerdown', e => { if (!drawer.hidden && !drawer.contains(e.target) && e.target !== moreb && !moreb.contains(e.target)) openDrawer(false); });
 addEventListener('keydown', e => { if (e.code === 'Escape') openDrawer(false); });
 document.querySelectorAll('.touch button').forEach(b => { const k = b.dataset.k;
-  b.addEventListener('pointerdown', e => { e.preventDefault(); audio(); try { b.setPointerCapture(e.pointerId); } catch (_) {}
+  b.addEventListener('pointerdown', e => { e.preventDefault(); audio(); ASHORE.hand = performance.now(); try { b.setPointerCapture(e.pointerId); } catch (_) {}
     if (k === 'left' || k === 'right') keys[k] = true; else if (k === 'fireP') tryFire(-1); else if (k === 'fireS') tryFire(1);
     else if (k === 'eUp') P.elev = Math.min(9, P.elev + .5); else if (k === 'eDn') P.elev = Math.max(-3, P.elev - .5);
     else if (k === 'sail') P.sail = Math.min(2, P.sail + 1); else if (k === 'furl') P.sail = Math.max(0, P.sail - 1);

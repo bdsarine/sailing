@@ -82,17 +82,17 @@ export function predict(s, side, kind, elev, tgt = E, az = 0, land = null) {
   const a = AMMO[kind], g = aimGun(s, side), wm = s.root.getWorldMatrix(), e = (elev + gunLay(s, side)) * D2R;
   let p = V3.TransformCoordinates(g.muzzle, wm);
   const v = V3.TransformNormal(new V3(side * Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az)), wm).normalize().scale(a.v0).add(s.vel);
-  const pts = [p.clone()], h = 1 / 60, wv = windTo.scale(WINDS[windIdx].ms); let hit = null, end = null;
+  const pts = [p.clone()], h = 1 / 60, wv = windTo.scale(WINDS[windIdx].ms); let hit = null, end = null, wall = null;
   for (let i = 0; i < 360 && !end; i++) {
     const rel = v.subtract(wv), sp = rel.length(), kk = dragK(a, sp); v.addInPlace(rel.scale(-kk * sp * h)); v.y -= G * h;
     const np = p.add(v.scale(h));
     for (const T of list) { if (end || !T || T.gone) continue; const la = V3.TransformCoordinates(p, T.inv), lb = V3.TransformCoordinates(np, T.inv), th = segBox(la, lb, T.C.HULL_BOX[0], T.C.HULL_BOX[1]);
       if (th >= 0) { end = V3.Lerp(p, np, th); hit = 'hull'; hitS = T; }
       else if (!hit && segBox(la, lb, T.C.RIG_BOX[0], T.C.RIG_BOX[1]) >= 0) { hit = 'rig'; hitS = T; } }
-    if (!end && land) { const q = land(p, np); if (q) { end = q.p; hit = q.wall ? 'hull' : 'land'; } }
+    if (!end && land) { const q = land(p, np); if (q) { end = q.p; hit = q.wall ? 'hull' : 'land'; wall = q.wall; } }
     if (!end && np.y < 2.5 && i > 2 && np.y <= waveHeight(np.x, np.z, t)) end = np;
     p = end || np; pts.push(p.clone()); }
-  return { pts, end: p, sea: { x: p.x, z: p.z }, hit, ship: hitS, range: Math.hypot(p.x - pts[0].x, p.z - pts[0].z) };
+  return { pts, wall, end: p, sea: { x: p.x, z: p.z }, hit, ship: hitS, range: Math.hypot(p.x - pts[0].x, p.z - pts[0].z) };
 }
 export let aimTick = 0;
 let flow = 0, lastNow = 0;
@@ -146,6 +146,7 @@ export function drawGuide(G_, T, cp, dt, now, foes, see = null) {
   G_.ribbon.updateVerticesData(B.VertexBuffer.PositionKind, rPos); G_.ribbon.updateVerticesData(B.VertexBuffer.UVKind, rUV); G_.ribbon.updateVerticesData(B.VertexBuffer.ColorKind, rCol);
   G_.ribbon.setEnabled(true);
   // the ring: lies on the water where the shot falls (or on her side, when it strikes), as wide as the fall of shot
+  G_.fall = ashore ? { x: r.end.x, z: r.end.z, wall: r.wall } : null; G_.ship = on ? r.ship : null;
   const ring = G_.ring; ring.setEnabled(true); ring.position.copyFrom(r.end);
   const spread = Math.max(2.5, r.range * Math.tan((AMMO[kind].spread + .18) * D2R)), pulse = 1 + .05 * Math.sin(now * 4);
   const rad = Math.max(7, spread * (1.05 + .35 * (1 - lockT))) * pulse;

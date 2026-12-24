@@ -12,7 +12,7 @@ import { Q } from '../render/quality';
 let gfxSub = null;
 import { audio, actx } from '../game/fx';
 const actxNow = () => actx;
-import { hAt, BOUNDS, BUILDINGS, coastD, pushAshore } from './terrain';
+import { hAt, PLAZA, BOUNDS, BUILDINGS, coastD, pushAshore } from './terrain';
 import { W, live, fighting, orderAttack, orderRaid, orderBoats, setStance, sailAway, atBoats, DAWN, SHIP, orderSail, orderBombard, ceaseFire, setShot, targetPoint, LANDING } from './sim';
 import { orderGroupMove, orderStop, orderHold, previewMove } from './squad';
 import { orderEmbark, orderSkiffMove, orderBoardShip, skiffAt, skiffOf, cancelEmbark, orderLandFromShip, nearestBeach } from './boats';
@@ -24,6 +24,7 @@ import { water } from './nav';
 import { V, RAID_CAM } from './view';
 import { hasSelection, clearSelection, orderMove as orderShips, orderAttack as orderShipsAt, clickAlly, allies, selected as shipsPicked } from '../game/command';
 import { SHIPS } from '../game/ship';
+import { ASHORE } from '../game/ashore';
 const isPicked = s => shipsPicked.has(s);
 
 const $ = id => document.getElementById(id);
@@ -71,7 +72,7 @@ const holdOf = u => !!(u.holdPos ?? u.hold);
 const MENU = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
 /* ---------- building the screen ---------- */
 export function mount(hooks) {
-  onExit = hooks.exit; onAgain = hooks.again; fromSea = hooks.sea || null; helm = fromSea?.helm ? { on: 'her', at: null, ships: false, edge: 0, far: {}, icons: new Map(), last: { k: null, t: 0 } } : null; if (helm) muster(); document.body.classList.toggle('helm', !!helm);
+  onExit = hooks.exit; onAgain = hooks.again; fromSea = hooks.sea || null; helm = fromSea?.helm ? { on: 'her', at: null, ships: false, edge: 0, far: {}, icons: new Map(), last: { t: 0, x: 0, y: 0 } } : null; if (helm) muster(); document.body.classList.toggle('helm', !!helm);
   if (!root) { root = document.createElement('div'); root.id = 'landui'; document.body.append(root); bindInput(); }
   root.innerHTML = `
     <div class="lstate"><div id="ltown"></div><div class="lplunder">${svg('coin')}<b id="lbank">0</b><span>aboard</span><em id="lcarry"></em><span class="lmen">${svg('cutlass')}<b id="lmen"></b></span></div></div>
@@ -363,7 +364,7 @@ function bindInput() {
     if (['Space', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(k)) e.preventDefault();
     if (ctrl && /^(Digit|Numpad)[1-9]$/.test(k)) e.preventDefault();   // Ctrl+1-9 is ours, not the browser's tabs
     if (e.repeat) return;
-    if (helm) { if (k === 'Space') setPause(!paused); else if (k === 'Escape') { clearSel(); clearSelection(); } else if (k === 'KeyV' || k === 'Digit0') toHer(); else if (k === 'KeyN') boatsAway(); else if (k === 'KeyH') $('lhelpb').click(); return; }   // (the rest are the ship's: game/input.ts)
+    if (helm) { if (k === 'Space') setPause(!paused); else if (k === 'Escape') { clearSel(); clearSelection(); } else if (k === 'KeyV') { if (helm.on === 'her') toTown(); else toHer(); } else if (k === 'KeyN') boatsAway(); else if (k === 'KeyH') $('lhelpb').click(); return; }   // (the rest are the ship's: game/input.ts)
     const us = selectable();
     if (/^(Digit|Numpad)[1-9]$/.test(k)) { const n = +k.slice(-1); if (ctrl) setGroup(n); else recallGroup(n, e.shiftKey); }
     else if (k === 'Space') setPause(!paused); else if (k === 'KeyT') setSlow(!slow);
@@ -464,7 +465,7 @@ let lastMarks = null;
 function houseBanner(h, anyFoot) { const b = h.ban; if (!b) return;
   if (h.taken) { if (b.style.display !== 'none') b.style.display = 'none'; return; }
   const top = hAt(h.x, h.z) + (h.h ? h.h + (h.kind === 'fort' ? 3 : Math.min(h.w, h.d) * .35) + (h.kind === 'church' ? 12 : 0) + 2 : 2), s = V.toScreen(h.x, top, h.z);
-  const worth = h.kind === 'fort' || h.loot >= 1000 || h.pile, want = worth || hoverB === h || (h.prog || 0) > 0 || (anyFoot && s && s.d < 380);   // small houses only when there are squads to send
+  const worth = h.kind === 'fort' || h.loot >= 1000 || h.pile, want = worth || hoverB === h || (h.prog || 0) > 0 || (anyFoot && s && s.d < (helm ? 130 : 380));   // small houses only when there are squads to send
   if (!s || s.d > (fromSea ? 430 : 700) || !want) { if (b.style.display !== 'none') b.style.display = 'none'; return; }
   const k = clamp(1.1 - s.d / 900, .65, 1); b.style.display = ''; b.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-100%) scale(${k})`;
   b.classList.toggle('hov', hoverB === h); b.classList.toggle('busy', (h.prog || 0) > 0);
@@ -486,38 +487,45 @@ function nearestFoe(u) { let best = null, bd = 1e9; for (const o of W.units) if 
 
 /* ---------- at the helm: the view, and one click to an order ---------- */
 const HELM_HELP = () => `<b>Your ship</b> is yours to sail whatever else you do: <kbd>A</kbd><kbd>D</kbd> helm · <kbd>W</kbd><kbd>S</kbd> sail · <kbd>J</kbd><kbd>L</kbd> fire port / starboard · <kbd>R</kbd><kbd>F</kbd> elevation · <kbd>Q</kbd> shot · <kbd>G</kbd> aim guide<br>
+  While you look elsewhere she keeps firing on what you last fired on, and heaves to for it; touch her keys and she is yours again<br>
   <b>Landing</b>: stand in close to a beach and lower the boats (<kbd>N</kbd>), or pick a party and click the beach it is to land on<br>
-  <b>Your parties</b>: click an icon in the row below to pick one, then click where to go, an enemy to attack or a house to break into · click the icon again (or <kbd>Esc</kbd>) to let go<br>
-  <b>The view</b>: drag to swing it round · scroll to close in or draw back · double-click an icon to go there and stay with it · arrow keys or the screen edge to wander off · <kbd>V</kbd> back to your ship · <kbd>Space</kbd> pause`;
+  <b>Your parties</b>: click an icon in the row below to pick one and go to it, then click where to go, an enemy to attack or a house to break into · click the icon again (or <kbd>Esc</kbd>) to let go<br>
+  <b>The view</b>: drag to swing it round · scroll to close in or draw back · <b>Town</b> to watch your shot come in, with your ship beyond · <kbd>V</kbd> between your ship and the town · with nothing picked, double-click any spot to go there · arrow keys or the screen edge to wander off · <kbd>Space</kbd> pause`;
 /** What the view goes with: 'her', a party or an ally ship; where that is now (null: nowhere to be seen). */
-function whereIs(o) { if (o === 'her') return W.ship.sunk ? null : { x: W.ship.x, z: W.ship.z, ship: true }; if (o?.us) return partyAt(o); if (!o || o.gone) return null; const q = fromSea.toMap(o.x, o.z); return { x: q.x, z: q.z, ship: true }; }
+function whereIs(o) { if (o?.place) return o; if (o === 'her') return W.ship.sunk ? null : { x: W.ship.x, z: W.ship.z, ship: true }; if (o?.us) return partyAt(o); if (!o || o.gone) return null; const q = fromSea.toMap(o.x, o.z); return { x: q.x, z: q.z, ship: true }; }
 /** Take the view to it, and stay with it. Each kind of thing keeps the distance you last looked at it from. */
-function goTo(o) { const q = whereIs(o); if (!q) return; if (helm.on) helm.far[kindOf(helm.on)] = cam.radius; const k = q.deck ? 'ship' : kindOf(o); helm.on = o; helm.at = { x: q.x, z: q.z }; helm.glide = 1.6;
-  helm.want = clamp(helm.far[k] ?? (k === 'party' ? 130 : Math.min(cam.radius, 260)), cam.lowerRadiusLimit, cam.upperRadiusLimit); }
-const kindOf = o => o?.us ? 'party' : 'ship', toHer = () => goTo('her');
+function goTo(o) { const q = whereIs(o); if (!q) return; if (helm.on) helm.far[kindOf(helm.on)] = cam.radius; const k = q.deck ? 'ship' : kindOf(o); helm.on = o; helm.at = { x: q.x, z: q.z }; helm.glide = 1.6; helm.turn = null;
+  helm.want = clamp(helm.far[k] ?? ({ party: 130, place: 210 }[k] ?? Math.min(cam.radius, 260)), cam.lowerRadiusLimit, cam.upperRadiusLimit); }
+const kindOf = o => o?.place ? 'place' : o?.us ? 'party' : 'ship', toHer = () => goTo('her');
+/** Over what your guns are laid on ashore (or the middle of the town), from the land behind it, so that your ship is seen beyond, firing. */
+function toTown() { const a = V.gunnery.aimed(), q = a || PLAZA; const S = W.ship, d = Math.hypot(S.x - q.x, S.z - q.z) || 1, k = Math.min(90, d * .36) / d;   // (between the two, nearer the town)
+  goTo({ place: true, town: true, x: q.x + (S.x - q.x) * k, z: q.z + (S.z - q.z) * k }); helm.want = clamp(150 + d * .4, 200, 340); helm.turn = { a: Math.atan2(q.z - S.z, q.x - S.x) + .3, b: cam.upperBetaLimit - .02 }; }
+const atTown = () => !!helm.on?.town;
 /** A drag of (dx, dy) pixels swings the view round the middle of the picture; the wheel or a pinch closes in on it. */
-function swing(dx, dy) { cam.alpha -= dx * .006; cam.beta = clamp(cam.beta - dy * .005, cam.lowerBetaLimit, cam.upperBetaLimit); }
+function swing(dx, dy) { helm.turn = null; cam.alpha -= dx * .006; cam.beta = clamp(cam.beta - dy * .005, cam.lowerBetaLimit, cam.upperBetaLimit); }
 function zoomBy(k) { helm.want = null; cam.radius = clamp(cam.radius * k, cam.lowerRadiusLimit, cam.upperRadiusLimit); }
 /** Every frame at the helm: with what it goes with, and level with it. */
 function holdView(dt) { const q = helm.on && whereIs(helm.on); if (helm.on && !q) helm.on = null;
   if (q) { const a = helm.at || (helm.at = { x: q.x, z: q.z }), dx = q.x - a.x, dz = q.z - a.z; helm.at = { x: q.x, z: q.z }; if (q.ship && Math.hypot(dx, dz) < 6) { cam.target.x += dx; cam.target.z += dz; }
     const k = Math.min(1, dt * (helm.glide > 0 ? 4 : 2.2)); cam.target.x += (q.x - cam.target.x) * k; cam.target.z += (q.z - cam.target.z) * k; }
+  if (helm.turn) { const T = helm.turn, d = Math.atan2(Math.sin(T.a - cam.alpha), Math.cos(T.a - cam.alpha)), k = Math.min(1, dt * 3); cam.alpha += d * k; cam.beta += (T.b - cam.beta) * k; if (Math.abs(d) < .01) helm.turn = null; }
   helm.glide = Math.max(0, (helm.glide || 0) - dt); if (helm.want) { cam.radius += (helm.want - cam.radius) * Math.min(1, dt * 3.5); if (Math.abs(helm.want - cam.radius) < 1) helm.want = null; }
   const y = q?.ship || q?.deck ? 7 * Math.max(1, Math.pow((helm.on.C?.L || SHIP.L) / 17.4, .9)) : Math.max(0, hAt(cam.target.x, cam.target.z)) + 2; cam.target.y += (y - cam.target.y) * Math.min(1, dt * (helm.glide > 0 ? 3 : 1.2)); }
 
 /* ---------- the row of icons ---------- */
-function icon(key, cls, ic, name, title, click, twice) { const b = document.createElement('button'); b.type = 'button'; b.className = 'lic ' + cls; b.title = title;
-  b.innerHTML = `<span class="ic">${svg(ic)}</span><b>${name}</b><i><s></s></i><em></em><span class="st"></span>`;
-  b.addEventListener('click', () => { const now = performance.now(), dbl = helm.last.k === key && now - helm.last.t < 380; helm.last = { k: key, t: dbl ? 0 : now }; if (dbl) twice(); else click(); });
+function icon(key, cls, ic, name, title, click) { const b = document.createElement('button'); b.type = 'button'; b.className = 'lic ' + cls; b.title = title;
+  b.innerHTML = `<span class="ic">${svg(ic)}</span><b>${name}</b><i><s></s></i><em></em><span class="st"></span>`; b.addEventListener('click', click);
   $('lrow').append(b); const o = { b, bar: b.querySelector('s'), em: b.querySelector('em'), st: b.querySelector('.st') }; helm.icons.set(key, o); return o; }
+/** A click on an icon takes the thing in hand and the view to it; on the one already in hand and in view, lets it go. */
 function buildRow() { $('lrow').innerHTML = ''; helm.icons.clear();
-  icon('her', 'her', 'ship', 'My ship', 'Your ship: always under your hand. Click: back to her (V)', toHer, toHer);
-  for (const p of helm.parties) icon(p, 'party', p.guns ? 'longgun' : 'cutlass', p.name, `${p.name}’s party, ${p.men0} men${p.guns ? ', buccaneers with long guns among them' : ''}. Click: pick them. Double-click: go to them`, () => { if (picked() === p) clearSel(); else pickParty(p); }, () => { pickParty(p); goTo(p); });
-  for (const s of allies()) icon(s, 'ally', 'ship', (s.Name || '').replace(/^The /, ''), `${s.Name}. Click: pick her, then click the sea or an enemy ship. Double-click: go to her`, () => { if (isPicked(s)) clearSelection(); else { clearSel(); clearSelection(); clickAlly(s); } }, () => { if (!isPicked(s)) { clearSel(); clearSelection(); clickAlly(s); } goTo(s); }); }
+  icon('her', 'her', 'ship', 'My ship', 'Your ship: always under your hand. Click: the view goes back to her (V)', toHer);
+  icon('town', 'town', 'church', 'Town', 'Watch the town from the land side, where your guns are laid, with your ship beyond (V)', toTown);
+  for (const p of helm.parties) icon(p, 'party', p.guns ? 'longgun' : 'cutlass', p.name, `${p.name}’s party, ${p.men0} men${p.guns ? ', buccaneers with long guns among them' : ''}. Click: pick them and go to them`, () => { if (picked() === p && helm.on === p) clearSel(); else { pickParty(p); goTo(p); } });
+  for (const s of allies()) icon(s, 'ally', 'ship', (s.Name || '').replace(/^The /, ''), `${s.Name}. Click: pick her and go to her; then click the sea or an enemy ship`, () => { if (isPicked(s) && helm.on === s) clearSelection(); else { if (!isPicked(s)) { clearSel(); clearSelection(); clickAlly(s); } goTo(s); } }); }
 const HER_STATE = [['rout', u => u.state === 'rout'], ['melee', u => u.melee.size], ['waver', u => u.state === 'waver'], ['fire', u => u.fireTgt && W.alarm], ['boat', u => u.men.some(m => m.alive && m.ride)], ['coin', u => u.task && u.task.b], ['run', u => u.goal && u.speed > .3]];
 function drawRow() { const pk = picked();
   for (const [k, o] of helm.icons) { const cl = o.b.classList; let bar = 1, n = '', st = '', out = false;
-    if (k === 'her') { bar = W.ship.hull / 100; out = W.ship.sunk; } else if (k.us) { const us = partyUnits(k), men = us.reduce((a, u) => a + u.n, 0); bar = men / k.men0; n = String(men); out = !us.length; cl.toggle('sel', pk === k); cl.toggle('hurt', us.some(u => W.t - u.lastLoss < 1.6)); cl.toggle('loot', us.some(u => u.loot > 0));
+    if (k === 'her') { bar = W.ship.hull / 100; out = W.ship.sunk; st = V.gunnery.mate ? 'fire' : ''; } else if (k === 'town') { cl.toggle('on', atTown()); continue; } else if (k.us) { const us = partyUnits(k), men = us.reduce((a, u) => a + u.n, 0); bar = men / k.men0; n = String(men); out = !us.length; cl.toggle('sel', pk === k); cl.toggle('hurt', us.some(u => W.t - u.lastLoss < 1.6)); cl.toggle('loot', us.some(u => u.loot > 0));
       if (!out) st = allDeck(us) ? 'ship' : (HER_STATE.find(([, f]) => us.some(f)) || [''])[0]; }
     else { bar = k.hull / 100; out = k.gone || k.sinking || k.struck; cl.toggle('sel', isPicked(k)); }
     cl.toggle('on', helm.on === k); cl.toggle('out', !!out); o.b.disabled = !!out; const w = Math.round(clamp(bar, 0, 1) * 100) + '%'; if (o.bar.style.width !== w) o.bar.style.width = w; if (o.em.textContent !== n) o.em.textContent = n; if (o.st.dataset.v !== st) { o.st.dataset.v = st; o.st.innerHTML = st ? svg(st) : ''; } } }
@@ -542,7 +550,8 @@ function click(px, py) {
   const pk = picked(), u = manAt(px, py, true);
   if (u && !u.team && partyOf(u) !== pk) { pickParty(partyOf(u)); return; }
   if (hasSelection()) { shipsTo(px, py); return; }
-  if (!pk) { if (V.shipAt(px, py)) toHer(); return; }
+  if (!pk) { const now = performance.now(), L = helm.last, twice = now - L.t < 380 && Math.hypot(px - L.x, py - L.y) < 24; helm.last = { t: twice ? 0 : now, x: px, y: py };
+    if (V.shipAt(px, py)) toHer(); else if (twice) { const g = V.groundAt(px, py); if (g) goTo({ place: true, x: g.x, z: g.z }); } return; }   // (nothing in hand: twice on any spot takes the view there)
   const us = sel.filter(fighting);
   if (allDeck(us)) { landAt(us, px, py); return; }
   if (u && u.team && onFoot().length) { attackWith(u); mark(u.cx, u.cz, 'attack', onFoot()); ack(us); drawMarks(); return; }
@@ -554,7 +563,7 @@ function landAt(us, px, py) { const g = V.groundAt(px, py), S = W.ship, b = g &&
 let hintWas = ''; const helmTags = [];
 function helmFrame() {
   if (hasSelection()) { if (sel.length) { if (helm.ships) clearSelection(); else sel = []; } helm.ships = hasSelection(); } else helm.ships = false;
-  drawRow(); const pk = picked(), tch = document.body.classList.contains('is-touch') ? 'Tap' : 'Click';
+  ASHORE.away = helm.on !== 'her'; drawRow(); const pk = picked(), tch = document.body.classList.contains('is-touch') ? 'Tap' : 'Click';
   const h = pk ? allDeck(partyUnits(pk)) ? `${tch} the beach where <b>${pk.name}</b> is to land` : `${tch} where <b>${pk.name}</b> should go, an enemy or a house` : hasSelection() ? `${tch} the sea or an enemy ship` : '';
   if (h !== hintWas) { hintWas = h; $('lhint').innerHTML = h; } $('lhint').hidden = !h; }
 
@@ -562,7 +571,7 @@ function helmFrame() {
 let follow = false, flyTo = null, fightCam = false; const RMIN = RAID_CAM.rMin;
 /** Drag the ground with a finger: (dx, dy) in screen pixels. */
 function panBy(dx, dy) { const k = cam.radius * .0022, fx = -Math.cos(cam.alpha), fz = -Math.sin(cam.alpha), rx = fz, rz = -fx;
-  cam.target.x += (-rx * dx + fx * dy) * k; cam.target.z += (-rz * dx + fz * dy) * k; flyTo = null; follow = false; if (helm) helm.on = helm.want = null; }
+  cam.target.x += (-rx * dx + fx * dy) * k; cam.target.z += (-rz * dx + fz * dy) * k; flyTo = null; follow = false; if (helm) helm.on = helm.want = helm.turn = null; }
 function focus(us, snap = false) { if (!us.length) return; let x = 0, z = 0; for (const u of us) { x += u.cx; z += u.cz; } x /= us.length; z /= us.length;
   // the opening view: from the hills behind the cove, looking out over the boats to the sloop at anchor offshore
   if (snap) { cam.target.set(x - 8, Math.max(0, hAt(x - 8, z - 40)), z - 40); cam.radius = 190; cam.beta = .9; cam.alpha = 1.2; } else flyTo = { x, z }; }
@@ -575,7 +584,7 @@ function camera(dt) {
   let mx = 0, mz = 0;
   if (keys.ArrowUp) { mx += fx; mz += fz; } if (keys.ArrowDown) { mx -= fx; mz -= fz; }
   if (keys.ArrowRight) { mx -= rx; mz -= rz; } if (keys.ArrowLeft) { mx += rx; mz += rz; }
-  if (mx || mz) { flyTo = null; follow = false; if (helm) helm.on = helm.want = null; }
+  if (mx || mz) { flyTo = null; follow = false; if (helm) helm.on = helm.want = helm.turn = null; }
   // the screen edge scrolls, as in the old real-time games
   // within E px of an edge, faster the closer the pointer gets: a touch at the band's inner side, ~2x the old pace at the edge
   if (mouse.in && !down && document.hasFocus() && !(helm && performance.now() - helm.edge < 350)) { const E = helm ? 22 : 60, w = innerWidth, h = innerHeight, k = d => { const t = Math.max(0, Math.min(1, (E - d) / E)); return t * t * 2.1; };
