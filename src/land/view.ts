@@ -927,8 +927,8 @@ function* create() {
   yield;
   // bare rock, sand and walls take the raid's sun harder than the battle's: they are held to what they were out there as you come in, and rise with the rest (adapt)
   const PALE = scene.materials.filter(m => PALES[m.name] && m.diffuseColor).map(m => [m, m.diffuseColor.clone(), PALES[m.name]]);
-  DAY.changed = () => { for (const [m, c, k] of PALE) c.scaleToRef(DAY.morning ? 1 : k + (1 - k) * DAY.adapt, m.diffuseColor);
-    for (const [m, c] of GLOWS) c.multiplyToRef(DAY.gleam, m.emissiveColor); HER.probe.cubeTexture.resetRefreshCounter(); setSwayWind(windTo.x, windTo.z); setLandWind(windTo.x, windTo.z); };
+  DAY.changed = () => { for (const [m, c, k] of PALE) { const f = DAY.morning ? 1 : k + (1 - k) * DAY.adapt, w = DAY.low; m.diffuseColor.set(c.r * f, c.g * f * w, c.b * f * w); }
+    for (const [m, c] of GLOWS) c.multiplyToRef(DAY.gleam, m.emissiveColor), m.emissiveColor.scaleInPlace(DAY.spark); HER.probe.cubeTexture.resetRefreshCounter(); setSwayWind(windTo.x, windTo.z); setLandWind(windTo.x, windTo.z); };
   yield;
   const OFF = offing({ scene, sky, hemi, windTo, cam, her: HER, guns: GUNS, day: DAY, seaShip, ride }), RAIN = landRain({ scene, cam, windTo });
   yield;
