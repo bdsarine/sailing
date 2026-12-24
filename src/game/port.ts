@@ -203,21 +203,25 @@ function lockStep(dt) {
   cam.alpha = a0 + wrapA(want - a0) * k; cam.beta = b0 + (1.24 - b0) * k; cam.radius = r0 + (120 * Math.sqrt(sizeK(P.C)) - r0) * k;
   if (L.t > 3.3) { L.handed = true; hold(enterRaid); }
 }
-/** Where the camera stands, in the raid's own map (to: true), or a camera of the raid's on the battle's sea. */
-const camMap = c => { const t = toMap(c.target.x, c.target.z); return { x: t.x, y: c.target.y, z: t.z, alpha: c.alpha + TH, beta: c.beta, radius: c.radius }; };
+/** Where the battle's camera stands, in the raid's own map (what it looks at is camTarget: a camera locked onto something does not say). */
+const camMap = c => { const T = camTarget.position, t = toMap(T.x, T.z); return { x: t.x, y: T.y, z: t.z, alpha: c.alpha + TH, beta: c.beta, radius: c.radius }; };
 function enterRaid() {
   // The landing party depends on her surviving crew. Only losses are debited on return.
   try {
     const p = toMap(P.x, P.z);
-    ASHORE.on = true; ASHORE.hunter = null; ASHORE.near = null; ASHORE.station = station; ASHORE.told = false;
+    ASHORE.on = true; ASHORE.hunter = null; for (const s of SHIPS) s.berth = null; ASHORE.near = null; ASHORE.station = station; ASHORE.told = false;
     { let d = 1e9; for (const f of foesOf(P)) if (fighting(f)) d = Math.min(d, Math.hypot(f.x - P.x, f.z - P.z)); ASHORE.quiet = d < 700 ? 100 : 240; }
     hooks.land({ sea: { port: PORT.name, ship: P.Name, cls: P.C.kind, crew: P.crew, turn: TH, origin: { x: TX, z: TZ }, hull: P.hull, load: [...P.load],
-      at: { x: p.x, z: p.z, hdg: P.hdg - TH, spd: P.spd, roll: [P.y, P.pitch, P.heel] }, cam: camMap(cam), lens: () => through(cam.fov), lensMode: cam.fovMode, reveal: () => dissolve(1.6),
+      at: { x: p.x, z: p.z, hdg: P.hdg - TH, spd: P.spd, roll: [P.y, P.pitch, P.heel, P.roll] }, cam: camMap(cam), lens: () => through(cam.fov), lensMode: cam.fovMode, reveal: () => dissolve(1.6),
       toMap, step: stepAshore, leave: r => backToSea(r), others: () => SHIPS.filter(s => s !== P && !s.gone), show: f => { ASHORE.show = f; }, say: f => { ASHORE.say = f; } } });
   } catch (e) { console.error(e); ASHORE.on = ASHORE.going = false; ASHORE.show = ASHORE.say = null; PORT.lock = null; setMode('battle'); dissolve(.4); }
 }
-/** Where a ship with nobody to fight waits while yours lies off the town: a Spaniard out beyond gunshot, across the harbour mouth; a consort just outside it, between. */
+/** Where a ship with nobody to fight waits while yours lies off the town: a Spaniard out beyond gunshot, across the harbour mouth; a consort just outside it, between; and the way in for the Spaniard who comes for you. */
 function station(s) { if (s.team === P.team) { const k = SHIPS.indexOf(s), w = fromMap(HARBOUR.x + (k % 2 ? 110 : -110), HARBOUR.z - 110 - k * 30); return { kind: 'move', x: w.x, z: w.z }; }
+  if (s === ASHORE.hunter) { // in through the mouth, and to a berth a hundred metres or so to seaward of you
+    const m = toMap(s.x, s.z), p = toMap(P.x, P.z), out = m.z < HARBOUR.z - 70 && p.z > HARBOUR.z - 60, w = out ? fromMap(HARBOUR.x + 15, HARBOUR.z - 45) : fromMap(p.x + (m.x > p.x ? 45 : -45), p.z - 115); return { kind: 'move', x: w.x, z: w.z }; }
+  // well off already, in open water: she heaves to where she is (a point to windward might be an hour's beating)
+  { const d = Math.hypot(s.x - P.x, s.z - P.z), z = toMap(s.x, s.z).z; if (s.berth && d > 480) return s.berth; s.berth = d > 560 && d < 1500 && z < HARBOUR.z - 90 ? { kind: 'move', x: s.x, z: s.z } : null; if (s.berth) return s.berth; }
   const k = SHIPS.indexOf(s) % 5 - 2, w = fromMap(HARBOUR.x + k * 190, HARBOUR.z - 560 - Math.abs(k) * 60); return { kind: 'move', x: w.x, z: w.z }; }
 let hudT = 0, shotAt = 'round';
 /** The battle while the raid is on, every frame of it. S: the raid's ship (land/sim.ts W.ship), which is this one. */
@@ -233,7 +237,7 @@ function stepAshore(dt, S) {
   // the Spaniards watch for a while; then the nearest of them comes in
   if (ASHORE.hunter && !fighting(ASHORE.hunter)) { ASHORE.hunter = null; ASHORE.quiet = 150; }
   if (!ASHORE.hunter && !S.sunk) { ASHORE.quiet -= dt;
-    const foes = foesOf(P).filter(fighting); foes.sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z));
+    const foes = foesOf(P).filter(fighting); { const far = f => Math.hypot(f.x - P.x, f.z - P.z) + (f.C.turn < .6 ? 700 : 0); foes.sort((a, b) => far(a) - far(b)); }   // (a handy ship sooner than a great one)
     if (foes.length && ASHORE.quiet < 40 && !ASHORE.told) { ASHORE.told = true; say(`${foes[0].Name} is getting under way outside. She means to come in.`, true); }
     if (foes.length && ASHORE.quiet <= 0) { ASHORE.hunter = foes[0]; ASHORE.told = false; say(`${foes[0].Name} is standing in for our anchorage!`, true); } }
   if ((hudT += dt) > .15) { hudT = 0; const rel = wrapA(wf - P.hdg); updateHud(Math.abs(rel) / D2R, rel > 0 ? -1 : 1); }

@@ -781,6 +781,8 @@ function create() {
     const f = seaAt(S.x + n * a, S.z + c * a), r = seaAt(S.x - n * a, S.z - c * a), p = seaAt(S.x - c * b, S.z + n * b), q = seaAt(S.x + c * b, S.z - n * b);
     o.y += ((f + r + p + q) / 4 - o.y) * k; o.pitch += (Math.atan2(r - f, 2 * a) + Math.sin(t * .6 + 1) * .008 - o.pitch) * k; o.roll += (Math.atan2(q - p, 2 * b) * .6 + Math.sin(t * .5) * .02 - o.roll) * k; }
   const RIDE = { y: 0, pitch: 0, roll: 0 };
+  /** She comes in from the battle lying on the sea as she lay there. */
+  const rideFrom = ([y, pitch, , roll]) => Object.assign(RIDE, { y: y + .1, pitch, roll: -roll });
 
   /* ---------- each frame ---------- */
   let t = 0, bellT = -1, sinkT = 0; const _ms = new V3(), _mp = new V3(), _mq = new B.Quaternion(), _wind = new V3();
@@ -998,5 +1000,5 @@ function create() {
   function shipAt(px, py) { const S = W.ship; if (!S) return false; const fx = Math.sin(S.hdg), fz = Math.cos(S.hdg), sloop = SHIP.kind === 'sloop', m = sloop ? 0 : SHIP.mid, r0 = sloop ? 9 : SHIP.L / 2, hy = sloop ? 4 : SHIP.deckAt(SHIP.mid) + 2;
     const a = toScreen(S.x + fx * m, hy, S.z + fz * m), b = toScreen(S.x + fx * (m + r0), hy, S.z + fz * (m + r0)); if (!a || !b) return false;
     const r = Math.max(26, Math.hypot(a.x - b.x, a.y - b.y)); return Math.hypot(px - a.x, py - a.y) < r; }
-  return { scene, cam, sunDir, ocean, day: DAY, off: OFF, seaAt, ride, pipe, build, loadShip, sync, marks, groundAt, buildingAt, toScreen, highlight, shipAt, preview: PV.preview, guns: GUNS, ship: HER, walkAt: HER.walkAt, deckAt: (lz, lx) => { const y = HER.deckAt(lz, lx); return y == null ? null : y - SET_DOWN; } };
+  return { scene, cam, sunDir, ocean, day: DAY, off: OFF, rideFrom, seaAt, ride, pipe, build, loadShip, sync, marks, groundAt, buildingAt, toScreen, highlight, shipAt, preview: PV.preview, guns: GUNS, ship: HER, walkAt: HER.walkAt, deckAt: (lz, lx) => { const y = HER.deckAt(lz, lx); return y == null ? null : y - SET_DOWN; } };
 }

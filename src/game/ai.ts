@@ -71,10 +71,11 @@ function call(S, T, dist, key, text) { if (T !== P || dist > 700 || S.lastCall =
 function pickTarget(S) {
   const foes = foesOf(S).filter(fighting); if (!foes.length) return null;
   if (S.cmd?.kind === 'attack' && fighting(S.cmd.ship)) return S.cmd.ship;   // your order (command.ts)
-  if (S === P2 && S.order === 'target' && fighting(E)) return E;
+  if (!ASHORE.on && S === P2 && S.order === 'target' && fighting(E)) return E;
   // your men are ashore (port.ts stepAshore): the fight outside dies down. The Spaniards lie off and watch, till one is sent in; yours guard
   // the anchorage; and only ships that come within easy gunshot of one another go on
-  if (ASHORE.on && S !== ASHORE.hunter) { const near = S.team === 1 ? f => f !== P && dist2(S, f) < 240 : f => f === ASHORE.hunter || dist2(S, f) < 200 || dist2(P, f) < 360, keep = foes.filter(near);
+  if (ASHORE.on && S === ASHORE.hunter && fighting(P)) return P;
+  if (ASHORE.on) { const near = S.team === 1 ? f => f !== P && dist2(S, f) < 240 : f => dist2(S, f) < 200 || dist2(P, f) < (f === ASHORE.hunter ? 480 : 360), keep = foes.filter(near);
     foes.length = 0; foes.push(...keep); if (S.tgt && !foes.includes(S.tgt)) S.tgt = null; if (!foes.length) return null; }
   // stick with the current target unless another is much closer: no dithering
   let best = S.tgt && fighting(S.tgt) && S.tgt.team !== S.team ? S.tgt : null, bd = best ? dist2(S, best) * .7 : 1e9;
@@ -99,7 +100,7 @@ function thinkShip(S, dt) {
   if (S.struck || S.sinking || (board && S === E)) { S.steer = 0; return; }
   const T = pickTarget(S); S.tgt = T;
   // a ship you sent somewhere (command.ts) sails there and lies there, firing at whatever comes under her guns
-  const mv = S.cmd?.kind === 'move' ? S.cmd : ASHORE.on && !T ? ASHORE.station(S) : null, follow = mv || (S === P2 && S.order === 'follow' && !S.cmd);
+  const mv = S.cmd?.kind === 'move' ? S.cmd : ASHORE.on && (!T || S === ASHORE.hunter) ? ASHORE.station(S) : null, follow = mv || (S === P2 && S.order === 'follow' && !S.cmd);
   // the Spaniards came for prizes: once your sloop is weakened, or they have the men, they run aboard her
   const C = S.C, great = C.turn < .6, TC = T?.C;   // great: a ship too slow on the helm to handle like a sloop
   // (a great ship fights with her guns: her captain runs aboard only a ship already crippled)

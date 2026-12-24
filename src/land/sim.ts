@@ -687,7 +687,7 @@ function leave(b) {
 function land(b) {
   const x = b.x1, z = b.z1;
   if (b.atShip) { const S = W.ship; // a fort's shot at the sloop: a hit if it falls within her length
-    if (!S.sunk && onHull(S, x, z)) { S.hull = Math.max(0, S.hull - (2.5 + Math.random() * 2) * (W.fromSea ? .5 : 1) / RS.tough);   // (from the sea it is the battle's own hull, and has to last)
+    if (!S.sunk && onHull(S, x, z)) { S.hull = Math.max(0, S.hull - (2.5 + Math.random() * 2) * (W.fromSea ? .3 : 1) / RS.tough);   // (from the sea it is the battle's own hull, and has to last)
       W.events.push({ kind: 'shiphit', x, z, from: b.from, b });
       if (S.hull <= 0) { S.sunk = true; W.events.push({ kind: 'sunk' }); } }
     else W.events.push({ kind: 'splash', x, z, grape: false, b });

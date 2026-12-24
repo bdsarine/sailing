@@ -15,14 +15,14 @@ import { startAboard } from './boats';
 import { setRaidShip, landingSquads, RS } from './vessel';
 import { waitForRaid } from './ready';
 import { navWarm } from './nav';
-import { initView, RAID_CAM } from './view';
+import { initView, RAID_CAM, V as V_ } from './view';
 import { resetWatch } from '../render/quality';
 import { mount, unmount, frame, ui, landSay } from './ui';
 import { hold } from '../game/passage';
 import { BOUNDS } from './terrain';
 
 let looping = false, opts = {}, active = false, held = false;   // active: the raid is on (its interface mounted); held: not on screen yet
-const ease = x => x * x * (3 - 2 * x), FOV = .8;
+const ease = x => x * x * (3 - 2 * x); let FOV = .8;   // (the raid's lens: across the picture on an upright phone, from the sea, as the battle's is; else up and down it)
 export function start(o = {}) {
   cancelReady();
   opts = o || {}; const sea = opts.sea || null;
@@ -36,9 +36,10 @@ export function start(o = {}) {
   if (sea) { if (sea.hull != null) W.ship.hull = sea.hull; if (sea.load) W.ship.load = [...sea.load]; }
   document.body.classList.add('on-land'); document.body.classList.toggle('from-sea', !!sea); setMode('land');
   mount({ exit, again: () => start(opts), sea });
+  if (sea?.at?.roll) V.rideFrom(sea.at.roll);
   V.off.begin(sea); sea?.say?.(landSay);
   active = true; held = !!sea; V.shot = null; V.room = sea ? BOUNDS.z0 - 420 : null;   // (how far out over the sea the camera may go)
-  cam.upperBetaLimit = RAID_CAM.betaMax; cam.lowerRadiusLimit = RAID_CAM.rMin; cam.fov = FOV; cam.fovMode = sea?.lensMode ?? 0;
+  cam.upperBetaLimit = RAID_CAM.betaMax; cam.lowerRadiusLimit = RAID_CAM.rMin; lens();
   if (sea) { // the camera where the battle's stood
     const c = sea.cam || { x: W.ship.x, y: 2, z: W.ship.z, alpha: -Math.PI / 2, beta: 1.2, radius: 200 };
     cam.upperBetaLimit = Math.max(RAID_CAM.betaMax, c.beta + .02); cam.lowerRadiusLimit = Math.min(RAID_CAM.rMin, c.radius);
@@ -92,6 +93,9 @@ function shoot(V, dt) {
 function settleTilt(cam, dt) {
   if (cam.upperBetaLimit > RAID_CAM.betaMax) cam.upperBetaLimit = Math.max(RAID_CAM.betaMax, Math.min(cam.upperBetaLimit, cam.beta) - dt * .25);
 }
+/** The lens for the way the screen is held. */
+function lens() { const c = initView().cam, tall = !!opts.sea && engine.getRenderWidth() < engine.getRenderHeight(); FOV = V_.fov = tall ? .62 : .8; c.fovMode = tall ? 1 : 0; if (!V_.shot) c.fov = FOV; }
+addEventListener('resize', () => { if (active && !leaving) setTimeout(lens, 0); });
 let leaving = false;
 function exit() {
   const sea = opts.sea; if (leaving) return;
