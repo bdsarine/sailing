@@ -23,6 +23,8 @@ function finish(ok) {
   clearTimeout(timer); try { worker?.terminate(); } catch (e) { /* gone already */ } worker = null;
   const pre = ok ? got : null; for (const cb of waiters.splice(0)) cb(pre);
 }
+/** The island stands: what the worker sent for it (some 40 MB) is let go. */
+export const freeIsle = () => { for (const k in got) delete got[k]; };
 /** Start the worker (once per page; later calls do nothing). */
 export function prepareIsle() {
   if (ISLE_PREP.state !== 'idle') return;

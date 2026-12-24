@@ -18,6 +18,12 @@ for n in SHIPS + LAZY:
     subprocess.run([GT, 'webp', src, m], check=True, capture_output=True)      # textures first: meshopt must be the last step
     subprocess.run([GT, 'meshopt', m, w], check=True, capture_output=True)
     js(w, f'{OUT}/models/{n}.js'); js(src, f'{OUT}/models/{n}.raw.js')
+    if n in SHIPS:   # and for a phone (<name>.lo.js): the same ship, her pictures half the size (render/device.ts PHONE)
+        a, b, c = f'{TMP}/{n}.a.glb', f'{TMP}/{n}.b.glb', f'{TMP}/{n}.lo.glb'
+        subprocess.run([GT, 'resize', src, a, '--width', '1024', '--height', '1024'], check=True, capture_output=True)
+        subprocess.run([GT, 'resize', a, b, '--width', '512', '--height', '512', '--pattern', '!(*hull_side*|*topside*)'], check=True, capture_output=True)
+        subprocess.run([GT, 'webp', b, a], check=True, capture_output=True); subprocess.run([GT, 'meshopt', a, c], check=True, capture_output=True)
+        js(c, f'{OUT}/models/{n}.lo.js')
     print(f'{n:12s} {os.path.getsize(src)/1e6:6.2f} MB -> {os.path.getsize(w)/1e6:6.2f} MB')
 for n in LAZY: shutil.copy(f'{REPO}/public/models/{n}.json', f'{OUT}/models/{n}.json')
 for sub in ['sounds', 'textures']:
@@ -29,8 +35,8 @@ for f in glob.glob(OUT + '/assets/*'): os.remove(f)
 for f in glob.glob('/tmp/artdist/assets/*'): shutil.copy(f, OUT + '/assets/')
 # every model loads when it is first needed; the compressed copy if WebAssembly may run here (?rawmodels forces the other)
 wasm = ('let W = false; try { W = !/rawmodels/.test(location.search) && !!new WebAssembly.Instance(new WebAssembly.Module('
-        'new Uint8Array([0,97,115,109,1,0,0,0]))); } catch (e) {} const X = W ? "" : ".raw";')
-lazy = ' '.join(f'window.{n.upper()}_LOAD = () => import("./models/{n}" + X + ".js").then(m => m.default);' for n in SHIPS + LAZY)
+        'new Uint8Array([0,97,115,109,1,0,0,0]))); } catch (e) {} const X = W ? "" : ".raw", Y = W && (/iPhone|iPod/.test(navigator.userAgent) || Math.min(screen.width, screen.height) < 500 && navigator.maxTouchPoints > 1) ? ".lo" : X;')
+lazy = ' '.join(f'window.{n.upper()}_LOAD = () => import("./models/{n}" + {"Y" if n in SHIPS else "X"} + ".js").then(m => m.default);' for n in SHIPS + LAZY)
 loader = f'<script>{wasm} {lazy} window.MEN_META_URL = "./models/men.json"; window.HANDS_META_URL = "./models/hands.json";</script>'
 html = re.sub(r'<script>/\* the ships.*?</script>\n?', '', open('/tmp/artdist/index.html').read(), flags=re.S).replace('<script type="module" crossorigin', loader + '\n<script type="module" crossorigin', 1)
 open(OUT + '/index.html', 'w').write(html)

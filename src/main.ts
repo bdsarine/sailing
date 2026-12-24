@@ -117,7 +117,7 @@ function getAhead() { if (AHEAD.stage === 'off' || !PORTM.PORT.on || PORTM.PORT.
   const lock = !!PORTM.PORT.lock; if (!lock && PHONE && PORTM.harbourDist() > 900) return;
   ahead(() => SHIPS.filter(s => s !== P && !s.gone && !s.benched).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)).slice(0, PHONE ? 1 : 3), lock); }
 engine.runRenderLoop(() => { if (mode !== 'battle' || !dressed) return; try { getAhead(); scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
-useSloopModel(SHIPS).finally(() => { dressed = true; setupLighting(SHIPS); prepareHands();   // (the crews: the battle does not wait for them)
+useSloopModel(PHONE ? SHIPS.filter(s => !s.benched) : SHIPS).finally(() => { dressed = true; setupLighting(SHIPS); prepareHands();   // (the crews: the battle does not wait for them)
   scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); load.classList.add('gone'); setTimeout(() => load.remove(), 900);
   const land = () => startLand();
   portHooks({ land: o => startLand(o), tick, ahead: () => AHEAD.ready || AHEAD.stage === 'off' });

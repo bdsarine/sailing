@@ -54,6 +54,7 @@ export const SEA = 2600, CELLS = 440;
 export const sea = B.MeshBuilder.CreateGround('sea', { width: SEA, height: SEA, subdivisions: CELLS }, scene);
 export const seaMat = new B.ShaderMaterial('seaM', scene, { vertex: 'sea', fragment: 'sea' },
   { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', "rainK", 'shoreR', 'shoreM', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', 'shoreT', ...SKY_SAMPLERS] });
+sea.geometry?.clearCachedData?.();   // (never asked for again: 20 MB)
 seaMat.setTexture('lace', laceTexture(scene));
 seaMat.backFaceCulling = false; sea.material = seaMat; sea.alwaysSelectAsActiveMesh = true;
 /** WebGPU: the FFT ocean replaces the Gerstner sea (which stays as the WebGL fallback). */

@@ -41,7 +41,7 @@ import { offing } from './offing';
 import { SHORE, shoreMap, swellAt } from './shelter';
 import { updateTags } from '../game/hud';
 import { laceTexture } from '../render/hullWater';
-import { PHONE } from '../render/device';
+import { PHONE, sized } from '../render/device';
 import { landRain } from './rain';
 import { runOut } from '../sim/broadside';
 /** Resolve a model on demand. The packaged game uses window.<NAME>_LOAD, older pages set <NAME>_URL directly. */
@@ -88,7 +88,7 @@ function* create() {
   yield;
   const pipe = new B.DefaultRenderingPipeline('lpp', true, scene, [cam]);
   yield;
-  pipe.samples = 4; pipe.bloomEnabled = true; pipe.bloomThreshold = .9; pipe.bloomWeight = .2;
+  pipe.samples = PHONE ? 2 : 4; pipe.bloomEnabled = true; pipe.bloomThreshold = .9; pipe.bloomWeight = .2;
   yield;
   pipe.imageProcessing.toneMappingEnabled = true; pipe.imageProcessing.toneMappingType = B.ImageProcessingConfiguration.TONEMAPPING_ACES;
   yield;
@@ -498,7 +498,7 @@ function* create() {
 
   yield;
   /* ---------- musket smoke, flashes, the bell ---------- */
-  const smokeTex = new B.Texture('./textures/smoke.png', scene, false, true); smokeTex.hasAlpha = true;
+  const smokeTex = new B.Texture(sized('./textures/smoke.png'), scene, false, true); smokeTex.hasAlpha = true;
   function emissions(ps) {
     ps.q = new Emissions(ps, () => ({}));
     return ps.q;

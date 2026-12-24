@@ -9,6 +9,7 @@ import { portFrame, toMap } from '../game/port';
 import { startAboard } from './boats';
 import { P, SHIPS } from '../game/ship';
 import { Q } from '../render/quality';
+import { PHONE, letGo } from '../render/device';
 import { aside, waiting } from '../render/warm';
 import { raidReady, prepareRaid } from './prepare';
 import { setRaidShip, landingSquads } from './vessel';
@@ -45,9 +46,12 @@ function draw() {
   try { aside(() => scene.render()); } finally {
     scene.skipFrustumClipping = seen; scene.getActiveMeshCandidates = pick; scene.customLODSelector = lod; if (!all && casters) V.shadows.getShadowMap().renderList = casters;
     for (const n of chain) n.setEnabled(false); for (const [m, , vis, act, n] of was) { m.isVisible = vis; m.alwaysSelectAsActiveMesh = act; if (n === 0) m.thinInstanceCount = 0; } }
-  if (all) { calm = !waiting() && scene.getEngine().areAllEffectsReady() ? calm + 1 : 0; if (calm >= 2) { AHEAD.stage = 'ready'; list = null; } }
+  if (all) { calm = !waiting() && scene.getEngine().areAllEffectsReady() ? calm + 1 : 0; if (calm >= 2) { AHEAD.stage = 'ready'; list = null; lighten(); } }
   return false; }
 
+const SCENERY = /^(kCliffs|kSand|kShallows|kSurf|kSwash|lwater|lground|tree|palm|bush|under|tuft|mangrove)/;
+/** A phone keeps no second copy of the scenery's meshes. */
+function lighten() { if (PHONE) letGo(V.scene.meshes.filter(m => SCENERY.test(m.name))); }
 /** Between two frames of the battle. others: the ships about, nearest first; hurry: you have anchored, and it is all that is waited for. */
 export function ahead(others, hurry = false) {
   if (AHEAD.stage === 'ready') { if (P.C.kind !== kind) AHEAD.stage = 'her'; else return true; }

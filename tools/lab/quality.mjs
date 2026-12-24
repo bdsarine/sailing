@@ -32,7 +32,12 @@ try {
     run(40, 9); watchFrame(1000);
     document.hidden = true; run(40, 20); document.hidden = false;
     assert.deepEqual(changes, []);
-    run(40, 80);
+    // a phone saving its battery shows 30 frames a second, whatever it draws: nothing to cut
+    run(33.4, 60); assert.deepEqual(changes, []);
+    // a slow frame the picture has no part in: one cut, seen to be no help, and put back
+    run(40, 80); assert.deepEqual(changes, [1.2, 1]); changes.length = 0;
+    // a picture that is too much: every cut helps, and it goes on until the frames come fast enough, or there is no more to cut
+    Q.set(2); let ms = 120, last = engine.scale; for (let t = 0; t < 120; t += ms / 1000) { watchFrame(ms); if (engine.scale !== last) { last = engine.scale; ms *= .85; } }
     assert.deepEqual(changes, [1.2, 1.5, 1.75, 2, 2.25]);
     assert.equal(localStorage.getItem('sailing.quality'), '2');
     for (const shadow of shadows) assert.deepEqual(shadow, { mapSize: 512, numCascades: 2 });

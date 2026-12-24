@@ -69,7 +69,7 @@ class FleetShadows extends B.CascadedShadowGenerator {
     return out; }
 }
 /** Parts of a ship (model.ts, by the names in her model) whose shadows are lost in the last cascade's texels. */
-const FINE = /_(guns_|static_(gilt|iron|netting|frieze|blue|glass)\b)/;
+export const FINE = /_(guns_|static_(gilt|iron|netting|frieze|blue|glass)\b)/;
 /** From the middle of a ship to the farthest of her (bowsprit, truck, a yard swung out), m. */
 const reach = C => C._reach ??= Math.hypot((C.Z1 - C.Z0) * .5 + C.L * .25, C.flagY * .5) + 4;
 

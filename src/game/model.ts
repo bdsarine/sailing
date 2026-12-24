@@ -3,6 +3,9 @@
 // manofwar.glb from build_manofwar.py; the c.1760 schooner.glb, frigate.glb and seventyfour.glb from their own builds)
 // and swaps each ship's class model in for its placeholder hull, spars and guns.
 // If a file is missing or fails to load, that class keeps its procedural placeholder ship (no crash, no hung loading).
+import { painted } from './materials';
+import { PHONE } from '../render/device';
+import { FINE, addShadow } from './lighting';
 import '../render/meshopt';
 import { B, V3, C3, scene } from './core';
 
@@ -153,9 +156,9 @@ let planksImg = null;
 const loadPlanks = () => planksImg ||= new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = './textures/hull_albedo.png'; });
 function paintedHull(id, scheme) {
   // glTF textures are not flipped on upload, so this one must not be either, or the bands land upside down
-  const N = 1024, tx = new B.DynamicTexture(id + '_paint', N, scene, true, B.Texture.TRILINEAR_SAMPLINGMODE, B.Engine.TEXTUREFORMAT_RGBA, false), g = tx.getContext();
+  const N = 1024, tx = new B.DynamicTexture(id + '_paint', PHONE ? N / 2 : N, scene, true, B.Texture.TRILINEAR_SAMPLINGMODE, B.Engine.TEXTUREFORMAT_RGBA, false);
   const row = y => N - y / 4 * N, rnd = (() => { let s = 7; for (const c of id) s = (s * 31 + c.charCodeAt(0)) >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
-  loadPlanks().then(im => { g.fillStyle = '#ddd'; g.fillRect(0, 0, N, N); if (im) g.drawImage(im, 0, 0, N, N);
+  loadPlanks().then(im => painted(tx, N, false, g => { g.fillStyle = '#ddd'; g.fillRect(0, 0, N, N); if (im) g.drawImage(im, 0, 0, N, N);
     g.globalCompositeOperation = 'multiply';
     for (const [y0, y1, c] of scheme.bands) { g.fillStyle = c; g.beginPath(); g.moveTo(0, row(y1));
       for (let x = 0; x <= N; x += 16) g.lineTo(x, row(y1) + (rnd() - .5) * 3); for (let x = N; x >= 0; x -= 16) g.lineTo(x, row(y0) + (rnd() - .5) * 3); g.closePath(); g.fill(); }
@@ -164,7 +167,7 @@ function paintedHull(id, scheme) {
     g.globalCompositeOperation = 'source-over';
     for (let k = 0; k < 220; k++) { const y = (scheme.bands.at(-1)?.[1] || 2.4) * Math.pow(rnd(), .5), x = rnd() * N;
       g.fillStyle = `rgba(150,128,100,${.08 + rnd() * .16})`; g.beginPath(); g.ellipse(x, row(y), 4 + rnd() * 18, 1 + rnd() * 3, 0, 0, 7); g.fill(); }
-    tx.update(false); });
+  }));
   return tx;
 }
 
@@ -280,6 +283,9 @@ export const hullOf = C => PARTS[C.model]?.hull;
 // BRIGANTINE_URL, MANOFWAR_URL, SCHOONER_URL, FRIGATE_URL, SEVENTYFOUR_URL
 /** Load the models and dress every ship. Resolves to true when every model is in use; a class whose model is missing
  *  or broken keeps its placeholders (and the loading screen still goes: main.ts waits on this with finally). */
+/** On a phone the ships that sit out are not fitted out (their models and pictures take what a phone has not got) until a fight calls them in. */
+export function fitOut(ships) { const todo = ships.filter(s => !s.benched && !s.dressed && !s.fitting); if (!todo.length) return; todo.forEach(s => { s.fitting = true; });
+  useSloopModel(todo).then(() => { for (const s of todo) { s.fitting = false; for (const m of s.root.getChildMeshes(false)) { m._ship = s; m._fine = FINE.test(m.name); addShadow(m); } } }); }
 export async function useSloopModel(ships) {
   let ok = true; const kinds = [...new Set(ships.map(s => s.C.model))], of = kind => ships.find(s => s.C.model === kind).C;
   const coming = kinds.map(kind => { const p = loadModel(of(kind)); p.catch(() => {}); return p; });   // (all sent for at once; the ships are dressed in turn)

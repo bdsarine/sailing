@@ -8,6 +8,7 @@
 // height map at load, so the low sun picks out ripples, tufts, ruts and strata. GLSL (WebGL 2) and WGSL (WebGPU).
 //   const g = buildGround(scene, { x, z, w, h, subdivisions });   // g.mesh, g.mat; textures arrive asynchronously
 // Also exported: rockSurface(material), the same triplanar rock (colour and normal) for boulders (kit/rocks.ts).
+import { PHONE } from '../../render/device';
 import { B, C3 } from '../../game/core';
 import { grid } from './grid';
 import { parted } from './tiles';
@@ -17,7 +18,7 @@ export { splatAt } from './grid';
 const LAYERS = [
   { name: 'wet', m: 3.2, n: 2.2 }, { name: 'sand', m: 2.6, n: 2.4 }, { name: 'earth', m: 2.8, n: 3 }, { name: 'mud', m: 3.2, n: 2.5 },
   { name: 'rock', m: 5.5, n: 4.5 }, { name: 'litter', m: 2.8, n: 3 }, { name: 'grass', m: 4.2, n: 4 }];
-const TS = 1024;
+const TS = PHONE ? 512 : 1024;
 const BASE = () => (typeof window !== 'undefined' && window.LAND_TEX_BASE) || './textures/land/';
 const f = v => (Number.isInteger(v) ? v + '.' : String(v));
 

@@ -8,6 +8,7 @@
 // under the same sky, seen from the same spot (land/land.ts), and she stands in to her anchorage from there. The battle
 // goes on meanwhile, undrawn (stepAshore): your ship is where the raid has her, the others fight on or watch her, and may
 // come in after her. When the boats are back the way out is the same again, from where she lies.
+import { PHONE, letGo } from '../render/device';
 import { $, B, V3, C3, D2R, scene, engine } from './core';
 import { P, SHIPS, syncShipPose } from './ship';
 import { say, updateHud } from './hud';
@@ -26,7 +27,7 @@ import { resetWakes } from './wakes';
 import { ISLE, baked } from '../land/kit/island';
 import { drawIslandSliced } from './isle';
 import { warm } from '../render/warm';
-import { whenIsle, ISLE_PREP } from './isle/prepare';
+import { whenIsle, freeIsle, ISLE_PREP } from './isle/prepare';
 
 /** Within this many metres of the harbour mouth, you may anchor and raid the town. */
 export const RAID_RANGE = 560;
@@ -106,7 +107,7 @@ function build() {
   if (asked || globalThis.__HEADLESS) return;
   asked = true; const t0 = performance.now();
   whenIsle(pre => drawIslandSliced(node, pre, I => {
-    isle = I; PORT.buildMs = I.ms; PORT.buildMsBy = I.msBy;
+    freeIsle(); isle = I; PORT.buildMs = I.ms; PORT.buildMsBy = I.msBy;
     PORT.prep = { ...ISLE_PREP, jobs: { ...ISLE_PREP.jobs }, readyMs: 0, worker: !!pre };
     compile(I.meshes, () => { PORT.root = node; PORT.prep.readyMs = Math.round(performance.now() - t0); place(); warmIsle(I.meshes); }); }));
 }
@@ -117,6 +118,7 @@ async function warmIsle(meshes) {
   while ($('load')) await new Promise(r => setTimeout(r, 300));   // (the loading screen has enough to do without her)
   for (let i = 0; i < all.length; i += 3) await warm(all.slice(i, i + 3));
   PORT.warmed = true;
+  if (PHONE) letGo(all);   // (drawn from the graphics card's copy; nothing asks for ours again)
 }
 /** Compile every material the island draws with before it shows (so its first frame doesn't stall on them); done() when
  *  they are ready, or after a few seconds whatever happens. */
