@@ -1,6 +1,7 @@
 // @ts-nocheck
 // Broadsides: firing, shot flight with drag and ricochet, hit detection, damage, raking and volley reports.
 import { shatter } from './debris';
+import { IMPACT } from './impact';
 import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
@@ -15,7 +16,7 @@ import { shotLook } from './shotlook';
 import { stir } from './gunSmoke';
 import { gauss, ragged, hangFire } from '../sim/broadside';
 export { gauss };
-import { dot, stream, fx, rnd, burst, smoke, dust, gunFlame, gunSmoke, blastPuffs, hitBurst, flash, splash, waterSplash, splinter, actx, noise, soundOn, audio, sound, toggleSound, blast } from './fx';
+import { dot, stream, fx, rnd, burst, smoke, dust, gunFlame, gunSmoke, blastPuffs, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound, blast } from './fx';
 import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
 import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
@@ -73,7 +74,7 @@ export function discharge(s, g, volley) {
     const local = new V3(g.side * Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az));
     const dir = V3.TransformNormal(local, wm).normalize();
     const m = LOOK.ball(mz, volley.kind, g.lb);
-    shots.push({ p: mz.clone(), v: dir.scale(a.v0 * (1 + gauss() * vSig)).add(s.vel), a, kind: volley.kind, owner: s, volley, mesh: m, age: 0, rigDone: false, k: shotK(g), bk: batteryK(s),
+    shots.push({ p: mz.clone(), v: dir.scale(a.v0 * (1 + gauss() * vSig)).add(s.vel), a, kind: volley.kind, owner: s, volley, mesh: m, age: 0, rigDone: false, lb: g.lb, k: shotK(g), bk: batteryK(s),
       streak: LOOK.streak(volley.kind) });
     volley.live++;
   }
@@ -91,28 +92,6 @@ export function segBox(a, b, mn, mx) { let t0 = 0, t1 = 1;
     else { let u = (mn[ax] - a[ax]) / d, v = (mx[ax] - a[ax]) / d; if (u > v) [u, v] = [v, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, v); if (t0 > t1) return -1; } }
   return t0; }
 export function killShot(sh, i) { LOOK.drop(sh); shots.splice(i, 1); sh.volley.live--; if (sh.volley.live <= 0 && sh.volley.left <= 0) report(sh.volley); }
-const rimMat = new B.StandardMaterial('holeRim', scene); rimMat.diffuseColor = new B.Color3(.34, .28, .2); rimMat.specularColor = new B.Color3(0, 0, 0); rimMat.emissiveColor = new B.Color3(.05, .04, .025);
-/** The hole a shot leaves in the side of tgt { C, root, holesM } at lp (her own frame). sc, rim, black: the scene she is in and its
- *  materials (the raid's ship is in the raid's). */
-export function hullHole(tgt, lp, sc = scene, rim = rimMat, black = blackMat) {
-  const TC = tgt.C, sideX = Math.sign(lp.x), zz = Math.max(TC.Z0 + .5, Math.min(TC.Z1 - 1, lp.z));
-    // a ragged black hole in a ring of pale torn wood where the planking was stove in
-    const r = .14 + Math.random() * .1, rr = r * (1.4 + Math.random() * .35), y = Math.max(.1 + rr, Math.min(TC.topY(TC.sAt(zz)) - rr - .1, lp.y));
-    // lay it on the planking itself: the side leans in above the waterline (tumblehome), so find the surface with a ray
-    const wmH = tgt.root.getWorldMatrix(), invH = wmH.clone().invert();
-    const o = V3.TransformCoordinates(new V3(sideX * (TC.halfW(TC.sAt(zz)) + 1.5), y, zz), wmH), dir = V3.TransformNormal(new V3(-sideX, 0, 0), wmH).normalize();
-    // (on a great ship only her hull part is tried: the merged carving and upperworks are big meshes, slow to ray-test)
-    const great = TC.rig === 'ship';
-    const pk = sc.pickWithRay(new B.Ray(o, dir, 3), m => (great ? m.metadata?.part === 'hull' && m.isDescendantOf(tgt.root) : m.isDescendantOf(tgt.root)) && !m.name.startsWith('hole') && !m.name.includes('wale'));
-    let at = new V3(sideX * TC.halfW(TC.sAt(zz)), y, zz), nl = new V3(sideX, 0, 0);
-    if (pk?.hit) { at = V3.TransformCoordinates(pk.pickedPoint, invH); const nw = pk.getNormal(true, true); if (nw) { nl = V3.TransformNormal(nw, invH).normalize(); if (nl.x * sideX < 0) nl.scaleInPlace(-1); } }
-    const face = B.Quaternion.FromLookDirectionLH(nl, V3.Up()), spin = Math.random() * 6.3;
-    for (const [rad, m, off] of [[rr, rim, .025], [r, black, .04]]) {
-      const d = B.MeshBuilder.CreateDisc('hole', { radius: rad, tessellation: 13, sideOrientation: B.Mesh.DOUBLESIDE, updatable: true }, sc);
-      const pp = d.getVerticesData('position'); for (let i = 3; i < pp.length; i += 3) { const k = .55 + Math.random() * .7; pp[i] *= k; pp[i + 1] *= k; }
-      d.updateVerticesData('position', pp); d.material = m; d.parent = tgt.root;
-      d.rotationQuaternion = face.multiply(B.Quaternion.RotationAxis(new V3(0, 0, 1), spin));
-      d.position.copyFrom(at.add(nl.scale(off))); tgt.holesM.push(d); } }
 /** Shot striking something: 'hull' (planking), 'rig' (spars and sails), 'water' (a ball falling in) or 'skip' (a
  *  ball skipping off a wave). Silent for now: the old synthesized splash and crack were removed, to be replaced
  *  with recorded sounds (play them here, e.g. through fx.ts's playTake/master as blast() does). The raid ashore calls it
@@ -137,12 +116,8 @@ export function hitShip(sh, tgt, hp, lp) {
     if (!vol.rakeSaid && (mine || onUs)) { vol.rakeSaid = true;
       say(mine ? `Raked her from ${fromStern ? 'astern' : 'ahead'}! ${fromStern ? 'Her steering is hurt.' : 'Shot tears down her length.'}`
                : `She rakes us from ${fromStern ? 'astern' : 'ahead'}! ${fromStern ? 'The tiller is damaged.' : 'Shot tears down our length.'}`, !mine); } }
-  if (pen > 14 && Math.abs(lp.x) > 1 && tgt.holesM.length < 80) hullHole(tgt, lp);
-  // wood, not fire: splinters and torn plank off the struck face (and across the deck if it went through), a spray of
-  // chips, and a little plume of wood dust
-  const wmT = tgt.root.getWorldMatrix(), nrm = Math.abs(lp.x) > .6 ? V3.TransformNormal(new V3(Math.sign(lp.x), 0, 0), wmT).normalize() : sh.v.normalizeToNew().scale(-1);
-  shatter(hp, sh.v, nrm, pen > 14, tgt, Math.min(1.2, .25 + a.m / 3.5));
-  hitBurst(hp, sh.v, nrm, a.m);   // the burst out of her side: chips, splinters and a brown cloud of wood dust
+  // how it looks (the mark on her side, the splinters, the dust, the water) depends on all of that: impact.ts
+  IMPACT.hull(tgt, lp, sh.v, sh.kind, sh.lb, pen);
   impactSound('hull', hp);
   if (pen > 14) { // through the planking: splinters fly across the deck
     tgt.hull -= (2 + E_ / 25000) / tough; vol.hull++;
@@ -197,7 +172,7 @@ export function stepShots(dt) {
       for (const tgt of SHIPS) { if (tgt === sh.owner || tgt.gone) continue;
         const a = V3.TransformCoordinates(sh.p, tgt.inv), b = V3.TransformCoordinates(np, tgt.inv);
         if (!sh.rigDone && segBox(a, b, tgt.C.RIG_BOX[0], tgt.C.RIG_BOX[1]) >= 0) { sh.rigDone = true;
-          if (Math.random() < sh.a.rigP) { tgt.rig = Math.max(0, tgt.rig - sh.a.rigD * (sh.k || 1) * (sh.bk || 1) / (tgt.C.rigTough || 1)); sh.volley.rig++; impactSound('rig', np, .4); tgt.sm.hole(sh.kind !== 'grape', sh.kind === 'chain', a, b.subtract(a), tgt.root, tgt.rig); } }
+          if (Math.random() < sh.a.rigP) { tgt.rig = Math.max(0, tgt.rig - sh.a.rigD * (sh.k || 1) * (sh.bk || 1) / (tgt.C.rigTough || 1)); sh.volley.rig++; impactSound('rig', np, .4); IMPACT.rig(tgt, a, b.subtract(a).normalize(), sh.v, sh.kind, sh.lb); tgt.sm.hole(sh.kind !== 'grape', sh.kind === 'chain', a, b.subtract(a), tgt.root, tgt.rig); } }
         if (segBox(a, b, tgt.C.CREW_BOX[0], tgt.C.CREW_BOX[1]) >= 0 && !sh.crewDone) { sh.crewDone = true;
           const pc = sh.kind === 'grape' ? .45 : .2; if (Math.random() < pc) { const hurt = 1 + (Math.random() < .3 ? 1 : 0); tgt.crew = Math.max(0, tgt.crew - hurt); sh.volley.crew += hurt; } }
         const th = segBox(a, b, tgt.C.HULL_BOX[0], tgt.C.HULL_BOX[1]);
@@ -207,8 +182,8 @@ export function stepShots(dt) {
         if (np.y <= surf) { const hv = Math.hypot(sh.v.x, sh.v.z), graze = Math.atan2(-sh.v.y, hv) / D2R;
           if (graze < 8 && hv > 100 && sh.kind !== 'grape') { // shallow angle: the ball skips off the sea
             sh.v.y = Math.abs(sh.v.y) * .4; sh.v.x *= .72; sh.v.z *= .72; np.y = surf + .05;
-            waterSplash(np, sh.v, 'skip'); impactSound('skip', np, .5);
-          } else { noteSplash(sh, np); waterSplash(np, sh.v, sh.kind === 'grape' ? 'grape' : 'plunge');
+            IMPACT.water(np, sh.v, 'skip', sh.lb); impactSound('skip', np, .5);
+          } else { noteSplash(sh, np); IMPACT.water(np, sh.v, sh.kind === 'grape' ? 'grape' : 'plunge', sh.lb);
             if (sh.kind !== 'grape') impactSound('water', np); dead = true; } } }
       sh.p.copyFrom(np);
     }
