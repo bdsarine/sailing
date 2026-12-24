@@ -164,10 +164,20 @@ body.on-land .hud:not(.inst):not(#cmdhint),body.on-land:not(.from-sea) .inst,bod
 #landui{display:none}body.on-land #landui{display:block}
 /* a raid from the sea keeps the battle's instruments: her compass, speed and guns, the names over the ships (land/ui.ts, offing.ts) */
 body.on-land:not(.helm) .inst,body.on-land:not(.helm) .tag{pointer-events:none}
-/* at your own helm (land/ui.ts): her own controls stay, the crews answer to their names, and their cards are put away */
-body.helm #lcards{display:none}body.helm #llog{bottom:92px}body.helm.is-touch #llog{bottom:190px}body.helm #lland,body.helm:not(.aboard) #lland{bottom:14px}body.helm.is-touch #lland,body.helm.is-touch:not(.aboard) #lland{bottom:140px}
-#lhint{position:fixed;left:50%;bottom:56px;transform:translateX(-50%);padding:6px 12px;font-size:12.5px;white-space:nowrap;z-index:5;pointer-events:none}#lhint[hidden]{display:none}#lhint b{color:#bfe3ff}#lhint kbd{font-size:11px}body.on-land #cmdhint{top:64px}body.is-touch #lhint,body.is-touch.on-land #cmdhint{white-space:normal;width:min(320px,86vw);top:138px;bottom:auto;text-align:center}
-#lher[hidden]{display:none}#lher svg{width:16px;height:16px}
+/* at your own helm (land/ui.ts): her own controls stay; your ship, parties and allies are a row of icons at the foot of the screen */
+body.helm #lcards{display:none}body.helm #lland,body.helm:not(.aboard) #lland{bottom:88px}body.helm #llog{bottom:166px}
+#lrow{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:6px;z-index:4}#lrow[hidden]{display:none}
+.lic{position:relative;display:grid;justify-items:center;align-content:center;gap:2px;width:74px;height:66px;min-height:0;padding:5px 4px 6px;border-radius:10px;background:rgba(9,20,30,.62);border:1.5px solid rgba(243,234,214,.22);touch-action:manipulation}
+.lic .ic svg{width:25px;height:25px;display:block;color:var(--ink)}.lic b{font:italic 400 13px/1.1 var(--script);max-width:68px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lic i{display:block;width:50px;height:3px;border-radius:2px;background:rgba(243,234,214,.18);overflow:hidden}.lic i s{display:block;height:100%;background:#8fc6e8;transition:width .3s}
+.lic em{position:absolute;top:4px;left:7px;font:600 12px Spectral,serif;font-style:normal;color:var(--muted);font-variant-numeric:tabular-nums}.lic .st{position:absolute;top:4px;right:5px}.lic .st svg{width:15px;height:15px;color:#ffd27a}
+.lic:hover{border-color:rgba(243,234,214,.6);background:rgba(20,36,50,.8)}.lic.sel{border-color:#e6c25a;background:rgba(210,166,74,.3);box-shadow:0 0 0 2px rgba(230,194,90,.35)}.lic.on::after{content:'';position:absolute;left:50%;bottom:-6px;width:18px;height:3px;margin-left:-9px;border-radius:2px;background:#cfe8ff}
+.lic.hurt{border-color:#ff6a50;background:rgba(160,40,28,.45)}.lic.out{opacity:.32}.lic.her .ic svg{color:var(--brass)}.lic.her{margin-right:8px}.lic.ally{width:58px}.lic.ally .ic svg{width:19px;height:19px}.lic.ally b{font-size:11.5px;max-width:54px}.lic.ally i{width:38px}.lic.party+.ally{margin-left:8px}
+#lhint{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);padding:4px 12px;font:italic 15px var(--script);white-space:nowrap;z-index:5;pointer-events:none;text-shadow:0 1px 4px rgba(0,0,0,.9)}#lhint[hidden]{display:none}#lhint b{font-weight:400;color:#f0d68a}#lland:not([hidden])~#lhint{bottom:128px}
+body.on-land #cmdhint{display:none!important}
+body.helm .lban.en{display:block;padding:4px 10px 5px;opacity:.95;text-align:center}body.helm .lban.en i{min-width:0;margin-top:3px}body.helm .lban.en .cg,body.helm .lban.en .hd,body.helm .lban.en .ty{display:none}body.helm .lban.en b{font-size:15px}
+body.helm.is-touch #lrow{bottom:134px;gap:4px;max-width:calc(100vw - 12px)}body.helm.is-touch .lic{width:62px;height:62px}body.helm.is-touch .lic.ally{width:44px}body.helm.is-touch .lic.ally b{display:none}body.helm.is-touch .lic.her{margin-right:3px}body.helm.is-touch .lic.party+.ally{margin-left:3px}
+body.helm.is-touch #lland,body.helm.is-touch:not(.aboard) #lland{bottom:208px}body.helm.is-touch #llog{bottom:282px}body.helm.is-touch #lhint{bottom:206px}body.helm.is-touch #lland:not([hidden])~#lhint{bottom:250px}
 .lstate,#lcards,.lctl #lsail{transition:opacity .8s}
 body.aboard .lstate,body.aboard #lcards,body.aboard .lctl #lsail{opacity:0;pointer-events:none}body.aboard .lctl #lsail,body.aboard .lhouse,body.aboard .lban.es{display:none!important}
 #lland{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);min-height:34px;padding:0 14px;display:inline-flex;align-items:center;gap:7px;font:italic 400 17px var(--script);border-color:rgba(232,177,77,.55);z-index:3;opacity:.75;transition:bottom .6s,opacity .4s}
@@ -196,7 +206,7 @@ body.aboard .lstate,body.aboard #lcards,body.aboard .lctl #lsail{opacity:0;point
 .lban.targ{animation:targ .8s ease-out}@keyframes targ{0%{box-shadow:0 0 0 0 rgba(255,110,80,.9)}100%{box-shadow:0 0 0 14px rgba(255,110,80,0)}}
 #lbox{position:fixed;border:1px solid var(--brass);background:rgba(210,166,74,.1);pointer-events:none}
 #lpaused{position:fixed;left:50%;top:52px;transform:translateX(-50%);padding:4px 14px;border-radius:8px;background:rgba(8,18,28,.55);font:italic 15px var(--script)}
-body.aboard #llog{bottom:60px}
+body.aboard:not(.helm) #llog{bottom:60px}
 #llog{position:fixed;left:50%;bottom:112px;transition:bottom .6s;transform:translateX(-50%);width:min(560px,92vw);display:grid;gap:2px;text-align:center;pointer-events:none}
 #llog div{font:italic 16px var(--script);text-shadow:0 1px 4px rgba(0,0,0,.85);transition:opacity .9s}#llog .bad{color:#f2b3a4}
 #lcards{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:6px;max-width:calc(100vw - 20px);overflow-x:auto;padding:2px}

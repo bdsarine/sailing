@@ -256,7 +256,7 @@ ${baked ? `  // whitecaps: only the few crests that fold hardest, and thin and f
   let ndv = max(dot(n, v), 0.); let fres = (.02 + .98 * pow(1. - ndv, 5.)) * (1. - .3 * uniforms.storm.x);
   var rd = reflect(-v, n); rd.y = abs(rd.y);
 ${baked ? `  rd = normalize(vec3f(rd.x, max(rd.y, .02) + .02, rd.z)); let sky = skyRefl(rd, L, 4.6 + 2. * clamp(dist / 500., 0., 1.));
-  var col = mix(body, sky, fres) + glitter(n, v, L, dist) * (1. - foam);` : `  let sky = skyCol(rd, L);
+  var col = mix(body, sky, fres) + glitter(n, v, L, dist) * (1. - foam) * mix(1., .05 + .5 * smoothstep(.38, .8, vnoise(mq * vec2f(.05, .13) + vec2f(t * .05, t * .02))) * (.25 + .75 * smoothstep(.45, .75, vnoise(mq * .9 + vec2f(t * .5, -t * .35)))), sh.b);` : `  let sky = skyCol(rd, L);
   let rough = mix(1400., 160., clamp(dist / 900., 0., 1.));
   let sp = max(dot(rd, L), 0.);
   var col = mix(body, sky, fres) + uniforms.disc * .333 * (pow(sp, rough) * 7. + pow(sp, 60.) * (.12 + .5 * uniforms.look.w)) * (1. - foam);`}

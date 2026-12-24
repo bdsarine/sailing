@@ -167,7 +167,9 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
   vec3 body=mix(deep,shal,clamp(vCrest*.9+.25,0.,1.)*.55+sss*.6);
   body=mix(body,deepC.rgb*vec3(2.2,1.9,1.45),vSh.b*.7);   // the cove's own water
   if(storm.x>0.){ float l=dot(body,vec3(.3,.55,.15)); body=mix(body,vec3(.8,1.05,.92)*l*.8+vec3(.008,.014,.011),storm.x*.9); fres*=1.-.3*storm.x; } // a dark grey-green under the overcast
-  vec3 col=mix(body,sky,fres)+glitter(n,v,sunDir,dist);
+  // (on the cove's flat water the sun would lie as one white sheet: there it is broken up into sparkle by the small airs that cross it)
+  float airs=smoothstep(.38,.8,noise(mq*vec2(.05,.13)+vec2(t*.05,t*.02)))*(.25+.75*smoothstep(.45,.75,noise(mq*.9+vec2(t*.5,-t*.35))));
+  vec3 col=mix(body,sky,fres)+glitter(n,v,sunDir,dist)*mix(1.,.04+.42*airs,vSh.b);
   // whitecaps: on the steepest crests only, here and there where a gust has caught them, whatever the height of the sea; and of the
   // same torn lace as the froth about a hull, not white patches
   float ws=max((rough-.7)/.3,.3), up=vCrest/ws, gust=smoothstep(.42,.72,noise(mq*.013+vec2(t*.012,0.)));
