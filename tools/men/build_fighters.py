@@ -317,28 +317,39 @@ def REST_OF(M, p):
     return M.rest(p)[0]
 
 
+def neckw(y):
+    """How the bones of head, neck and chest share the skin at height y."""
+    wn = step(1.575, 1.50, y)[:, None]; wc = step(1.50, 1.455, y)[:, None]; return bone(Head=1) * (1 - wn) + bone(Neck=1) * wn * (1 - .5 * wc) + bone(Chest=1) * wn * .5 * wc
+
+
 def head(o):
     """The whole head and his neck: skin, eyes, hair, hat."""
-    M = Man(o); L = []; add = lambda q: L.append(Mesh(q[0], q[1], q[2], HEAD, q[3]) if len(q[1]) else None); y = M.P[:, 1]
-    wn = step(1.575, 1.50, y)[:, None]; wc = step(1.50, 1.455, y)[:, None]; W = bone(Head=1) * (1 - wn) + bone(Neck=1) * wn * (1 - .5 * wc) + bone(Chest=1) * wn * .5 * wc; L.append(Mesh(M.P, M.I, M.skin(), W, M.N).pick(np.ones(len(M.I), bool)))
+    M = Man(o); L = []; add = lambda q: L.append(Mesh(q[0], q[1], q[2], HEAD, q[3]) if len(q[1]) else None)
+    P_, I_, C_, N_ = M.fine_skin() if o.get('measured') else (M.P, M.I, M.skin(), M.N); L.append(Mesh(P_, I_, C_, neckw(P_[:, 1]), N_).pick(np.ones(len(I_), bool)))
     for q in M.eyes(): add(q)
     sg = lambda R: np.where(R[:, 0] >= 0, 1., -1.); hair, hl = o['hair'], o['hair_light']
     # brows: short hairs, out and a little up, then down
     B = o.get('brow', {}); by = lambda x: browline(x, B); bt = lambda x: B.get('thick', .045) * (.35 + .75 * np.sin(np.pi * np.clip((x - .05) / .55, .08, .85)))
     bf = lambda R: np.where(R[:, 2] > .8, np.minimum(bt(np.abs(R[:, 0])) - np.abs(R[:, 1] - by(np.abs(R[:, 0]))), np.minimum(np.abs(R[:, 0]) - B.get('gap', .09), B.get('out', .56) - np.abs(R[:, 0]))), -1)
-    add(M.locks(M.seeds(bf, 170, 11), lambda R, N: np.stack([sg(R), .55 - 1.5 * step(.15, .45, np.abs(R[:, 0])), 0 * R[:, 0]], 1), .0095, .0024, .0012, M.tint(B.get('col', hair), hl, 0, 3, .1), 2, wild=.10, thick=.45))
+    add(M.locks(M.seeds(bf, B.get('n', 170), 11), lambda R, N: np.stack([sg(R), .55 - 1.5 * step(.15, .45, np.abs(R[:, 0])), 0 * R[:, 0]], 1), B.get('hair', .0095), B.get('w', .0024), B.get('lift', .0012), M.tint(B.get('col', hair), hl, 0, 3, .1), 2, wild=.10, thick=.45))
     # his hair
     hf = lambda R: hairline(R, o.get('line', {})); hat = o.get('hat'); under = o.get('under', 8.98); hh = (lambda R: np.minimum(hf(R), under - R[:, 1])) if hat else hf
-    L.append(solid(M, hh, .004 if hat else .007, lin(hair) * .55))
+    fade = o.get('comb', {}).get('fade'); L.append(solid(M, (lambda R: np.minimum(hh(R), R[:, 1] - np.interp(np.arctan2(np.abs(R[:, 0]), R[:, 2] - .45), [0, 1.0, 1.4, 2.1, 2.6], [8.8, 8.72, 8.66, 7.3, 7.0]))) if fade else hh, .004 if hat else o.get('comb', {}).get('under', .007), lin(hair) * .55))
     if hat:
         add(M.locks(M.seeds(hh, 190, 5), lambda R, N: np.stack([.2 * sg(R), -1 + 0 * R[:, 0], -.75 + 1.0 * step(.35, .75, R[:, 2])], 1), .022, .0065, .006, M.tint(hair, hl, o.get('grey', 0), 4), 3))
         if o.get('fringe'):      # what shows on his brow under the hat
             add(M.locks(M.seeds(lambda R: np.where(R[:, 2] > .95, np.minimum(R[:, 1] - 8.74, 8.98 - R[:, 1]), -1), 80, 6), lambda R, N: np.stack([.75 + 0 * R[:, 0], -.75 + 0 * R[:, 0], 0 * R[:, 0]], 1), .026, .008, .005, M.tint(hair, hl, 0, 5), 4, wild=.2))
     else:
         top = lambda R: step(8.72, 9.08, R[:, 1]) * step(-.5, .1, R[:, 2]); q = o.get('comb', {}); to, hi = q.get('to', 1), q.get('high', .02)
-        way = lambda R, N: np.stack([to * .95 * top(R) + .12 * sg(R) * (1 - top(R)), .15 * top(R) - .85 * (1 - top(R)), .55 * top(R) * step(0, .7, R[:, 2]) - .45 * (1 - top(R)) + .7 * (1 - top(R)) * step(.55, .8, R[:, 2])], 1)
-        lf = lambda t, R: .004 + (hi * top(R) * (.55 + .45 * step(-.1, .9, R[:, 2]))) * np.sin(np.pi * min(1, .25 + .62 * t)) + .003 * (1 - top(R))
-        add(M.locks(M.seeds(hf, 520, 5), way, lambda R: .024 + .030 * top(R), lambda R: .0060 + .0030 * top(R), lf, M.tint(hair, hl, o.get('grey', 0), 4), 4, wild=.16))
+        if q.get('crop'):        # long on top, combed up off his brow and over to one side; the sides cut close
+            front = lambda R: step(.55, 1.15, R[:, 2]); up = lambda R: step(8.62, 8.86, R[:, 1])
+            way = lambda R, N: np.stack([to * (.95 - .35 * front(R)) + 0 * R[:, 0], .75 * front(R), .25 - .75 * front(R)], 1); lf = lambda t, R: .006 + q.get('high', .016) * (.35 + .65 * front(R)) * np.sin(np.pi * min(1, .12 + .62 * t))
+            tf = lambda R: np.minimum(hf(R), R[:, 1] - np.interp(np.arctan2(np.abs(R[:, 0]), R[:, 2] - .45), [0, 1.0, 1.5, 2.2, 3.2], [8.8, 8.72, 8.80, 8.75, 8.6])); add(M.locks(M.seeds(tf, q.get('n', 420), 5), way, q.get('long', .07), q.get('wide', .010), lf, M.tint(hair, hl, 0, 4), 5, wild=q.get('wild', .08)))
+            sf = lambda R: np.minimum.reduce([hf(R), .02 - tf(R), np.arctan2(np.abs(R[:, 0]), R[:, 2] - .45) - 1.0]); add(M.locks(M.seeds(sf, q.get('m', 520), 15), lambda R, N: np.stack([0 * R[:, 0], -1 + 0 * R[:, 0], -.55 + .5 * step(.5, .8, R[:, 2])], 1), lambda R: .008 + .012 * step(8.2, 8.8, R[:, 1]), lambda R: .0020 + .0030 * step(8.2, 8.8, R[:, 1]), lambda t, R: .0012 + .005 * step(8.3, 8.85, R[:, 1]), M.tint(hair, hl, 0, 14), 2, wild=.12))
+        else:
+            way = lambda R, N: np.stack([to * .95 * top(R) + .12 * sg(R) * (1 - top(R)), .15 * top(R) - .85 * (1 - top(R)), q.get('on', .55) * top(R) * step(0, .7, R[:, 2]) - .45 * (1 - top(R)) + .7 * (1 - top(R)) * step(.55, .8, R[:, 2])], 1)
+            sd = q.get('sides', .024); lf = lambda t, R: .004 * sd / .024 + (hi * top(R) * (.55 + .45 * step(-.1, .9, R[:, 2]) + q.get('front', 0) * step(.7, 1.2, R[:, 2]))) * np.sin(np.pi * min(1, .25 + .62 * t)) + .003 * (1 - top(R)) * sd / .024
+            add(M.locks(M.seeds(hf, q.get('n', 520), 5), way, lambda R: sd + (q.get('long', .054) - sd) * top(R), lambda R: .0060 * min(1, .45 + .55 * sd / .024) + q.get('wide', .0030) * top(R), lf, M.tint(hair, hl, o.get('grey', 0), 4), 5 if q.get('long') else 4, wild=q.get('wild', .16)))
         if q.get('fall'):        # a few locks let down on his brow
             add(M.locks(M.seeds(lambda R: np.where((R[:, 2] > 1.0) & (np.abs(R[:, 0] + .12 * to) < .30), np.minimum(R[:, 1] - 8.84, 9.02 - R[:, 1]), -1), q['fall'], 8), lambda R, N: np.stack([to * .55 + 0 * R[:, 0], -.8 + 0 * R[:, 0], 0 * R[:, 0]], 1), .034, .0075, lambda t, R: np.full(len(R), .012 * (1 - t) + .002), M.tint(hair, hl, 0, 5), 5, wild=.22))
     # beard, goatee, moustache
@@ -353,7 +364,7 @@ def head(o):
         q = o['goatee']; L.append(solid(M, M.goat, .005, lin(bc) * .6)); add(M.locks(M.seeds(M.goat, q.get('n', 190), 9), lambda R, N: np.stack([-.35 * R[:, 0] / .2, -1 + 0 * R[:, 0], 0 * R[:, 0]], 1), q.get('long', .017), .0055, lambda t, R: np.full(len(R), .003 + .005 * t), M.tint(bc, bl, g, 6), 4, hang=.6, wild=.12))
     if o.get('stache'):
         q = o['stache']; f = lambda R: np.where(M_LIPS(M, R), -1, lipline(R, q)); full = q.get('full', 1); L.append(solid(M, f, .004 * full, lin(bc) * .6)) if full > .5 else None
-        add(M.locks(M.seeds(f, q.get('n', 170), 10), lambda R, N: np.stack([sg(R) * (.35 + 1.5 * step(0, .16, np.abs(R[:, 0]))), -.95 - .9 * step(.18, .36, np.abs(R[:, 0])), 0 * R[:, 0]], 1), q.get('long', .017), .0045, lambda t, R: np.full(len(R), (.003 + .0045 * np.sin(np.pi * min(1, .2 + .7 * t))) * full), M.tint(q.get('col', bc), bl, g, 6), 4, wild=.10))
+        add(M.locks(M.seeds(f, q.get('n', 170), 10), lambda R, N: np.stack([sg(R) * (.35 + 1.5 * step(0, .16, np.abs(R[:, 0]))), -.95 - .9 * step(.18, .36, np.abs(R[:, 0])), 0 * R[:, 0]], 1), q.get('long', .017), q.get('w', .0045), lambda t, R: np.full(len(R), (.003 + .0045 * np.sin(np.pi * min(1, .2 + .7 * t))) * full), M.tint(q.get('col', bc), q.get('light', bl), q.get('grey', g), 6), 4, wild=.10))
     if o.get('earring'): e = M.sP[M.sE & (np.sign(M.sP[:, 0]) == o['earring'])]; lobe = e[e[:, 1].argmin()]; a = np.linspace(0, 2 * np.pi, 14, endpoint=False); L.append(tube(lobe + [o['earring'] * .001, -.0055, 0] + np.stack([0 * a, np.sin(a) * .0085, np.cos(a) * .0085], 1), .0014, lin('#d8a83a'), HEAD, 5, closed=True))
     if o.get('specs'): L += spectacles(M, o['specs'])
     if hat:                  # set back a little, clear of his eyes
@@ -503,12 +514,12 @@ def d_pop():
             *[Mesh(m.P, m.I, m.C, m.W, m.N) for m in [part('pirate_jerkin', 'pistols')]], part('pirate_long', 'sword')]
 
 
-SK = dict(b='#cf9672', w='#dca688', j='#e4b196', c='#dfab8a', d='#d3a080')
+SK = dict(b='#cd967e', w='#dca688', j='#e4b196', c='#dfab8a', d='#d3a080')
 # who: his body and clothes; his face, after his own photograph ('shape' in MakeHuman's words, the rest in human_head.py's); his height and breadth
 FIGHTERS = {
-    'fighter_bstylez': (b_stylez, dict(skin=SK['b'], hair='#17100c', hair_light='#3a281c', iris='#3a2214', shape={'head-square': .35, 'head-fat-incr': .16, 'chin-width-incr': .45, 'mouth-lowerlip-volume-decr': .3, 'nose-scale-horiz-incr': .30, 'nose-point-width-incr': .5, 'nose-scale-vert-incr': .22, 'nose-hump-incr': .2,
-        'mouth-corner-puller': .5, 'mouth-upperlip-volume-decr': .5, 'mouth-scale-horiz-incr': .25, 'eye-slit': .14, 'cheek-volume-incr': .3, 'eyebrows-trans-down': .25, 'age': .10},
-        brow=dict(thick=.052, arch=.035, low=.0), line=dict(line=8.84, burn=7.95), comb=dict(to=1, high=.018, fall=34), stubble=.95, earring=1), 1.04, 1.0),
+    'fighter_bstylez': (b_stylez, dict(measured='head_bstylez.npz', shape={'eye-slit': 0, 'eye-height2-decr': .45, 'eye-scale-decr': .35, 'eye-push2-out': .3}, skin='#cd967e', hair='#130e0b', hair_light='#33251c', beard_col='#2c231e', beard_light='#5d5048', grey_beard=.10, iris='#2a1a12', lips=.95, brow=dict(thick=.046, arch=.03, y=8.375, w=.0017, hair=.0085, lift=.0008, n=230),
+        line=dict(at=[(0, 8.93), (.3, 8.89), (.62, 8.83), (.8, 8.84), (.92, 8.67), (1.0, 8.52), (1.08, 8.2), (1.14, 7.95), (1.42, 7.95), (1.5, 8.3), (1.75, 8.42), (2.0, 8.1), (2.15, 7.7), (2.4, 7.4), (3.15, 7.25)]), comb=dict(crop=1, to=-1, high=.017, long=.070, wide=.0078, wild=.08, under=.009, fade=1, n=560, m=640),
+        beard=dict(long=.0080, short=.0055, n=1100, w=.0017, off=.0018, solid=0, hang=.12, seg=1, cheek=-.03, neck=6.95), stache=dict(wide=.36, long=.0120, w=.0030, n=300, full=.55, droop=1.1, col='#1a1411', light='#3a2f29', grey=.02), earring=1, teeth=0), 1.04, 1.0),
     'fighter_bill': (bill, dict(skin=SK['w'], hair='#1c130e', hair_light='#40291d', iris='#33201a', shape={'head-oval': .5, 'head-scale-vert-incr': .15, 'head-scale-horiz-decr': .22, 'cheek-bones-incr': .3, 'nose-scale-vert-incr': .15, 'nose-point-width-incr': .4, 'chin-width-decr': .15,
         'mouth-corner-puller': .75, 'mouth-upward-retraction': .5, 'mouth-scale-horiz-incr': .3, 'eye-slit': .10, 'age': .06},
         brow=dict(thick=.054, arch=.055), stubble=.16, goatee=dict(long=.017), stache=dict(wide=.40, droop=1.15, long=.019, n=210), neck=.95, specs=dict(frame='#a88a52'), tip=2, hat=lambda H: cap(H, '#66676b')), 1.03, .93),
