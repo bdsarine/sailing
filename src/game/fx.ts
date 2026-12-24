@@ -30,7 +30,7 @@ export function fx(name, cap, o, sc = scene) { const ps = new B.ParticleSystem(n
   ps.emitRate = 0; ps.q = new Emissions(ps, () => ({ p: V3.Zero() }));
   bursts.add(ps.q);
   ps.onDisposeObservable.add(() => bursts.delete(ps.q));
-  ps.startPositionFunction = (wm, pos, p) => { const it = ps.q.take(); if (!it) { pos.set(0, -500, 0); return; } pos.copyFrom(it.p); p._qd = it.d; p._a = it.a ?? 1; p._age0 = it.age0 || 0; p._s = it.s; p._z = 0; p._gk = 0; p.direction.copyFrom(it.d); };
+  ps.startPositionFunction = (wm, pos, p) => { const it = ps.q.take(); if (!it) { pos.set(0, -500, 0); return; } pos.copyFrom(it.p); p._qd = it.d; p._a = it.a ?? 1; p._age0 = it.age0 || 0; p._s = it.s; p._z = 0; p._gk = 0; p._wall = it.wall; p.direction.copyFrom(it.d); };
   ps.startDirectionFunction = (wm, dir, p) => { if (p._qd) dir.copyFrom(p._qd); };
   Object.assign(ps, o); ps.start(); return ps; }
 /** The dice the effects throw. A shot's hit throws its own (impact.ts, inside own()), so that how a hit looks never changes how
@@ -55,11 +55,23 @@ export function burst(ps, pos, n, dirFn, a = 1, age0 = 0, size) {
     const x = pos.x + rnd(jitter), y = pos.y + rnd(jitter)*.5, z = pos.z + rnd(jitter);
     const direction = dirFn(i), opacity = typeof a === 'function' ? a(i) : a;
     if (!slot) continue;
-    slot.p.set(x, y, z); slot.d = direction; slot.a = opacity; slot.age0 = age0; slot.s = typeof size === 'function' ? size(i) : size;
+    slot.p.set(x, y, z); slot.d = direction; slot.a = opacity; slot.age0 = age0; slot.s = typeof size === 'function' ? size(i) : size; slot.wall = ps.walled ? wall : null;
     last = slot;
   }
   return last;
 }
+/** The wall that dust is thrown from, for every burst within f: a point on it and the way it faces (in the ship's own frame, if root is
+ *  hers), and how high it stands. The dust slides along it and over it: it cannot blow through planks, and a puff that did
+ *  would be cut off by them in a straight line. */
+let wall = null;
+export function against(w, f) { const was = wall; wall = w; try { return f(); } finally { wall = was; } }
+export const wallHere = () => wall;
+const slab = new V3();
+function keepOff(p, frame) { const w = p._wall;
+  if (w.frame !== frame) { w.frame = frame; if (w.root) { const m = w.root.getWorldMatrix(); V3.TransformCoordinatesToRef(w.at, m, w.p ||= new V3()); V3.TransformNormalToRef(w.nl, m, w.n ||= new V3()); w.n.normalize(); w.up = w.p.y + w.over; } }
+  p.position.subtractToRef(w.p, slab); const off = V3.Dot(slab, w.n), need = p.size * .42; if (off >= need || off < -1.5) return;
+  const along = Math.sqrt(Math.max(0, slab.lengthSquared() - off * off)), k = Math.min(1, Math.max(0, (w.up + need - p.position.y) / need)) * Math.min(1, Math.max(0, (w.wide + need - along) / need)); if (!k) return;
+  p.position.addInPlace(w.n.scaleToRef((need - off) * k, slab)); const into = -V3.Dot(p.direction, w.n); if (into > 0) { p.direction.addInPlace(w.n.scaleToRef(into * k, slab)); p.direction.y += into * k * .12; } }
 /** night.ts sets glow(position) -> how brightly the gun flashes light a puff there now (0 when nothing is firing in the
  *  dark), and active() -> whether any flash is lighting smoke this frame. */
 const STILL = V3.Zero();
@@ -83,8 +95,8 @@ export function drawLate(ps) {
 /** The sprite of torn water: a ragged burst of drops and strands with holes in it, not a soft ball. */
 function sheetOf(scene) { const sheetTex = new B.DynamicTexture('sheetT', 128, scene, true);
   const g = sheetTex.getContext(); g.clearRect(0, 0, 128, 128); let seed = 23; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const lobe = Array.from({ length: 11 }, () => .5 + .5 * r()), reach = a => { const u = (a / 6.2832 * 11 + 11) % 11, i = Math.floor(u), f = u - i; return lobe[i] * (1 - f) + lobe[(i + 1) % 11] * f; };
-  const haze = g.createRadialGradient(64, 64, 4, 64, 64, 46); haze.addColorStop(0, 'rgba(255,255,255,.34)'); haze.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = haze; g.fillRect(0, 0, 128, 128);
+  const lobe = Array.from({ length: 11 }, () => .34 + .66 * r()), reach = a => { const u = (a / 6.2832 * 11 + 11) % 11, i = Math.floor(u), f = u - i; return lobe[i] * (1 - f) + lobe[(i + 1) % 11] * f; };
+  const haze = g.createRadialGradient(64, 64, 4, 64, 64, 46); haze.addColorStop(0, 'rgba(255,255,255,.2)'); haze.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = haze; g.fillRect(0, 0, 128, 128);
   for (let i = 0; i < 900; i++) { const a = r() * 6.2832, d = Math.pow(r(), .75) * 60 * reach(a), x = 64 + Math.cos(a) * d, y = 64 + Math.sin(a) * d, k = 1 - d / 62, sz = .5 + r() * r() * 3.4 * (.4 + k);
     g.fillStyle = `rgba(255,255,255,${(.25 + .6 * r()) * (.45 + .55 * k)})`; g.beginPath(); g.ellipse(x, y, sz, sz * (1 + r() * 1.6), a + 1.57, 0, 7); g.fill(); }
   g.globalCompositeOperation = 'destination-out';
@@ -123,7 +135,7 @@ const hitDustOf = (name, cap, tint, o = {}) => { const hitDust = smokeFx(name, c
 // (it holds together at first, so that a jet of it is seen as a jet, and only then swells and merges)
 const G = o.edge ? [1.1, 2.5, 3.8, 5.5] : [.7, 1.35, 3, 5.4]; hitDust.addSizeGradient(0, G[0]); hitDust.addSizeGradient(.05, G[1]); hitDust.addSizeGradient(.3, G[2]); hitDust.addSizeGradient(1, G[3]);
 const most = o.edge ? 1 : .5;   // (so soft an edge would reach out to the picture's own border: only its denser part is shown)
-hitDust.vis = a => most * Math.min(1, a / .035) * (1 - .97 * Math.pow(a, .7)); return sized(hitDust); };
+hitDust.walled = true; hitDust.vis = a => most * Math.min(1, a / .035) * (1 - .97 * Math.pow(a, .7)); return sized(hitDust); };
 const hitDust = hitDustOf('hitDust', 2000, env.woodDust || [.4, .29, .2]);
 // the powder of sound oak, paler than the tarred and weathered outside of the planking
 const oakDust = hitDustOf('oakDust', 1400, (env.woodDust || [.4, .29, .2]).map((c, i) => c * [1.32, 1.4, 1.45][i]));
@@ -139,7 +151,7 @@ const oakDust = hitDustOf('oakDust', 1400, (env.woodDust || [.4, .29, .2]).map((
     // each puff also gets its own small eddy velocity, so the bank tears apart and spreads instead of moving as a block
     for (const ps of smokes) for (const p of ps.particles) { if (!p._dv) p._dv = new V3(rnd(1.6), rnd(.35), rnd(1.6));
       drift.addToRef(p._dv, want); p.direction.x += (want.x - p.direction.x) * k; p.direction.y += (want.y + (ps.rise || 0) - p.direction.y) * k; p.direction.z += (want.z - p.direction.z) * k; }
-    const lit = env.hook.active(), glow = env.hook.glow, ground = env.ground;
+    const frame = scene.getFrameId(), lit = env.hook.active(), glow = env.hook.glow, ground = env.ground;
     for (const ps of smokes) for (const p of ps.particles) {
       if (p._age0) { p.age = Math.max(p.age, p._age0 * p.lifeTime); p._age0 = 0; }   // born already past the crisp young billow
       if (p._shape === undefined) { p._shape = Math.floor(Math.random() * 16); p._tw = rnd(Math.PI); p._seed = Math.random(); }
@@ -152,6 +164,7 @@ const oakDust = hitDustOf('oakDust', 1400, (env.woodDust || [.4, .29, .2]).map((
       // (ashore: above the ground under it, _g, and fading out at the ground its foot is seen against, _gw: looked up every eighth frame)
       if (ground && !((p._gk = (p._gk || 0) + 1) % 8 - 1)) { const { x, z } = p.position, dx = cp.x - x, dz = cp.z - z, r = p.size * .5 / (Math.hypot(dx, dz) || 1);
         p._g = Math.max(0, ground(x, z)); p._gw = Math.max(0, Math.min(p._g, ground(x + dx * r, z + dz * r))); }
+      if (p._wall) keepOff(p, frame);
       const g0 = ground ? p._g || 0 : 0, gw = ground ? p._gw || 0 : 0, floor = g0 + p.size * .2 + .5; if (p.position.y < floor) p.position.y += (floor - p.position.y) * Math.min(1, dt * 1.5);
       // puffs stay upright (so the shader can fade them out at the waterline); the sun's way on screen goes in as data
       const sunTurn = (((roll - tw) / (2 * Math.PI)) % 1 + 1) % 1, wl = Math.min(.999, Math.max(0, .5 - (p.position.y - gw - .3) / p.size));
@@ -195,7 +208,7 @@ const sprayTex = new B.DynamicTexture('sprayT', { width: 64, height: 128 }, scen
   sprayTex.update(); sprayTex.hasAlpha = true; }
 // the body of a splash: gouts of torn white water, one over another, that swell and come apart as they rise and fall
 const sheetTex = sheetOf(scene);
-const gout = wet('gout', 1600, { minSize: 1, maxSize: 1, minLifeTime: .95, maxLifeTime: 1.75, minInitialRotation: 0, maxInitialRotation: 6.3, minAngularSpeed: -1.2, maxAngularSpeed: 1.2 });
+const gout = wet('gout', 3600, { minSize: 1, maxSize: 1, minLifeTime: .95, maxLifeTime: 1.75, minInitialRotation: 0, maxInitialRotation: 6.3, minAngularSpeed: -1.2, maxAngularSpeed: 1.2 });
 gout.particleTexture = sheetTex; gout.addColorGradient(0, WATER(.95)); gout.addColorGradient(.45, WATER(.8)); gout.addColorGradient(.8, WATER(.38, .97)); gout.addColorGradient(1, WATER(0));
 gout.addSizeGradient(0, .55); gout.addSizeGradient(.3, 1.25); gout.addSizeGradient(1, 1.9); sized(gout);
 const drops = wet('drops', 4000, { minSize: .1, maxSize: .25, minLifeTime: .8, maxLifeTime: 1.8, minScaleY: 1.5, maxScaleY: 3, color1: WATER(.9), color2: WATER(.75), colorDead: WATER(.2) });

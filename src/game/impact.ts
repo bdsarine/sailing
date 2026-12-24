@@ -13,7 +13,7 @@
 // that a hit looks the same in both. Only looks are decided here. The dice are the effects' own (fx.ts own()), so the battle
 // goes as it would if nothing were drawn at all.
 import { B, V3, scene } from './core';
-import { SHOTFX, seaEnv, burst, own, rand, rnd } from './fx';
+import { SHOTFX, seaEnv, burst, against, wallHere, own, rand, rnd } from './fx';
 import { DEBRIS, WOOD, pick, sizeRoll } from './debris';
 
 const UP = new V3(0, 1, 0);
@@ -97,7 +97,7 @@ const markMat = new B.PBRMaterial('holeMat', scene); markMat.albedoColor = new B
 
 /* ---- what follows a moment after: planks that let go, water falling back ---- */
 const later = [];
-const after = (s, f) => { if (later.length < 160) later.push({ s, f }); };
+const after = (s, f) => { const w = wallHere(); if (later.length < 160) later.push({ s, f: w ? () => against(w, f) : f }); };   // (its dust keeps off the same wall)
 function step(dt) { D.stepDebris(dt, gout); if (!later.length) return;
   for (const q of later) q.s -= dt; own(() => { for (let i = later.length - 1; i >= 0; i--) if (later[i].s <= 0) later.splice(i, 1)[0].f(); }); }
 const clear = () => { later.length = 0; D.clearDebris(); };
@@ -140,6 +140,7 @@ function hull(tgt, lp, v, kind, lb, pen) { own(() => {
   const { at, nl } = planking(tgt, lp, end, scene);
   const p = world(tgt, at), n = turn(tgt, nl), side = V3.Cross(UP, n).normalize(), back = dir.scale(-1), hv = Math.hypot(dir.x, dir.z) || 1;
   const slant = Math.max(0, -V3.Dot(dir, n)), lean = V3.Dot(dir, side), top = C.topY(C.sAt(at.z)), deck = C.deckAt(at.z), open = at.y > deck + .05;   // (open: the far side of the planking is the open deck)
+  against({ root: tgt.root, at: at.clone(), nl: nl.clone(), over: top - at.y, wide: 6 }, () => {
   if (kind === 'grape') { // a patter of small shot: a fleck of dust and a few chips for each
     if (rand() < .5) mark(tgt, at, nl, 'pock', between(.035, .055), lean);
     spray(chips, p, some(2, 5), n, 2, 7, .5, 2, 1, .6); puffs(oakDust, p, 1, n, 1, 3, .3, .5, .32, .5); if (rand() < .5) spray(splinter, p, 3, n, 2, 6, .5, 2, 1, .8); return; }
@@ -147,8 +148,8 @@ function hull(tgt, lp, v, kind, lb, pen) { own(() => {
   const what = kind === 'chain' ? 'chain' : pen < need * .62 ? 'spent' : slant < .4 && pen * slant < need * 1.3 ? 'glance' : at.y < .5 ? 'wet' : at.y > top - .42 && !end ? 'rail'
     : stern ? 'stern' : pen < need * 1.5 ? odds([[.7, 'crush'], [.3, 'stave']]) : odds([[.56, 'clean'], [.44, 'stave']]);
   const out = n.scale(.85).add(back.scale(.3)).normalize();
-  RECIPES[what]({ tgt, C, S, p, n, at, nl, side, dir, back, out, lean, open, deck, top, slant, speed, pen, need, hv, dl, stern });
-  }); }
+  if (what === 'rail') wallHere().over -= .6;   // (its dust goes over it, and in across the deck)
+  RECIPES[what]({ tgt, C, S, p, n, at, nl, side, dir, back, out, lean, open, deck, top, slant, speed, pen, need, hv, dl, stern }); }); }); }
 const RECIPES = {
   /** Between two frames, fast: a neat hole. A thin jet of powder straight back out, few pieces; what it does is done on the far side. */
   clean(h) { const { tgt, S, p, n, at, nl, out, back, dir, open, lean } = h;
@@ -193,7 +194,7 @@ const RECIPES = {
   wet(h) { const { tgt, S, p, n, at, nl, side, out, lean } = h, H = between(5.5, 8.5) * Math.sqrt(S);
     mark(tgt, at, nl, rand() < .6 ? 'hole' : 'stave', between(.1, .14) * S * 1.6, lean);
     const q = p.add(n.scale(.5)); q.y = env.sea(q.x, q.z);
-    burst(gout, q, about(24), () => { const s = rnd(1), f = 1 - Math.abs(s) * .55; return n.scale(between(.4, 2)).add(side.scale(s * 2.8)).add(UP.scale(H * f * Math.pow(rand(), .6))); }, 1, 0, () => between(.5, 1) * S);
+    burst(gout, q, about(46), () => { const s = rnd(1), f = 1 - Math.abs(s) * .55; return n.scale(between(.4, 2)).add(side.scale(s * 2.8)).add(UP.scale(H * f * Math.pow(rand(), .6))); }, 1, 0, () => between(.28, .75) * S);
     burst(drops, q, about(34), () => n.scale(between(.5, 4)).add(side.scale(rnd(3.5))).add(UP.scale(between(1.5, H * .9)))); burst(mist, q.add(UP), 3, () => n.scale(1.5).add(side.scale(rnd(1.2))).add(UP.scale(between(1, 3))), 1, 0, .45);
     foamAt(q.add(n.scale(.6)), .7 * S, 3 * S, between(4, 6), .7);
     puffs(oakDust, p.add(UP.scale(.3)), 2, out, 1.5, 4, .3, 1.5, .55 * S, .5); spray(chips, p, about(12), out, 3, 9, .5, 4); splinters(p, about(6), out, 2, 7, .5, 4, .15, .8); if (rand() < .4) planks(p, 1, out, 2, 4, .3, 2.5, .5, 1.1); },
@@ -210,7 +211,7 @@ const RECIPES = {
     puffs(hitDust, p, about(4), out, 1.5, 5, .35, .7, .9 * S, .8); puffs(oakDust, p, about(2), out, 2, 6, .3, 1, .6 * S, .7); spray(chips, p, about(22), out, 3, 11, .5, 4); splinters(p, about(10), out, 2, 8, .5, 3.5, .15, .9);
     for (let i = some(9, 16); i--;) { const s = between(2, 8), l = between(.05, .16); piece('chunk', p.add(new V3(rnd(.4), rnd(.3), rnd(.4))), out.scale(s).add(new V3(rnd(s * .5), rand() * 4, rnd(s * .5))), new V3(l * .7, .012, l), pick(GLASS), null); }
     // the ball tears on forward under and over the deck, and the dust of it comes up along her
-    const len = tgt.C.L * between(.4, .75); for (let i = 1; i <= 5; i++) after(i * .055, () => { const q = world(tgt, new V3(at.x * .5 + rnd(.6), deck + .3, at.z + len * i / 5)); puffs(i % 2 ? oakDust : hitDust, q, some(1, 2), UP, .8, 2.4, .5, .6, .75, .6, 0); splinters(q, some(2, 4), dir.add(UP.scale(.5)).normalize(), 3, 9, .4, 2.5, .12, .7, WOOD, tgt); }); },
+    const len = tgt.C.L * between(.4, .75); for (let i = 1; i <= 5; i++) after(i * .055, () => against(null, () => { const q = world(tgt, new V3(at.x * .5 + rnd(.6), deck + .3, at.z + len * i / 5)); puffs(i % 2 ? oakDust : hitDust, q, some(1, 2), UP, .8, 2.4, .5, .6, .75, .6, 0); splinters(q, some(2, 4), dir.add(UP.scale(.5)).normalize(), 3, 9, .4, 2.5, .12, .7, WOOD, tgt); })); },
   /** Two half balls and the bar between them: one long tearing scar, or two. */
   chain(h) { const { tgt, S, p, at, nl, side, out, lean } = h, gap = side.scale(between(.4, .7));
     mark(tgt, at, nl, 'furrow', .1 * S, lean); mark(tgt, at.add(new V3(0, rnd(.35), 0)), nl, 'stave', between(.18, .3), lean);
@@ -222,13 +223,13 @@ const RECIPES = {
 function inside(h, k, heavy = false) { const { tgt, p, n, at, nl, dir, open, S } = h, q = p.add(dir.scale(.5));
   if (!open) { after(between(.18, .4), () => { const w = world(tgt, at), m = turn(tgt, nl); puffs(rand() < .5 ? oakDust : hitDust, w, some(1, 2), m, .7, 1.9, .3, .3, .65 * S, .4, .3); }); return; }
   splinters(q, about(12 * k), dir, 5, heavy ? 11 : 17, .22, 2.5, .1, heavy ? 1 : .55, WOOD, tgt, .95); if (heavy) planks(q, some(0, 2), dir, 3, 7, .3, 2, .4, 1, tgt);
-  spray(splinter, q, about(8 * k), dir, 4, 14, .3, 3); puffs(oakDust, q, about(3 * k), dir, 2, 6, .3, .8, .6 * S, .55); }
+  spray(splinter, q, about(8 * k), dir, 4, 14, .3, 3); against(null, () => puffs(oakDust, q, about(3 * k), dir, 2, 6, .3, .8, .6 * S, .55)); }
 /** Clean through a light ship: out of her other side, where it breaks out more than it broke in, and on into the sea. */
 function farSide(h) { const { tgt, C, at, dl, dir, speed, S } = h, sx = -Math.sign(at.x), w = C.halfW(C.sAt(at.z)), t = (sx * w - at.x) / (dl.x || 1e-6); if (!(t > 0)) return;
   const z = at.z + dl.z * t, y = at.y + dl.y * t; if (z < C.Z0 + 1 || z > C.Z1 - 2 || y < .15) return; const top = C.topY(C.sAt(z));
   after(.03, () => { const over = y > top, far = new V3(sx, 0, 0), q0 = over ? { at: new V3(sx * w, y, z), nl: far } : planking(tgt, new V3(sx * w, y, z), false, scene), q = world(tgt, q0.at), n = turn(tgt, q0.nl), on = n.scale(.5).add(dir).normalize();
-    if (!over) { mark(tgt, q0.at, q0.nl, 'stave', between(.2, .32), 0);
-      spray(spall, q, about(10), on, 8, 20, .15, 0, 1, S); puffs(oakDust, q, about(4), on, 3, 9, .2, .6, .8 * S, .75); spray(chips, q, about(20), on, 4, 14, .35, 3); splinters(q, about(12), on, 4, 13, .3, 3, .15, 1); planks(q, some(0, 2), on, 3, 7, .3, 2, .5, 1.2); }
+    if (!over) against({ root: tgt.root, at: q0.at.clone(), nl: q0.nl.clone(), over: top - y, wide: 6 }, () => { mark(tgt, q0.at, q0.nl, 'stave', between(.2, .32), 0);
+      spray(spall, q, about(10), on, 8, 20, .15, 0, 1, S); puffs(oakDust, q, about(4), on, 3, 9, .2, .6, .8 * S, .75); spray(chips, q, about(20), on, 4, 14, .35, 3); splinters(q, about(12), on, 4, 13, .3, 3, .15, 1); planks(q, some(0, 2), on, 3, 7, .3, 2, .5, 1.2); });
     ball(q.add(on.scale(.5)), dir.scale(speed * between(.3, .5)), S); }); }
 
 /** A shot goes through her rigging on the line a (her frame, unit d): a spar, or canvas and rope. */
@@ -255,11 +256,11 @@ const spar = (p, d, len, ship) => { const c = pick(PINE.fresh); piece('spar', p.
 function water(p, v, kind, lb = 6) { own(() => {
   const hv = Math.hypot(v.x, v.z) || 1, f = new V3(v.x / hv, 0, v.z / hv), r = new V3(f.z, 0, -f.x), S = calibre(lb), wind = env.wind(.5, new V3()) || V3.Zero(), sized = (a, b) => () => between(a, b) * S;
   /** A standing body of water, thrown up from q at u0 to u1 m/s: thick at its foot, ragged at its head, with drops out of it. */
-  const body = (q, n, u0, u1, lean, open, k = 1) => { burst(gout, q, Math.round(n), i => { const h = u0 + (u1 - u0) * Math.pow((i + rand()) / n, .8); return new V3(f.x * lean * h + rnd(open), h, f.z * lean * h + rnd(open)); }, 1, 0, i => between(.55, 1.05) * (1.15 - .45 * i / n) * S * k);
-    up(drops, q, n * 1.1, u1 * .6, u1 * 1.12, lean, open * 1.9, () => between(.6, 1.3)); };
+  const body = (q, n, u0, u1, lean, open, k = 1) => { const m = Math.round(n * 2.4); burst(gout, q, m, i => { const h = u0 + (u1 - u0) * Math.pow((i + rand()) / m, .8); return new V3(f.x * lean * h + rnd(open), h, f.z * lean * h + rnd(open)); }, 1, 0, i => between(.3, .85) * (1.15 - .5 * i / m) * S * k);
+    up(drops, q, n * 1.8, u1 * .6, u1 * 1.12, lean, open * 1.9, () => between(.6, 1.3)); };
   const up = (ps, q, n, lo, hi, lean, open, size) => burst(ps, q, Math.round(n), () => { const h = between(lo, hi); return new V3(f.x * lean * h + rnd(open), h, f.z * lean * h + rnd(open)); }, 1, 0, size);
   /** Thrown out and up all round: gouts close in, where they overlap and stand as a sheet, and drops beyond them. */
-  const ring = (q, n, lo, hi, u0, u1, size) => { n = Math.round(n * 1.9); burst(gout, q, n, i => { const a = i / n * 6.2832 + rnd(.3), k = rand(); const o = (lo + (hi - lo) * k) * .55; return new V3(Math.cos(a) * o, between(u0, u1) * (.45 + .55 * k), Math.sin(a) * o); }, 1, 0, () => size() * .75);
+  const ring = (q, n, lo, hi, u0, u1, size) => { n = Math.round(n * 3.2); burst(gout, q, n, i => { const a = i / n * 6.2832 + rnd(.3), k = rand(); const o = (lo + (hi - lo) * k) * .55; return new V3(Math.cos(a) * o, between(u0, u1) * (.45 + .55 * k), Math.sin(a) * o); }, 1, 0, () => size() * between(.35, .7));
     burst(drops, q, n, () => { const a = rand() * 6.2832, o = between(lo, hi * 1.15); return new V3(Math.cos(a) * o, between(u0, u1 * 1.1), Math.sin(a) * o); }, 1, 0, () => between(.5, 1)); };
   const fog = (n, h, a = 1) => burst(mist, p.add(new V3(0, h, 0)), n, () => new V3(rnd(1.5), between(1, 4), rnd(1.5)).addInPlace(wind), a, 0, () => between(.35, .75) * S);
   if (kind === 'grape') { body(p, some(2, 4), 2, 6, .15, .4, .5); up(drops, p, some(4, 10), 1.5, 5.5, .2, 1.4); if (rand() < .35) foamAt(p, .2, 1, 2, .35); return; }
@@ -267,8 +268,8 @@ function water(p, v, kind, lb = 6) { own(() => {
   if (kind === 'skip') { // it is thrown up ahead and to both sides of the ball's path, the lower and longer the faster it goes
     const w = between(.18, .5), low = between(1.8, 4.2), far = Math.min(1.3, hv / 200) * between(.8, 1.15);
     for (const s of [-1, 1]) { const m = s * w, g = between(.6, 1.3);
-      burst(gout, p, Math.round(13 * g), () => { const u = between(.5, 6) * far; return new V3(f.x * u + r.x * u * m + rnd(.8), low * between(.5, 1.3), f.z * u + r.z * u * m + rnd(.8)); }, 1, 0, sized(.35, .8));
-      burst(drops, p, Math.round(38 * g), () => { const u = between(1.5, 13) * far; return new V3(f.x * u + r.x * u * m + rnd(1.6), low * between(.3, 1.6), f.z * u + r.z * u * m + rnd(1.6)); }, 1, 0, () => between(.4, 1.1)); }
+      burst(gout, p, Math.round(34 * g), () => { const u = between(.5, 6) * far; return new V3(f.x * u + r.x * u * m + rnd(.8), low * between(.5, 1.3), f.z * u + r.z * u * m + rnd(.8)); }, 1, 0, sized(.18, .55));
+      burst(drops, p, Math.round(56 * g), () => { const u = between(1.5, 13) * far; return new V3(f.x * u + r.x * u * m + rnd(1.6), low * between(.3, 1.6), f.z * u + r.z * u * m + rnd(1.6)); }, 1, 0, () => between(.4, 1.1)); }
     if (rand() < .5) body(p, 6, 2, low * 1.9, .7, .5, .7);
     burst(mist, p, 2, () => f.scale(4 * far).add(new V3(0, 1.5, 0)).add(wind), 1, 0, .5 * S);
     for (let i = 0; i < 3; i++) foamAt(p.add(f.scale(i * 1.7 * far)), (.6 - i * .12) * S, (2 - i * .4) * S, between(2.4, 3.6), .5 - i * .1); return; }
@@ -279,7 +280,7 @@ function water(p, v, kind, lb = 6) { own(() => {
   else if (how === 'crown') { // the cavity opens in a wide crown, then closes and shoots a jet up its middle
     ring(p, 22, 2.2, 4, 3, 5.6, sized(.5, .95)); up(drops, p, 34, 2, 6.5, 0, 3.2); fog(3, .8); foamAt(p, 1.2 * S, 5 * S, between(5, 8), .75);
     after(between(.2, .34), () => { body(p, 19, 2, H * .98, lean * .3, .22, .8); fog(2, 2); }); }
-  else if (how === 'plume') { const l = Math.max(.25, lean); body(p, 25, 1.5, H * .85, l, .6, 1.05); up(drops, p, 28, 2, H * .85, l * 1.25, 1.8); burst(gout, p, 7, () => new V3(-f.x * between(1, 3) + rnd(1.5), between(1.2, 3), -f.z * between(1, 3) + rnd(1.5)), 1, 0, sized(.4, .75));
+  else if (how === 'plume') { const l = Math.max(.25, lean); body(p, 25, 1.5, H * .85, l, .6, 1.05); up(drops, p, 28, 2, H * .85, l * 1.25, 1.8); burst(gout, p, 16, () => new V3(-f.x * between(.6, 3) + rnd(1.5), between(.8, 3), -f.z * between(.6, 3) + rnd(1.5)), 1, 0, sized(.22, .6));
     burst(mist, p.add(f.scale(H * .15)).add(UP), 5, () => f.scale(between(1, 4)).add(new V3(rnd(1), between(1, 4), rnd(1))).add(wind), 1, 0, () => between(.35, .75) * S); foamAt(p, .8 * S, 3.4 * S, between(4, 6), .75); foamAt(p.add(f.scale(2 * S)), .5 * S, 3 * S, between(4, 7), .6); }
   else { const n = some(2, 3); for (let i = 0; i < n; i++) { const q = p.add(f.scale((i - .5) * between(.4, 1.1) * S)).add(r.scale(rnd(.6))), h = H * between(.4, 1); body(q, 12, 1.5, h, lean * .5 + rnd(.12), .4, .85); } ring(p, 7, 1.3, 3, 1.3, 3.6, sized(.45, .8)); fog(4, 1.5); foamAt(p, .9 * S, 4 * S, between(4, 7), .75); }
   // what went up comes down
@@ -287,7 +288,8 @@ function water(p, v, kind, lb = 6) { own(() => {
 
 /** A shot into something ashore, at p: along v, its face looking out along n. s: its stuff (land/gunfire.ts STUFF: chips, splinter,
  *  dust: its particles, bits: the colours of its pieces, how: which of the ways below it breaks). k: how big a hit. */
-function solid(p, v, n, s, k = 1) { own(() => { const dir = v.normalizeToNew(), back = dir.scale(-1), out = n.add(back.scale(.35)).normalize(); (WAYS[s.how] || WAYS.earth)(p, dir, n, out, s, k * between(.8, 1.2), Math.hypot(v.x, v.z)); }); }
+function solid(p, v, n, s, k = 1) { own(() => { const dir = v.normalizeToNew(), back = dir.scale(-1), out = n.add(back.scale(.35)).normalize(); const upright = Math.abs(n.y) < .5;
+  against(upright ? { p: p.clone(), n: n.clone(), up: p.y + 3, wide: 5 } : null, () => (WAYS[s.how] || WAYS.earth)(p, dir, n, out, s, k * between(.8, 1.2), Math.hypot(v.x, v.z))); }); }
 /* ashore a hit is seen from high up and far off, where a few hand's-breadths of dust are nothing: there is more of it there, thrown
  * further, and what flies is drawn larger than life */
 const dustAt = (ps, p, n, d, lo, hi, open, lift, size, a = .85, near) => puffs(ps, p, n * 1.9, d, lo * 1.5, hi * 2, open, lift * 1.5, size * 1.5, Math.min(1, a * 1.25), near);
