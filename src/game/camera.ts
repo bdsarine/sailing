@@ -1,5 +1,6 @@
 // @ts-nocheck
 // Lights, cameras (orbit and gunner-on-deck), post-processing, views and camera shake.
+import { PHONE } from '../render/device';
 import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
@@ -33,7 +34,7 @@ export const gunCam = new B.UniversalCamera('gunCam', new V3(0, 5, 0), scene);
 gunCam.minZ = .15; gunCam.maxZ = 7000; gunCam.fov = 1.05; gunCam.inputs.clear();
 export let lookYaw = 0, lookPitch = 0, gunDir = null;
 export const pipe = new B.DefaultRenderingPipeline('pp', true, scene, [cam, gunCam]);
-pipe.samples = 4; pipe.fxaaEnabled = false; pipe.bloomEnabled = true; pipe.bloomThreshold = .9; pipe.bloomWeight = .22; pipe.bloomKernel = 64; pipe.bloomScale = .5;
+pipe.samples = PHONE ? 2 : 4; pipe.fxaaEnabled = false; pipe.bloomEnabled = true; pipe.bloomThreshold = .9; pipe.bloomWeight = .22; pipe.bloomKernel = 64; pipe.bloomScale = .5;
 pipe.imageProcessing.toneMappingEnabled = true; pipe.imageProcessing.toneMappingType = B.ImageProcessingConfiguration.TONEMAPPING_ACES;
 pipe.imageProcessing.exposure = 1.08; pipe.imageProcessing.contrast = 1.12;
 // the grade of each light (light.ts): on from the start, since turning it on makes the last pass's shader again; its values are free to change
@@ -66,22 +67,28 @@ let _hb = 1, _hbAt = -1e9;
 function gunPanel() { const now = performance.now(); if (now - _hbAt < 200) return _hb;
   _hbAt = now; const gp = $('gunp').getBoundingClientRect(), H = canvas.clientHeight || innerHeight; return _hb = gp.height ? gp.top / H : 1; }
 function battleFrame(dt) {
-  const live = SHIPS.filter(s => !s.gone);
+  // On an upright phone there is no width to put a fleet side by side in: every ship was a speck, kilometres off. There it
+  // stands behind our own ship and looks past her at her target, who is then farther up the tall picture.
+  const aspect = engine.getAspectRatio(cam), tall = aspect < 1, duel = tall && !P.gone && !E.gone && E !== P;
+  const live = duel ? [P, E] : SHIPS.filter(s => !s.gone);
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const s of live) { x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); z0 = Math.min(z0, s.z); z1 = Math.max(z1, s.z); }
-  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  let cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  const off = Math.hypot(E.x - P.x, E.z - P.z), lean = duel ? Math.min(.5, 45 / Math.max(1, off)) : 0;
   // the line they are spread along: the long axis of their positions (for two ships, the line between them)
   let sxx = 0, szz = 0, sxz = 0; for (const s of live) { const dx = s.x - cx, dz = s.z - cz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; }
   const across = .5 * Math.atan2(2 * sxz, sxx - szz), c1 = across + Math.PI / 2 + .35, c2 = across - Math.PI / 2 - .35;
-  const want = Math.abs(wrap(c1 - cam.alpha)) < Math.abs(wrap(c2 - cam.alpha)) ? c1 : c2;
+  const want = duel ? Math.atan2(P.z - E.z, P.x - E.x) + .3 : Math.abs(wrap(c1 - cam.alpha)) < Math.abs(wrap(c2 - cam.alpha)) ? c1 : c2;
+  if (duel) { cx = P.x + (E.x - P.x) * lean; cz = P.z + (E.z - P.z) * lean; }
   cam.alpha += wrap(want - cam.alpha) * Math.min(1, dt * .5);
   // the higher the camera looks down, the better ships far apart in depth stay apart on screen
   const spread = Math.hypot(x1 - x0, z1 - z0), beta = 1.36 - Math.min(.42, Math.max(0, spread - 200) / 2400);   // a scattered battle is seen from higher, looking down
   cam.beta += (beta - cam.beta) * Math.min(1, dt * .5);
-  camTarget.position.x += (cx - camTarget.position.x) * Math.min(1, dt * 1.5); camTarget.position.z += (cz - camTarget.position.z) * Math.min(1, dt * 1.5); camTarget.position.y = 9;
+  camTarget.position.x += (cx - camTarget.position.x) * Math.min(1, dt * 1.5); camTarget.position.z += (cz - camTarget.position.z) * Math.min(1, dt * 1.5); camTarget.position.y = duel ? -4 : 9;
   // how far back to stand: for each hull and masthead, the distance at which it sits inside FILL of the half-picture
   const a = cam.alpha, b = cam.beta, back = new V3(Math.cos(a) * Math.sin(b), Math.cos(b), Math.sin(a) * Math.sin(b)), fwd = back.scale(-1);
   const right = new V3(fwd.z, 0, -fwd.x).normalize(), up = V3.Cross(fwd, right).normalize(); if (up.y < 0) up.scaleInPlace(-1);
-  const t0 = Math.tan(cam.fov / 2), tanH = t0 * FILL * engine.getAspectRatio(cam), T = camTarget.position;
+  // (cam.fov is the picture's width when it is upright, its height when it lies: main.ts fit())
+  const f0 = Math.tan(cam.fov / 2), t0 = tall ? f0 / aspect : f0, tanH = (tall ? f0 : f0 * aspect) * FILL, T = camTarget.position;
   // up the picture they may go to FILL; down only to just above the gun panel at the bottom of the screen
   const hb = gunPanel();
   const tUp = t0 * FILL, tDown = t0 * Math.max(.15, Math.min(FILL, (2 * hb - 1) * .9));   // hb: where the panel starts, from the top
@@ -89,7 +96,7 @@ function battleFrame(dt) {
   for (const s of live) { const half = (s.C.Z1 - s.C.Z0) / 2 + 4;   // her own length, and a little sea round her
     for (const y of [0, s.C.flagY + 3]) { const p = new V3(s.x - T.x, y - T.y, s.z - T.z), d = V3.Dot(p, fwd), xs = Math.abs(V3.Dot(p, right)) + half, ys = V3.Dot(p, up);
       need = Math.max(need, xs / tanH - d, (ys + 2) / tUp - d, (-ys + 2) / tDown - d, 40 - d); } }
-  need = Math.min(cam.upperRadiusLimit, need);
+  need = Math.min(duel ? 150 * sizeK(P.C) : cam.upperRadiusLimit, need);
   cam.radius += (need - cam.radius) * Math.min(1, dt * (need > cam.radius ? .9 : .4));   // back off quickly, close in gently
 }
 
