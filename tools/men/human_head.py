@@ -25,8 +25,15 @@ def noise(p, f, seed=0):
     r = np.random.default_rng(seed); return sum(np.sin(p @ (r.normal(size=3) * f) + r.uniform(0, 7)) for _ in range(6)) / 3.2
 
 
+x_, y_, z_ = REST.T; only = lambda x=0, y=0, z=0: np.stack([x + 0 * x_, y + 0 * x_, z + 0 * x_], 1)
+# a few that MakeHuman has not, for the skull above the brow (his hats and hair hide it, but his hairline is there)
+MORE = {'skull-wide': lambda: only(x=x_ * .30 * bell(y_, 8.95, .28)), 'skull-narrow': lambda: only(x=-x_ * .30 * bell(y_, 8.95, .28)), 'crown-wide': lambda: only(x=x_ * .35 * step(8.85, 9.2, y_)), 'crown-up': lambda: only(y=.25 * step(8.6, 9.25, y_)), 'crown-down': lambda: only(y=-.25 * step(8.6, 9.25, y_)),
+        'jaw-wide': lambda: only(x=x_ * .20 * bell(y_, 7.3, .28) * step(-.2, .5, z_)), 'jaw-narrow': lambda: only(x=-x_ * .20 * bell(y_, 7.3, .28) * step(-.2, .5, z_))}
+
+
 def push(n):
     """One of MakeHuman's shapes, for every point."""
+    if n in MORE: return MORE[n]()
     o = np.zeros_like(REST)
     for k in ([n] if n in NAMES else [n.replace('eye-', 'eye-%s-' % s, 1) for s in ('left', 'right')] if n.replace('eye-', 'eye-left-', 1) in NAMES else ['l-' + n, 'r-' + n]):
         i = NAMES[k]; a, b = D['at'][i], D['at'][i + 1]; o[D['idx'][a:b]] += D['val'][a:b] * float(D['k'])
@@ -46,6 +53,7 @@ round_ = lambda p: np.arctan2(np.abs(p[:, 0]), p[:, 2] - .45)          # how far
 
 def hairline(p, o):
     """Above 0 where hair grows. o: line (its height over the brow), burn (how far down the sideburns come), temple (how far it goes back there)."""
+    if 'at' in o: return p[:, 1] - np.interp(round_(p), *zip(*o['at'])) - .02 * noise(p, 22, 1)
     a, h, b, t = round_(p), o.get('line', 8.93), o.get('burn', 7.9), o.get('temple', .0)
     return p[:, 1] - np.interp(a, [0, .35, .62, .88, 1.04, 1.13, 1.2, 1.42, 1.5, 1.75, 2.0, 2.15, 2.4, 3.15], [h, h + .01, h - .06 + t, 8.62 + t, 8.45, 8.1, b, b, 8.25, 8.40, 8.05, 7.65, 7.40, 7.25]) - .02 * noise(p, 22, 1)
 
@@ -67,8 +75,27 @@ def browline(x, o):
     return o.get('y', 8.365) + o.get('arch', .045) * np.sin(np.pi * np.clip((x - .06) / .52, 0, 1)) - o.get('low', .015) * step(.2, .08, x) - .05 * step(.40, .58, x)
 
 
+FACE = (REST[SKIN][:, :, 2] > .85).any(1) & (REST[SKIN][:, :, 1] > 7.2).all(1) & (REST[SKIN][:, :, 1] < 8.6).all(1) & ~EAR[SKIN].any(1)
+
+
+def finer(A, I, pick):
+    """Every edge of the triangles picked cut in two, the values A of its points with it."""
+    at, P, out = {}, [*A], []
+
+    def mid(a, b):
+        k = (min(a, b), max(a, b))
+        if k not in at: at[k] = len(P); P.append((A[a] + A[b]) / 2)
+        return at[k]
+    for (a, b, c), p in zip(I, pick):
+        if p: x, y, z = mid(a, b), mid(b, c), mid(c, a); out += [[a, x, z], [x, b, y], [z, y, c], [x, y, z]]
+        else: out.append([a, b, c])
+    return np.array(P), np.array(out)
+
+
 class Man:
     def __init__(s, o):
+        if o.get('measured'):      # (his head as measured from photographs, and the colours of his skin; no photograph is kept)
+            s.file = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), o['measured'])); o = {**o, 'shape': {str(n): float(k) for n, k in zip(s.file['names'], s.file['w'])} | o['shape']}
         s.o = o; P = REST.copy(); s.size = SIZE * o.get('size', 1)
         for n, k in o['shape'].items(): P += push(n) * k
         chin = P[(np.abs(REST[:, 0]) < .1) & (REST[:, 1] > 6.95) & (REST[:, 1] < 7.2) & (REST[:, 2] > 1.2), 1].min(); s.at = np.array([0, CHIN - chin * s.size, .036 - .32 * s.size])
@@ -114,19 +141,25 @@ class Man:
         add(sk * .55, .55 * step(7.0, 6.75, y) * step(1.4, .9, z)); C *= (1 + .03 * noise(p, 14, 3) + .02 * noise(p, 45, 4))[:, None]; C[s.inside()] = lin('#2a0f0c')
         return np.clip(C, 0, 1)
 
+    def fine_skin(s):
+        """The skin with a finer face, in the colours measured from him; where they are not to be trusted (ears, neck, by the eyes) as painted."""
+        C = s.skin(); w = np.concatenate([s.P, C, REST, s.inside()[:, None], EAR[:, None]], 1); ok = (REST[SKIN][:, :, 1] > 6.12).all(1); A, I = finer(w, SKIN[ok], FACE[ok]); P, C, R, bad = A[:, :3], A[:, 3:6], A[:, 6:9], np.maximum(A[:, 9], A[:, 10]); K = s.file['colour'].astype(float) / 65535; k = K[:, 3] * (1 - np.clip(bad * 2, 0, 1)) * step(6.85, 7.0, R[:, 1])
+        k *= 1 - .8 * np.exp(-((np.abs(R[:, 0]) - .31) / .17) ** 2 - ((R[:, 1] - 8.2) / .06) ** 2) * (R[:, 2] > 1); q = s.o.get('brow', {}); xb = np.abs(R[:, 0]); k *= 1 - .6 * step(-.03, .02, q.get('thick', .045) - np.abs(R[:, 1] - browline(xb, q))) * step(.06, .12, xb) * step(.58, .5, xb) * (R[:, 2] > .8)
+        return P, I, C + (K[:, :3] - C) * k[:, None], normals(P, I)
+
     # ------------------------------------------------ eyes
     def eyes(s):
         """Each a ball with its iris, pupil and a light in it; and the lashes."""
         o = s.o; T = D['I_eye'].astype(int); out = []; iris = lin(o.get('iris', '#3a2416'))
         for g in (1, -1):
-            q = np.unique(T[REST[T][:, 0, 0] * g > 0]); c = s.P[q].mean(0); r = np.linalg.norm(s.P[q] - c, axis=1).mean() * 1.0
+            q = np.unique(T[REST[T][:, 0, 0] * g > 0]); c = s.P[q].mean(0); r = np.linalg.norm(s.P[q] - c, axis=1).mean() * o.get('ball', 1)
             th = np.array([1e-3, .19, .19, .30, .45, .50, .50, .8, 1.2, 1.7]); wh = lin('#e3dacd'); cols = [lin('#050405')] * 2 + [iris * .75, iris * 1.35, iris * .9, iris * .22, wh * .86, wh, wh * .82, wh * .6]; n = 18; a = np.arange(n + 1) / n * 2 * np.pi; turn = o.get('look', 0) - g * .02
             P, C = [], []
             for t, k in zip(th, cols):
                 v = np.stack([np.sin(t) * np.cos(a), np.sin(t) * np.sin(a), np.full(n + 1, np.cos(t))], 1); v = np.stack([v[:, 0] * np.cos(turn) + v[:, 2] * np.sin(turn), v[:, 1], v[:, 2] * np.cos(turn) - v[:, 0] * np.sin(turn)], 1); P.append(c + v * r); C.append(np.tile(k, (n + 1, 1)))
             w = n + 1; I = np.array([[i * w + j, (i + 1) * w + j, (i + 1) * w + j + 1] for i in range(len(th) - 1) for j in range(n)] + [[i * w + j, (i + 1) * w + j + 1, i * w + j + 1] for i in range(len(th) - 1) for j in range(n)]); P, C = np.concatenate(P), np.concatenate(C); C *= (1 - .45 * step(.05, .75, (P[:, 1] - c[1]) / r))[:, None]      # the lid's shadow on it
             out.append((P, I, C, (P - c) / r)); v = np.array([.17, .24, 1.]); v /= np.linalg.norm(v); u = np.array([1., 0, -.17]); w_ = np.cross(v, u); a = np.arange(7) / 7 * 2 * np.pi; q = c + v * r * 1.015 + (np.cos(a)[:, None] * u + np.sin(a)[:, None] * w_) * r * .075; out.append((q, np.array([[0, i, i + 1] for i in range(1, 6)]), np.ones((7, 3)), np.tile(v, (7, 1))))
-        I = D['I_lash'].astype(int); u, i = np.unique(I, return_inverse=True); out.append((s.P[u], i.reshape(-1, 3), np.tile(lin('#140c09') * 1.2, (len(u), 1)), s.N[u] + [0, .3, 1])); I = np.concatenate([D['I_up'], D['I_low']]).astype(int) if o.get('teeth', 1) else np.zeros((0, 3), int)
+        I = D['I_lash'].astype(int); u, i = np.unique(I, return_inverse=True); out.append((s.P[u], i.reshape(-1, 3), np.where(REST[u, 1:2] > 8.185, lin('#140c09') * 1.2, lin(o['skin']) * [.13, .10, .09]), s.N[u] + [0, .3, 1])); I = np.concatenate([D['I_up'], D['I_low']]).astype(int) if o.get('teeth', 1) else np.zeros((0, 3), int)
         if len(I):
             u, i = np.unique(I, return_inverse=True); N = normals(s.P[u], i.reshape(-1, 3)); C = np.tile(lin('#e6dcc6'), (len(u), 1)) * (1 - .35 * step(.16, .32, np.abs(REST[u, 0])))[:, None]; out.append((s.P[u], i.reshape(-1, 3), C, N))
         return out
