@@ -429,7 +429,7 @@ function houseBanner(h, anyFoot) { const b = h.ban; if (!b) return;
   if (h.taken) { if (b.style.display !== 'none') b.style.display = 'none'; return; }
   const top = hAt(h.x, h.z) + (h.h ? h.h + (h.kind === 'fort' ? 3 : Math.min(h.w, h.d) * .35) + (h.kind === 'church' ? 12 : 0) + 2 : 2), s = V.toScreen(h.x, top, h.z);
   const worth = h.kind === 'fort' || h.loot >= 1000 || h.pile, want = worth || hoverB === h || (h.prog || 0) > 0 || (anyFoot && s && s.d < 380);   // small houses only when there are squads to send
-  if (!s || s.d > 700 || !want) { if (b.style.display !== 'none') b.style.display = 'none'; return; }
+  if (!s || s.d > (fromSea ? 430 : 700) || !want) { if (b.style.display !== 'none') b.style.display = 'none'; return; }
   const k = clamp(1.1 - s.d / 900, .65, 1); b.style.display = ''; b.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-100%) scale(${k})`;
   b.classList.toggle('hov', hoverB === h); b.classList.toggle('busy', (h.prog || 0) > 0);
   if (h.loot0 !== undefined && h.banLoot !== h.loot) { h.banLoot = h.loot; b.querySelector('.v').textContent = fmt(h.loot); }

@@ -20,8 +20,8 @@ const D2R = Math.PI / 180;
 /** sun: its light on the land; el: the lowest it is let stand (degrees), so streets are never all shade; hemi, up, down: the sky's fill, from above and below. */
 const DAYS = {
   dawn: { sun: [1, .86, .7], I: 1.75, el: 27, az: 104, hemi: .6, up: [.78, .82, .95], down: [.42, .36, .3], fog: .00055, smoke: 1 },
-  day: { sun: [1, .95, .85], I: 1.85, el: 20, hemi: .62, up: [.8, .87, 1], down: [.4, .38, .33], fog: .00045, smoke: 1 },
-  golden: { sun: [1, .83, .6], I: 1.8, el: 17, hemi: .56, up: [.76, .8, .95], down: [.42, .35, .28], fog: .0006, smoke: .95 },
+  day: { sun: [1, .95, .85], I: 1.85, el: 20, hemi: .7, up: [.8, .87, 1], down: [.4, .38, .33], fog: .00045, smoke: 1 },
+  golden: { sun: [1, .83, .6], I: 1.85, el: 18, hemi: .68, up: [.76, .8, .95], down: [.42, .35, .28], fog: .0006, smoke: .95 },
   dusk: { sun: [1, .62, .38], I: 1.9, el: 12, hemi: .7, up: [.74, .66, .76], down: [.36, .27, .22], fog: .0006, smoke: .7 },
   afterglow: { sun: [.96, .72, .6], I: .8, el: 14, hemi: .72, up: [.66, .69, .9], down: [.3, .26, .26], fog: .0006, smoke: .6 },
   night: { sun: [.6, .74, 1], I: .75, el: 26, hemi: .42, up: [.5, .64, 1], down: [.15, .18, .25], fog: .0005, smoke: .2 },
