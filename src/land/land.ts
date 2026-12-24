@@ -19,6 +19,7 @@ import { initView, RAID_CAM, V as V_ } from './view';
 import { resetWatch } from '../render/quality';
 import { mount, unmount, frame, ui, landSay } from './ui';
 import { hold } from '../game/passage';
+import { AHEAD, madeAlready } from './ahead';
 import { BOUNDS } from './terrain';
 
 let looping = false, opts = {}, active = false, held = false;   // active: the raid is on (its interface mounted); held: not on screen yet
@@ -27,18 +28,20 @@ export function start(o = {}) {
   cancelReady();
   opts = o || {}; const sea = opts.sea || null;
   // her class first (the view loads her model): the battle's own ship from the sea, the sloop from the chart
+  const quick = AHEAD.ready;   // (all made while she sailed in: land/ahead.ts)
+  const T = [], mark = import.meta.env.DEV ? n => T.push([n, Math.round(performance.now())]) : () => {}; mark('start'); (window as any).__starts = T;
   setRaidShip(sea && sea.cls || 'sloop');
   const V = initView(), { scene, build, sync, cam } = V;
   V.day.adapt = sea ? 0 : 1; V.day.begin(sea ? sea.turn ?? null : null, sea?.origin);   // the light and the weather out there, or the raid's own morning
-  V.loadShip();   // (before the crew are set out along her deck)
+  V.loadShip(); mark('ship');   // (before the crew are set out along her deck)
   (window as any).__land = { V, W, SIM, opts, leave: () => exit() };   // for headless looks and tests (tools/map/shoot.cjs)
-  setupRaid(sea ? { squads: landingSquads(sea.crew) } : {}); if (sea) startAboard(sea.at); navWarm(); build(); resetWatch();
+  setupRaid(sea ? { squads: landingSquads(sea.crew) } : {}); if (sea) startAboard(sea.at); navWarm(); build(); resetWatch(); mark('build');
   if (sea) { if (sea.hull != null) W.ship.hull = sea.hull; if (sea.load) W.ship.load = [...sea.load]; }
   document.body.classList.add('on-land'); document.body.classList.toggle('from-sea', !!sea); setMode('land');
-  mount({ exit, again: () => start(opts), sea });
+  mount({ exit, again: () => start(opts), sea }); mark('mount');
   if (sea?.at?.roll) V.rideFrom(sea.at.roll);
-  V.off.begin(sea); sea?.say?.(landSay);
-  active = true; held = !!sea; V.shot = null; V.room = sea ? BOUNDS.z0 - 420 : null;   // (how far out over the sea the camera may go)
+  V.off.begin(sea); sea?.say?.(landSay); mark('off');
+  madeAlready(); active = true; held = !!sea; V.shot = null; V.room = sea ? BOUNDS.z0 - 420 : null;   // (how far out over the sea the camera may go)
   cam.upperBetaLimit = RAID_CAM.betaMax; cam.lowerRadiusLimit = RAID_CAM.rMin; lens();
   if (sea) { // the camera where the battle's stood
     const c = sea.cam || { x: W.ship.x, y: 2, z: W.ship.z, alpha: -Math.PI / 2, beta: 1.2, radius: 200 };
@@ -46,7 +49,7 @@ export function start(o = {}) {
     cam.target.set(c.x, c.y, c.z); cam.alpha = c.alpha; cam.beta = c.beta; cam.radius = c.radius; still(cam);
     V.shot = { kind: 'in', t: 0, y: c.y, from: [c.alpha, c.beta, c.radius] };
     // the picture above it is let go once the town is on screen (its first frames can take a moment while shaders compile)
-    cancelReady = waitForRaid(scene, () => { held = false; if (sea.lens) V.shot && (V.shot.lens = cam.fov); if (sea.reveal) sea.reveal(); }); }
+    cancelReady = waitForRaid(scene, () => { held = false; if (sea.lens) V.shot && (V.shot.lens = cam.fov); if (sea.reveal) sea.reveal(quick); }, quick ? 1 : 3); }
   else cancelReady = () => {};
   if (!looping) { looping = true;
     scene.onBeforeRenderObservable.add(() => {

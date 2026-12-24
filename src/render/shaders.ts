@@ -55,7 +55,8 @@ vec3 farSea(vec3 d){ float ndv=max(-d.y,0.), fres=min(.02+.98*pow(1.-ndv,5.),.6)
   if(storm.x>0.){ float l=dot(body,vec3(.3,.55,.15)); body=mix(body,vec3(.8,1.05,.92)*l*.8+vec3(.008,.014,.011),storm.x*.9); fres*=1.-.3*storm.x; }
   vec3 c=mix(body,${baked ? 'skyRefl(normalize(vec3(d.x,max(-d.y,.02)+.02,d.z)),6.)' : 'skyCol(vec3(d.x,-d.y,d.z))'},fres);
   return mix(c,foamC*.5,.07*storm.x); }
-vec3 farSeaHazed(vec3 d, float dist){ return mix(farSea(d),${baked ? 'skyHaze' : 'skyCol'}(vec3(d.x,0.,d.z)),seaHaze(dist,eye.y)); }`;
+vec3 farSeaHazed(vec3 d, float dist){ // (from high up, the last of it goes into the haze altogether: the line where it met the sky stood out behind the island)
+  float hz=seaHaze(dist,eye.y); ${baked ? 'hz=mix(1.,hz,smoothstep(0.,.0001+.0007*max(eye.x-25.,0.),-d.y));' : ''} return mix(farSea(d),${baked ? 'skyHaze' : 'skyCol'}(vec3(d.x,0.,d.z)),hz); }`;
 // The storm's clouds over the sky colour c, after Backhuysen's and van de Velde's gales: heavy rolling masses of slate
 // with umber and olive in them, darker underneath, lit at the edges where a rift opens toward the sun; ragged scud
 // driving low and fast with the wind; rain curtains hanging to the sea; the horizon lost in grey rain. d: the view
@@ -109,10 +110,13 @@ ${baked ? `  vec3 c=vec3(0.); if(storm.x<1.) c=fairDome(d,time); if(storm.x>0.) 
   gl_FragColor=vec4(c*outK,1.); }`;
 B.Effect.ShadersStore.skyBVertexShader = B.Effect.ShadersStore.skyVertexShader;
 B.Effect.ShadersStore.seaVertexShader = `precision highp float;
-attribute vec3 position; uniform mat4 world; uniform mat4 viewProjection; uniform float time; uniform vec4 waves[5];
-varying vec3 vPos; varying vec3 vNrm; varying float vCrest; varying vec2 vLoc;
-void main(){ vLoc=position.xz; vec3 p=(world*vec4(position,1.)).xyz; vec3 g=p, T=vec3(1,0,0), Bn=vec3(0,0,1); float cr=0.;
-  for(int i=0;i<5;i++){ vec4 w=waves[i]; float k=6.28318/w.w, c=sqrt(9.8/k); vec2 d=w.xy;
+attribute vec3 position; uniform mat4 world; uniform mat4 viewProjection; uniform float time; uniform vec4 waves[5]; uniform sampler2D shoreT; uniform vec4 shoreR; uniform vec4 shoreM;
+varying vec3 vPos; varying vec3 vNrm; varying float vCrest; varying vec2 vLoc; varying vec3 vSh;
+void main(){ vLoc=position.xz; vec3 p=(world*vec4(position,1.)).xyz;
+  // how much of the swell stands here (land/shelter.ts): on the raid's map, which may lie turned on this sea
+  vec2 so=p.xz-shoreM.zw; vSh=texture2D(shoreT,clamp((vec2(so.x*shoreM.x-so.y*shoreM.y,so.x*shoreM.y+so.y*shoreM.x)-shoreR.xy)/shoreR.zw,0.,1.)).rgb;
+  vec3 g=p, T=vec3(1,0,0), Bn=vec3(0,0,1); float cr=0.;
+  for(int i=0;i<5;i++){ vec4 w=waves[i]; w.z*=vSh.r; float k=6.28318/w.w, c=sqrt(9.8/k); vec2 d=w.xy;
     float f=k*(dot(d,p.xz)-c*time), a=w.z/k, sf=sin(f), cf=cos(f);
     g+=vec3(d.x*a*cf, a*sf, d.y*a*cf);
     T+=vec3(-d.x*d.x*w.z*sf, d.x*w.z*cf, -d.x*d.y*w.z*sf);
@@ -120,7 +124,7 @@ void main(){ vLoc=position.xz; vec3 p=(world*vec4(position,1.)).xyz; vec3 g=p, T
     cr+=w.z*sf; }
   vNrm=normalize(cross(Bn,T)); vPos=g; vCrest=cr; gl_Position=viewProjection*vec4(g,1.); }`;
 B.Effect.ShadersStore.seaFragmentShader = `precision highp float;
-varying vec3 vPos; varying vec3 vNrm; varying float vCrest; varying vec2 vLoc; uniform vec3 camPos; uniform float time; uniform float rough; uniform float focus;
+varying vec3 vPos; varying vec3 vNrm; varying float vCrest; varying vec2 vLoc; varying vec3 vSh; uniform vec3 camPos; uniform float time; uniform float rough; uniform float focus;
 uniform vec4 ships[4]; uniform vec4 shipK[4];
 uniform vec4 rainK;
 float rainHash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
@@ -153,17 +157,23 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
   r+=vec2(-.7,.7)*cos(dot(q,vec2(-.7,.7))*3.3-t*3.9)*.7;
   r+=vec2(.95,-.3)*cos(dot(q,vec2(.95,-.3))*5.2-t*4.7)*.5;
   r+=vec2(noise(q*.9+t*.3)-.5,noise(q*.9-t*.25+7.)-.5)*1.6;
-  vec3 n=normalize(vNrm+vec3(r.x,0.,r.y)*.07*rough*exp(-dist*.006));vec3 rr=rainRings(q,dist); n=normalize(n+vec3(rr.x,0.,rr.y));
+  // (the swell runs in sets: higher here, lower there, so that far off it is not one long corduroy)
+  float sets=.55+.8*noise(q*.021+vec2(t*.02,-t*.013)); vec3 n=normalize(vec3(vNrm.x*sets,vNrm.y,vNrm.z*sets)+vec3(r.x,0.,r.y)*.07*rough*(.25+.75*vSh.g)*exp(-dist*.006));vec3 rr=rainRings(q,dist); n=normalize(n+vec3(rr.x,0.,rr.y));
   float ndv=max(dot(n,v),0.); float fres=.02+.98*pow(1.-ndv,5.);
   vec3 rd=reflect(-v,n); rd.y=abs(rd.y);
   vec3 sky=skyRefl(normalize(vec3(rd.x,max(rd.y,.02)+.02,rd.z)),4.6+2.*clamp(dist/500.,0.,1.));
   ${WATER(true)}
   float sss=pow(max(dot(-v,sunDir)*.5+.5,0.),4.)*clamp(vCrest*1.4+.25,0.,1.);
   vec3 body=mix(deep,shal,clamp(vCrest*.9+.25,0.,1.)*.55+sss*.6);
+  body=mix(body,deepC.rgb*vec3(2.2,1.9,1.45),vSh.b*.7);   // the cove's own water
   if(storm.x>0.){ float l=dot(body,vec3(.3,.55,.15)); body=mix(body,vec3(.8,1.05,.92)*l*.8+vec3(.008,.014,.011),storm.x*.9); fres*=1.-.3*storm.x; } // a dark grey-green under the overcast
   vec3 col=mix(body,sky,fres)+glitter(n,v,sunDir,dist);
+  // whitecaps: on the steepest crests only, here and there where a gust has caught them, whatever the height of the sea; and of the
+  // same torn lace as the froth about a hull, not white patches
+  float ws=max((rough-.7)/.3,.3), up=vCrest/ws, gust=smoothstep(.42,.72,noise(q*.013+vec2(t*.012,0.)));
+  float cov=smoothstep(.13,.3,up+(noise(q*.06+t*.05)-.5)*.14)*(.18+.82*gust)*clamp(ws*.75,.25,1.)*vSh.r;
   float fm=smoothstep(.1,.28,vCrest*rough+(fbm(q*.18+t*.04)-.5)*.35);
-  if(storm.x<=0.){ fm*=fbm(q*1.3-t*.15)*1.4; col=mix(col,foamC*1.03,clamp(fm,0.,1.)*.55); }
+  if(storm.x<=0.){ fm=0.; if(cov>.01){ vec3 wl=hd>0.?lc:laceAt(q,t,gx,gy); fm=laceFoam(wl,cov*.8,dist); col=mix(col,foamC*vec3(.3,.6,.62),cov*.3); col=mix(col,foamC*frothTone(wl),fm*.8); } }
   else { // a gale: the breaking crests' foam is torn downwind into streaks, under the overcast's grey light (not white
     // blotches); spindrift lies in long streaks along the wind between them
     vec2 w=stormB.zw, wq=vec2(dot(q,w),dot(q,vec2(-w.y,w.x)));
@@ -187,11 +197,9 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
   float fg=seaHaze(dist,focus);   // haze begins past what the camera is looking at
   if(fg>.002) col=mix(col,skyHaze(fd),fg);
   gl_FragColor=vec4(col,1.); }`;
-// the same sea on the raid's map (land/view.ts, WebGL): the battle's waves, each with the phase it has there (wph), dying down toward the shore
-// (shoreT, over shoreR), drawn as bright as the raid's picture wants (outK), on a smaller patch
+// the same sea on the raid's map (land/view.ts, WebGL): the battle's waves, each with the phase it has there (wph), drawn as bright as the raid's picture wants (outK), on a smaller patch
 { const V = B.Effect.ShadersStore.seaVertexShader, F = B.Effect.ShadersStore.seaFragmentShader, swap = (s, a, b) => { if (!s.includes(a)) throw new Error('seaL: ' + a); return s.replace(a, b); };
-  B.Effect.ShadersStore.seaLVertexShader = swap(swap(swap(V, 'uniform vec4 waves[5];', 'uniform vec4 waves[5]; uniform float wph[5]; uniform sampler2D shoreT; uniform vec4 shoreR;'),
-    'vec3 g=p, T', 'float sh=texture2D(shoreT,clamp((p.xz-shoreR.xy)/shoreR.zw,0.,1.)).r; vec3 g=p, T'), 'vec4 w=waves[i]; float k=6.28318/w.w', 'vec4 w=waves[i]; w.z*=sh; float k=6.28318/w.w').replace('-c*time), a', '-c*time)+wph[i], a');
+  B.Effect.ShadersStore.seaLVertexShader = swap(V, 'uniform vec4 waves[5];', 'uniform vec4 waves[5]; uniform float wph[5];').replace('-c*time), a', '-c*time)+wph[i], a');
   B.Effect.ShadersStore.seaLFragmentShader = swap(swap(F, 'uniform float focus;', 'uniform float focus; uniform float outK;'), 'gl_FragColor=vec4(col,1.);', 'gl_FragColor=vec4(col*outK,1.);').replace('/1300.)', '/850.)'); }
 B.Effect.ShadersStore.frothVertexShader = FROTH_V_GLSL;
 B.Effect.ShadersStore.frothFragmentShader = frothGLSL(SKY_FN(true));

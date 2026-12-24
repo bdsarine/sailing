@@ -18,7 +18,8 @@ import { hold, dissolve, through, crept } from './passage';
 import { fighting, foesOf } from './ship';
 import { clearBursts } from './fx';
 import { camTarget, cam, view, setView, sizeK } from './camera';
-import { pointName, sunDir, wf } from './world';
+import { pointName, sunDir, wf, shelterSea } from './world';
+import { SHORE, shoreMap, swellAt } from '../land/shelter';
 import { mode, setMode, campaignFight } from './game';
 import { camp, save } from '../campaign/state';
 import { resetWakes } from './wakes';
@@ -89,7 +90,7 @@ function seaD(x, z) {
     d = Math.min(d, Math.hypot(q.x - a.x - dx * t, q.z - a.z - dz * t)); if ((a.z > q.z) !== (b.z > q.z) && q.x < (b.x - a.x) * (q.z - a.z) / (b.z - a.z) + a.x) inside = !inside; }
   return inside ? d : -d; }
 /** No port (the boarding test). */
-export function hidePort() { PORT.on = false; if (btn) btn.hidden = true; if (node) node.setEnabled(false); if (tag) tag.hidden = true; }
+export function hidePort() { PORT.on = false; shelterSea(null); if (btn) btn.hidden = true; if (node) node.setEnabled(false); if (tag) tag.hidden = true; }
 
 /* ---------- drawing it ---------- */
 // Built once, in the map's own frame under one node, the first time a battle has a port (the page's first battle is placed
@@ -115,6 +116,7 @@ async function warmIsle(meshes) {
   const all = [...new Set(meshes.flatMap(m => m ? [m, ...m.getChildMeshes(false)] : []))].filter(m => m.material && m.getTotalVertices());
   while ($('load')) await new Promise(r => setTimeout(r, 300));   // (the loading screen has enough to do without her)
   for (let i = 0; i < all.length; i += 3) await warm(all.slice(i, i + 3));
+  PORT.warmed = true;
 }
 /** Compile every material the island draws with before it shows (so its first frame doesn't stall on them); done() when
  *  they are ready, or after a few seconds whatever happens. */
@@ -131,6 +133,7 @@ function compile(meshes, done) {
 function place() {
   const root = node; root.setEnabled(PORT.on && !!PORT.root);
   root.position.set(TX, 0, TZ); root.rotation.set(0, TH, 0);
+  if (PORT.on) shelterSea({ rect: SHORE, px: shoreMap, at: swellAt }, TH, TX, TZ);
   root.computeWorldMatrix(true);
   // (children hung under other children too: anything a part parents to its own meshes)
   for (const m of root.getChildMeshes(false)) { m.unfreezeWorldMatrix(); m.computeWorldMatrix(true); m.freezeWorldMatrix(); }
@@ -201,7 +204,7 @@ function lockStep(dt) {
   L.from ??= [cam.alpha, cam.beta, cam.radius]; const [a0, b0, r0] = L.from, k = ease(Math.min(1, L.t / 3.2));
   const m = toMap(P.x, P.z), brg = Math.atan2(PORT.x - P.x, PORT.z - P.z), want = Math.atan2(-Math.cos(brg), -Math.sin(brg)) + .3;   // from over her quarter, the town beyond
   cam.alpha = a0 + wrapA(want - a0) * k; cam.beta = b0 + (1.24 - b0) * k; cam.radius = r0 + (120 * Math.sqrt(sizeK(P.C)) - r0) * k;
-  if (L.t > 3.3) { L.handed = true; hold(enterRaid); }
+  if (L.t > 3.3 && (hooks.ahead?.(true) !== false || L.t > 9)) { L.handed = true; hold(enterRaid); }
 }
 /** Where the battle's camera stands, in the raid's own map (what it looks at is camTarget: a camera locked onto something does not say). */
 const camMap = c => { const T = camTarget.position, t = toMap(T.x, T.z); return { x: t.x, y: T.y, z: t.z, alpha: c.alpha + TH, beta: c.beta, radius: c.radius }; };
@@ -212,10 +215,12 @@ function enterRaid() {
     ASHORE.on = true; ASHORE.hunter = null; for (const s of SHIPS) s.berth = null; ASHORE.near = null; ASHORE.station = station; ASHORE.told = false;
     { let d = 1e9; for (const f of foesOf(P)) if (fighting(f)) d = Math.min(d, Math.hypot(f.x - P.x, f.z - P.z)); ASHORE.quiet = d < 700 ? 100 : 240; }
     hooks.land({ sea: { port: PORT.name, ship: P.Name, cls: P.C.kind, crew: P.crew, turn: TH, origin: { x: TX, z: TZ }, hull: P.hull, load: [...P.load],
-      at: { x: p.x, z: p.z, hdg: P.hdg - TH, spd: P.spd, roll: [P.y, P.pitch, P.heel, P.roll] }, cam: camMap(cam), lens: () => through(cam.fov), lensMode: cam.fovMode, reveal: () => dissolve(1.6),
+      at: { x: p.x, z: p.z, hdg: P.hdg - TH, spd: P.spd, roll: [P.y, P.pitch, P.heel, P.roll] }, cam: camMap(cam), lens: () => through(cam.fov), lensMode: cam.fovMode, reveal: quick => dissolve(quick ? .7 : 1.6),
       toMap, step: stepAshore, leave: r => backToSea(r), others: () => SHIPS.filter(s => s !== P && !s.gone), show: f => { ASHORE.show = f; }, say: f => { ASHORE.say = f; } } });
   } catch (e) { console.error(e); ASHORE.on = ASHORE.going = false; ASHORE.show = ASHORE.say = null; PORT.lock = null; setMode('battle'); dissolve(.4); }
 }
+/** How the raid's map lies on this battle's sea. */
+export const portFrame = () => ({ turn: TH, origin: { x: TX, z: TZ } });
 /** Where a ship with nobody to fight waits while yours lies off the town: a Spaniard out beyond gunshot, across the harbour mouth; a consort just outside it, between; and the way in for the Spaniard who comes for you. */
 function station(s) { if (s.team === P.team) { const k = SHIPS.indexOf(s), w = fromMap(HARBOUR.x + (k % 2 ? 110 : -110), HARBOUR.z - 110 - k * 30); return { kind: 'move', x: w.x, z: w.z }; }
   if (s === ASHORE.hunter) { // in through the mouth, and to a berth a hundred metres or so to seaward of you

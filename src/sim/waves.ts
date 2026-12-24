@@ -13,7 +13,11 @@ export function displaced(x: number, z: number, t: number): number[] { let gx = 
 // With WebGPU the sea is an FFT ocean; it supplies the heights instead (see src/render/oceanGPU.ts).
 let provider: ((x: number, z: number) => number) | null = null;
 export function setHeightProvider(f: ((x: number, z: number) => number) | null): void { provider = f; }
-export function waveHeight(x: number, z: number, t: number): number { if (provider) return provider(x, z); let px = x, pz = z, d;
+// Off a port the sea is lower in the lee of the land, and flat in the cove (world.ts shelterSea).
+let shelter: ((x: number, z: number) => number) | null = null;
+export function setShelter(f: ((x: number, z: number) => number) | null): void { shelter = f; }
+export function waveHeight(x: number, z: number, t: number): number { const k = shelter ? shelter(x, z) : 1; return k < .01 ? 0 : k * openHeight(x, z, t); }
+function openHeight(x: number, z: number, t: number): number { if (provider) return provider(x, z); let px = x, pz = z, d;
   for (let i = 0; i < 3; i++) { d = displaced(px, pz, t); px += x - d[0]; pz += z - d[2]; }
   return displaced(px, pz, t)[1]; }
 

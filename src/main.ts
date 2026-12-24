@@ -37,6 +37,7 @@ import { updateWakes, resetWakes } from './game/wakes';
 import { chartHooks } from './campaign/map';
 import { primeGround } from './land/kit/ground';
 import { prepareRaid } from './land/prepare';
+import { ahead, AHEAD } from './land/ahead';
 import { ISLE_PREP } from './game/isle/prepare';
 import { start as startLand } from './land/land';
 import { stepPort, portHooks } from './game/port';
@@ -111,11 +112,15 @@ for (const s of SHIPS) sailShip(s, 0);
 // (nothing is drawn behind the loading screen until the ships wear their models: it was seconds of drawing, and of building
 // shaders, for stand-ins nobody sees)
 let dressed = false;
-engine.runRenderLoop(() => { if (mode !== 'battle' || !dressed) return; try { scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
+/** The raid is made ready while a battle with a port goes on (land/ahead.ts): once her island is up; on a phone only as you close her, for the memory it takes. */
+function getAhead() { if (AHEAD.stage === 'off' || !PORTM.PORT.on || PORTM.PORT.raided || !PORTM.PORT.root || rehearsing || $('load')) return;
+  const lock = !!PORTM.PORT.lock; if (!lock && PHONE && PORTM.harbourDist() > 900) return;
+  ahead(() => SHIPS.filter(s => s !== P && !s.gone && !s.benched).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)).slice(0, PHONE ? 1 : 3), lock); }
+engine.runRenderLoop(() => { if (mode !== 'battle' || !dressed) return; try { getAhead(); scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
 useSloopModel(SHIPS).finally(() => { dressed = true; setupLighting(SHIPS); prepareHands();   // (the crews: the battle does not wait for them)
   scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); load.classList.add('gone'); setTimeout(() => load.remove(), 900);
   const land = () => startLand();
-  portHooks({ land: o => startLand(o), tick });
+  portHooks({ land: o => startLand(o), tick, ahead: () => AHEAD.ready || AHEAD.stage === 'off' });
   chartHooks({ battle: campaignBattle, skirmish: restart, land, ship: P.C.kind }); $('landb').addEventListener('click', land);
   if (!PHONE) aheadOfRaid();
   resetSeed();
