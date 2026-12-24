@@ -112,19 +112,18 @@ export function updateHud(off, lee) {
   $('shipArrow').setAttribute('transform', `rotate(${deg})`); $('windArrow').setAttribute('transform', `rotate(${(wf / D2R + 360) % 360})`);
   const dx = E.x - P.x, dz = E.z - P.z;
   $('foeDot').setAttribute('transform', `rotate(${Math.atan2(dx, dz) / D2R})`); $('foeDot').style.opacity = E.gone ? 0 : 1;
-  // broadsides: a brass ring fills as the guns are loaded; the loaded shot shows in the middle when ready
-  for (const [i, side, arc, lab, ic] of [[0, 'sideP', 'lp', 'tp', 'ip'], [1, 'sideS', 'ls', 'ts', 'is']]) { const ready = P.load[i] >= 1;
-    $(arc).style.strokeDashoffset = ARC * (1 - Math.min(1, P.load[i])); $(side).classList.toggle('ready', ready);
-    $(ic).setAttribute('href', '#i-' + (ready ? P.loaded[i] : P.ammo));
-    // while a broadside ripples down her side (a great ship's 30-odd guns take 8-10 s) the ring counts the guns gone off
+  // broadsides: a brass ring fills as the guns are loaded, and shines when they are ready
+  for (const [i, side, arc, tap] of [[0, 'sideP', 'lp', 'tfp'], [1, 'sideS', 'ls', 'tfs']]) { const ready = P.load[i] >= 1;
+    $(arc).style.strokeDashoffset = ARC * (1 - Math.min(1, P.load[i])); $(side).classList.toggle('ready', ready); $(tap).classList.toggle('ready', ready);
+    // while a broadside ripples down her side (a great ship's 30-odd guns take 8-10 s): the guns gone off so far
     const left = P.pending.reduce((n, pd) => n + (pd.g.side === side_(i) ? 1 : 0), 0), n = battery(i).n;
-    const l = $(lab); l.textContent = ready ? '' : left ? `${n - left}/${n}` : Math.round(P.load[i] * 100) + '%'; $(side).classList.toggle('first', !!P.first[i]);
-    $(side).title = (i ? 'Starboard' : 'Port') + ' broadside · ' + (i ? 'L' : 'J') + ' · ' + battery(i).text + (ready ? ` · ${AMMO[P.loaded[i]].name.toLowerCase()} shot loaded` : '') + (P.first[i] ? ' · first broadside, loaded with care: it flies truer' : ''); }
+    $(side).title = (i ? 'Starboard' : 'Port') + ' broadside · ' + (i ? 'L' : 'J') + ' · ' + battery(i).text + (ready ? ` · ${AMMO[P.loaded[i]].name.toLowerCase()} shot loaded` : left ? ` · ${n - left} of ${n} fired` : ` · loading, ${Math.round(P.load[i] * 100)}%`) + (P.first[i] ? ' · first broadside, loaded with care: it flies truer' : ''); }
 }
 /** Show the shot to load next on the console (called when it changes). */
 let shownShot = null;
 export function showShot(k, flip = true) { shownShot = k;
   $('shoti').setAttribute('href', '#i-' + k); $('shotn').textContent = AMMO[k].name + (k === 'double' ? ' shot' : k === 'grape' ? 'shot' : ' shot');
+  $('shotb').title = $('shotn').textContent + ' · Q changes it (or 1–4)';
   if (flip) { const b = $('shotb'); b.classList.remove('flip'); void b.offsetWidth; b.classList.add('flip'); } }
 
 export let helpOn = true;
