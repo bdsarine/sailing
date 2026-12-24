@@ -133,12 +133,14 @@ dust.vis = a => Math.min(1, a / .01) * (1 - .95 * Math.pow(a, .9));
 const hitDustOf = (name, cap, tint, o = {}) => { const hitDust = smokeFx(name, cap, { minSize: .7, maxSize: 1.2, minLifeTime: 3.2, maxLifeTime: 5.5, jit: .45 },
   { alpha: .9, thin: .4, paint: .1, edge: .48, haze: .7, disperse: [0, .4], edgeLate: .56, alphaLate: .6, tint, ...o });
 // (it holds together at first, so that a jet of it is seen as a jet, and only then swells and merges)
-const G = o.edge ? [1.1, 2.5, 3.8, 5.5] : [.7, 1.35, 3, 5.4]; hitDust.addSizeGradient(0, G[0]); hitDust.addSizeGradient(.05, G[1]); hitDust.addSizeGradient(.3, G[2]); hitDust.addSizeGradient(1, G[3]);
+const G = o.edge ? [1.1, 2.5, 3.8, 5.5] : o.plume ? [.7, 1.3, 2.4, 3.5] : [.7, 1.35, 3, 5.4]; hitDust.addSizeGradient(0, G[0]); hitDust.addSizeGradient(.05, G[1]); hitDust.addSizeGradient(.3, G[2]); hitDust.addSizeGradient(1, G[3]);
 const most = o.edge ? 1 : .5;   // (so soft an edge would reach out to the picture's own border: only its denser part is shown)
 hitDust.walled = true; hitDust.vis = a => most * Math.min(1, a / .035) * (1 - .97 * Math.pow(a, .7)); return sized(hitDust); };
-const hitDust = hitDustOf('hitDust', 2000, env.woodDust || [.4, .29, .2]);
+// (a ship is seen from close by: hers is a small plume, gone in two or three seconds, that must not hide her)
+const PLUME = { plume: 1, alpha: .8, alphaLate: .4 }, brief = ps => Object.assign(ps, { minLifeTime: 1.9, maxLifeTime: 3.6 });
+const hitDust = brief(hitDustOf('hitDust', 2000, env.woodDust || [.4, .29, .2], PLUME));
 // the powder of sound oak, paler than the tarred and weathered outside of the planking
-const oakDust = hitDustOf('oakDust', 1400, (env.woodDust || [.4, .29, .2]).map((c, i) => c * [1.32, 1.4, 1.45][i]));
+const oakDust = brief(hitDustOf('oakDust', 1400, (env.woodDust || [.4, .29, .2]).map((c, i) => c * [1.32, 1.4, 1.45][i]), PLUME));
 // each frame, after the particles move: turn every puff so its lit side faces the sun on screen, and pick the
 // lighting row from how far the sun is behind the viewer (front-lit) or behind the puff (back-lit, bright rim)
 { const toCam = new V3(), R = new V3(), U = new V3(), drift = new V3(), want = new V3();

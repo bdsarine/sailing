@@ -106,7 +106,7 @@ const clear = () => { later.length = 0; D.clearDebris(); };
 /** A spray from p along d (unit): n of them at lo to hi m/s, within open (0 a jet, 1 half a ball) of it; lift: more upward, m/s. */
 const spray = (ps, p, n, d, lo, hi, open, lift = 0, a, size, near = 0) => burst(ps, near ? p.add(d.scale(near)) : p, Math.max(0, Math.round(n)), () => { const s = between(lo, hi), o = open * s; return new V3(d.x * s + rnd(o), d.y * s + rnd(o) + rand() * lift, d.z * s + rnd(o)); }, a, 0, size);
 /** Dust: fewer, bigger puffs of it. */
-const puffs = (ps, p, n, d, lo, hi, open, lift, size, a = .8, near = .4) => spray(ps, p, n * 1.6, d, lo, hi, open, lift, () => a * between(.75, 1.15), () => size * between(.45, 1.25), near);
+const puffs = (ps, p, n, d, lo, hi, open, lift, size, a = .8, near = .4) => spray(ps, p, n * 1.15, d, lo, hi, open, lift, () => a * between(.75, 1.15), () => size * between(.45, 1.25), near);
 /** Splinters: n of lo to hi m long, thrown from p along d. */
 function splinters(p, n, d, v0, v1, open, lift, lo, hi, stuff = WOOD, ship = null, fresh = .75) { for (let i = Math.round(n); i-- > 0;) { const s = between(v0, v1), o = open * s, len = sizeRoll(lo, hi), w = between(.045, .1);
   piece('splinter', p.add(new V3(rnd(.18), rnd(.15), rnd(.18))), new V3(d.x * s + rnd(o), d.y * s + rnd(o) + rand() * lift, d.z * s + rnd(o)), new V3(len * w, len * w * .7, len), pick(rand() < fresh ? stuff.fresh : stuff.old), ship); } }
@@ -292,7 +292,7 @@ function solid(p, v, n, s, k = 1) { own(() => { const dir = v.normalizeToNew(), 
   against(upright ? { p: p.clone(), n: n.clone(), up: p.y + 3, wide: 5 } : null, () => (WAYS[s.how] || WAYS.earth)(p, dir, n, out, s, k * between(.8, 1.2), Math.hypot(v.x, v.z))); }); }
 /* ashore a hit is seen from high up and far off, where a few hand's-breadths of dust are nothing: there is more of it there, thrown
  * further, and what flies is drawn larger than life */
-const dustAt = (ps, p, n, d, lo, hi, open, lift, size, a = .85, near) => puffs(ps, p, n * 1.9, d, lo * 1.5, hi * 2, open, lift * 1.5, size * 1.5, Math.min(1, a * 1.25), near);
+const dustAt = (ps, p, n, d, lo, hi, open, lift, size, a = .85, near) => puffs(ps, p, n * 2.6, d, lo * 1.5, hi * 2, open, lift * 1.5, size * 1.5, Math.min(1, a * 1.25), near);
 const clouds = (ps, p, n, d, lo, hi, open, lift, a, size) => spray(ps, p, n * 2, d, lo * 1.2, hi * 1.9, open, lift, a, () => size() * 1.35);
 const grit = (ps, p, n, d, lo, hi, open, lift, a, size = 1) => spray(ps, p, n * 1.5, d, lo, hi * 1.25, open, lift, a, () => size * between(1, 3));
 const lumps = (p, n, d, v0, v1, open, lift, lo, hi, stuff) => blocks(p, n * 1.4, d, v0 * 1.2, v1 * 1.3, open, lift, lo * 1.8, hi * 2, stuff);
