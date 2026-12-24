@@ -21,7 +21,7 @@ import { RS } from './vessel';
 const SN = () => RS.name || 'sloop';
 const gunsLine = () => RS.kind === 'sloop' ? 'four 6-pounders a side' : `${RS.guns ? RS.guns.length : 'her'} guns a side`;
 import { water } from './nav';
-import { V } from './view';
+import { V, RAID_CAM } from './view';
 
 const $ = id => document.getElementById(id);
 const ICON = {
@@ -61,6 +61,7 @@ const crewShort = s => String(s).replace(/[’']s boat$/, '’s').replace(/^The 
 function seatedIn(u) { const b = skiffOf(u); if (b) return b; let r = null; for (const m of u.men) { if (!m.alive) continue; if (!m.ride || (r && m.ride !== r)) return null; r = m.ride; } return r; }
 const holdOf = u => !!(u.holdPos ?? u.hold);
 
+const MENU = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
 /* ---------- building the screen ---------- */
 export function mount(hooks) {
   onExit = hooks.exit; onAgain = hooks.again; fromSea = hooks.sea || null;
@@ -68,13 +69,15 @@ export function mount(hooks) {
   root.innerHTML = `
     <div class="lstate"><div id="ltown"></div><div class="lplunder">${svg('coin')}<b id="lbank">0</b><span>aboard</span><em id="lcarry"></em><span class="lmen">${svg('cutlass')}<b id="lmen"></b></span></div></div>
     <div class="lctl">
-      <button id="lland" type="button" title="Every squad still on her deck goes down into the boats and rows for the nearest beach (she heaves to first if she is under way) · L" hidden>${svg('boat')} Boats away</button>
       <button id="lsail" type="button" title="Push off with every crew at the boats; anyone else is left behind">${svg('boat')} Sail away</button>
       <button id="lpause" type="button" title="Pause · Space">${svg('hold')}</button>
-      <button id="lslow" type="button" title="Slow motion · T" aria-pressed="false">½×</button>
-      <button id="lgfx" type="button" title="Graphics quality: lower it if the raid runs slowly">${Q.name}</button>
-      <button id="lhelpb" type="button" title="Controls" aria-pressed="true">?</button>
-      <button id="lexit" type="button" title="Leave the raid">To the chart</button></div>
+      <button id="lmore" type="button" aria-expanded="false" aria-controls="ldrawer" title="Settings">${MENU}<span class="sr">Settings</span></button>
+      <div id="ldrawer" class="panel" hidden>
+        <button id="lslow" type="button" title="Slow motion · T" aria-pressed="false">Half speed <kbd>T</kbd></button>
+        <button id="lgfx" type="button" title="Graphics quality: lower it if the raid runs slowly">Graphics: ${Q.name}</button>
+        <button id="lhelpb" type="button" title="Controls" aria-pressed="true">Controls</button>
+        <button id="lexit" type="button" title="Leave the raid">To the chart</button></div></div>
+    <button id="lland" type="button" title="Every squad still on her deck goes down into the boats and rows for the nearest beach (she heaves to first if she is under way) · L" hidden>${svg('boat')}<span>Lower the boats</span> <kbd>L</kbd></button>
     <svg id="lmarks" aria-hidden="true"></svg><div id="lbanners"></div><div id="lbox" hidden></div>
     <div id="lpaused" hidden>Paused · <kbd>Space</kbd> to resume · orders can still be given</div>
     <div id="llog" aria-live="polite"></div>
@@ -93,12 +96,15 @@ export function mount(hooks) {
       <b>Camera</b>: arrow keys or the screen edge to scroll · <b>middle-drag</b> (or right-drag with nothing selected) to drag the map · <kbd>Q</kbd><kbd>E</kbd>, <kbd>Alt</kbd>+drag or a sideways two-finger swipe to turn all the way round (<kbd>Alt</kbd>+drag up and down tilts a little) · wheel zoom · <kbd>F</kbd> follow · <kbd>V</kbd> fight camera</div>
     <div id="lend" class="panel" hidden><h2></h2><p></p><dl></dl><button id="lagain" type="button" class="primary">Raid again</button> <button id="lchart" type="button" class="quiet">To the chart</button></div>`;
   $('lpause').onclick = () => setPause(!paused); $('lslow').onclick = () => setSlow(!slow);
-  $('lgfx').onclick = () => Q.set((Q.level + 2) % 3); if (!gfxSub) gfxSub = Q.onChange(c => { if ($('lgfx')) $('lgfx').textContent = c.name; });
+  $('lgfx').onclick = () => Q.set((Q.level + 2) % 3); if (!gfxSub) gfxSub = Q.onChange(c => { if ($('lgfx')) $('lgfx').textContent = 'Graphics: ' + c.name; });
+  $('lmore').onclick = () => { const d = $('ldrawer'); d.hidden = !d.hidden; $('lmore').setAttribute('aria-expanded', !d.hidden); };
   $('lhelpb').onclick = () => { const h = $('lhelp'); h.hidden = !h.hidden; $('lhelpb').setAttribute('aria-pressed', !h.hidden); };
   $('lexit').onclick = () => onExit(); $('lagain').onclick = () => onAgain(); $('lchart').onclick = () => onExit(); $('lsail').onclick = trySail;
   setTimeout(() => { if ($('lhelp') && !$('lhelp').hidden) { $('lhelp').hidden = true; $('lhelpb').setAttribute('aria-pressed', false); } }, 30000);
+  document.body.classList.toggle('aboard', !!fromSea);   // (nobody has left her yet: the screen is still the battle's)
   if (fromSea) {   // a raid from a sea battle: the men start on her deck, and leaving it goes back to sea
-    $('lland').hidden = false; $('lland').onclick = () => boatsAway(); $('lexit').style.display = 'none'; $('lagain').style.display = 'none'; $('lchart').textContent = 'Back to sea';
+    $('lhelp').hidden = true; $('lhelpb').setAttribute('aria-pressed', false); berthed = false;
+    $('lland').onclick = () => boatsAway(); $('lexit').textContent = 'Stand out to sea'; $('lagain').style.display = 'none'; $('lchart').textContent = 'Back to sea';
     $('lhelp').firstChild.textContent = 'Off ' + (fromSea.port || 'the coast') + '.';
     $('lhelp').firstChild.nextSibling.textContent = ` Your ${SN()} is coming in from the offing toward the bay mouth under sail, the landing party on deck and the boats towing astern. Select her (0) and right-click the water to sail her anywhere deep enough for her draught; she anchors where she stops, or press H to anchor where she is. Press Boats away (L) and every squad goes down her side into the boats and rows for the nearest beach; or select squads on deck and right-click a beach, the water or a boat. Wherever the boats first land is your landing. Then break into the houses and carry the plunder back to the boats before the soldiers come up the royal road. When you sail away you are back at sea.`; }
   for (const b of BUILDINGS) if (b.loot) addBuildingBanner(b);
@@ -113,9 +119,9 @@ export function mount(hooks) {
     c.title = `Your ${SN()}: ${gunsLine()}. Select her (0), then right-click the sea to sail or the land to bombard; H to anchor. Round shot to 480 m, grape to 170 m (G). Her shot falls on friend and foe alike.`;
     c.addEventListener('click', e => { if (e.target.closest('.lammo')) { toggleShot(); return; } pickShip(e.shiftKey); }); $('lcards').append(c); }
   setPause(false); setSlow(false);
-  focus(W.units.filter(u => !u.team), true);
+  follow = fightCam = false; flyTo = null; if (!fromSea) focus(W.units.filter(u => !u.team), true);
 }
-export function unmount() { if (root) root.innerHTML = ''; }
+export function unmount() { if (root) root.innerHTML = ''; flyTo = null; follow = fightCam = false; }
 function addUnit(u) { const b = document.createElement('div'); b.className = 'lban ' + (u.team ? 'es' : 'en');
   b.innerHTML = `${svg(u.T.icon, 'ty')}<b>${u.name}</b><i><s></s></i>${svg('waver', 'st')}${svg('hold', 'hd')}${svg('coin', 'lt')}<u class="cg"></u><span class="ackt">Aye!</span>`;
   $('lbanners').append(b); u.ban = b; u.banBar = b.querySelector('s'); u.banCg = b.querySelector('.cg');
@@ -141,6 +147,7 @@ function addBuildingBanner(b) { const el = document.createElement('div'); el.cla
 
 function setPause(p) { paused = p; $('lpause').innerHTML = svg(p ? 'play' : 'hold'); $('lpause').setAttribute('aria-pressed', p); $('lpaused').hidden = !p; $('lpause').title = p ? 'Resume · Space' : 'Pause · Space'; }
 function setSlow(s) { slow = s; $('lslow').setAttribute('aria-pressed', s); }
+export const landSay = (text, bad) => { if ($('llog')) say(text, bad); };
 function say(text, bad) { const el = document.createElement('div'); el.textContent = text; if (bad) el.className = 'bad'; const log = $('llog'); log.append(el);
   while (log.children.length > 3) log.firstChild.remove(); setTimeout(() => { el.style.opacity = 0; setTimeout(() => el.remove(), 900); }, 4500); }
 function trySail() { if (W.result) return; const ours = W.units.filter(u => u.team === 0 && live(u) && !atBoats(u));
@@ -165,7 +172,7 @@ const onFoot = () => selectable().filter(u => !seatedIn(u) && !onDeck(u));
 function boatsAway() { const sq = selectable().filter(onDeck), us = sq.length ? sq : W.units.filter(u => !u.team && fighting(u) && onDeck(u));
   if (!us.length) { say(`Nobody is left on the ${SN()}’s deck.`); return; }
   const S = W.ship, b = (fromSea && S && nearestBeach(S.x, S.z)) || LANDING;
-  if (S && !S.sunk && S.spd > .4 && !S.target) { S.goal = null; say(`The ${SN()} heaves to and the boats are hauled alongside.`); }
+  if (S && !S.sunk && S.spd > .4 && !S.target) { S.goal = null; S.legs = null; say(`The ${SN()} heaves to and the boats are hauled alongside.`); }
   ord.land(us, b.x, b.z); mark(b.x, b.z, 'row', us); ack(us); drawMarks(); }
 function setGroup(n) { const us = selectable(), sk = [...skSel];
   for (let i = 1; i <= 9; i++) if (groups[i]) groups[i].us = groups[i].us.filter(u => !us.includes(u));   // a squad belongs to one group
@@ -422,7 +429,7 @@ function houseBanner(h, anyFoot) { const b = h.ban; if (!b) return;
   if (h.taken) { if (b.style.display !== 'none') b.style.display = 'none'; return; }
   const top = hAt(h.x, h.z) + (h.h ? h.h + (h.kind === 'fort' ? 3 : Math.min(h.w, h.d) * .35) + (h.kind === 'church' ? 12 : 0) + 2 : 2), s = V.toScreen(h.x, top, h.z);
   const worth = h.kind === 'fort' || h.loot >= 1000 || h.pile, want = worth || hoverB === h || (h.prog || 0) > 0 || (anyFoot && s && s.d < 380);   // small houses only when there are squads to send
-  if (!s || s.d > 700 || !want) { if (b.style.display !== 'none') b.style.display = 'none'; return; }
+  if (!s || s.d > (fromSea ? 430 : 700) || !want) { if (b.style.display !== 'none') b.style.display = 'none'; return; }
   const k = clamp(1.1 - s.d / 900, .65, 1); b.style.display = ''; b.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-100%) scale(${k})`;
   b.classList.toggle('hov', hoverB === h); b.classList.toggle('busy', (h.prog || 0) > 0);
   if (h.loot0 !== undefined && h.banLoot !== h.loot) { h.banLoot = h.loot; b.querySelector('.v').textContent = fmt(h.loot); }
@@ -442,7 +449,7 @@ function pinchState() { const [a, b] = [...touches.values()]; return { d: Math.h
 function nearestFoe(u) { let best = null, bd = 1e9; for (const o of W.units) if (o.team !== u.team && fighting(o)) { const d = Math.hypot(o.cx - u.cx, o.cz - u.cz); if (d < bd) { bd = d; best = o; } } return best; }
 
 /* ---------- camera ---------- */
-let follow = false, flyTo = null, fightCam = false;
+let follow = false, flyTo = null, fightCam = false; const RMIN = RAID_CAM.rMin;
 /** Drag the ground with a finger: (dx, dy) in screen pixels. */
 function panBy(dx, dy) { const k = cam.radius * .0022, fx = -Math.cos(cam.alpha), fz = -Math.sin(cam.alpha), rx = fz, rz = -fx;
   cam.target.x += (-rx * dx + fx * dy) * k; cam.target.z += (-rz * dx + fz * dy) * k; flyTo = null; follow = false; }
@@ -450,6 +457,8 @@ function focus(us, snap = false) { if (!us.length) return; let x = 0, z = 0; for
   // the opening view: from the hills behind the cove, looking out over the boats to the sloop at anchor offshore
   if (snap) { cam.target.set(x - 8, Math.max(0, hAt(x - 8, z - 40)), z - 40); cam.radius = 190; cam.beta = .9; cam.alpha = 1.2; } else flyTo = { x, z }; }
 function camera(dt) {
+  if (V.shot) { if (V.shot.kind === 'in' && (flyTo || fightCam || follow || ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyQ', 'KeyE'].some(k => keys[k]))) { V.shot = null; cam.fov = V.fov || .8; } else return; }   // (land.ts shoot)
+  if (cam.lowerRadiusLimit < RMIN) cam.lowerRadiusLimit = Math.min(RMIN, Math.max(cam.lowerRadiusLimit, cam.radius));
   // the arrow keys and the screen edge scroll (WASD is gone: S is stop, A goes with Ctrl)
   const s = cam.radius * .9 * dt * (keys.ShiftLeft || keys.ShiftRight ? 2.2 : 1), a = cam.alpha, fx = -Math.cos(a), fz = -Math.sin(a), rx = -fz, rz = fx;
   let mx = 0, mz = 0;
@@ -471,7 +480,7 @@ function camera(dt) {
     cam.radius += (r - cam.radius) * Math.min(1, dt * 1.5); cam.beta += (b - cam.beta) * Math.min(1, dt * 1.5); cam.alpha += dt * .05; }   // high enough to see over the scrub
   if (follow) { const us = selectable(); if (us.length) { let x = 0, z = 0; for (const u of us) { x += u.cx; z += u.cz; } flyTo = { x: x / us.length, z: z / us.length }; } }
   if (flyTo) { const k = Math.min(1, dt * 3); cam.target.x += (flyTo.x - cam.target.x) * k; cam.target.z += (flyTo.z - cam.target.z) * k; if (!follow && Math.hypot(flyTo.x - cam.target.x, flyTo.z - cam.target.z) < .5) flyTo = null; }
-  cam.target.x = clamp(cam.target.x, BOUNDS.x0 - 60, BOUNDS.x1 + 60); cam.target.z = clamp(cam.target.z, BOUNDS.z0 - 60, BOUNDS.z1 + 40);
+  cam.target.x = clamp(cam.target.x, BOUNDS.x0 - 60, BOUNDS.x1 + 60); cam.target.z = clamp(cam.target.z, V.room ?? BOUNDS.z0 - 60, BOUNDS.z1 + 40);
   cam.target.y += (Math.max(0, hAt(cam.target.x, cam.target.z)) + 2 - cam.target.y) * Math.min(1, dt * 4);
   const p = cam.position; if (p.y < Math.max(0, hAt(p.x, p.z)) + 3) cam.beta = Math.max(cam.lowerBetaLimit, cam.beta - dt * 2);
 }
@@ -480,7 +489,14 @@ function camera(dt) {
 const STATE_WORD = { ok: '', waver: 'wavering', rout: 'running for the boats', gone: 'aboard' };
 const FORM_WORD = { wedge: 'in a wedge', line: 'in line', file: 'in single file', column: 'in column', spread: 'spread out' };
 let hlList = [];
+let berthed = false;
+/** From the sea: the way ashore is one button while everybody is still aboard; the crews' cards come up with the boats. */
+function aboard() { const S = W.ship, deck = W.units.some(u => !u.team && fighting(u) && onDeck(u)), still = W.units.every(u => u.team || !fighting(u) || u.men.every(m => !m.alive || m.onShip && m.bPhase === 'deck'));
+  document.body.classList.toggle('aboard', still && deck);
+  const b = $('lland'); b.hidden = !deck || S.sunk || !!W.result; b.classList.toggle('ready', !S.goal && S.spd < .5);
+  if (!berthed && !S.goal && S.spd < .5) { berthed = true; if (deck) say(`The ${SN()} lies at anchor. The boats are ready to go down.`); } }
 export function frame(dt) {
+  if (!$('lcards')) return;   // (leaving: the camera is on its way back to her)
   camera(dt);
   for (const u of W.units) if (!u.ban) addUnit(u);           // militia and soldiers arriving
   for (const p of W.piles) if (!p.ban) addBuildingBanner(p);  // plunder thrown down
@@ -489,9 +505,10 @@ export function frame(dt) {
   if (shipSel && W.ship.sunk) shipSel = false;
   V.marks(sel, hover && live(hover) ? hover : null, ghost); drawMarks();
   { hlList.length = 0; if (hoverB && hoverB.w && onFoot().length) hlList.push(hoverB); for (const u of sel) if (u.task && u.task.b && u.task.b.w && !hlList.includes(u.task.b)) hlList.push(u.task.b); V.highlight(hlList); }
+  if (fromSea) aboard();
   // banners: squads and companies
   for (const u of W.units) { const b = u.ban; if (!b) continue;
-    if (!live(u)) { if (b.style.display !== 'none') b.style.display = 'none'; continue; }
+    if (!live(u) || fromSea && !u.team && u.men.every(m => !m.alive || m.onShip && m.bPhase === 'deck')) { if (b.style.display !== 'none') b.style.display = 'none'; continue; }
     const s = V.toScreen(u.cx, hAt(u.cx, u.cz) + 4.8, u.cz); if (!s) { if (b.style.display !== 'none') b.style.display = 'none'; continue; }
     const k = clamp(1.15 - s.d / 900, .6, 1); b.style.display = ''; b.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-100%) scale(${k})`;
     b.classList.toggle('sel', sel.includes(u)); b.classList.toggle('hov', hover === u); b.classList.toggle('loot', u.loot > 0);
@@ -519,7 +536,7 @@ export function frame(dt) {
       c.classList.toggle('out', S.sunk); c.classList.toggle('rout', !S.sunk && S.hull < 35); } }
   // the town, the plunder, the men
   const tw = $('ltown');
-  if (!W.alarm) tw.innerHTML = `<span class="quiet">The town sleeps</span> · full light in ${mmss(DAWN - W.t)}`;
+  if (!W.alarm) tw.innerHTML = V.day.morning || V.day.night ? `<span class="quiet">The town sleeps</span> · full light in ${mmss(DAWN - W.t)}` : `<span class="quiet">The town has not seen you</span> · it will in ${mmss(DAWN - W.t)}`;
   else if (W.t < W.soldiersAt) tw.innerHTML = `${svg('bell')}<span class="loud">The bell is ringing</span> · soldiers on the royal road in <b>${mmss(W.soldiersAt - W.t)}</b>`;
   else tw.innerHTML = `${svg('bell')}<span class="loud">Soldiers in the town</span>`;
   $('lbank').textContent = fmt(W.banked);
@@ -528,7 +545,7 @@ export function frame(dt) {
   $('lsail').classList.toggle('primary', ours.some(u => fighting(u) && atBoats(u)) || ours.every(u => !fighting(u) || atBoats(u)));
   // news
   for (const e of W.events) { const ours = e.u && e.u.team === 0, nm = e.u && e.u.name;
-    if (e.kind === 'alarm') say({ sentry: 'A sentry shouts: the alarm is raised!', shot: 'The shot wakes the town!', church: 'The church bell is ringing!', scream: 'A scream from the house: the town is waking!', dawn: 'Full daylight: the town is awake.',
+    if (e.kind === 'alarm') say({ sentry: 'A sentry shouts: the alarm is raised!', shot: 'The shot wakes the town!', church: 'The church bell is ringing!', scream: 'A scream from the house: the town is waking!', dawn: V.day.morning || V.day.night ? 'Full daylight: the town is awake.' : 'They have made out your ship: the town is up in arms.',
       ship: `The lookout has seen the ${SN()}: a gun from the castle, and the bell!`, guns: 'Our guns wake the town!' }[e.why] || 'The alarm is raised!', true);
     else if (e.kind === 'spotted') say(e.ship ? `${nm} have seen the ${SN()}. They will give the alarm!` : `${nm} have seen something. Quick, before they shout!`, true);
     else if (e.kind === 'fortfire' && !e.f.fireSaid) { e.f.fireSaid = true; say(`${e.f.name} opens fire on the ${SN()}!`, true); }

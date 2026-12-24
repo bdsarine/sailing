@@ -73,6 +73,9 @@ export const PAL = make(DAY);
 export const DAY_PAL = make(DAWN);
 /** Copy a time of day's palette into PAL (the storm uniforms are left alone). */
 export function setPal(p) { for (const k of ALL) if (p[k]) PAL[k].fromArray(p[k]); }
+/** A palette of its own, to be kept in step with another (copyPal): the raid's, which lies turned against the battle's (land/daylight.ts). */
+export const clonePal = (p = PAL) => Object.fromEntries(ALL.map(k => [k, p[k].clone()]));
+export function copyPal(from, to) { for (const k of ALL) to[k].copyFrom(from[k]); }
 /** Blend two palettes into PAL (f = 0: a, 1: b), without allocating. */
 export function mixPal(a, b, f) { for (const k of ALL) { const x = a[k], y = b[k]; if (!x || !y) continue; const o = PAL[k];
   o.x = x[0] + (y[0] - x[0]) * f; o.y = x[1] + (y[1] - x[1]) * f; o.z = x[2] + (y[2] - x[2]) * f; if (x.length > 3) o.w = x[3] + (y[3] - x[3]) * f; } }

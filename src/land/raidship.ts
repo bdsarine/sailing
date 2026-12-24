@@ -9,7 +9,7 @@
 import { B, V3, C3, D2R, onStage } from '../game/core';
 import { P, makeShip, showShip } from '../game/ship';
 import { dressFrom, loadModel, hullOf } from '../game/model';
-import { SHIP } from './sim';
+import { SHIP as HERS } from './sim';
 
 /** Metres she is set down by, against the battle's waterline (vessel.ts deckAt counts it in; the boats and men go by it). */
 export const SET_DOWN = .1;
@@ -18,7 +18,11 @@ const FILL = .32, SUN_K = 1.25, SAIL_K = .72;
 /** Parts too small, or too close against the planking, for their own shadow to be seen from the raid's camera. */
 const FINE = /_(iron|dark|glass|gilt|frieze|blue|port_red|hull_(bottom|black|inner))$/;
 
-export function raidShip({ scene, sky, hemi, node, windTo, flat, caster }) {
+/** of: the battle's ship it is, hers (P) unless another's (offing.ts); lit: { probe, fill }, the light of hers, for the others to share. */
+export function raidShip({ scene, sky, hemi, node, windTo, flat, caster, of = () => P, lit = null, day = null }) {
+  const own = !lit, SHIP = own ? HERS : { get kind() { return of().C.kind; }, get C() { return of().C; }, halfW: z => { const C = of().C; return C.halfW(Math.max(-1, Math.min(1, C.sAt(z)))); } };
+  let sunlit = [], lampK = 1;
+  const lamp = () => { const k = day ? day.shipK : 1; if (Math.abs(k - lampK) < .02) return; lampK = k; for (const [m, v] of sunlit) m.directIntensity = v * k; };
   let kind = null, turn = 0, s = null, made = [], set = 0, under = false;
   // men stand on the planks as drawn: her deck's height a metre at a time, in her own frame
   let z0 = 0, deck = new Float32Array(1), walkX = new Float32Array(1).fill(99), walkY = new Float32Array(1), measured = false;
@@ -33,15 +37,15 @@ export function raidShip({ scene, sky, hemi, node, windTo, flat, caster }) {
   }
 
   /* the raid's sky, as her materials' light from all round and their reflections (as lighting.ts does for the battle) */
-  const probe = new B.ReflectionProbe('lskyProbe', 128, scene, true, true);
-  probe.renderList.push(sky); probe.cubeTexture.renderParticles = false;
+  const probe = lit?.probe || new B.ReflectionProbe('lskyProbe', 128, scene, true, true);
+  if (own) probe.renderList.push(sky); probe.cubeTexture.renderParticles = false;
   probe.refreshRate = B.RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
   probe.cubeTexture.realTimeFiltering = true; probe.cubeTexture.realTimeFilteringQuality = B.Constants.TEXTURE_FILTERING_QUALITY_LOW;
 
   // and as the light in the shade: the town's fill light is far stronger than the battle's (light.ts hemi) and would wash
   // her flat, so she has one of her own instead, sky above and sea below
-  const fill = new B.HemisphericLight('lshipfill', new V3(0, 1, 0), scene); fill.intensity = FILL; fill.diffuse = new C3(.74, .84, 1); fill.groundColor = new C3(.2, .25, .27);
-  const none = new B.TransformNode('lshipfillNone', scene); fill.includedOnlyMeshes.push(none);   // (an empty list would mean everything)
+  const fill = lit?.fill || new B.HemisphericLight('lshipfill', new V3(0, 1, 0), scene); if (own) { fill.intensity = FILL; fill.diffuse = new C3(.74, .84, 1); fill.groundColor = new C3(.2, .25, .27); }
+  if (own) fill.includedOnlyMeshes.push(new B.TransformNode('lshipfillNone', scene));   // (an empty list would mean everything)
 
   /** Her deck, metre by metre: the highest upward-facing surface of her hull inside the bulwarks, close to her class's own
    *  deck line (so a rail, gangway, boat skid or grating is never taken for it); her class's line where none is found. */
@@ -82,28 +86,28 @@ export function raidShip({ scene, sky, hemi, node, windTo, flat, caster }) {
     s.root.dispose(false, false); s = null; for (const m of made) m.dispose(); made = [];
   }
   function build(C) {
-    clear(); measure(C);
-    const m0 = scene.materials.length, t0 = scene.textures.length;
-    s = onStage(scene, () => { const q = makeShip({ ...P.o, id: 'lship', cls: C, x: 0, z: 0, hdg: 0, air, cloth: P.sm }); dressFrom(q); return q; });
+    clear(); if (own) measure(C);
+    const O = of(), m0 = scene.materials.length, t0 = scene.textures.length;
+    s = onStage(scene, () => { const q = makeShip({ ...O.o, id: own ? 'lship' : 'l' + O.o.id, cls: C, x: 0, z: 0, hdg: 0, air, cloth: O.sm }); dressFrom(q); return q; });
     // (the pennant's material is made once for good: rig.ts)
     made = [...scene.materials.slice(m0), ...scene.textures.slice(t0)].filter(m => !m.name.startsWith('pennant'));
-    measureWalks(C);
-    s.root.parent = node; s.stow = true; under = false; set = 0;
+    if (own) measureWalks(C);
+    s.root.parent = node; s.stow = own; under = false; set = 0;
     s.hoist.fill(0); if (s.R) s.R.H.fill(0); s.sail = 0;
-    const lit = new Set();
+    const done = new Set(); sunlit = []; lampK = 1;
     for (const m of s.root.getChildMeshes(false)) { m.isPickable = false; const pbr = m.material instanceof B.PBRMaterial;
       if (pbr) { hemi.excludedMeshes.push(m); fill.includedOnlyMeshes.push(m);
-        if (!lit.has(m.material)) { lit.add(m.material); m.material.reflectionTexture = probe.cubeTexture; m.material.directIntensity *= m.material.sailWrap ? SAIL_K : SUN_K; if (m.material.sailWrap) m.material.environmentIntensity *= SAIL_K; } }
+        if (!done.has(m.material)) { done.add(m.material); m.material.reflectionTexture = probe.cubeTexture; sunlit.push([m.material, m.material.directIntensity * (m.material.sailWrap ? SAIL_K : SUN_K)]); m.material.directIntensity = sunlit[sunlit.length - 1][1]; if (m.material.sailWrap) m.material.environmentIntensity *= SAIL_K; } }
       if (m.getTotalVertices() && !(m instanceof B.LinesMesh)) { m.receiveShadows = true; if (!m.metadata?.noShadow && !FINE.test(m.material?.name) && !/_guns_/.test(m.name)) casts.push(m); } }
     cast(true);
     // where the sea is a flat clear sheet (WebGL) her pale bottom would shine up through it
-    if (flat) for (const m of lit) if (/_hull_bottom$/.test(m.name)) m.albedoColor = new C3(.03, .12, .15).toLinearSpace();
+    if (flat) for (const m of done) if (/_hull_bottom$/.test(m.name)) m.albedoColor = new C3(.03, .12, .15).toLinearSpace();
     showShip(s, .1);   // (furled, before she is seen)
     // everything she is drawn with, built behind the curtain
     for (const m of s.root.getChildMeshes(false)) if (m.material && m.getTotalVertices()) m.material.forceCompilationAsync(m).catch(() => {});
   }
   return {
-    get ship() { return s; }, probe,
+    get ship() { return s; }, node, probe, fill, clear,
     /** Her deck at lz, lx out from her middle (her own frame), or null until it is known. */
     deckAt(lz, lx = 0) {
       if (!measured) return null;
@@ -119,10 +123,16 @@ export function raidShip({ scene, sky, hemi, node, windTo, flat, caster }) {
       // (the battle has every class it uses; this is for a model that would not load then)
       clear(); measure(C); loadModel(C).then(() => { if (my === turn) build(C); }, e => console.warn('Raid ship model not loaded:', e));
     },
+    /** Her canvas as it is on the battle's ship (O), or (back) that ship's as it is here. */
+    trim(O, back) { if (!s || !O) return; const a = back ? s : O, b = back ? O : s; if (a.hoist && b.hoist) for (let i = 0; i < b.hoist.length; i++) b.hoist[i] = a.hoist[i] ?? b.hoist[i];
+      if (a.R?.H && b.R?.H) for (let i = 0; i < b.R.H.length; i++) b.R.H[i] = a.R.H[i]; b.sail = a.sail; if (back) O.stow = true; else under = O.sail > 0; },
+    /** Every frame, for a ship of the battle's (offing.ts): her sails to the wind that blows. */
+    sail(dt, t) { if (!s) return; lamp(); air.t = t; air.windTo.copyFrom(windTo); showShip(s, Math.min(.1, dt), .9); },
     /** Every frame, once she has been placed (node): S is the simulation's ship, t the picture's clock. */
     step(dt, t, S) {
+      if (day && own) { const h = day.fillK; fill.intensity = FILL * Math.pow(h[0], 1.5); fill.diffuse.copyFrom(hemi.diffuse); fill.groundColor.copyFrom(hemi.groundColor).scaleInPlace(.55); }
       if (!s) return;
-      cast(inSight(S));
+      cast(inSight(S)); lamp();
       // sail made when she gathers way, taken in once she lies still (at anchor, aground)
       const way = Math.abs(S.spd || 0); if (way > .3) under = true; else if (way < .15) under = false;
       s.sail = under && !S.sunk ? 2 : 0; s.load[0] = S.load[0]; s.load[1] = S.load[1];

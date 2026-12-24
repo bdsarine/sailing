@@ -2,16 +2,23 @@
 // A Spanish port on the battle's horizon, and the way from the sea battle into the raid ashore.
 // Every battle (but the boarding test) has the port of San José somewhere off to one side, away from the Spaniards:
 // the raid map itself, seen whole from the sea (game/isle: the raid's own ground, coast, town, forts and plants), with its
-// town round the bay, the castle and the east fort on the headlands either side. Stand in toward her harbour (the bay's mouth):
-// inside RAID_RANGE of it the camera swings in over the town, the screen goes dark and the raid ashore opens with your
-// ship standing in from the sea, the boats towing astern and the landing party on deck (land/boats.ts
-// startAboard). The battle waits where it was while you raid. When the boats are back (or you give up the raid) you
-// are at sea again, standing out from the harbour, with whatever the raid cost you and brought in.
+// town round the bay, the castle and the east fort on the headlands either side. Stand in toward her harbour (the bay's
+// mouth) and inside RAID_RANGE of it you may anchor off the town (the button, or N): the camera comes in over your ship,
+// that picture is held and dissolves into the raid's own (passage.ts), which starts with the same ship in the same place,
+// under the same sky, seen from the same spot (land/land.ts), and she stands in to her anchorage from there. The battle
+// goes on meanwhile, undrawn (stepAshore): your ship is where the raid has her, the others fight on or watch her, and may
+// come in after her. When the boats are back the way out is the same again, from where she lies.
 import { $, B, V3, C3, D2R, scene, engine } from './core';
 import { P, SHIPS, syncShipPose } from './ship';
-import { say } from './hud';
-import { camTarget, cam, view, setView } from './camera';
-import { pointName, sunDir } from './world';
+import { say, updateHud } from './hud';
+import { ASHORE } from './ashore';
+import { stepLightning } from './lightning';
+import { W as SKYW } from './weather';
+import { hold, dissolve, through, crept } from './passage';
+import { fighting, foesOf } from './ship';
+import { clearBursts } from './fx';
+import { camTarget, cam, view, setView, sizeK } from './camera';
+import { pointName, sunDir, wf } from './world';
 import { mode, setMode, campaignFight } from './game';
 import { camp, save } from '../campaign/state';
 import { resetWakes } from './wakes';
@@ -20,8 +27,8 @@ import { drawIslandSliced } from './isle';
 import { warm } from '../render/warm';
 import { whenIsle, ISLE_PREP } from './isle/prepare';
 
-/** Within this many metres of the harbour mouth, the raid begins. */
-export const RAID_RANGE = 420;
+/** Within this many metres of the harbour mouth, you may anchor and raid the town. */
+export const RAID_RANGE = 560;
 /** The port: its middle (C), the way her harbour faces (f, toward the sea she was sighted from), the harbour (H). */
 export const PORT = { name: 'San José', on: false, x: 0, z: 0, fx: 0, fz: 1, hx: 0, hz: 0, raided: false, warned: 0, lock: null, root: null };
 let hooks = { land: null };
@@ -82,7 +89,7 @@ function seaD(x, z) {
     d = Math.min(d, Math.hypot(q.x - a.x - dx * t, q.z - a.z - dz * t)); if ((a.z > q.z) !== (b.z > q.z) && q.x < (b.x - a.x) * (q.z - a.z) / (b.z - a.z) + a.x) inside = !inside; }
   return inside ? d : -d; }
 /** No port (the boarding test). */
-export function hidePort() { PORT.on = false; if (node) node.setEnabled(false); if (tag) tag.hidden = true; }
+export function hidePort() { PORT.on = false; if (btn) btn.hidden = true; if (node) node.setEnabled(false); if (tag) tag.hidden = true; }
 
 /* ---------- drawing it ---------- */
 // Built once, in the map's own frame under one node, the first time a battle has a port (the page's first battle is placed
@@ -129,18 +136,19 @@ function place() {
   for (const m of root.getChildMeshes(false)) { m.unfreezeWorldMatrix(); m.computeWorldMatrix(true); m.freezeWorldMatrix(); }
 }
 /* ---------- each step of the battle ---------- */
-let tag = null, fade = null, wasView = 0;
+let tag = null, wasView = 0;
 function tagEl() { if (tag) return tag; tag = document.createElement('div'); tag.id = 'porttag';
   Object.assign(tag.style, { position: 'fixed', left: '0', top: '0', transform: 'translate(-50%,-100%)', pointerEvents: 'none', font: '600 13px/1.25 Georgia, serif', color: '#f3e6c4',
     textShadow: '0 1px 3px #000, 0 0 8px rgba(0,0,0,.6)', textAlign: 'center', whiteSpace: 'nowrap', zIndex: 4 });
   document.body.append(tag); return tag; }
-function fadeEl() { if (fade) return fade; fade = document.createElement('div'); fade.id = 'seafade';
-  Object.assign(fade.style, { position: 'fixed', inset: '0', background: '#05080c', opacity: '0', transition: 'opacity .9s ease', pointerEvents: 'none', zIndex: 60,
-    display: 'flex', alignItems: 'center', justifyContent: 'center', font: 'italic 22px Georgia, serif', color: '#e9dcb8', letterSpacing: '.04em' });
-  document.body.append(fade); return fade; }
 /** Show or hide the port's label (hidden whenever the battle is not on screen). */
 export function portTag(on) { if (tag) tag.hidden = !on; }
-export function setFade(on, text = '') { const f = fadeEl(); f.textContent = text; f.style.pointerEvents = on ? 'auto' : 'none'; f.style.opacity = on ? '1' : '0'; }
+/** The way in: a button at the foot of the screen, shown while she is near enough. */
+let btn = null;
+function button() { if (btn) return btn; btn = document.createElement('button'); btn.id = 'landing'; btn.type = 'button'; btn.className = 'hud'; btn.hidden = true;
+  btn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><path d="M12 7v13M8 10h8M4.5 13.5C5 18 8 20 12 20s7-2 7.5-6.5"/></svg>Anchor off ${PORT.name} <kbd>N</kbd>`;
+  btn.title = 'Stand in to the anchorage and land the boats · N'; btn.addEventListener('click', () => goIn()); document.body.append(btn); return btn; }
+addEventListener('keydown', e => { if (e.code === 'KeyN' && !e.repeat && btn && !btn.hidden && mode === 'battle') goIn(); });
 /** How far the harbour is (metres) from where you are, and which way. */
 export const harbourDist = () => Math.hypot(P.x - PORT.hx, P.z - PORT.hz);
 const _p = new V3(), _o = new V3();
@@ -151,10 +159,12 @@ export function stepPort(dt, ctx) {
   if (isle && mode === 'battle') isle.update(performance.now() / 1000, scene.activeCamera);   // the surf rolling in, the swash on the sand, the trees in the wind
   const d = harbourDist();
   const el = tagEl(); el.hidden = mode !== 'battle'; PORT.d = d;
+  const can = !PORT.lock && !PORT.raided && !ctx.ended && !ctx.board && !P.sinking && !P.struck && !P.gone && !!hooks.land;
+  if (can && d < RAID_RANGE || btn) button().hidden = !(can && mode === 'battle' && (d < RAID_RANGE || !btn.hidden && d < RAID_RANGE + 60));
   if (PORT.lock) { lockStep(dt); return; }
-  if (PORT.raided || ctx.ended || ctx.board || P.sinking || P.struck || P.gone) return;
-  if (d < 1250 && PORT.warned < 1) { PORT.warned = 1; say(`${PORT.name} is ${(d / 1000).toFixed(1)} km off. Stand in within ${RAID_RANGE} m of her harbour and the boats go away.`); }
-  if (d < RAID_RANGE) beginLock();
+  if (!can) return;
+  if (d < 1250 && PORT.warned < 1) { PORT.warned = 1; say(`${PORT.name} is ${(d / 1000).toFixed(1)} km off. Stand in for her harbour to raid the town.`); }
+  if (d < RAID_RANGE && PORT.warned < 2) { PORT.warned = 2; say(`We are off ${PORT.name}. Give the word to anchor and land the boats.`); }
 }
 /** Her label over the harbour, with the distance: placed after each frame is drawn, with that frame's camera. */
 function placeTag() {
@@ -164,7 +174,7 @@ function placeTag() {
     const fw = scene.activeCamera.getDirection(B.Axis.Z); _o.copyFrom(_p).subtractInPlace(scene.activeCamera.globalPosition);
     if (V3.Dot(fw, _o) < 0 || s.z > 1) el.style.display = 'none';
     else { el.style.display = ''; el.style.left = s.x * k + 'px'; el.style.top = s.y * k + 'px';
-      el.innerHTML = `${PORT.name}${PORT.raided ? ' <i style="font-weight:400">(sacked)</i>' : ''}<br><span style="font-weight:400;font-size:12px;opacity:.85">${d > 950 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 10) * 10 + ' m'}${!PORT.raided && d < 1400 ? ' · raid inside ' + RAID_RANGE + ' m' : ''}</span>`; } }
+      el.innerHTML = `${PORT.name}${PORT.raided ? ' <i style="font-weight:400">(sacked)</i>' : ''}<br><span style="font-weight:400;font-size:12px;opacity:.85">${d > 950 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 10) * 10 + ' m'}</span>`; } }
 }
 scene.onAfterRenderObservable.add(() => { if (mode === 'battle') try { placeTag(); } catch (e) { /* a label is not worth a broken frame */ } });
 /** Keep every ship off the island and out of her shoal water: a ship that stands in too close is pushed back out the
@@ -180,41 +190,78 @@ function ground(s) {
 }
 
 /* ---------- into the raid, and back ---------- */
-function beginLock() {
-  PORT.lock = { t: 0, handed: false }; wasView = view; if (view !== 3) setView(3);
-  say(`Standing in for ${PORT.name}. Clear away the boats!`);
-}
+/** The word is given: the camera comes in over her, looking past her at the town. */
+export function goIn() { if (PORT.lock || PORT.raided || !hooks.land) return;
+  PORT.lock = { t: 0, handed: false }; ASHORE.going = true; if (btn) btn.hidden = true; wasView = view; if (view !== 3) setView(3);
+  say(`Standing in for ${PORT.name}. Clear away the boats!`); }
+const ease = x => x * x * (3 - 2 * x);
 function lockStep(dt) {
-  const L = PORT.lock; L.t += dt;
-  // the camera swings round from the sea and in over the harbour and the town
-  const mx = (P.x + PORT.hx) / 2, mz = (P.z + PORT.hz) / 2, k = Math.min(1, dt * 1.4);
-  camTarget.position.x += (mx - camTarget.position.x) * k; camTarget.position.z += (mz - camTarget.position.z) * k; camTarget.position.y += (12 - camTarget.position.y) * k;
-  const want = Math.atan2(PORT.fz, PORT.fx) + .45;
-  cam.alpha += wrapA(want - cam.alpha) * k; cam.beta += (1.2 - cam.beta) * k; cam.radius += (300 - cam.radius) * k;
-  if (L.t > 2 && !L.faded) { L.faded = true; setFade(true, 'The boats go away for ' + PORT.name + '…'); }
-  if (L.t > 3 && !L.handed) { L.handed = true; enterRaid(); }
+  const L = PORT.lock; if (L.handed) return; L.t += dt;
+  // (the free view keeps her in the middle: camera.ts)
+  L.from ??= [cam.alpha, cam.beta, cam.radius]; const [a0, b0, r0] = L.from, k = ease(Math.min(1, L.t / 3.2));
+  const m = toMap(P.x, P.z), brg = Math.atan2(PORT.x - P.x, PORT.z - P.z), want = Math.atan2(-Math.cos(brg), -Math.sin(brg)) + .3;   // from over her quarter, the town beyond
+  cam.alpha = a0 + wrapA(want - a0) * k; cam.beta = b0 + (1.24 - b0) * k; cam.radius = r0 + (120 * Math.sqrt(sizeK(P.C)) - r0) * k;
+  if (L.t > 3.3) { L.handed = true; hold(enterRaid); }
 }
+/** Where the battle's camera stands, in the raid's own map (what it looks at is camTarget: a camera locked onto something does not say). */
+const camMap = c => { const T = camTarget.position, t = toMap(T.x, T.z); return { x: t.x, y: T.y, z: t.z, alpha: c.alpha + TH, beta: c.beta, radius: c.radius }; };
 function enterRaid() {
-  if (!hooks.land) { PORT.lock = null; setFade(false); return; }
   // The landing party depends on her surviving crew. Only losses are debited on return.
-  try { hooks.land({ sea: { port: PORT.name, ship: P.Name, cls: P.C.kind, crew: P.crew, onReturn: backToSea, onReady: () => setFade(false) } }); }
-  catch (e) { console.error(e); PORT.lock = null; setMode('battle'); setFade(false); return; }
+  try {
+    const p = toMap(P.x, P.z);
+    ASHORE.on = true; ASHORE.hunter = null; for (const s of SHIPS) s.berth = null; ASHORE.near = null; ASHORE.station = station; ASHORE.told = false;
+    { let d = 1e9; for (const f of foesOf(P)) if (fighting(f)) d = Math.min(d, Math.hypot(f.x - P.x, f.z - P.z)); ASHORE.quiet = d < 700 ? 100 : 240; }
+    hooks.land({ sea: { port: PORT.name, ship: P.Name, cls: P.C.kind, crew: P.crew, turn: TH, origin: { x: TX, z: TZ }, hull: P.hull, load: [...P.load],
+      at: { x: p.x, z: p.z, hdg: P.hdg - TH, spd: P.spd, roll: [P.y, P.pitch, P.heel, P.roll] }, cam: camMap(cam), lens: () => through(cam.fov), lensMode: cam.fovMode, reveal: () => dissolve(1.6),
+      toMap, step: stepAshore, leave: r => backToSea(r), others: () => SHIPS.filter(s => s !== P && !s.gone), show: f => { ASHORE.show = f; }, say: f => { ASHORE.say = f; } } });
+  } catch (e) { console.error(e); ASHORE.on = ASHORE.going = false; ASHORE.show = ASHORE.say = null; PORT.lock = null; setMode('battle'); dissolve(.4); }
 }
-/** The raid is over: back at sea, standing out from the harbour, with what it cost and brought. */
-function backToSea(r) {
-  setFade(true, 'Back aboard…');
-  setTimeout(() => {
-    setMode('battle'); PORT.lock = null; PORT.raided = true;
-    // she stands out from the harbour, clear of the shoals, heading for the open sea
-    const w = fromMap(HARBOUR.x, HARBOUR.z - RAID_RANGE - 80); P.x = w.x; P.z = w.z; P.hdg = Math.atan2(PORT.fx, PORT.fz); P.spd = Math.min(P.spd || 0, 3);
-    syncShipPose(P);
-    const lost = r ? r.dead + r.left : 0; P.crew = Math.max(1, P.crew - lost);
-    if (r && campaignFight) { camp.gold = (camp.gold || 0) + r.banked; save(); }
-    resetWakes(); setView(wasView === 3 ? 3 : wasView); camTarget.position.set(P.x, 9, P.z);
-    setFade(false);
-    if (r) say(r.banked ? `The boats are back from ${PORT.name} with ${Math.round(r.banked).toLocaleString('en')} pieces of eight.${lost ? ` ${lost} men lost.` : ''}` : `The boats are back from ${PORT.name} with nothing.${lost ? ` ${lost} men lost.` : ''}`, !r.banked);
-  }, 400);
+/** Where a ship with nobody to fight waits while yours lies off the town: a Spaniard out beyond gunshot, across the harbour mouth; a consort just outside it, between; and the way in for the Spaniard who comes for you. */
+function station(s) { if (s.team === P.team) { const k = SHIPS.indexOf(s), w = fromMap(HARBOUR.x + (k % 2 ? 110 : -110), HARBOUR.z - 110 - k * 30); return { kind: 'move', x: w.x, z: w.z }; }
+  if (s === ASHORE.hunter) { // in through the mouth, and to a berth a hundred metres or so to seaward of you
+    const m = toMap(s.x, s.z), p = toMap(P.x, P.z), out = m.z < HARBOUR.z - 70 && p.z > HARBOUR.z - 60, w = out ? fromMap(HARBOUR.x + 15, HARBOUR.z - 45) : fromMap(p.x + (m.x > p.x ? 45 : -45), p.z - 115); return { kind: 'move', x: w.x, z: w.z }; }
+  // well off already, in open water: she heaves to where she is (a point to windward might be an hour's beating)
+  { const d = Math.hypot(s.x - P.x, s.z - P.z), z = toMap(s.x, s.z).z; if (s.berth && d > 480) return s.berth; s.berth = d > 560 && d < 1500 && z < HARBOUR.z - 90 ? { kind: 'move', x: s.x, z: s.z } : null; if (s.berth) return s.berth; }
+  const k = SHIPS.indexOf(s) % 5 - 2, w = fromMap(HARBOUR.x + k * 190, HARBOUR.z - 560 - Math.abs(k) * 60); return { kind: 'move', x: w.x, z: w.z }; }
+let hudT = 0, shotAt = 'round';
+/** The battle while the raid is on, every frame of it. S: the raid's ship (land/sim.ts W.ship), which is this one. */
+function stepAshore(dt, S) {
+  const pin = () => { const w = fromMap(S.x, S.z); P.x = w.x; P.z = w.z; P.hdg = S.hdg + TH; P.spd = S.spd || 0; P.steer = P.rudder = 0; P.sail = S.spd > .3 ? 1 : 0; };
+  pin(); P.ammo = S.ammo; P.load[0] = S.load[0]; P.load[1] = S.load[1];
+  const had = P.hull; if (S.hull < P.hull) P.hull = S.hull;   // the forts' work
+  if (!P.sinking && dt > 0) { const n = Math.max(1, Math.ceil(dt / .05)); for (let i = 0; i < n; i++) hooks.tick(dt / n, null); if ((SKYW.storm || 0) > .2) stepLightning(dt); }
+  for (let i = 0; i < 2; i++) if (P.load[i] < S.load[i] - .3) S.load[i] = P.load[i];   // she has fired that side
+  S.hull = Math.max(0, Math.min(S.hull, P.hull)); if (P.sinking) S.hull = 0; pin(); syncShipPose(P);
+  // her guns' other work: an enemy in reach, on this map (land/sim.ts swings her broadside to him)
+  const F = ASHORE.near; S.threat = F && fighting(F) ? toMap(F.x, F.z) : null;
+  // the Spaniards watch for a while; then the nearest of them comes in
+  if (ASHORE.hunter && !fighting(ASHORE.hunter)) { ASHORE.hunter = null; ASHORE.quiet = 150; }
+  if (!ASHORE.hunter && !S.sunk) { ASHORE.quiet -= dt;
+    const foes = foesOf(P).filter(fighting); { const far = f => Math.hypot(f.x - P.x, f.z - P.z) + (f.C.turn < .6 ? 700 : 0); foes.sort((a, b) => far(a) - far(b)); }   // (a handy ship sooner than a great one)
+    if (foes.length && ASHORE.quiet < 40 && !ASHORE.told) { ASHORE.told = true; say(`${foes[0].Name} is getting under way outside. She means to come in.`, true); }
+    if (foes.length && ASHORE.quiet <= 0) { ASHORE.hunter = foes[0]; ASHORE.told = false; say(`${foes[0].Name} is standing in for our anchorage!`, true); } }
+  if ((hudT += dt) > .15) { hudT = 0; const rel = wrapA(wf - P.hdg); updateHud(Math.abs(rel) / D2R, rel > 0 ? -1 : 1); }
 }
+/** The raid is over (its last picture is held: land.ts): at sea again, seen from the same place, with what it cost and brought.
+ *  r: the raid's result; c: where its camera stood, and through what lens, in its own map. */
+function backToSea({ landed, result: r, cam: c, fov }) {
+  ASHORE.on = ASHORE.going = false; ASHORE.show = ASHORE.say = null; PORT.lock = null; PORT.raided = !!landed; if (tag) tag.hidden = false;
+  clearBursts(); resetWakes(); P.sail = 0;
+  setView(3); camTarget.position.set(P.x, c.y, P.z);
+  cam.alpha = c.alpha - TH; cam.beta = c.beta; cam.radius = c.radius; cam.inertialAlphaOffset = cam.inertialBetaOffset = cam.inertialRadiusOffset = 0;
+  const lost = r ? r.dead + r.left : 0; P.crew = Math.max(1, P.crew - lost);
+  if (r && campaignFight) { camp.gold = (camp.gold || 0) + r.banked; save(); }
+  setMode('battle');
+  // a frame or two for the sea to settle, then through the held picture, and the lens eases back to the battle's
+  const full = cam.fov; let n = 0;
+  const o = scene.onBeforeRenderObservable.add(() => { n++;
+    if (n < 4) { cam.fov = 2 * Math.atan(Math.tan(fov / 2) / crept()); return; }
+    if (n === 4) { back = { t: 0, from: cam.fov, to: full, ob: o }; dissolve(1.5); }
+    back.t = Math.min(1, back.t + engine.getDeltaTime() / 3500); cam.fov = back.from + (back.to - back.from) * ease(back.t);
+    if (back.t >= 1) { cam.fov = full; scene.onBeforeRenderObservable.remove(o); } });
+  setTimeout(() => { setTimeout(() => { P.stow = false; }, 5000); if (P.gone || P.sinking) return; P.sail = 1; if (!landed) say('We stand out to sea again.'); else if (r) say(r.banked ? `The boats are back from ${PORT.name} with ${Math.round(r.banked).toLocaleString('en')} pieces of eight.${lost ? ` ${lost} men lost.` : ''}` : `The boats are back from ${PORT.name} with nothing.${lost ? ` ${lost} men lost.` : ''}`, !r.banked); }, 1500);
+}
+let back = null;
 /** For tests and the dev console: put her just outside the harbour, standing in. */
 export function nearHarbour(dist = RAID_RANGE + 60) { const w = fromMap(HARBOUR.x, HARBOUR.z - dist); P.x = w.x; P.z = w.z; P.hdg = Math.atan2(-PORT.fx, -PORT.fz); }
 export const portInfo = () => ({ ...PORT, root: undefined, lock: PORT.lock && { ...PORT.lock }, dist: harbourDist(), bearing: pointName(Math.atan2(PORT.hx - P.x, PORT.hz - P.z)) });

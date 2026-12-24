@@ -1,5 +1,6 @@
 // @ts-nocheck
 // Aim guide: runs the ballistics ahead to draw the arc and landing ring.
+import { ASHORE } from './ashore';
 import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
@@ -107,7 +108,7 @@ export function updateAim() {
   // your guns always point square out from her side: nothing trains them onto an enemy, you aim by turning the ship.
   // The nearest enemy on each side only decides whether that side's guide is shown.
   const picks = [pickSide(-1), pickSide(1)];
-  const show = aimOn && !P.sinking && !ended && !board;
+  const show = aimOn && !ASHORE.going && !P.sinking && !ended && !board;
   if (!show) { for (const g of guides) { g.ribbon.setEnabled(false); g.ring.setEnabled(false); g.vis = 0; g.fade = 0; } return; }
   flow = (flow + dt * .5) % 1; pathTex.uOffset = -flow;
   const cp = scene.activeCamera.globalPosition;

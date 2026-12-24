@@ -7,7 +7,10 @@ import { Emissions } from '../render/emissions';
 import { B, V3, C3, engine, useGPU } from '../game/core';
 import { actx, noise, soundOn } from '../game/fx';
 import { OceanGPU } from '../render/oceanGPU';
-import { PAL_UNIFORMS, DAY_PAL, applyPal } from '../render/palette';
+import { PAL_UNIFORMS, SKY_UNIFORMS, applySky } from '../render/palette';
+import { SKY, SKY_SAMPLERS } from '../render/sky';
+import { daylight } from './daylight';
+import { ocean as BATTLE_SEA } from '../game/world';
 import * as MAP from './terrain';
 import { Q as QL, bindShadows } from '../render/quality';
 import { hAt, coastD, kindAt, COVER, vn, smooth, BUILDINGS, FORTS, PLAZA, QUAY, COVE, LOOKOUT, BOUNDS, COAST, CLIFFS, RIVER, BRIDGES, riverAt, bridgeDeck } from './terrain';
@@ -25,7 +28,7 @@ import { addSway, setSwayTime, setSwayWind } from './kit/sway';
 import { plantTown } from './kit/gardens';
 import { treeKit } from './kit/trees';
 import { cliffPlants } from './kit/cliffPlants';
-import { W, live, SHIP, SWING, ashore } from './sim';
+import { W, live, SHIP, SWING, ashore, setLandWind } from './sim';
 import { loadMen, FIGHTERS } from './men';
 import { LandShadows } from './shadows';
 import { onlyShown } from '../render/shown';
@@ -34,6 +37,11 @@ import { newBody, pinBody, stepBody, footing, calmBody } from './motion';
 import { onQuay, addSolids } from './nav';
 import { gunfire } from './gunfire';
 import { raidShip, SET_DOWN } from './raidship';
+import { offing } from './offing';
+import { updateTags } from '../game/hud';
+import { laceTexture } from '../render/hullWater';
+import { PHONE } from '../render/device';
+import { landRain } from './rain';
 import { runOut } from '../sim/broadside';
 /** Resolve a model on demand. The packaged game uses window.<NAME>_LOAD, older pages set <NAME>_URL directly. */
 const assetUrl = (name, file) => Promise.resolve(window[name + '_LOAD'] ? window[name + '_LOAD']() : window[name + '_URL'] || file);
@@ -62,6 +70,7 @@ function create() {
   const sun = new B.DirectionalLight('lsun', sunDir.scale(-1), scene); sun.intensity = 1.75; sun.diffuse = new C3(1, .86, .7); sun.position = sunDir.scale(300);
 
   /* ---------- camera ---------- */
+  const windTo = new V3(-.4, 0, .9).normalize();
   const cam = new B.ArcRotateCamera('lcam', -Math.PI / 2, 1.05, 150, new V3(0, 4, 70), scene);
   Object.assign(cam, { minZ: .5, maxZ: 7000, fov: .8, lowerRadiusLimit: RAID_CAM.rMin, upperRadiusLimit: RAID_CAM.rMax, lowerBetaLimit: RAID_CAM.betaMin, upperBetaLimit: RAID_CAM.betaMax });
   const pipe = new B.DefaultRenderingPipeline('lpp', true, scene, [cam]);
@@ -72,6 +81,8 @@ function create() {
   // the grade: only a little quieter overall, as in the naval battle. The warmth and the cool shade come from the lights
   { const cc = new B.ColorCurves(); cc.globalSaturation = -10;
     pipe.imageProcessing.colorCurvesEnabled = true; pipe.imageProcessing.colorCurves = cc; }
+  // the hour and the weather: the battle's, or the raid's own morning (daylight.ts)
+  const DAY = daylight({ scene, cam, hemi, sun, sunDir, windTo, pipe });
   // the shade where things meet the ground and one another (screen-space ambient occlusion); ?nossao turns it off
   // (High quality only: it costs a full extra pass over the scene; Medium and Low go without)
   let ao = null; const aoOn = on => { try { const PM = scene.postProcessRenderPipelineManager;
@@ -84,11 +95,13 @@ function create() {
   /* ---------- sky and sea ---------- */
   const sky = B.MeshBuilder.CreateSphere('lsky', { diameter: 5000, segments: 24, sideOrientation: B.Mesh.BACKSIDE }, scene);
   sky.infiniteDistance = true; sky.applyFog = false; sky.isPickable = false;
-  const ocean = useGPU ? new OceanGPU(scene, sky, sunDir) : null;
+  const ocean = useGPU ? new OceanGPU(scene, sky, sunDir, DAY.pal, true, BATTLE_SEA) : null; if (ocean) ocean.outK = DAY.outK;
   // the shore for the swell to die down toward (WebGPU only: elsewhere the sea is flat): 1 in the open sea; less in water
   // sheltered from it (the fetch over a fan of bearings, ended by land or a reef, as the surf works it out in kit/coast.ts);
   // nothing at the water's edge, so the shallows, surf and swash laid over the sea there never have the swell through them
-  if (ocean) { const N = 128, X0 = BOUNDS.x0 - 300, Z0 = BOUNDS.z0 - 300, WX = BOUNDS.x1 - BOUNDS.x0 + 600, WZ = BOUNDS.z1 - BOUNDS.z0 + 600, px = new Uint8Array(N * N * 4);
+  let swellK = () => 1;   // how much of the open sea's swell there is at a place
+  let sheet = null, shoreMap = null, seaT = 0;   // seaT: the sea's clock (the battle's, while it goes on outside)
+  { const N = 128, X0 = BOUNDS.x0 - 300, Z0 = BOUNDS.z0 - 300, WX = BOUNDS.x1 - BOUNDS.x0 + 600, WZ = BOUNDS.z1 - BOUNDS.z0 + 600, px = new Uint8Array(N * N * 4);
     const fan = [0, .785, 1.571, 2.356, 3.142, 3.927, 4.712, 5.498];
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = X0 + (i + .5) / N * WX, z = Z0 + (j + .5) / N * WZ, d = coastD(x, z); let k = 0;
       if (d < 0) { let sum = 0; for (const a of fan) { const dx = Math.cos(a), dz = Math.sin(a); let f = 8;
@@ -98,14 +111,23 @@ function create() {
       // or it breaks through the sheet in hard-edged patches. g: how much of its ripple still shows, right up to the beach
       const o = (j * N + i) * 4; px[o] = Math.round(k * smooth(55, 130, -d) * 255); px[o + 1] = px[o + 2] = Math.round(k * smooth(2, 55, -d) * 255); px[o + 3] = 255; }
     const t = new B.RawTexture(px, N, N, B.Constants.TEXTUREFORMAT_RGBA, scene, false, false, B.Texture.BILINEAR_SAMPLINGMODE);
-    ocean.setShore(t, X0, Z0, WX, WZ); }
-  if (!ocean) { // WebGL: the shared GLSL sky, and a plain sheet of water
-    const sm = new B.ShaderMaterial('lskyM', scene, { vertex: 'sky', fragment: 'sky' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', ...PAL_UNIFORMS] });
-    applyPal(sm, DAY_PAL); sm.backFaceCulling = false; sm.disableDepthWrite = true; sky.material = sm; sm.setVector3('sunDir', sunDir); sm.setFloat('time', 0);
-    const water = B.MeshBuilder.CreateGround('lwater', { width: 6000, height: 6000 }, scene); water.position.y = .05;
-    const wm = new B.StandardMaterial('lwaterM', scene); wm.diffuseColor = new C3(.075, .25, .32); wm.specularColor = new C3(.7, .55, .4); wm.specularPower = 110; wm.alpha = .92;
-    water.material = wm; water.isPickable = false; water.alphaIndex = 0; }
-  const windTo = new V3(-.4, 0, .9).normalize(); setSwayWind(windTo.x, windTo.z); // a land breeze will not come until the day warms: a light onshore air
+    if (ocean) ocean.setShore(t, X0, Z0, WX, WZ); shoreMap = { t, r: new B.Vector4(X0, Z0, WX, WZ) };
+    swellK = (x, z) => { const i = Math.max(0, Math.min(N - 1, ((x - X0) / WX * N) | 0)), j = Math.max(0, Math.min(N - 1, ((z - Z0) / WZ * N) | 0)); return px[(j * N + i) * 4] / 255; }; }
+  if (!ocean) { // WebGL: the battle's GLSL sky, and a plain sheet of water in the battle's colours
+    const sm = new B.ShaderMaterial('lskyM', scene, { vertex: 'skyB', fragment: 'skyB' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', 'outK', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: SKY_SAMPLERS });
+    sm.backFaceCulling = false; sm.disableDepthWrite = true; sky.material = sm; sm.setFloat('outK', DAY.outK);
+    // the battle's own sea (render/shaders.ts seaL): the very waves your ship was riding out there, on this map
+    const SIZE = 1700, N = PHONE ? 210 : 288, cell = SIZE / N, water = B.MeshBuilder.CreateGround('lwater', { width: SIZE, height: SIZE, subdivisions: N }, scene);
+    const wm = new B.ShaderMaterial('lwaterM', scene, { vertex: 'seaL', fragment: 'seaL' }, { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'wph', 'shoreR', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', 'rainK', 'outK', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', 'shoreT', ...SKY_SAMPLERS] });
+    wm.setTexture('lace', laceTexture(scene)); wm.setTexture('shoreT', shoreMap.t); wm.setVector4('shoreR', shoreMap.r); wm.setFloat('outK', DAY.outK); wm.backFaceCulling = false; water.material = wm; water.isPickable = false; water.alwaysSelectAsActiveMesh = true;
+    const wv = new Float32Array(20), wp = new Float32Array(5);
+    sheet = () => { for (const m of [sm, wm]) { applySky(m, DAY.pal); m.setTexture('skyAir', SKY.air); m.setTexture('skyCl', SKY.clouds); m.setVector3('sunDir', sunDir); m.setFloat('time', seaT); }
+      DAY.swell(wv, wp); wm.setArray4('waves', Array.from(wv)); wm.setFloats('wph', Array.from(wp)); wm.setArray4('ships', ships); wm.setArray4('shipK', shipK); wm.setVector4('rainK', DAY.rainK);
+      wm.setVector3('camPos', cam.globalPosition); wm.setFloat('focus', Math.max(0, cam.radius - 150)); wm.setFloat('rough', DAY.rough);
+      const k = Math.max(1, cam.radius / 420), c = cell * k; water.scaling.x = water.scaling.z = k; water.position.x = Math.round(cam.target.x / c) * c; water.position.z = Math.round(cam.target.z / c) * c; }; }
+  /** Where each hull lies (0 her own, 1 to 3 others), for the sea about it: x, z, heading, speed, and her class's seaK. */
+  const ships = new Array(16).fill(1e6), shipK = new Array(16).fill(0);
+  const seaShip = ocean ? (...a) => ocean.setShip(...a) : (i, x, z, h, v, a = 0, b = 0, c = 0, d = 0) => { ships[i * 4] = x; ships[i * 4 + 1] = z; ships[i * 4 + 2] = h; ships[i * 4 + 3] = v; shipK[i * 4] = a; shipK[i * 4 + 1] = b; shipK[i * 4 + 2] = c; shipK[i * 4 + 3] = d; };
 
   /* ---------- morning mist: soft sheets lying low in the hollows, drifting, thinning as the day comes on ---------- */
   const mist = (() => { const N = 128, t = new B.DynamicTexture('lmistT', { width: N, height: N }, scene, true), g = t.getContext(), im = g.createImageData(N, N);
@@ -331,7 +353,7 @@ function create() {
    *  on the swell (and surges with each pull), beached it lies canted on the sand. */
   function skiffPose(s) {
     const ph = t * 1.3 + s.id * 2.1, afloat = s.state !== 'beached'; let y = s.y ?? 0, pitch = -(s.pitch || 0), roll;
-    if (afloat) { y += -.1 + Math.sin(ph) * .045; pitch += Math.sin(ph * .8 + 1) * .02; roll = Math.sin(ph * .9) * .035;
+    if (afloat) { y += -.1 + Math.sin(ph) * .045 + seaAt(s.x, s.z); pitch += Math.sin(ph * .8 + 1) * .02; roll = Math.sin(ph * .9) * .035;
       const k = s.oars || 0; if (k > 0) { const o = oarPh(s); pitch += Math.cos(o) * .01 * k; } }
     else roll = s.id % 2 ? .045 : -.045;
     B.Quaternion.RotationYawPitchRollToRef(s.hdg, pitch, roll, _bq); _bp.set(s.x, y, s.z); B.Matrix.ComposeToRef(_one, _bq, _bp, _bm); }
@@ -440,7 +462,7 @@ function create() {
 
   /* ---------- her: the player's own ship (vessel.ts: the battle's class, or the sloop for a raid from the chart) ---------- */
   const shipNode = new B.TransformNode('lship', scene);
-  const HER = raidShip({ scene, sky, hemi, node: shipNode, windTo, flat: !ocean, caster: (m, on) => on ? sg.addShadowCaster(m, false) : sg.removeShadowCaster(m, false) });
+  const HER = raidShip({ scene, sky, hemi, node: shipNode, windTo, day: DAY, flat: false, caster: (m, on) => on ? sg.addShadowCaster(m, false) : sg.removeShadowCaster(m, false) });
   let SHIP_K = 1;   // her size against the sloop's
   const loadShip = () => { SHIP_K = Math.max(1, SHIP.L / 17.4); HER.load(); };
   // the cannon: flash, smoke, shot, sound and every kind of hit, by the naval battle's own code (gunfire.ts)
@@ -451,7 +473,7 @@ function create() {
     if (!loss) { toppling.length = 0; for (const g of T.guns) if (g.down) TOWN.topple(g, 0, 0); b.lost = 0; return; }
     for (const g of T.guns) if (!g.down && loss(g.x + g.nx * 1.5, g.z + g.nz * 1.5) > .34) { g.down = true; toppling.push({ g, k: 0, y: hAt(g.x + g.nx * 5, g.z + g.nz * 5) + .5 }); }
     b.lost = T.guns.filter(g => g.down).length / T.guns.length; }
-  const GUNS = gunfire({ scene, cam, sunDir, windTo, shipNode, shipSide: [.3, .19, .11], town: dust => townDamage(scene, TOWN, KM, MAP, dust, wrecked) });
+  const GUNS = gunfire({ scene, cam, sunDir, windTo, day: DAY, shipNode, shipSide: [.3, .19, .11], town: dust => townDamage(scene, TOWN, KM, MAP, dust, wrecked) });
   // a cut man's knock of dust; white water where the ship goes down
   const dust = (() => { const ps = new B.ParticleSystem('ldust', 3000, scene); ps.particleTexture = smokeTex;
     Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 7, spriteCellChangeSpeed: 0, spriteRandomStartCell: true,
@@ -751,17 +773,34 @@ function create() {
     if (a < .62) { const k = (a - .4) / .22; return [-3.3 + (-.35 + 3.3) * k, -.35 + .7 * k]; }
     const k = (a - .62) / .38; return [-.35 + (GUARD + .35) * k, .35 * (1 - k)]; }
 
+  /* ---------- the sea under her ---------- */
+  /** The water's height at (x, z): the swell as it is drawn, less of it in the shelter of the land */
+  const seaAt = (x, z) => { const k = swellK(x, z); return k < .02 ? 0 : (ocean ? ocean.heightAt(x, z) : DAY.height(x, z, seaT)) * k; };
+  /** How a ship lies on it: her heave, pitch and roll, each following slowly, the slower the longer she is. o: { y, pitch, roll }. */
+  function ride(o, S, L, dt) { const c = Math.cos(S.hdg), n = Math.sin(S.hdg), a = L * .36, b = Math.max(2.5, L * .15), k = Math.min(1, dt * 1.6 * Math.pow(17.4 / L, .4));
+    const f = seaAt(S.x + n * a, S.z + c * a), r = seaAt(S.x - n * a, S.z - c * a), p = seaAt(S.x - c * b, S.z + n * b), q = seaAt(S.x + c * b, S.z - n * b);
+    o.y += ((f + r + p + q) / 4 - o.y) * k; o.pitch += (Math.atan2(r - f, 2 * a) + Math.sin(t * .6 + 1) * .008 - o.pitch) * k; o.roll += (Math.atan2(q - p, 2 * b) * .6 + Math.sin(t * .5) * .02 - o.roll) * k; }
+  const RIDE = { y: 0, pitch: 0, roll: 0 };
+  /** She comes in from the battle lying on the sea as she lay there. */
+  const rideFrom = ([y, pitch, , roll]) => Object.assign(RIDE, { y: y + .1, pitch, roll: -roll });
+
   /* ---------- each frame ---------- */
-  let t = 0, bellT = -1, sinkT = 0; const _ms = new V3(), _mp = new V3(), _mq = new B.Quaternion();
+  let t = 0, bellT = -1, sinkT = 0; const _ms = new V3(), _mp = new V3(), _mq = new B.Quaternion(), _wind = new V3();
+  // what is lit from within (the clear water, its foam, the leaves, the flags) goes with the light of the hour
+  const GLOWS = scene.materials.filter(m => /^(kShallowM|kWaveM|kSwashM|kFoamM|kRiverM|lripM|treeLeafM|lflagM\d|kGlowM)$/.test(m.name) && m.name !== 'kGlowM' && m.emissiveColor).map(m => [m, m.emissiveColor.clone()]);
+  DAY.changed = () => { for (const [m, c] of GLOWS) c.multiplyToRef(DAY.gleam, m.emissiveColor); HER.probe.cubeTexture.resetRefreshCounter(); setSwayWind(windTo.x, windTo.z); setLandWind(windTo.x, windTo.z); };
+  const OFF = offing({ scene, sky, hemi, windTo, cam, her: HER, guns: GUNS, day: DAY, seaShip, ride }), RAIN = landRain({ scene, cam, windTo });
+  scene.onAfterRenderObservable.add(() => { if (OFF.at) updateTags(scene, OFF.at); });   // (the names over the ships, as at sea)
   function sync(dt) { lodUpdate(); TOWN.doors.update(W.t);
-    t += dt;
+    t += dt; seaT = DAY.morning ? t : DAY.clock; DAY.step(dt);
     // the sloop rides the swell (placed first: men on her deck stand on it)
-    const S = W.ship; if (S) { if (S.sunk) sinkT += dt; else sinkT = 0; const sk = Math.min(1, sinkT / 25);   // she goes down by the head, slowly
-      shipNode.position.set(S.x, Math.sin(t * .7) * .25 - .1 - sk * sk * 16 * Math.min(2, SHIP_K), S.z); shipNode.rotation.set(Math.sin(t * .6 + 1) * .015 + sk * .25, S.hdg, Math.sin(t * .5) * .04 + sk * .12); shipNode.setEnabled(sk < 1);
+    const S = W.ship; if (S) { if (S.sunk) sinkT += dt; else sinkT = 0; const sk = Math.min(1, sinkT / 25); ride(RIDE, S, SHIP.L, dt);   // she goes down by the head, slowly
+      shipNode.position.set(S.x, RIDE.y - .1 - sk * sk * 16 * Math.min(2, SHIP_K), S.z); shipNode.rotation.set(RIDE.pitch + sk * .25, S.hdg, RIDE.roll - (S.lean || 0) * Math.min(6, S.spd || 0) + sk * .12); shipNode.setEnabled(sk < 1);
       shipNode.computeWorldMatrix(true);
       HER.step(dt, t, S);
       // the sea about her hull, and none of it inside her (the battle's sea shader)
-      if (ocean) { if (S.sunk) ocean.setShip(0, 1e6, 1e6, 0, 0); else ocean.setShip(0, S.x, S.z, S.hdg, S.spd || 0, ...SHIP.C.seaK, 0); } }
+      if (S.sunk) seaShip(0, 1e6, 1e6, 0, 0); else seaShip(0, S.x, S.z, S.hdg, S.spd || 0, ...SHIP.C.seaK, 0); }
+    OFF.step(dt, t); RAIN(dt, DAY.rain, DAY.fillK[0]);
     drawSkiffs();
     if (FIG) drawPeople(dt);
     drawRipples(dt); if (PV.fade > 0) { PV.age += dt > 0 ? dt : 1 / 60; PV.alpha(Math.max(0, 1 - PV.age / PV.fade)); }
@@ -832,8 +871,8 @@ function create() {
     // the King's colours come down when a fort is silenced
     for (const ff of fortFlags) { const down = ff.f.silenced; ff.cloth.position.y += ((down ? -2.4 : 2.6) - ff.cloth.position.y) * Math.min(1, dt * .8); ff.cloth.setEnabled(ff.cloth.position.y > -2.2);
       ff.pole.rotation.y = Math.atan2(windTo.x, windTo.z) - Math.PI / 2 + Math.sin(t * 1.7 + ff.f.id) * .2; }
-    if (ocean) { ocean.setWind(0, windTo); ocean.update(t, cam); }
-    { const k = Math.max(0, 1 - W.t / 900); mist.m.alpha = .25 * k; mist.plane.setEnabled(k > .02);   // burns off over a quarter of an hour
+    if (ocean) { const o = DAY.origin; ocean.place(DAY.turn || 0, o ? o.x : 0, o ? o.z : 0); ocean.mat.setVector4('rainK', DAY.rainK); ocean.setWaveMul(DAY.waves); ocean.setWind(DAY.sea, DAY.morning ? _wind.copyFrom(windTo) : DAY.meanWind(_wind)); ocean.update(seaT, cam); } else sheet();
+    { const k = DAY.morning ? Math.max(0, 1 - W.t / 900) : 0; mist.m.alpha = .25 * k; mist.plane.setEnabled(k > .02);   // burns off over a quarter of an hour
       if (k > .02) { for (let i = 0; i < mist.L.length; i++) { const p = mist.L[i]; _ms.set(p.s, 1, p.s * .6); B.Quaternion.RotationYawPitchRollToRef(p.a + t * .004, 0, 0, _mq); _mp.set(p.x + Math.sin(t * .02 + i) * 6, p.y, p.z + t * .15 % 40);
         B.Matrix.ComposeToRef(_ms, _mq, _mp, _m); _m.copyToArray(mist.buf, i * 16); }
         mist.plane.thinInstanceBufferUpdated('matrix'); } }
@@ -961,5 +1000,5 @@ function create() {
   function shipAt(px, py) { const S = W.ship; if (!S) return false; const fx = Math.sin(S.hdg), fz = Math.cos(S.hdg), sloop = SHIP.kind === 'sloop', m = sloop ? 0 : SHIP.mid, r0 = sloop ? 9 : SHIP.L / 2, hy = sloop ? 4 : SHIP.deckAt(SHIP.mid) + 2;
     const a = toScreen(S.x + fx * m, hy, S.z + fz * m), b = toScreen(S.x + fx * (m + r0), hy, S.z + fz * (m + r0)); if (!a || !b) return false;
     const r = Math.max(26, Math.hypot(a.x - b.x, a.y - b.y)); return Math.hypot(px - a.x, py - a.y) < r; }
-  return { scene, cam, sunDir, ocean, build, loadShip, sync, marks, groundAt, buildingAt, toScreen, highlight, shipAt, preview: PV.preview, guns: GUNS, ship: HER, walkAt: HER.walkAt, deckAt: (lz, lx) => { const y = HER.deckAt(lz, lx); return y == null ? null : y - SET_DOWN; } };
+  return { scene, cam, sunDir, ocean, day: DAY, off: OFF, rideFrom, seaAt, ride, pipe, build, loadShip, sync, marks, groundAt, buildingAt, toScreen, highlight, shipAt, preview: PV.preview, guns: GUNS, ship: HER, walkAt: HER.walkAt, deckAt: (lz, lx) => { const y = HER.deckAt(lz, lx); return y == null ? null : y - SET_DOWN; } };
 }

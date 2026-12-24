@@ -1,5 +1,6 @@
 // @ts-nocheck
 // Boarding: grapple, three deck zones with barricades, waves, swivels and counter-boarding.
+import { ASHORE } from './ashore';
 import { prepareBoarders, drawBoarders, clearBoarders } from './boarders';
 import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
@@ -83,6 +84,7 @@ export function spawnMan(team, zi, pos) { const m = MAN[team].createInstance('ma
   const man = { m, team, hands: board.per, zone: zi, st: 'fight', home: pos.clone(), ph: Math.random() * 6.28, t0: t, via: 'side' }; board.men.push(man); return man; }
 /** byThem: the Spaniard has run aboard us and thrown her grapnels; her men come over at once. */
 export function startBoard(byThem = false) {
+  if (ASHORE.on) return;   // (half her men are ashore, and nobody would see it)
   // board whichever Spaniard is alongside, not only the one you were shooting at
   if (!board && !byThem) { const near = enemies().filter(o => !o.gone && !o.sinking).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z))[0];
     if (near && near !== E && Math.hypot(near.x - P.x, near.z - P.z) < 70) setTarget(near); }

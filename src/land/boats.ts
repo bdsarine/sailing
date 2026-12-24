@@ -217,19 +217,29 @@ function shipLine(ax, az, bx, bz, spare = 1) {
 /** The raid begins at sea (land.ts start with sea): her own ship comes in from the offing north of the bay mouth, under
  *  way, heading in for deep water inside the mouth, every squad on her deck and the boats towing astern in a line. From
  *  there the player sails her where he likes (ui: right-click the water) and anchors her (H, or where she stops). */
-export function startAboard() {
+export function startAboard(at = null) {
   const S = W.ship; W.fromSea = true; W.landed = false;
   // the line in through the mouth that keeps deep water under her all the way (the castle's channel, x near 0), the
   // nearest to the middle of the channel; a 74 needs more water than a sloop
-  let best = null;
-  for (let spare = 1; spare >= 0 && !best; spare -= .5)
-    for (const gx of [-10, 0, -20, 10, -30, 20, -40, 30, -50, 40, -60, 50, -70, 60, -80]) { if (best) break;
-      for (const gz of [-380, -360, -400, -340, -420, -320]) { if (best) break;
-        for (const ox of [0, 10, -10, 20, -20, 30, -30, 40, -40]) { const sx = gx + ox, sz = -700;
-          if (shipLine(sx, sz, gx, gz, spare)) { best = { sx, sz, gx, gz }; break; } } } }
-  if (!best) best = { sx: -10, sz: -700, gx: -10, gz: -560 };   // (not for this bay: open water off the mouth)
-  S.x = best.sx; S.z = best.sz; S.hdg = Math.atan2(best.gx - best.sx, best.gz - best.sz); S.spd = Math.min(2.2, RS.speed * .7);
-  S.goal = { x: best.gx, z: best.gz }; S.target = null; S.why = '';
+  const line = (from) => { for (let spare = 1; spare >= 0; spare -= .5)
+    for (const gx of [-10, 0, -20, 10, -30, 20, -40, 30, -50, 40, -60, 50, -70, 60, -80])
+      for (const gz of [-380, -360, -400, -340, -420, -320]) {
+        if (from) { if (shipLine(from.x, from.z, gx, gz, spare)) return { sx: from.x, sz: from.z, gx, gz }; continue; }
+        for (const ox of [0, 10, -10, 20, -20, 30, -30, 40, -40]) if (shipLine(gx + ox, -700, gx, gz, spare)) return { sx: gx + ox, sz: -700, gx, gz }; }
+    return null; };
+  S.legs = [];
+  if (at) { // from the battle (game/port.ts): where she was there, with the way she had on
+    S.x = at.x; S.z = at.z; S.hdg = at.hdg; S.spd = at.spd; S.lean = at.roll ? at.roll[2] / Math.max(1, at.spd) : 0;   // (how far she heels for her way, as the wind had her)
+    const b = nearestBeach(at.x, at.z), near = b && Math.hypot(b.x - at.x, b.z - at.z) < 210 && at.z > -470;
+    const one = near ? null : line(at), two = near || one ? null : line(null);
+    if (near) { S.goal = null; S.legs = null; }   // close in already: she lets go her anchor here
+    else if (one) S.goal = { x: one.gx, z: one.gz };
+    else if (two) { S.goal = { x: two.sx, z: Math.min(-560, Math.max(-700, at.z)) }; S.legs = [{ x: two.gx, z: two.gz }]; }
+    else S.goal = { x: -10, z: -560 }; }
+  else { const best = line(null) || { sx: -10, sz: -700, gx: -10, gz: -560 };   // (not for this bay: open water off the mouth)
+    S.x = best.sx; S.z = best.sz; S.hdg = Math.atan2(best.gx - best.sx, best.gz - best.sz); S.spd = Math.min(2.2, RS.speed * .7);
+    S.goal = { x: best.gx, z: best.gz }; }
+  S.target = null; S.why = '';
   deckPlaces();
   let i = 0;
   for (const u of W.units) { if (u.team !== 0) continue;

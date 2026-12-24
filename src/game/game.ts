@@ -1,7 +1,8 @@
 // @ts-nocheck
 // Battle flow: random setup, end screens, restart, boarding test.
+import { ASHORE } from './ashore';
 import { RESERVE, enemies, allies, bench, P3, P4, E3, E4, E5, E6 } from './ship';
-import { clearDebris } from './debris';
+import { IMPACT } from './impact';
 import { clearHands } from './hands';
 import { pickLight, lightSay } from './light';
 import { battleShadows } from './lighting';
@@ -55,7 +56,7 @@ export function checkEnd() { if (ended) return;
   if (board && board.lost) { title = `${P.Name} is taken`; text = `The Spaniards carried your deck. ${P.crew} of your men are prisoners.`; }
   else if (P.sinking) { title = `${P.Name} is sinking`; text = 'The pumps could not keep up. Take to the boats.'; }
   else if (P.crew < 14) { title = 'Your crew is broken'; text = 'Too few hands to work the guns and sails. You strike your colours.'; P.struck = true; }
-  else if (campaignFight && foes.filter(fighting).every(s => Math.hypot(s.x - P.x, s.z - P.z) > 1400)) { title = 'You slip away'; text = 'The Spaniards fall astern and give up the chase.'; }
+  else if (campaignFight && !ASHORE.on && foes.filter(fighting).every(s => Math.hypot(s.x - P.x, s.z - P.z) > 1400)) { title = 'You slip away'; text = 'The Spaniards fall astern and give up the chase.'; }
   else if (beaten) { const consort = P2.gone || P2.sinking ? ' The Swallow went down with all hands.' : P2.struck ? ' The Swallow struck and is retaken.' : '';
     if (m === 2) { title = n === 2 ? 'Both guarda costas are yours' : n === 1 ? 'The day is yours' : 'Both guarda costas founder';
       text = (n === 2 ? 'Both Spaniards have struck. Two prizes to take into port.' : n === 1 ? `One Spaniard has struck, the other ${sunk ? 'went down' : 'is beaten'}. One prize to take into port.` : 'Too many holes between wind and water. There will be no prize today.') + consort; }
@@ -75,7 +76,7 @@ export function announce() { const up = Math.abs(wrap(WIND_FROM - E1.sightedFrom
  *  two sloops is no fight). Campaign fights keep their own numbers. */
 export const greatFight = () => P.C.rig === 'ship' && !fleet && !campaignFight;
 export function benchReserves() { RESERVE.forEach(s => bench(s, (!fleet || campaignFight) && !(s === E3 && greatFight()))); }
-function resetAll() { clearBursts(); clearDebris(); clearHands(); setMode('battle'); P2.root.setEnabled(true); resetWakes(); for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
+function resetAll() { clearBursts(); IMPACT.clear(); clearHands(); setMode('battle'); P2.root.setEnabled(true); resetWakes(); for (let i = shots.length - 1; i >= 0; i--) killShot(shots[i], i); shots.length = 0;
   endBoard(); randomizeWorld(); SHIPS.forEach(resetShip); benchReserves(); battleShadows(); setTarget(E1); seen.clear(); resetCommands(); ended = false; endAt = 0; $('end').hidden = true; $('log').textContent = ''; }
 // testing: skip the approach and start lashed alongside, ready to board
 export function boardTest() {
@@ -93,7 +94,7 @@ import { resetCommands } from './command';
 export function restart() { campaignFight = false; resetAll(); announce(); portNews(); }
 /** A word about the port on the horizon, after the sighting. */
 function portNews() { if (!PORT.on) return; const d = harbourDist(), b = Math.atan2(PORT.hx - P.x, PORT.hz - P.z);
-  setTimeout(() => { if (!ended && mode === 'battle') say(`The Spanish port of ${PORT.name} lies ${(d / 1000).toFixed(1)} km to the ${pointName(b)}. Stand in close to her harbour to raid the town.`); }, 4200); }
+  setTimeout(() => { if (!ended && mode === 'battle') say(`The Spanish port of ${PORT.name} lies ${(d / 1000).toFixed(1)} km to the ${pointName(b)}. Stand in for her harbour, and anchor off it, to raid the town.`); }, 4200); }
 /* ---------- the campaign: fights on the voyage, and what they leave behind ---------- */
 // a fight on the voyage: your sloop and the Swallow as the chart left them
 export function campaignBattle() {

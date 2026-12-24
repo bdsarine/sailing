@@ -1,6 +1,7 @@
 // @ts-nocheck
 // The guarda costa's captain: pursuit, yawing to fire, gun-laying, morale.
 import * as BABYLON from '../babylon';
+import { ASHORE } from './ashore';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
 import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';
@@ -70,7 +71,12 @@ function call(S, T, dist, key, text) { if (T !== P || dist > 700 || S.lastCall =
 function pickTarget(S) {
   const foes = foesOf(S).filter(fighting); if (!foes.length) return null;
   if (S.cmd?.kind === 'attack' && fighting(S.cmd.ship)) return S.cmd.ship;   // your order (command.ts)
-  if (S === P2 && S.order === 'target' && fighting(E)) return E;
+  if (!ASHORE.on && S === P2 && S.order === 'target' && fighting(E)) return E;
+  // your men are ashore (port.ts stepAshore): the fight outside dies down. The Spaniards lie off and watch, till one is sent in; yours guard
+  // the anchorage; and only ships that come within easy gunshot of one another go on
+  if (ASHORE.on && S === ASHORE.hunter && fighting(P)) return P;
+  if (ASHORE.on) { const near = S.team === 1 ? f => f !== P && dist2(S, f) < 240 : f => dist2(S, f) < 200 || dist2(P, f) < (f === ASHORE.hunter ? 480 : 360), keep = foes.filter(near);
+    foes.length = 0; foes.push(...keep); if (S.tgt && !foes.includes(S.tgt)) S.tgt = null; if (!foes.length) return null; }
   // stick with the current target unless another is much closer: no dithering
   let best = S.tgt && fighting(S.tgt) && S.tgt.team !== S.team ? S.tgt : null, bd = best ? dist2(S, best) * .7 : 1e9;
   for (const f of foes) { const d = dist2(S, f) * (f === P ? .9 : 1); if (d < bd) { bd = d; best = f; } } // Spaniards prefer the pirate captain
@@ -80,7 +86,13 @@ function pickTarget(S) {
 function friendInLine(S, T) { const dT = dist2(S, T), bT = Math.atan2(T.x - S.x, T.z - S.z);
   return friendsOf(S).some(f => { if (f.gone) return false; const d = dist2(S, f); if (d > dT + 15) return false;
     const off = Math.abs(wrap(Math.atan2(f.x - S.x, f.z - S.z) - bT)); return off < Math.PI / 2 && Math.sin(off) * d < 18; }); }
-export function thinkAI(dt) { for (const S of SHIPS) if (S !== P || window.__autoP) thinkShip(S, dt); } // __autoP: dev tests let a captain sail your ship
+let ashoreT = 0;
+/** Your ship at anchor with her men ashore fights her own guns: any broadside that bears on an enemy in reach. */
+function keepWatch(dt) { if ((ashoreT -= dt) > 0 || P.sinking || P.struck || P.gone) return; ashoreT = .4;
+  let F = null, d = 330; for (const f of foesOf(P)) if (fighting(f) && dist2(P, f) < d) { d = dist2(P, f); F = f; }
+  ASHORE.near = F; if (F) { const am = P.ammo; tryBroadside(P, F); P.ammo = am; } }
+export function thinkAI(dt) { if (ASHORE.on) keepWatch(dt); thinkAll(dt); }
+function thinkAll(dt) { for (const S of SHIPS) if (S !== P || window.__autoP) thinkShip(S, dt); } // __autoP: dev tests let a captain sail your ship
 function thinkShip(S, dt) {
   if (S.gone || (S.think -= dt) > 0) return;
   // Carry the fractional overrun so low refresh rates do not slow the captain.
@@ -88,11 +100,11 @@ function thinkShip(S, dt) {
   if (S.struck || S.sinking || (board && S === E)) { S.steer = 0; return; }
   const T = pickTarget(S); S.tgt = T;
   // a ship you sent somewhere (command.ts) sails there and lies there, firing at whatever comes under her guns
-  const mv = S.cmd?.kind === 'move' ? S.cmd : null, follow = mv || (S === P2 && S.order === 'follow' && !S.cmd);
+  const mv = S.cmd?.kind === 'move' ? S.cmd : ASHORE.on && (!T || S === ASHORE.hunter) ? ASHORE.station(S) : null, follow = mv || (S === P2 && S.order === 'follow' && !S.cmd);
   // the Spaniards came for prizes: once your sloop is weakened, or they have the men, they run aboard her
   const C = S.C, great = C.turn < .6, TC = T?.C;   // great: a ship too slow on the helm to handle like a sloop
   // (a great ship fights with her guns: her captain runs aboard only a ship already crippled)
-  const boarding = S.team === 1 && T === P && !board && fighting(P) && S.hull > 35 && S.crew > 20 && (great ? P.rig < 45 || P.hull < 40
+  const boarding = S.team === 1 && T === P && !board && !ASHORE.on && fighting(P) && S.hull > 35 && S.crew > 20 && (great ? P.rig < 45 || P.hull < 40
     : (S.crew >= P.crew * 1.2 || S.crew >= P.crew * .9 && (P.hull < 70 || P.rig < 60) || P.hull < 45 || P.rig < 35));
   // how long she takes to come round: her rate of turn at full helm (ship.ts sailShip), degrees per second
   const kn = S.spd / .5144, turnRate = C.turn * (3 + 7 * Math.min(kn / 6, 1)), turnTime = h => Math.abs(wrap(h - S.hdg)) / D2R / turnRate;
@@ -230,7 +242,7 @@ function thinkShip(S, dt) {
 // elevations to try round the worked-out one: fine steps near it, then wider (heel, roll and both ships' way throw the
 // simple estimate off; with only +-2 degrees a ship lying alongside could find no solution and hold her fire)
 const SEARCH = [0]; for (let d = .25; d <= 4.01; d += d < 2 ? .25 : .5) SEARCH.push(d, -d);
-function tryBroadside(S, F) {
+export function tryBroadside(S, F) {
   const dx = F.x - S.x, dz = F.z - S.z, dist = Math.hypot(dx, dz), brg = Math.atan2(dx, dz);
   // shot: chain to cripple at middle range (the Spanish wanted prizes), double shot close in, grape at pistol shot
   S.ammo = dist < 60 ? 'grape' : dist < 130 ? 'double' : dist < 300 && F.rig > 55 && Math.random() < (S.team === 1 ? .7 : .3) ? 'chain' : 'round';

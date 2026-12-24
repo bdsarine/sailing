@@ -93,7 +93,7 @@ B.Effect.ShadersStore.skyVertexShader = `precision highp float;
 attribute vec3 position; uniform mat4 worldViewProjection; varying vec3 vDir;
 // (drawn at the far plane, whatever the order: land can stand beyond the dome's 2.5 km)
 void main(){ vDir=position; gl_Position=worldViewProjection*vec4(position,1.); gl_Position.z=gl_Position.w*.99999; }`;
-for (const baked of [false, true]) B.Effect.ShadersStore[baked ? 'skyBFragmentShader' : 'skyFragmentShader'] = `precision highp float; varying vec3 vDir; uniform float time;` + SKY_FN(baked) + (baked ? SKY_DOME_GLSL : '') + STORM_CLOUDS + `
+for (const baked of [false, true]) B.Effect.ShadersStore[baked ? 'skyBFragmentShader' : 'skyFragmentShader'] = `precision highp float; varying vec3 vDir; uniform float time; uniform float outK;` + SKY_FN(baked) + (baked ? SKY_DOME_GLSL : '') + STORM_CLOUDS + `
 void main(){ vec3 d=normalize(vDir); float s=max(dot(d,sunDir),0.);
 ${baked ? `  vec3 c=vec3(0.); if(storm.x<1.) c=fairDome(d,time); if(storm.x>0.) c=mix(c,skyCol(d),storm.x);` : `  vec3 c=skyCol(d);
   c+=disc*smoothstep(.9993,.9997,s);
@@ -106,7 +106,7 @@ ${baked ? `  vec3 c=vec3(0.); if(storm.x<1.) c=fairDome(d,time); if(storm.x>0.) 
   if(d.y<0.&&eye.z>0.){ // the open sea beyond the drawn patch (light.ts eye: none for the reflection probe)
     float fdist=max(eye.x,.5)/max(-d.y,1e-5), k=smoothstep(eye.z*.55,eye.z*.85,fdist);
     if(k>0.) c=mix(c,farSeaHazed(d,fdist)+FLASH*storm.z*flashW(d)*.04,k); }
-  gl_FragColor=vec4(c,1.); }`;
+  gl_FragColor=vec4(c*outK,1.); }`;
 B.Effect.ShadersStore.skyBVertexShader = B.Effect.ShadersStore.skyVertexShader;
 B.Effect.ShadersStore.seaVertexShader = `precision highp float;
 attribute vec3 position; uniform mat4 world; uniform mat4 viewProjection; uniform float time; uniform vec4 waves[5];
@@ -187,6 +187,12 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
   float fg=seaHaze(dist,focus);   // haze begins past what the camera is looking at
   if(fg>.002) col=mix(col,skyHaze(fd),fg);
   gl_FragColor=vec4(col,1.); }`;
+// the same sea on the raid's map (land/view.ts, WebGL): the battle's waves, each with the phase it has there (wph), dying down toward the shore
+// (shoreT, over shoreR), drawn as bright as the raid's picture wants (outK), on a smaller patch
+{ const V = B.Effect.ShadersStore.seaVertexShader, F = B.Effect.ShadersStore.seaFragmentShader, swap = (s, a, b) => { if (!s.includes(a)) throw new Error('seaL: ' + a); return s.replace(a, b); };
+  B.Effect.ShadersStore.seaLVertexShader = swap(swap(swap(V, 'uniform vec4 waves[5];', 'uniform vec4 waves[5]; uniform float wph[5]; uniform sampler2D shoreT; uniform vec4 shoreR;'),
+    'vec3 g=p, T', 'float sh=texture2D(shoreT,clamp((p.xz-shoreR.xy)/shoreR.zw,0.,1.)).r; vec3 g=p, T'), 'vec4 w=waves[i]; float k=6.28318/w.w', 'vec4 w=waves[i]; w.z*=sh; float k=6.28318/w.w').replace('-c*time), a', '-c*time)+wph[i], a');
+  B.Effect.ShadersStore.seaLFragmentShader = swap(swap(F, 'uniform float focus;', 'uniform float focus; uniform float outK;'), 'gl_FragColor=vec4(col,1.);', 'gl_FragColor=vec4(col*outK,1.);').replace('/1300.)', '/850.)'); }
 B.Effect.ShadersStore.frothVertexShader = FROTH_V_GLSL;
 B.Effect.ShadersStore.frothFragmentShader = frothGLSL(SKY_FN(true));
 }

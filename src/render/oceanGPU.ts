@@ -109,7 +109,7 @@ varying vDir: vec3f;
 }`;
 const SKY_F = baked => /* wgsl */`
 uniform sunDir: vec3f;
-uniform time: f32;
+uniform time: f32; uniform outK: f32;
 ${PALU}
 varying vDir: vec3f;
 ${COMMON}
@@ -126,7 +126,7 @@ ${baked ? `  var c = vec3f(0.); let S = uniforms.storm.x;
     let cc = mix(uniforms.cloud, uniforms.cloudLit, lit) * mix(.82, 1.08, fbm(uv * 2. + 3.));
     c = mix(c, cc, cl * smoothstep(.01, .22, d.y) * .85 * (1. - uniforms.storm.x)); }`}
   if (uniforms.storm.x > 0. && d.y > -.05) { c = stormClouds(d, c, s); }
-  fragmentOutputs.color = vec4f(c, 1.);
+  fragmentOutputs.color = vec4f(c * uniforms.outK, 1.);
 }`;
 
 /* ---------- sea ---------- */
@@ -137,7 +137,7 @@ uniform viewProjection: mat4x4f;
 uniform camPos: vec3f;
 uniform L0: f32; uniform L1: f32; uniform L2: f32;
 uniform lodScale: f32;
-uniform shoreB: vec4f;
+uniform shoreB: vec4f; uniform mapR: vec4f;
 var disp0: texture_2d<f32>; var disp0Sampler: sampler;
 var disp1: texture_2d<f32>; var disp1Sampler: sampler;
 var disp2: texture_2d<f32>; var disp2Sampler: sampler;
@@ -153,10 +153,13 @@ varying vLod: vec4f;
   // far away the mesh is coarse: read the big cascade from a blurrier mip so distant swell does not shimmer
   let spacing = max(.5, length(xz - uniforms.camPos.xz) * .045);
   let mip0 = 0.;
-  var d = textureSampleLevel(disp0, disp0Sampler, xz / uniforms.L0, mip0).xyz * l0;
+  // where this is on the sea the waves are worked out for (mapR: the raid's map lies turned and moved on it; the battle's is the sea itself)
+  let R = uniforms.mapR; let mq = vec2f(xz.x * R.x + xz.y * R.y + R.z, xz.y * R.x - xz.x * R.y + R.w);
+  var d = textureSampleLevel(disp0, disp0Sampler, mq / uniforms.L0, mip0).xyz * l0;
   let big = d.y;
-  d += textureSampleLevel(disp1, disp1Sampler, xz / uniforms.L1, 0.).xyz * l1 * step(spacing, 3.);
-  d += textureSampleLevel(disp2, disp2Sampler, xz / uniforms.L2, 0.).xyz * l2 * step(spacing, 1.);
+  d += textureSampleLevel(disp1, disp1Sampler, mq / uniforms.L1, 0.).xyz * l1 * step(spacing, 3.);
+  d += textureSampleLevel(disp2, disp2Sampler, mq / uniforms.L2, 0.).xyz * l2 * step(spacing, 1.);
+  d = vec3f(d.x * R.x - d.z * R.y, d.y, d.x * R.y + d.z * R.x);
   // the swell dies down toward a shore and in sheltered water (setShore: 1 in the open sea, 0 at the water's edge)
   d *= textureSampleLevel(shore, shoreSampler, (xz - uniforms.shoreB.xy) * uniforms.shoreB.zw, 0.).r;
   wp += d;
@@ -168,13 +171,13 @@ varying vLod: vec4f;
 const SEA_F = baked => /* wgsl */`
 uniform camPos: vec3f;
 uniform sunDir: vec3f;
-uniform time: f32;
+uniform time: f32; uniform outK: f32;
 uniform L0: f32; uniform L1: f32; uniform L2: f32;
 uniform foamBias: f32; uniform capAt: f32;
 uniform ship0: vec4f; uniform ship1: vec4f; uniform ship2: vec4f; uniform ship3: vec4f;
 uniform shipK0: vec4f; uniform shipK1: vec4f; uniform shipK2: vec4f; uniform shipK3: vec4f;
 uniform focus: f32; uniform rainK: vec4f;
-uniform shoreB: vec4f;
+uniform shoreB: vec4f; uniform mapR: vec4f;
 ${PALU}
 var shore: texture_2d<f32>; var shoreSampler: sampler;
 var der0: texture_2d<f32>; var der0Sampler: sampler;
@@ -211,7 +214,8 @@ fn rainRings(q: vec2f, dist: f32) -> vec3f {
 
 @fragment fn main(input: FragmentInputs) -> FragmentOutputs {
   let p = input.vWorld; let q = p.xz; let t = uniforms.time; let lod = input.vLod;
-  let uv0 = q / uniforms.L0; let uv1 = q / uniforms.L1; let uv2 = q / uniforms.L2;
+  let R = uniforms.mapR; let mq = vec2f(q.x * R.x + q.y * R.y + R.z, q.y * R.x - q.x * R.y + R.w);   // (as in the vertex shader)
+  let uv0 = mq / uniforms.L0; let uv1 = mq / uniforms.L1; let uv2 = mq / uniforms.L2;
   // slopes from all three cascades -> the normal; the Jacobian (how much the surface folds) -> whitecaps
   let der = textureSample(der0, der0Sampler, uv0) + textureSample(der1, der1Sampler, uv1) * lod.y + textureSample(der2, der2Sampler, uv2) * lod.z;
   let jac = textureSample(turb0, turb0Sampler, uv0).x + textureSample(turb1, turb1Sampler, uv1).x + textureSample(turb2, turb2Sampler, uv2).x;
@@ -223,11 +227,11 @@ fn rainRings(q: vec2f, dist: f32) -> vec3f {
     hd = hullFoam(uniforms.ship0, uniforms.shipK0, q, lc.z, &inside) + hullFoam(uniforms.ship1, uniforms.shipK1, q, lc.z, &inside) + hullFoam(uniforms.ship2, uniforms.shipK2, q, lc.z, &inside) + hullFoam(uniforms.ship3, uniforms.shipK3, q, lc.z, &inside);
     if (inside > .5) { discard; } // never draw the sea inside a hull
     hf = laceFoam(lc, hd, dist); }
-  let slope = vec2f(der.x / (1. + der.z), der.y / (1. + der.w)) * sh.g;
+  let sw = vec2f(der.x / (1. + der.z), der.y / (1. + der.w)) * sh.g; let slope = vec2f(sw.x * R.x - sw.y * R.y, sw.x * R.y + sw.y * R.x);
   var n = normalize(vec3f(-slope.x, 1., -slope.y));
   let v = (uniforms.camPos - p) / dist; let rr = rainRings(q, dist); n = normalize(n + vec3f(rr.x, 0., rr.y));
   var foam = clamp((-jac + uniforms.foamBias) * 2.4, 0., 1.) * calm * calm;
-  var brk = .55 + .9 * vnoise(q * 1.3 + vec2f(t * .2, 0.));
+  var brk = .55 + .9 * vnoise(mq * 1.3 + vec2f(t * .2, 0.));
   if (uniforms.storm.x > 0.) { // a gale tears the breaking crests' foam downwind into streaks (not round blotches)
     let w = uniforms.stormB.zw; let wq = vec2f(dot(q, w), dot(q, vec2f(-w.y, w.x)));
     brk = mix(brk, smoothstep(.3, .75, fbm3(vec2f(wq.x * .28 - t * .3, wq.y * 1.9))) * 1.3, uniforms.storm.x); }
@@ -274,7 +278,7 @@ ${baked ? '  col = mix(col, uniforms.foamC * vec3f(.3, .6, .62), cap * .22);   /
     col += GUNC * uniforms.gunP.w * (.25 + .75 * max(dot(n, normalize(gv)), 0.)) * (.35 + 1.2 * foam + fres * 1.5) / (1. + gd * .004); }
   let fg = seaHaze(dist, uniforms.focus)${baked ? ' * hazeTop()' : ''};   // haze begins past what the camera is looking at
   ${baked ? 'if (fg > .002) { col = mix(col, skyHaze(fd, L), fg); }' : 'col = mix(col, skyCol(fd, L), fg);'}
-  fragmentOutputs.color = vec4f(col, 1.);
+  fragmentOutputs.color = vec4f(col * uniforms.outK, 1.);
 }`;
 
 /** A disc of rings around the camera: 0.6 m apart close to, growing 4% per ring out to about 8 km. */
@@ -307,24 +311,28 @@ const CAP_AT = [9, 2.5, 2];
 
 export class OceanGPU {
   /** pal: the palette to draw with (palette.ts PAL for the battle, changed in place; a fixed one otherwise).
-   *  baked: draw with the pictured skies (sky.ts); the raid does not. */
-  constructor(scene, sky, sunDir, pal = DAY_PAL, baked = false) {
+   *  baked: draw with the pictured skies (sky.ts). of: another ocean whose waves these are (the raid's sea is the battle's:
+   *  the same waves, seen from a map that lies turned on it: place()). */
+  constructor(scene, sky, sunDir, pal = DAY_PAL, baked = false, of = null) {
+    this.of = of; this.mapR = new B.Vector4(1, 0, 0, 0);
     this.scene = scene; this.sunDir = sunDir; this.pal = pal; this.baked = baked; const more = baked ? SKY_UNIFORMS : [], tex = baked ? SKY_SAMPLERS : [];
+    if (of) { this.N = of.N; this.gen = of.gen; } else {
     this.settings = new WavesSettings();
     Object.assign(this.settings, { depth: 500, lambda: 1 });
     // 256 x 256 per cascade; ?fft=64 (or 128) for slow machines and software-rendered tests
     this.N = [64, 128, 256].includes(+new URLSearchParams(location.search).get('fft')) ? +new URLSearchParams(location.search).get('fft') : 256;
     this.gen = new WavesGenerator(this.N, this.settings, scene, { setTexture() {} }, null);
+    }
     this.L = this.gen.lengthScale;
     // the sky
     const skyMat = new B.ShaderMaterial('skyGPU', scene, { vertexSource: SKY_V, fragmentSource: SKY_F(baked) },
-      { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', ...PAL_UNIFORMS, ...more], samplers: tex, shaderLanguage: B.ShaderLanguage.WGSL });
+      { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', 'outK', ...PAL_UNIFORMS, ...more], samplers: tex, shaderLanguage: B.ShaderLanguage.WGSL });
     skyMat.backFaceCulling = false; skyMat.disableDepthWrite = true; sky.material = skyMat; this.skyMat = skyMat;
     // the sea
     this.mesh = radialMesh(scene);
     const mat = new B.ShaderMaterial('seaGPU', scene, { vertexSource: SEA_V, fragmentSource: SEA_F(baked) }, {
       attributes: ['position'],
-      uniforms: ['world', 'viewProjection', 'camPos', 'sunDir', 'time', 'L0', 'L1', 'L2', 'lodScale', 'foamBias', 'capAt', 'shoreB', 'ship0', 'ship1', 'ship2', 'ship3', 'shipK0', 'shipK1', 'shipK2', 'shipK3', 'focus', "rainK", ...PAL_UNIFORMS, ...more],
+      uniforms: ['world', 'viewProjection', 'camPos', 'sunDir', 'time', 'L0', 'L1', 'L2', 'lodScale', 'foamBias', 'capAt', 'shoreB', 'mapR', 'ship0', 'ship1', 'ship2', 'ship3', 'shipK0', 'shipK1', 'shipK2', 'shipK3', 'focus', "rainK", 'outK', ...PAL_UNIFORMS, ...more],
       samplers: ['disp0', 'disp1', 'disp2', 'der0', 'der1', 'der2', 'turb0', 'turb1', 'turb2', 'shore', 'lace', ...tex],
       shaderLanguage: B.ShaderLanguage.WGSL });
     mat.backFaceCulling = false; this.mat = mat; this.mesh.material = mat;
@@ -336,6 +344,7 @@ export class OceanGPU {
     mat.setFloat('L0', this.L[0]); mat.setFloat('L1', this.L[1]); mat.setFloat('L2', this.L[2]); mat.setFloat('lodScale', 7.13); mat.setFloat('foamBias', 2.72); mat.setFloat('capAt', 0);
     this.ships = [0, 1, 2, 3].map(() => new B.Vector4(1e6, 1e6, 0, 0)); this.shipK = [0, 1, 2, 3].map(() => new B.Vector4(1, 1, .7, 0));
     this.wind = { idx: -1, from: 1e9 };
+    this.outK = 1;   // how bright it is all drawn (the raid opens its picture up more than the battle: daylight.ts)
     this.waveMul = 1; // the test slider's multiplier on the wind's wave height
   }
   /** A shore for the swell to die down toward: tex.r is 1 in the open sea and 0 at the water's edge (g the same for its ripples alone), over the rectangle
@@ -345,6 +354,7 @@ export class OceanGPU {
   sigma() { return SIGMA[Math.max(0, this.wind.idx)] * this.waveMul; }
   /** Scale the sea for testing: m times the wind's usual height. The spectrum is rebuilt and recalibrated. */
   setWaveMul(m) {
+    if (this.of) { this.of.setWaveMul(m); return; }
     if (Math.abs(m - this.waveMul) < 1e-3) return;
     if (this.gain) this.gain *= Math.pow(m / this.waveMul, 2); // energy goes as height squared: a close first guess
     this.waveMul = m;
@@ -352,7 +362,8 @@ export class OceanGPU {
     this.calib = 0; const w = this.wind; this.wind = { idx: -1, from: 1e9 }; this.setWind(w.idx, this._windTo, true);
   }
   /** Retune the spectrum when the wind changes: windTo is the direction the wind blows toward. */
-  setWind(idx, windTo, recalibrating = false) {
+  setWind(idx, windTo, recalibrating = false) {   // (windTo: on the sea the waves are worked out for)
+    if (this.of) { this.of.setWind(idx, windTo); this.mat.setFloat('capAt', CAP_AT[idx]); return; }
     this._windTo = windTo;
     const ang = Math.atan2(windTo.z, windTo.x) * 180 / Math.PI;
     if (idx === this.wind.idx && Math.abs(ang - this.wind.from) < 1) return;
@@ -365,8 +376,11 @@ export class OceanGPU {
     this.gen.initializeCascades(); this.warm = 0;
   }
   setShip(i, x, z, hdg, spd, kl = 1, kb = 1, kc = .7, drive = 0) { this.ships[i].set(x, z, hdg, spd); this.shipK[i].set(kl, kb, kc, drive); }
-  /** Once a frame, before drawing. */
-  update(time, cam) {
+  /** How this map lies on the other ocean's sea: turned by a, its origin at (x, z). */
+  place(a, x, z) { this.mapR.set(Math.cos(a), Math.sin(a), x, z); }
+  /** The waves at this moment: once a frame. */
+  run(time) {
+    if (this.of) { this.of.run(time); return; }
     // compute shaders compile asynchronously and a dispatch before they are ready does nothing: keep building the
     // initial spectrum for the first frames so it is there once they are
     if ((this.warm = (this.warm || 0) + 1) < 90) this.gen.initializeCascades();
@@ -379,19 +393,24 @@ export class OceanGPU {
       const sig = Math.sqrt(ss / n), want = this.sigma();
       if (sig < 1e-3) { /* not running yet */ } else if (Math.abs(sig / want - 1) > .08) { this.gain *= Math.pow(want / sig, 2); this.calib++; const w = this.wind; this.wind = { idx: -1, from: 1e9 }; this.setWind(w.idx, this._windTo, true); }
       else this.calib = 4; }
+  }
+  /** Once a frame, before drawing. */
+  update(time, cam) {
+    this.run(time);
     const mat = this.mat, cp = cam.globalPosition;
     // keep the disc under the camera, snapped so its rings do not crawl over the waves
     this.mesh.position.set(Math.round(cp.x / 4) * 4, 0, Math.round(cp.z / 4) * 4);
     for (let i = 0; i < 3; i++) mat.setTexture('turb' + i, this.gen.getCascade(i).turbulence);
     mat.setVector3('camPos', cp); mat.setVector3('sunDir', this.sunDir); mat.setFloat('time', time); mat.setFloat('focus', Math.max(0, (cam.radius || 0) - 150));
     this.ships.forEach((s, i) => mat.setVector4('ship' + i, s)); this.shipK.forEach((k, i) => mat.setVector4('shipK' + i, k));
-    this.skyMat.setVector3('sunDir', this.sunDir); this.skyMat.setFloat('time', time);
+    this.skyMat.setVector3('sunDir', this.sunDir); this.skyMat.setFloat('time', time); mat.setFloat('outK', this.outK); mat.setVector4('mapR', this.mapR); this.skyMat.setFloat('outK', this.outK);
     if (!this.baked) { applyPal(mat, this.pal); applyPal(this.skyMat, this.pal); return; }
     for (const m of [mat, this.skyMat]) { applySky(m, this.pal); m.setTexture('skyAir', SKY.air); m.setTexture('skyCl', SKY.clouds); }
   }
   /** Water height at (x, z) from the read-back of the largest cascade (horizontal displacement undone by iteration).
    *  Called a few thousand times a frame (ten ships, their wakes and the water along their sides), so it makes no garbage. */
   heightAt(x, z) {
+    if (this.of) { const R = this.mapR; return this.of.heightAt(x * R.x + z * R.y + R.z, z * R.x - x * R.y + R.w); }
     const map = this.gen.waterHeightMap; if (!map) return 0;
     const N = this.N, k = N / this.L[0], F = HALF; let px = x, pz = z;
     for (let it = 0; ; it++) {
