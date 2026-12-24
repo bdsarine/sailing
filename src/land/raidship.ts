@@ -108,7 +108,9 @@ export function raidShip({ scene, sky, hemi, node, windTo, flat, caster, of = ()
     if (flat) for (const m of done) if (/_hull_bottom$/.test(m.name)) m.albedoColor = new C3(.03, .12, .15).toLinearSpace();
     showShip(s, .1);   // (furled, before she is seen)
     // everything she is drawn with, built behind the curtain
-    for (const m of s.root.getChildMeshes(false)) if (m.material && m.getTotalVertices()) m.material.forceCompilationAsync(m).catch(() => {});
+    // (a material at a time, with a breath between: all at once they stop the game for a quarter of a second, and you may be sailing in)
+    { const seen = new Set(), L = s.root.getChildMeshes(false).filter(m => m.material && m.getTotalVertices() && !seen.has(m.material) && seen.add(m.material)), me = s;
+      const next = () => { const m = L.shift(); if (!m || s !== me) return; if (!m.isDisposed()) m.material.forceCompilationAsync(m).catch(() => {}); setTimeout(next, 45); }; next(); }
   }
   return {
     get ship() { return s; }, node, probe, fill, clear,

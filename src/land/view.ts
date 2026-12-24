@@ -356,7 +356,7 @@ function* create() {
       st.C.push(col); };
     const steep = (x, z) => Math.hypot(hAt(x + 1.5, z) - hAt(x - 1.5, z), hAt(x, z + 1.5) - hAt(x, z - 1.5)) / 3;   // (no tree stands on a rock face)
     const n = { palm: 0, tree: 0, under: 0, bush: 0, man: 0, tuft: 0 };
-    for (let i = 0; i < 90000; i++) { const x = rx0 + q() * rxw, z = rz0 + q() * rzw, k = kindAt(x, z);
+    for (let i = 0; i < 90000; i++) { if (i % 5000 === 4999) yield; const x = rx0 + q() * rxw, z = rz0 + q() * rzw, k = kindAt(x, z);
       if (k === 0 || k === 1 && MAP.trackD(x, z) < 3.5) continue; const d = coastD(x, z);   // (nor where a track crosses a beach)
       if (k === 5) continue;   // the town's ground: its trees are laid out with the houses (kit/gardens.ts planTown)
       if ((k === 1 && d > 5 && q() < .35 || k === 2 && q() < .03) && !ISLEP && n.palm < 560 && clearOf(x, z, 4) && steep(x, z) < .95 && MAP.trackD(x, z) > 4.2) { putPalm(TK.palm[Math.floor(q() * 3)], x, z, .75 + q() * .4, d); n.palm++; continue; }
@@ -371,17 +371,19 @@ function* create() {
     // the jungle, the palms and the mangrove are the ones the battle's island has (kit/plants.ts): the same trees in the same places, so
     // that nothing on the hills changes as you come in; less those that would stand in the way of a raid
     if (ISLEP) for (const key in ISLEP.sets) { const [kind, v] = PLANT_SETS[key], st = S(TK[kind][Math.min(v, TK[kind].length - 1)]), { n: N, mats, cols } = ISLEP.sets[key], pad = kind === 'bush' ? 6.5 : 4.2, k = LEAF;
-      for (let i = 0; i < N; i++) { const x = mats[i * 16 + 12], z = mats[i * 16 + 14]; if (kindAt(x, z) === 5 && x > BOUNDS.x0) continue;
+      for (let i = 0; i < N; i++) { if (i % 700 === 699) yield; const x = mats[i * 16 + 12], z = mats[i * 16 + 14]; if (kindAt(x, z) === 5 && x > BOUNDS.x0) continue;
         if (x > rx0 && x < rx0 + rxw && z > rz0 && z < rz0 + rzw && (MAP.trackD(x, z) < pad || !clearOf(x, z, 2))) continue;
         st.L.push(B.Matrix.FromArray(mats, i * 16)); st.C.push([cols[i * 4] * k, cols[i * 4 + 1] * k, cols[i * 4 + 2] * k, 1]); } }
     for (const p of CLIFFTOP.plants) { const st = S(TK[p.kind][p.v]); st.L.push(B.Matrix.FromArray(p.m)); st.C.push(p.col); }
     // Append after the wild scatter so garden edits never move the jungle.
+    yield;
     plantTown(MAP, TOWN, TK, put);
+    yield;
     for (const p of coast.ledges) put(TK.bush[Math.floor(q() * 2)], p.x, p.z, p.s, p.s * .8, .3, tint(.85), p.y - hAt(p.x, p.z));   // scrub on the crags' ledges
     const DIST = { broad: [45, 150], palm: [50, 170], under: [30], bush: [30], mangrove: [45], tuft: [] }, FAR = { under: 230, bush: ISLEP ? 1500 : 300, tuft: 120 };
     const ONLY = (/[?&]plantkinds=([a-z,]+)/.exec(location.search) || [])[1];   // (a test switch: only these kinds)
     for (const kind of ['broad', 'palm', 'under', 'bush', 'mangrove', 'tuft']) for (const lv of TK[kind]) { const st = ONLY && !ONLY.split(',').includes(kind) ? null : sets.get(lv);
-      for (const part of ['leaf', 'bark']) { const ms = lv.map(L => L[part]); if (!ms[0]) continue;
+      for (const part of ['leaf', 'bark']) { yield; const ms = lv.map(L => L[part]); if (!ms[0]) continue;
         if (!st) { ms.forEach(m => m && m.setEnabled(false)); continue; }
         const cast = kind === 'broad' || kind === 'palm' || kind === 'mangrove';
         lodSet(ms.map((m, i) => ({ m, to: DIST[kind][i] ?? 1e9 })), st.L, part === 'leaf' ? st.C : null, { far: FAR[kind] || 0, cast });
@@ -620,12 +622,14 @@ function* create() {
   for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, boat, shipped, oarMesh, ...PLANT_CASTERS, ...TOWN.casters, ...GUNS.RUIN.casters, ...ROCKS, ...coast.faces]) sg.addShadowCaster(m, false);
   yield;
   loadShip();
+  yield;
   /* compile every plant's shaders (and their shadow casters') now, while the raid loads, rather than the first time a level
      comes into view: the leaves' alpha-cut shaders are slow to build and would hitch the frame. A level that has no copies
      yet is given one for the compile (it stays switched off), as an empty one would compile without its tint colours. */
   { const ms = scene.meshes.filter(m => /^(tree|palm|under|bush|mangrove|tuft)/.test(m.name) && m.material && m.hasThinInstances);
     for (const m of ms) if (!m.isEnabled() && !m.thinInstanceCount) m.thinInstanceCount = 1;
-    Promise.all(ms.map(m => m.material.forceCompilationAsync(m, { useInstances: true }).catch(() => {})))
+    const built = []; for (const m of ms) { built.push(m.material.forceCompilationAsync(m, { useInstances: true }).catch(() => {})); yield; }
+    Promise.all(built)
       .then(() => lodUpdate(true)).catch(() => {}); }
   yield;
   GUNS.warm();   // and the cannon's, so the first gun is not a hitch
