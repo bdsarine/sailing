@@ -4,7 +4,7 @@
 //   - each look comes three times, near, middling and far (far is a couple of hundred triangles);
 //   - a sailor's cutlass is taken out of his hand (he has work to do), and only the looks that go to sea are kept;
 //   - only the moves used on a ship are kept, with the ship's own added (poses.mjs).
-// Run: node tools/crew/build_hands.mjs   (after tools/blender/build_men.py has made a new men.glb)
+// Run: node tools/crew/build_hands.mjs   (after tools/blender/build_men.py and tools/men/build_fighters.py have made a new men.glb)
 import { NodeIO, Document } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
@@ -16,9 +16,9 @@ import { join } from 'node:path';
 import { ROOT } from './ship_geometry.mjs';
 import { poser, MOVES, FPS } from './poses.mjs';
 
-const SAILORS = ['pirate_long', 'pirate_jerkin', 'pirate_frog', 'pirate_gunner', 'pirate_lanky', 'pirate_old', 'pirate_locs', 'militia_a', 'militia_b', 'militia_c', 'folk_a', 'folk_b'], ARMED = ['pirate_capt', 'officer', 'soldier_a', 'soldier_b'];
+const SAILORS = ['pirate_long', 'pirate_jerkin', 'pirate_frog', 'pirate_gunner', 'pirate_lanky', 'pirate_old', 'pirate_locs', 'militia_a', 'militia_b', 'militia_c', 'folk_a', 'folk_b'], FIGHTERS = ['fighter_bstylez', 'fighter_bill', 'fighter_chefry', 'fighter_chaz', 'fighter_dpop'], ARMED = ['pirate_capt', 'officer', 'soldier_a', 'soldier_b'];
 const KEEP = ['idle', 'hidle', 'qidle', 'didle', 'idle2', 'walk', 'hwalk', 'qwalk', 'dwalk', 'jog', 'hjog', 'qjog', 'djog', 'hit', 'die1', 'die2', 'die3'];
-const LODS = [['', 3000], ['_m', 850], ['_f', 200]];
+const LODS = [['', 3000], ['_m', 850], ['_f', 200]], FACES = [['', 3800], ['_m', 1200], ['_f', 260]];   // (a fighter's own face: near by, his head is kept whole besides)
 
 await MeshoptSimplifier.ready; await MeshoptEncoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
@@ -29,7 +29,7 @@ const meta = JSON.parse(readFileSync(join(ROOT, 'public/models/men.json'))), jn 
 const srgb = c => Math.round(Math.max(0, Math.min(1, c)) * 255);
 function read(prim) { const g = s => prim.getAttribute(s), P = g('POSITION'), C = g('COLOR_0'), J = g('JOINTS_0'), W = g('WEIGHTS_0'), n = P.getCount(), e = [];
   const all = (a, k) => { const o = new Float32Array(n * k); for (let i = 0; i < n; i++) { a.getElement(i, e); for (let c = 0; c < k; c++) o[i * k + c] = e[c]; } return o; };
-  return { n, P: all(P, 3), C: all(C, 4), J: all(J, 4), W: all(W, 4), I: Array.from(prim.getIndices().getArray()) }; }
+  return { n, P: all(P, 3), N: all(g('NORMAL'), 3), C: all(C, 4), J: all(J, 4), W: all(W, 4), I: Array.from(prim.getIndices().getArray()) }; }
 /** What he holds in his right hand goes: brass, steel and wood that hang on that hand's bone alone (the colours finish.ts goes by). */
 function disarm(m) { const hand = jn.indexOf('Hand.R'), par = Array.from({ length: m.n }, (_, i) => i), find = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; }, at = new Map();
   for (let i = 0; i < m.n; i++) { const k = [0, 1, 2].map(c => Math.round(m.P[i * 3 + c] * 5000)).join(); if (at.has(k)) par[find(i)] = find(at.get(k)); else at.set(k, i); }
@@ -60,9 +60,13 @@ function lighten(m, want) {
   for (let i = 0; i < V.N.length; i += 3) { const l = Math.hypot(V.N[i], V.N[i + 1], V.N[i + 2]) || 1; for (let a = 0; a < 3; a++) V.N[i + a] /= l; }
   return V;
 }
+/** The part of a figure above his collar, every triangle of it; and the rest. */
+function behead(m) { const h = [jn.indexOf('Head'), jn.indexOf('Neck')], top = i => { let b = 0; for (let k = 1; k < 4; k++) if (m.W[i * 4 + k] > m.W[i * 4 + b]) b = k; return h.includes(m.J[i * 4 + b]); }, up = Uint8Array.from({ length: m.n }, (_, i) => top(i)), A = [], B = [];
+  for (let t = 0; t < m.I.length; t += 3) (up[m.I[t]] && up[m.I[t + 1]] && up[m.I[t + 2]] ? A : B).push(m.I[t], m.I[t + 1], m.I[t + 2]); return [A, { ...m, I: B }]; }
+function whole(m, I, N) { const V = { P: [], N: [], C: [], J: [], W: [], I: [], fine: [] }, id = new Map(); for (const i of I) { let k = id.get(i); if (k === undefined) { id.set(i, k = V.P.length / 3); for (let a = 0; a < 3; a++) { V.P.push(m.P[i * 3 + a]); V.N.push(N[i * 3 + a]); } for (let a = 0; a < 4; a++) { V.C.push(srgb(m.C[i * 4 + a])); V.fine.push(m.C[i * 4 + a]); V.J.push(m.J[i * 4 + a]); V.W.push(srgb(m.W[i * 4 + a])); } } V.I.push(k); } return V; }
 function meshOf(name, V) { const acc = (type, arr, norm = false) => doc.createAccessor().setType(type).setArray(arr).setNormalized(norm).setBuffer(buffer);
   for (let i = 0; i < V.W.length; i += 4) { const s = V.W[i] + V.W[i + 1] + V.W[i + 2] + V.W[i + 3]; V.W[i] += 255 - s; }
-  const p = doc.createPrimitive().setAttribute('POSITION', acc('VEC3', new Float32Array(V.P))).setAttribute('NORMAL', acc('VEC3', Int8Array.from(V.N, x => Math.round(x * 127)), true)).setAttribute('COLOR_0', acc('VEC4', Uint8Array.from(V.C), true))
+  const p = doc.createPrimitive().setAttribute('POSITION', acc('VEC3', new Float32Array(V.P))).setAttribute('NORMAL', acc('VEC3', Int8Array.from(V.N, x => Math.round(x * 127)), true)).setAttribute('COLOR_0', acc('VEC4', V.fine ? Uint16Array.from(V.fine, x => Math.round(Math.min(1, x) * 65535)) : Uint8Array.from(V.C), true))
     .setAttribute('JOINTS_0', acc('VEC4', Uint8Array.from(V.J))).setAttribute('WEIGHTS_0', acc('VEC4', Uint8Array.from(V.W), true)).setIndices(acc('SCALAR', new Uint16Array(V.I)));
   return doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(p)).setSkin(skin); }
 /** A stick, rope or tube from a to b (his own frame, on the bind pose) that goes with one bone. */
@@ -71,11 +75,11 @@ function rod(a, b, r0, r1, rgb, bone, n = 5) { const V = { P: [], N: [], C: [], 
   for (let i = 0; i < n; i++) { const q = [0, 1].map(k => { const an = (i + k) / n * Math.PI * 2; return [0, 1, 2].map(c => Math.cos(an) * s[c] + Math.sin(an) * u[c]); }); const id = [add([0, 1, 2].map(c => a[c] + q[0][c] * r0), q[0]), add([0, 1, 2].map(c => a[c] + q[1][c] * r0), q[1]), add([0, 1, 2].map(c => b[c] + q[1][c] * r1), q[1]), add([0, 1, 2].map(c => b[c] + q[0][c] * r1), q[0])];
     V.I.push(id[0], id[1], id[2], id[0], id[2], id[3]); const c0 = add(a, d.map(x => -x)), c1 = add(b, d); V.I.push(c0, id[1], id[0], c1, id[3], id[2]); }
   return V; }
-const join2 = (...L) => { const O = { P: [], N: [], C: [], J: [], W: [], I: [] }; for (const V of L) { const o = O.P.length / 3; for (const k of 'PNCJW') O[k].push(...V[k]); O.I.push(...V.I.map(i => i + o)); } return O; };
+const join2 = (...L) => { const O = { P: [], N: [], C: [], J: [], W: [], I: [] }; for (const V of L) { const o = O.P.length / 3; for (const k of 'PNCJW') O[k].push(...V[k]); if (V.fine) (O.fine ??= []).push(...V.fine); O.I.push(...V.I.map(i => i + o)); } return O; };
 
 const scene = R.listScenes()[0], men = R.listNodes().find(n => n.getName() === 'Men'), old = R.listNodes().filter(n => n.getMesh()), looks = {};
-for (const n of old) { const name = n.getName(); if (SAILORS.includes(name) || ARMED.includes(name)) { let m = read(n.getMesh().listPrimitives()[0]); if (SAILORS.includes(name)) m = disarm(m); const got = [];
-    for (const [suf, want] of LODS) { const V = lighten(m, want); men.addChild(meshOf(name + suf, V)); got.push(V.I.length / 3 + '/' + V.P.length / 3); looks[name + suf] = { ...meta.looks[name], group: meta.looks[name].group, of: name }; }
+for (const n of old) { const name = n.getName(); const face = FIGHTERS.includes(name); if (face || SAILORS.includes(name) || ARMED.includes(name)) { let m = read(n.getMesh().listPrimitives()[0]); if (face || SAILORS.includes(name)) m = disarm(m); const got = [];
+    for (const [suf, want] of face ? FACES : LODS) { let V; if (face && !suf) { const [I, rest] = behead(m), b = lighten(rest, want), h = whole(m, I, m.N); b.fine = b.C.map(x => x / 255); V = join2(b, h); } else V = lighten(m, want); men.addChild(meshOf(name + suf, V)); got.push(V.I.length / 3 + '/' + V.P.length / 3); looks[name + suf] = { ...meta.looks[name], group: meta.looks[name].group, of: name }; }
     console.log(name.padEnd(14), 'from', m.I.length / 3, 'to', got.join(' '), m.gone ? 'put down ' + m.gone.join('+') : ''); }
   const mesh = n.getMesh(); n.dispose(); mesh.dispose(); }
 

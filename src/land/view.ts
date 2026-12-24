@@ -26,7 +26,7 @@ import { plantTown } from './kit/gardens';
 import { treeKit } from './kit/trees';
 import { cliffPlants } from './kit/cliffPlants';
 import { W, live, SHIP, SWING, ashore } from './sim';
-import { loadMen } from './men';
+import { loadMen, FIGHTERS } from './men';
 import { LandShadows } from './shadows';
 import { onlyShown } from '../render/shown';
 import { Anim, gaitTable, oneGait, manner } from './anim';
@@ -519,9 +519,15 @@ function create() {
     // A step of seven used to repeat the same sailor through the entire seven-look roster.
     return rank[(i + id * 5) % rank.length];
   }
+  /** The fighters lead the player's cutlass crews, one each; with fewer crews than fighters, the rest are the next men in them. */
+  function fighterFor(m, group, i, id) {
+    if (group !== 'crew') return null;
+    const crews = W.units.filter(u => u.team === 0 && GROUP(u) === 'crew'), k = crews.findIndex(u => u.id === id && u.men.includes(m));
+    const look = k < 0 ? null : FIGHTERS[k + i * crews.length]; return look && FIG.crowds[look] ? look : null;
+  }
   function wearLook(m, group, i, id) {
     if (m.figLook && m.figGroup === group) return;
-    m.figLook = lookFor(group, i, id); m.figGroup = group;
+    m.figLook = fighterFor(m, group, i, id) || lookFor(group, i, id); m.figGroup = group;
     m.figBuild = FIG.build ? FIG.build(m.figLook, i * 31 + id * 7 + 1) : null;
     if (m.A && m.figBuild) m.A.s = m.figBuild.s * m.figBuild.w;
   }
