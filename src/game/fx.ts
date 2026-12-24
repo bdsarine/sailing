@@ -159,7 +159,7 @@ const oakDust = hitDustOf('oakDust', 1400, (env.woodDust || [.4, .29, .2]).map((
       // a puff right around the camera wears into wisps, so you can see out of your own smoke
       const nk = Math.min(1, Math.max(0, (near - .25) / .9)), seeOut = .3 + .7 * nk * nk * (3 - 2 * nk);
       // the painted shader's data (smokePaint.ts): where the sun is, a seed, age, and how much smoke is left
-      const age = Math.min(.9995, p.age / p.lifeTime), tw = p._tw * .15;   // (b's fraction: never a whole 1)
+      const age = Math.min(.996, Math.max(.004, p.age / p.lifeTime)), tw = p._tw * .15;   // (b's fraction: never a whole 1)
       // a growing puff floats up a little as it warms
       // (ashore: above the ground under it, _g, and fading out at the ground its foot is seen against, _gw: looked up every eighth frame)
       if (ground && !((p._gk = (p._gk || 0) + 1) % 8 - 1)) { const { x, z } = p.position, dx = cp.x - x, dz = cp.z - z, r = p.size * .5 / (Math.hypot(dx, dz) || 1);
@@ -167,8 +167,8 @@ const oakDust = hitDustOf('oakDust', 1400, (env.woodDust || [.4, .29, .2]).map((
       if (p._wall) keepOff(p, frame);
       const g0 = ground ? p._g || 0 : 0, gw = ground ? p._gw || 0 : 0, floor = g0 + p.size * .2 + .5; if (p.position.y < floor) p.position.y += (floor - p.position.y) * Math.min(1, dt * 1.5);
       // puffs stay upright (so the shader can fade them out at the waterline); the sun's way on screen goes in as data
-      const sunTurn = (((roll - tw) / (2 * Math.PI)) % 1 + 1) % 1, wl = Math.min(.999, Math.max(0, .5 - (p.position.y - gw - .3) / p.size));
-      p.color.set(Math.round((lz * .5 + .5) * 255) + Math.min(.999, sunTurn), Math.round(p._seed * 255) + wl,
+      const sunTurn = (((roll - tw) / (2 * Math.PI)) % 1 + 1) % 1, wl = Math.min(.996, Math.max(.004, .5 - (p.position.y - gw - .3) / p.size));   // (never a whole 0 or 1: rounding across the picture would tip it over, and half the puff would vanish along a straight edge)
+      p.color.set(Math.round((lz * .5 + .5) * 255) + Math.min(.996, Math.max(.004, sunTurn)), Math.round(p._seed * 255) + wl,
         age + (lit ? Math.min(250, Math.round(glow(p.position) * 64)) : 0), ps.vis(age) * seeOut * (p._a ?? 1));
       p.cellIndex = p._shape; p.angle = tw; } }); }
 // the flash at the port: a few short streaks along the line of fire, not a ball (the fire within the jet is gunSmoke.ts's)
