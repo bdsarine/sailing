@@ -39,6 +39,9 @@ import { gunfire } from './gunfire';
 import { raidShip, SET_DOWN } from './raidship';
 import { offing } from './offing';
 import { SHORE, shoreMap, swellAt } from './shelter';
+import { PLACED } from '../game/isle/plants';
+import { drawFlags } from '../game/isle/town';
+import { islandPlants, PLANT_SETS } from './kit/plants';
 import { updateTags } from '../game/hud';
 import { laceTexture } from '../render/hullWater';
 import { PHONE, sized } from '../render/device';
@@ -60,6 +63,7 @@ export function initView() { if (!V.scene) { making ??= create(); let q; do q = 
 /** The next piece of it. True once it is all there. */
 export function makeSome() { if (V.scene) return true; making ??= create(); const q = making.next(); if (q.done) { Object.assign(V, q.value); making = null; } return !!q.done; }
 
+const PALES = { kCliffM: .84, kSandM: .86, kWetM: .9, kPlasterM: .8, kTilesM: .82, kStoneM: .84, kRubbleM: .84, kWoodM: .84, kCobbleM: .84, kThatchM: .84 };
 const _mapR = new B.Vector4(1, 0, 0, 0);
 function* create() {
   const D2R = Math.PI / 180, rnd = (a = 1) => (Math.random() * 2 - 1) * a;
@@ -135,7 +139,10 @@ function* create() {
     const sm = new B.ShaderMaterial('lskyM', scene, { vertex: 'skyB', fragment: 'skyB' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', 'outK', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: SKY_SAMPLERS });
     sm.backFaceCulling = false; sm.disableDepthWrite = true; sky.material = sm; sm.setFloat('outK', DAY.outK);
     // the battle's own sea (render/shaders.ts seaL): the very waves your ship was riding out there, on this map
-    const SIZE = 1700, N = PHONE ? 210 : 288, cell = SIZE / N, water = B.MeshBuilder.CreateGround('lwater', { width: SIZE, height: SIZE, subdivisions: N }, scene);
+    const SIZE = 1700, N = PHONE ? 210 : 288, cell = SIZE / N, water = B.MeshBuilder.CreateGround('lwater', { width: SIZE, height: SIZE, subdivisions: N, updatable: true }, scene);
+    // (out to where the battle's sea ends, or the horizon would drop as you come in: its outer rows lie wider apart)
+    { const P = water.getVerticesData('position'), I = SIZE * .3, H = SIZE / 2, far = v => { const a = Math.abs(v); if (a <= I) return v; const u = (a - I) / (H - I); return Math.sign(v) * (I + (H - I) * u + (1300 - H) * u * u); };
+      for (let i = 0; i < P.length; i += 3) { P[i] = far(P[i]); P[i + 2] = far(P[i + 2]); } water.setVerticesData('position', P); water.geometry?.clearCachedData?.(); }
     const wm = new B.ShaderMaterial('lwaterM', scene, { vertex: 'seaL', fragment: 'seaL' }, { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'wph', 'shoreR', 'shoreM', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', 'rainK', 'outK', 'mapR', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', 'shoreT', ...SKY_SAMPLERS] });
     wm.setTexture('lace', laceTexture(scene)); wm.setTexture('shoreT', shoreT); wm.setVector4('shoreR', new B.Vector4(SHORE.x0, SHORE.z0, SHORE.w, SHORE.h)); wm.setVector4('shoreM', new B.Vector4(1, 0, 0, 0)); wm.setFloat('outK', DAY.outK); wm.backFaceCulling = false; water.material = wm; water.isPickable = false; water.alwaysSelectAsActiveMesh = true;
     const wv = new Float32Array(20), wp = new Float32Array(5);
@@ -283,9 +290,8 @@ function* create() {
   yield;
   const fortFlags = [];
   yield;
-  for (const fl of TOWN.flags) { const pole = B.MeshBuilder.CreateCylinder('fpole', { height: 8, diameter: .14, tessellation: 5 }, scene); pole.material = poleMat; pole.isPickable = false; pole.position.set(fl.x, fl.y + 4, fl.z);
-    const cloth = B.MeshBuilder.CreatePlane('fcloth', { width: 2.4, height: 1.6 }, scene); cloth.material = flagMats[1]; cloth.parent = pole; cloth.position.set(1.25, 2.8, 0); cloth.isPickable = false;
-    fortFlags.push({ f: fl.f, pole, cloth }); }
+  // the King's colours over each fort: the same great flags that are seen from the sea (game/isle/town.ts)
+  fortFlags.push(...TOWN.flags.map(f => ({ ...f, drop: 0 }))); const COLOURS = drawFlags(fortFlags, KM, { scene, wind: windTo }); if (COLOURS) COLOURS.pole.isPickable = false;
   /** Soldiers posted in the forts: gunners by the guns, sentries on the bastions, a guard at each gate (drawn in drawPeople). */
   const POSTS = TOWN.posts.map((p, i) => ({ ...p, i, x: p.x, z: p.z, yaw: p.yaw, pyaw: p.yaw }));
   yield;
@@ -329,6 +335,8 @@ function* create() {
   yield;
   const TK = treeKit(scene, { low: QL.level === 0 }), PLANT_CASTERS = [];
   yield;
+  const ISLEP = PLACED.P || islandPlants({ density: [.6, .8, 1][QL.level] ?? 1 }), LEAF = .85;   // LEAF: the battle's leaves are tinted for its own dimmer light
+  yield;
   { let s2 = 99; const q = () => (s2 = (s2 * 16807) % 2147483647) / 2147483647;
     const edge = (x, z, k, d = 9) => [[d, 0], [-d, 0], [0, d], [0, -d]].some(([a, b]) => kindAt(x + a, z + b) !== k);
     // a set per plant variant: its copies' placements and tints
@@ -351,20 +359,26 @@ function* create() {
     for (let i = 0; i < 90000; i++) { const x = rx0 + q() * rxw, z = rz0 + q() * rzw, k = kindAt(x, z);
       if (k === 0 || k === 1 && MAP.trackD(x, z) < 3.5) continue; const d = coastD(x, z);   // (nor where a track crosses a beach)
       if (k === 5) continue;   // the town's ground: its trees are laid out with the houses (kit/gardens.ts planTown)
-      if ((k === 1 && d > 5 && q() < .35 || k === 2 && q() < .03) && n.palm < 560 && clearOf(x, z, 4) && steep(x, z) < .95 && MAP.trackD(x, z) > 4.2) { putPalm(TK.palm[Math.floor(q() * 3)], x, z, .75 + q() * .4, d); n.palm++; continue; }
+      if ((k === 1 && d > 5 && q() < .35 || k === 2 && q() < .03) && !ISLEP && n.palm < 560 && clearOf(x, z, 4) && steep(x, z) < .95 && MAP.trackD(x, z) > 4.2) { putPalm(TK.palm[Math.floor(q() * 3)], x, z, .75 + q() * .4, d); n.palm++; continue; }
       // the jungle: a broken canopy of round-headed and spreading trees, one in seven an emergent silk-cotton above it
-      if (k === 3 && n.tree < 3300 && (edge(x, z, 3) ? q() < .6 : q() < .5) && clearOf(x, z, 3) && steep(x, z) < .95 && MAP.trackD(x, z) > 4.2) { const e = q(), v = e < .14 ? 2 : e < .45 ? 1 : 0, sc = (v === 2 ? .8 : .85) + q() * .4;
+      if (!ISLEP && k === 3 && n.tree < 3300 && (edge(x, z, 3) ? q() < .6 : q() < .5) && clearOf(x, z, 3) && steep(x, z) < .95 && MAP.trackD(x, z) > 4.2) { const e = q(), v = e < .14 ? 2 : e < .45 ? 1 : 0, sc = (v === 2 ? .8 : .85) + q() * .4;
         put(TK.broad[v], x, z, sc, sc * (.88 + q() * .25), .06); n.tree++; continue; }
       if ((k === 3 && edge(x, z, 3, 14) && q() < .5 || k === 2 && q() < .1 && !edge(x, z, 2, 20)) && n.under < 2200 && clearOf(x, z, 2)) { put(TK.under[Math.floor(q() * 2)], x, z, .7 + q() * .7); n.under++; continue; }
       if ((k === 3 && q() < .5 || k === 2 && q() < .05) && n.bush < 3400 && clearOf(x, z, 2)) { const sc = .9 + q() * 1.1; put(TK.bush[Math.floor(q() * 2)], x, z, sc, sc * (.7 + q() * .4), 0, tint(.9), -.1); n.bush++; continue; }
-      if (k === 4 && n.man < 650) { const sc = .75 + q() * .5; put(TK.mangrove[0], x, z, sc, sc, 0, tint(.85), Math.max(hAt(x, z), -.4) - hAt(x, z) - .1); n.man++; continue; }
+      if (!ISLEP && k === 4 && n.man < 650) { const sc = .75 + q() * .5; put(TK.mangrove[0], x, z, sc, sc, 0, tint(.85), Math.max(hAt(x, z), -.4) - hAt(x, z) - .1); n.man++; continue; }
       // grass and sedge on the open ground and the back of the beaches
       if ((k === 2 || k === 1 && d > 9) && n.tuft < 12000 && q() < .7 && MAP.streetD(x, z) > 2 && clearOf(x, z, .5)) { const sc = .7 + q() * .8; put(TK.tuft[0], x, z, sc, sc * (.7 + q() * .6), .2, [1, 1, 1, 1], -.04); n.tuft++; } }
+    // the jungle, the palms and the mangrove are the ones the battle's island has (kit/plants.ts): the same trees in the same places, so
+    // that nothing on the hills changes as you come in; less those that would stand in the way of a raid
+    if (ISLEP) for (const key in ISLEP.sets) { const [kind, v] = PLANT_SETS[key], st = S(TK[kind][Math.min(v, TK[kind].length - 1)]), { n: N, mats, cols } = ISLEP.sets[key], pad = kind === 'bush' ? 6.5 : 4.2, k = LEAF;
+      for (let i = 0; i < N; i++) { const x = mats[i * 16 + 12], z = mats[i * 16 + 14]; if (kindAt(x, z) === 5 && x > BOUNDS.x0) continue;
+        if (x > rx0 && x < rx0 + rxw && z > rz0 && z < rz0 + rzw && (MAP.trackD(x, z) < pad || !clearOf(x, z, 2))) continue;
+        st.L.push(B.Matrix.FromArray(mats, i * 16)); st.C.push([cols[i * 4] * k, cols[i * 4 + 1] * k, cols[i * 4 + 2] * k, 1]); } }
     for (const p of CLIFFTOP.plants) { const st = S(TK[p.kind][p.v]); st.L.push(B.Matrix.FromArray(p.m)); st.C.push(p.col); }
     // Append after the wild scatter so garden edits never move the jungle.
     plantTown(MAP, TOWN, TK, put);
     for (const p of coast.ledges) put(TK.bush[Math.floor(q() * 2)], p.x, p.z, p.s, p.s * .8, .3, tint(.85), p.y - hAt(p.x, p.z));   // scrub on the crags' ledges
-    const DIST = { broad: [45, 150], palm: [50, 170], under: [30], bush: [30], mangrove: [45], tuft: [] }, FAR = { under: 230, bush: 300, tuft: 120 };
+    const DIST = { broad: [45, 150], palm: [50, 170], under: [30], bush: [30], mangrove: [45], tuft: [] }, FAR = { under: 230, bush: ISLEP ? 1500 : 300, tuft: 120 };
     const ONLY = (/[?&]plantkinds=([a-z,]+)/.exec(location.search) || [])[1];   // (a test switch: only these kinds)
     for (const kind of ['broad', 'palm', 'under', 'bush', 'mangrove', 'tuft']) for (const lv of TK[kind]) { const st = ONLY && !ONLY.split(',').includes(kind) ? null : sets.get(lv);
       for (const part of ['leaf', 'bark']) { const ms = lv.map(L => L[part]); if (!ms[0]) continue;
@@ -911,7 +925,10 @@ function* create() {
   yield;
   const GLOWS = scene.materials.filter(m => /^(kShallowM|kWaveM|kSwashM|kFoamM|kRiverM|lripM|treeLeafM|lflagM\d|kGlowM)$/.test(m.name) && m.name !== 'kGlowM' && m.emissiveColor).map(m => [m, m.emissiveColor.clone()]);
   yield;
-  DAY.changed = () => { for (const [m, c] of GLOWS) c.multiplyToRef(DAY.gleam, m.emissiveColor); HER.probe.cubeTexture.resetRefreshCounter(); setSwayWind(windTo.x, windTo.z); setLandWind(windTo.x, windTo.z); };
+  // bare rock, sand and walls take the raid's sun harder than the battle's: they are held to what they were out there as you come in, and rise with the rest (adapt)
+  const PALE = scene.materials.filter(m => PALES[m.name] && m.diffuseColor).map(m => [m, m.diffuseColor.clone(), PALES[m.name]]);
+  DAY.changed = () => { for (const [m, c, k] of PALE) c.scaleToRef(DAY.morning ? 1 : k + (1 - k) * DAY.adapt, m.diffuseColor);
+    for (const [m, c] of GLOWS) c.multiplyToRef(DAY.gleam, m.emissiveColor); HER.probe.cubeTexture.resetRefreshCounter(); setSwayWind(windTo.x, windTo.z); setLandWind(windTo.x, windTo.z); };
   yield;
   const OFF = offing({ scene, sky, hemi, windTo, cam, her: HER, guns: GUNS, day: DAY, seaShip, ride }), RAIN = landRain({ scene, cam, windTo });
   yield;
@@ -994,8 +1011,8 @@ function* create() {
     // a fort's guns run in as they fire and out again as they are loaded, as hers do (ship.ts showShip)
     for (const f of FORTS) { const T = TOWN.towers[f.id]; if (T.fired) TOWN.recoil(T.fired, .9 * (1 - runOut(f.load))); }
     // the King's colours come down when a fort is silenced
-    for (const ff of fortFlags) { const down = ff.f.silenced; ff.cloth.position.y += ((down ? -2.4 : 2.6) - ff.cloth.position.y) * Math.min(1, dt * .8); ff.cloth.setEnabled(ff.cloth.position.y > -2.2);
-      ff.pole.rotation.y = Math.atan2(windTo.x, windTo.z) - Math.PI / 2 + Math.sin(t * 1.7 + ff.f.id) * .2; }
+    for (const f of fortFlags) f.drop += ((f.f.silenced ? 11 : 0) - f.drop) * Math.min(1, dt * .5);
+    if (COLOURS) { COLOURS.wave(t, null); const e = .1 * Math.min(1, hemi.intensity / .6); COLOURS.mat.emissiveColor.set(e, e, e); }
     if (ocean) { const o = DAY.origin; ocean.place(DAY.turn || 0, o ? o.x : 0, o ? o.z : 0); ocean.mat.setVector4('rainK', DAY.rainK); ocean.setWaveMul(DAY.waves); ocean.setWind(DAY.sea, DAY.morning ? _wind.copyFrom(windTo) : DAY.meanWind(_wind)); ocean.update(seaT, cam); } else sheet();
     { const k = DAY.morning ? Math.max(0, 1 - W.t / 900) : 0; mist.m.alpha = .25 * k; mist.plane.setEnabled(k > .02);   // burns off over a quarter of an hour
       if (k > .02) { for (let i = 0; i < mist.L.length; i++) { const p = mist.L[i]; _ms.set(p.s, 1, p.s * .6); B.Quaternion.RotationYawPitchRollToRef(p.a + t * .004, 0, 0, _mq); _mp.set(p.x + Math.sin(t * .02 + i) * 6, p.y, p.z + t * .15 % 40);

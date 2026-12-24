@@ -201,7 +201,7 @@ void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
 { const V = B.Effect.ShadersStore.seaVertexShader, F = B.Effect.ShadersStore.seaFragmentShader, swap = (s, a, b) => { if (!s.includes(a)) throw new Error('seaL: ' + a); return s.replace(a, b); };
   B.Effect.ShadersStore.seaLVertexShader = swap(V, 'uniform vec4 waves[5];', 'uniform vec4 waves[5]; uniform float wph[5];').replace('-c*time), a', '-c*time)+wph[i], a');
   // (mapR: how this map lies on the battle's sea, so that its ripples and whitecaps are the same ones in the same places)
-  B.Effect.ShadersStore.seaLFragmentShader = swap(swap(swap(swap(F, 'vec2 mq=q;', 'vec2 mq=vec2(q.x*mapR.x+q.y*mapR.y+mapR.z,q.y*mapR.x-q.x*mapR.y+mapR.w);'), '/*turn*/', 'r=vec2(r.x*mapR.x-r.y*mapR.y,r.x*mapR.y+r.y*mapR.x);'), 'uniform float focus;', 'uniform float focus; uniform float outK; uniform vec4 mapR;'), 'gl_FragColor=vec4(col,1.);', 'gl_FragColor=vec4(col*outK,1.);').replace('/1300.)', '/850.)'); }
+  B.Effect.ShadersStore.seaLFragmentShader = swap(swap(swap(swap(F, 'vec2 mq=q;', 'vec2 mq=vec2(q.x*mapR.x+q.y*mapR.y+mapR.z,q.y*mapR.x-q.x*mapR.y+mapR.w);'), '/*turn*/', 'r=vec2(r.x*mapR.x-r.y*mapR.y,r.x*mapR.y+r.y*mapR.x);'), 'uniform float focus;', 'uniform float focus; uniform float outK; uniform vec4 mapR;'), 'gl_FragColor=vec4(col,1.);', 'gl_FragColor=vec4(col*outK,1.);'); }
 B.Effect.ShadersStore.frothVertexShader = FROTH_V_GLSL;
 B.Effect.ShadersStore.frothFragmentShader = frothGLSL(SKY_FN(true));
 }

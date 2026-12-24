@@ -75,6 +75,7 @@ export function coastPixels(o = {}) {
  *   further apart (1); o.relief, o.bays, o.lean: bolder faces; o.topBack: how far behind a cliff's face the
  *   ground is read for its top (6.5 m); o.shoreStep: metres between the shore's stations (2.5); o.shallowStep: the shallows' grid (4);
  *   o.bounds: { x0, x1, z0, z1 }, the box the shallows cover and the shore is walked in (map.BOUNDS, 160 m round it);
+ *   o.floor(x, z): the sea floor to colour the shallows by, if not the map's own;
  *   o.deepAlpha: how much the shallows' sheet hides the deeper floor (.2). */
 export function coastData(M, o = {}) {
   const { COAST, CLIFFS, CRAGS, RIVER, hAt, coastD, cliffH, riverAt, cliffHere, cliffNear, CLIFF_SET, kindAt, BOUNDS } = M;
@@ -142,7 +143,7 @@ export function coastData(M, o = {}) {
     const vtx = (i, j) => { const k = j * (nx + 1) + i; if (idx[k] >= 0) return idx[k]; const x = x0 + i * S, z = z0 + j * S, d = dd[k], cn = cliffNear(x, z);
       // depth for colour: the sea floor, but deep right up to a cliff's foot and for some way out from it, further here than there
       // (as deep as the open water beyond, no more, or it reads as a dark ring; and without the step the ground takes 30 m off a cliff)
-      const wob = vn(x * .031 + 7, z * .031), h0 = d < 0 && cn.d < 36 ? Math.max(hAt(x, z), -9, d * .09 * (.55 + 1.1 * vn(x * .011 + 4.2, z * .011 + 7.7))) : hAt(x, z);
+      const wob = vn(x * .031 + 7, z * .031), fl = (o.floor || hAt)(x, z), h0 = d < 0 && cn.d < 36 ? Math.max(fl, -9, d * .09 * (.55 + 1.1 * vn(x * .011 + 4.2, z * .011 + 7.7))) : fl;
       const h = Math.min(h0, -(4.4 + 2 * wob) * smooth(6, 13, cn.H) * (1 - smooth(10 + 26 * wob, 34 + 60 * wob, cn.d))), sh = smooth(-7.5, -.3, h), pat = vn(x * .035, z * .035), weed = smooth(.62, .78, vn(x * .07 + 4, z * .07));
       let c = mix([.055, .19, .26], [.13, .345, .375], smooth(-8, -3.5, h)); c = mix(c, [.4, .62, .56], smooth(-2.6, -.2, h));
       c = mix(c.map(v => v * (.9 + .18 * pat)), [.12, .36, .3], weed * smooth(-5, -1.5, h) * .45);   // darker patches of weed and rock over the sand
