@@ -50,7 +50,7 @@ function makeGuide(side) {
   const vd = new B.VertexData(); vd.positions = rPos; vd.indices = rIdx; vd.uvs = rUV; vd.colors = rCol; vd.applyToMesh(ribbon, true);
   ribbon.material = pathMat; ribbon.hasVertexAlpha = true; ribbon.isPickable = false; ribbon.alwaysSelectAsActiveMesh = true; ribbon.setEnabled(false);
   const ring = B.MeshBuilder.CreateGround('aimRing' + side, { width: 2, height: 2 }, scene); ring.material = retMat; ring.isPickable = false; ring.setEnabled(false);
-  return { side, si: side < 0 ? 0 : 1, pathMat, retMat, K, ribbon, rPos, rUV, rCol, ring, fade: 0, lockT: 0, vis: 0, txt: '' };
+  return { side, si: side < 0 ? 0 : 1, pathMat, retMat, K, ribbon, rPos, rUV, rCol, ring, fade: 0, lockT: 0, vis: 0 };
 }
 // the ring on the water: a thin circle with four ticks pointing in; locked on, a firmer ring, longer ticks, a soft fill
 function reticleTexFwd(name, locked) { const N = 512, t = new B.DynamicTexture(name, { width: N, height: N }, scene, true), g = t.getContext(), c = N / 2; t.hasAlpha = true;
@@ -108,15 +108,14 @@ export function updateAim() {
   // The nearest enemy on each side only decides whether that side's guide is shown.
   const picks = [pickSide(-1), pickSide(1)];
   const show = aimOn && !P.sinking && !ended && !board;
-  if (!show) { for (const g of guides) { g.ribbon.setEnabled(false); g.ring.setEnabled(false); g.vis = 0; g.fade = 0; } $('aimtxt').textContent = ''; return; }
+  if (!show) { for (const g of guides) { g.ribbon.setEnabled(false); g.ring.setEnabled(false); g.vis = 0; g.fade = 0; } return; }
   flow = (flow + dt * .5) % 1; pathTex.uOffset = -flow;
-  const cp = scene.activeCamera.globalPosition, parts = [];
+  const cp = scene.activeCamera.globalPosition;
   for (const G_ of guides) { const pk = picks[G_.si], T = pk.best;
     const visT = T ? Math.max(0, Math.min(1, (ARC_GONE - pk.err) / (ARC_GONE - ARC_FULL))) : 0;
     G_.vis = lerp(G_.vis, visT, Math.min(1, dt * (visT > G_.vis ? 3.5 : 3)));
     if (G_.vis < .01) { G_.ribbon.setEnabled(false); G_.ring.setEnabled(false); continue; }
-    drawGuide(G_, T, cp, dt, now); parts.push(G_.txt); }
-  $('aimtxt').innerHTML = parts.join(' &nbsp;·&nbsp; ');
+    drawGuide(G_, T, cp, dt, now); }
 }
 function drawGuide(G_, T, cp, dt, now) {
   const { side, si, K, rPos, rUV, rCol } = G_;
@@ -148,13 +147,6 @@ function drawGuide(G_, T, cp, dt, now) {
   ring.scaling.set(rad, 1, rad);
   if (!on) ring.position.y = waveHeight(r.end.x, r.end.z, t) + .2; else ring.position.y = Math.max(ring.position.y, waveHeight(r.end.x, r.end.z, t) + .2);
   G_.retMat.opacityTexture = lockT > .5 ? lockTex : retTex; G_.retMat.alpha = A;
-  const name = side < 0 ? 'Port' : 'Starboard';
-  let txt;
-  if (on) txt = `<b class="on">on target</b>${r.ship && r.ship !== E ? ' · ' + r.ship.Name : ''}`;
-  else if (!T || T.gone) txt = `lands ≈ ${Math.round(r.range)} m out`;
-  else { const dE = Math.hypot(T.x - P.x, T.z - P.z), dL = Math.hypot(r.end.x - P.x, r.end.z - P.z);
-    txt = r.hit === 'rig' ? `<b>high</b>` : dL < dE ? `<b>short</b> ${Math.round(dE - dL)} m` : `<b>over</b> ${Math.round(dL - dE)} m`; }
-  G_.txt = `${name}: ${txt}`;
 }
 
 export let aimOn = true;
