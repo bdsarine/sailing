@@ -33,6 +33,7 @@ export function tryFire(side) { if (ended) return; const si = side < 0 ? 0 : 1;
   if (fire(P, side)) ASHORE.fired?.(side); }
 /** The ship's own keys, in the battle and at her helm in a raid (where the arrows move the camera). */
 function shipKey(e) {
+  if (ASHORE.away && /^Key[WASDQ]$/.test(e.code)) return;   // (a raid with something else picked: these move the view, land/ui.ts)
   if (/^Key[ADWSJLRFQ]$|^Digit[1-4]$/.test(e.code)) ASHORE.hand = performance.now();
   if (e.code === 'KeyA') keys.left = true; if (e.code === 'KeyD') keys.right = true; if (e.repeat) return;
   if (e.code === 'KeyW') P.sail = Math.min(2, P.sail + 1); if (e.code === 'KeyS') P.sail = Math.max(0, P.sail - 1);
