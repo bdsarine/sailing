@@ -2,6 +2,7 @@
 // The raid: crews of twelve come ashore at dawn, slip into a sleeping Spanish town, break into its church, houses and
 // warehouses, and carry what they find back to the boats before the militia turn out and the soldiers come from the fort.
 // No rendering here: the view reads W and drains W.events for smoke, sound and news.
+import { FORT_LB, FORT_RELOAD, FLAG_REACH } from './fortReach';
 import { enterBuilding, stepDoorways } from './doorway';
 import { RS } from './vessel';
 import { ragged, hangFire, layShot } from '../sim/broadside';
@@ -121,7 +122,7 @@ export function raiseAlarm(why) {
   // the militia turn out of their houses in knots of eight; a rider goes for the fort
   const homes = BUILDINGS.filter(b => b.name === 'Casa').sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z)).filter((b, i) => i % 2 === 0).slice(0, 4);
   homes.forEach((h, i) => W.spawns.push({ at: W.t + 13 + i * 10, make: () => turnOut(makeUnit(1, 'militia', ['Milicia del puerto', 'Milicia de la plaza', 'Milicia de San José', 'Vecinos armados', 'Milicia del camino'][i], 8, h.doorX, h.doorZ, Math.atan2(h.dx, h.dz)), h) }));
-  W.soldiersAt = W.t + 80; // the companies quartered up the royal road come in at the south edge of the map; they have a way to march yet
+  W.soldiersAt = W.t + (why === 'flag' ? 150 : 80); // the companies quartered up the royal road come in at the south edge of the map; they have a way to march yet
   ['Compañía del camino real', 'Segunda compañía'].forEach((nm, i) =>
     W.spawns.push({ at: W.soldiersAt + i * 30, make: () => makeUnit(1, 'soldiers', nm, 12, ROAD_END.x + rnd(4), ROAD_END.z - 4 - i * 3, Math.PI) }));
   // the townsfolk run for it, a household at a time as they wake
@@ -588,7 +589,7 @@ export function setupRaid(o: any = {}) {
     b.taken = !b.loot; b.prog = 0; b.breach = 0;
     b.openedAt = null; b.nextEntry = b.nextExit = b.nextFolk = 0;
   }
-  for (const f of FORTS) { f.load = 1; f.breach = 0; f.lost = 0; f.silenced = false; }
+  for (const f of FORTS) { f.load = f.seaLoad ?? 1; f.seaLoad = undefined; f.breach = 0; f.lost = 0; f.silenced = false; }
   // six boats' crews of SQUADS_PER_BOAT squads of five (the captain's, then his mate's); Long Tom's are buccaneers
   // (from the sea: as many squads as her crew spares, nSq; the captains' squads first, then the mates')
   for (let q = 0; q < nSq; q++) { const i = q % 6, h = Math.floor(q / 6), [boat, a, b, ty] = CREWS[i], nm = h ? b : a;
@@ -750,17 +751,16 @@ function fires(dt) {
 /* ---------- the forts' guns ----------
  Each fort's guns look out over the water. Once the town is up they fire at the sloop whenever she is in reach (castle 320 m,
  Santiago 300, the battery 260), a few guns every half minute. Stove-in walls (her shot) or the gate forced and the fort
- stripped (her crews) silence them. */
-/** The forts' guns are drawn as long 24-pounders: the size of their shot and the weight of their report (not the harm they do). */
-const FORT_LB = 24;
+ stripped (her crews) silence them. At a black flag they wait for nobody: they open as soon as she is within FLAG_REACH times that. */
 function forts(dt) {
   const S = W.ship;
   for (const f of FORTS) {
     if (!f.silenced && (f.taken || f.breach >= 1)) { f.silenced = true; W.events.push({ kind: 'silenced', f, how: f.taken ? 'taken' : 'breached' }); }
     if (f.silenced) continue;
-    f.load = Math.min(1, f.load + dt / 28);
-    if (!W.alarm || !S || S.sunk || f.load < 1) continue;
-    const d = Math.hypot(S.x - f.x, S.z - f.z); if (d > f.range) continue;
+    f.load = Math.min(1, f.load + dt / FORT_RELOAD);
+    if (!S || S.sunk || !W.alarm && !S.black) continue;
+    const d = Math.hypot(S.x - f.x, S.z - f.z); if (d > f.range * (S.black ? FLAG_REACH : 1)) continue;
+    if (!W.alarm) raiseAlarm('flag'); if (f.load < 1) continue;
     f.load = 0; const a = Math.atan2(S.x - f.x, S.z - f.z), sd = .04 * d + 5, balls = [];
     const { times, dur, order } = ragged(Array.from({ length: Math.max(1, Math.round(f.guns * (1 - (f.lost || 0)))) }, (_, g) => g), g => g / f.guns);   // as raggedly as a ship's
     order.forEach((g, i) => { const mx = f.x + Math.sin(a) * (f.w / 2 + 1) + Math.cos(a) * (g - f.guns / 2) * 3, mz = f.z + Math.cos(a) * (f.d / 2 + 1) - Math.sin(a) * (g - f.guns / 2) * 3;

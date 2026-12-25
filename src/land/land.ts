@@ -36,7 +36,7 @@ export function start(o = {}) {
   V.loadShip(); mark('ship');   // (before the crew are set out along her deck)
   (window as any).__land = { V, W, SIM, opts, leave: () => exit() };   // for headless looks and tests (tools/map/shoot.cjs)
   setupRaid(sea ? { squads: landingSquads(sea.crew) } : {}); if (sea) startAboard({ ...sea.at, helm: sea.helm }); navWarm(); build(); resetWatch(); mark('build');
-  if (sea) { if (sea.hull != null) W.ship.hull = sea.hull; if (sea.load) W.ship.load = [...sea.load]; }
+  if (sea) { W.ship.black = !!sea.black; if (sea.hull != null) W.ship.hull = sea.hull; if (sea.load) W.ship.load = [...sea.load]; }
   document.body.classList.add('on-land'); document.body.classList.toggle('from-sea', !!sea); setMode('land');
   mount({ exit, again: () => start(opts), sea }); mark('mount');
   if (sea?.at?.roll) V.rideFrom(sea.at.roll);

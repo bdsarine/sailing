@@ -22,6 +22,7 @@ import { fighting, foesOf } from './ship';
 import { clearBursts } from './fx';
 import { camTarget, cam, view, setView, sizeK } from './camera';
 import { pointName, sunDir, wf, shelterSea } from './world';
+import { jollyTex } from './materials';
 import { SHORE, shoreMap, swellAt } from '../land/shelter';
 import { mode, setMode, campaignFight } from './game';
 import { camp, save } from '../campaign/state';
@@ -224,7 +225,7 @@ function enterRaid() {
     const p = toMap(P.x, P.z);
     ASHORE.on = true; ASHORE.hunter = null; for (const s of SHIPS) s.berth = null; ASHORE.near = null; ASHORE.station = station; ASHORE.told = false;
     { let d = 1e9; for (const f of foesOf(P)) if (fighting(f)) d = Math.min(d, Math.hypot(f.x - P.x, f.z - P.z)); ASHORE.quiet = d < 700 ? 100 : 240; }
-    hooks.land({ sea: { port: PORT.name, ship: P.Name, cls: P.C.kind, crew: P.crew, turn: TH, origin: { x: TX, z: TZ }, hull: P.hull, load: [...P.load],
+    hooks.land({ sea: { black: P.o.flag === jollyTex, port: PORT.name, ship: P.Name, cls: P.C.kind, crew: P.crew, turn: TH, origin: { x: TX, z: TZ }, hull: P.hull, load: [...P.load],
       at: { x: p.x, z: p.z, hdg: P.hdg - TH, spd: P.spd, roll: [P.y, P.pitch, P.heel, P.roll] }, cam: camMap(cam), helm: ASHORE.helm, heave: () => { P.sail = 0; }, fromMap, fov: cam.fov, lens: () => through(cam.fov), lensMode: cam.fovMode, reveal: quick => dissolve(quick ? .7 : 1.6),
       toMap, step: stepAshore, leave: r => backToSea(r), others: () => SHIPS.filter(s => s !== P && !s.gone), show: f => { ASHORE.show = f; }, say: f => { ASHORE.say = f; } } });
   } catch (e) { console.error(e); ASHORE.on = ASHORE.going = ASHORE.helm = false; ASHORE.show = ASHORE.say = null; PORT.lock = null; setMode('battle'); dissolve(.4); }

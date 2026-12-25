@@ -42,6 +42,7 @@ import { ISLE_PREP } from './game/isle/prepare';
 import { start as startLand } from './land/land';
 import { ASHORE } from './game/ashore';
 import { stepPort, portHooks } from './game/port';
+import { stepForts } from './game/fortguns';
 import * as PORTM from './game/port';
 import { Q, watchFrame, resetWatch, bindResolution } from './render/quality';
 import { perfHud } from './render/perfhud';
@@ -101,6 +102,7 @@ function tick(dt, visualDt = dt) {
     prepareRaid(Q.cur.ground);
     primeGround();
   }
+  TP('forts', () => stepForts(dt, ended || !!board));   // the town's forts, at a black flag
   TP('port', () => stepPort(dt, { ended, board }));   // the port on the horizon: her label, the shoals, and the raid when you stand in (port.ts)
 }
 function fit() { if (!applyQuality()) engine.resize(); const tall = engine.getRenderWidth() < engine.getRenderHeight();

@@ -688,7 +688,7 @@ export function frame(dt) {
   // news
   for (const e of W.events) { const ours = e.u && e.u.team === 0, nm = e.u && e.u.name;
     if (e.kind === 'alarm') say({ sentry: 'A sentry shouts: the alarm is raised!', shot: 'The shot wakes the town!', church: 'The church bell is ringing!', scream: 'A scream from the house: the town is waking!', dawn: V.day.morning || V.day.night ? 'Full daylight: the town is awake.' : 'They have made out your ship: the town is up in arms.',
-      ship: `The lookout has seen the ${SN()}: a gun from the castle, and the bell!`, guns: 'Our guns wake the town!' }[e.why] || 'The alarm is raised!', true);
+      ship: `The lookout has seen the ${SN()}: a gun from the castle, and the bell!`, flag: 'They have seen the black flag! The forts open fire, and the bell is ringing.', guns: 'Our guns wake the town!' }[e.why] || 'The alarm is raised!', true);
     else if (e.kind === 'spotted') say(e.ship ? `${nm} have seen the ${SN()}. They will give the alarm!` : `${nm} have seen something. Quick, before they shout!`, true);
     else if (e.kind === 'fortfire' && !e.f.fireSaid) { e.f.fireSaid = true; say(`${e.f.name} opens fire on the ${SN()}!`, true); }
     else if (e.kind === 'shiphit' && W.t - (W.hitSaid || -99) > 8) { W.hitSaid = W.t; say(`The ${SN()} is hit! Hull ${Math.round(W.ship.hull)}%.`, true); }
