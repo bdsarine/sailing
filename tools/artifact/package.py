@@ -7,8 +7,7 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else '/home/claude/art'
 SHIPS = ['sloop', 'brigantine', 'manofwar', 'schooner', 'frigate', 'seventyfour']   # needed for every battle
 LAZY = ['men', 'hands']                                                                       # the raid's men; the ships' crews, which a battle fetches once it is under way (the plants are built in code: src/land/kit/trees.ts)
 os.makedirs(OUT + '/models', exist_ok=True); os.makedirs(OUT + '/assets', exist_ok=True)
-# each model twice: <name>.js compressed (meshopt geometry and animation, WebP textures; decoded by src/render/meshopt.ts)
-# and <name>.raw.js as it is, for a browser where WebAssembly is not allowed (the decoder needs it)
+# each model as <name>.js, compressed (meshopt geometry and animation, WebP textures; decoded by src/render/meshopt.ts)
 import subprocess
 GT = os.path.join(REPO, 'node_modules', '.bin', 'gltf-transform')
 TMP = '/tmp/artmodels'; os.makedirs(TMP, exist_ok=True)
@@ -17,7 +16,7 @@ for n in SHIPS + LAZY:
     src = f'{REPO}/public/models/{n}.glb'; m, w = f'{TMP}/{n}.w.glb', f'{TMP}/{n}.glb'
     subprocess.run([GT, 'webp', src, m], check=True, capture_output=True)      # textures first: meshopt must be the last step
     subprocess.run([GT, 'meshopt', m, w], check=True, capture_output=True)
-    js(w, f'{OUT}/models/{n}.js'); js(src, f'{OUT}/models/{n}.raw.js')
+    js(w, f'{OUT}/models/{n}.js')
     if n in SHIPS:   # and for a phone (<name>.lo.js): the same ship, her pictures half the size (render/device.ts PHONE)
         a, b, c = f'{TMP}/{n}.a.glb', f'{TMP}/{n}.b.glb', f'{TMP}/{n}.lo.glb'
         subprocess.run([GT, 'resize', src, a, '--width', '1024', '--height', '1024'], check=True, capture_output=True)
@@ -33,11 +32,10 @@ for sub in ['sounds', 'textures']:
         elif not f.endswith('.md'): shutil.copy(f, f'{OUT}/{sub}/')
 for f in glob.glob(OUT + '/assets/*'): os.remove(f)
 for f in glob.glob('/tmp/artdist/assets/*'): shutil.copy(f, OUT + '/assets/')
-# every model loads when it is first needed; the compressed copy if WebAssembly may run here (?rawmodels forces the other)
-wasm = ('let W = false; try { W = !/rawmodels/.test(location.search) && !!new WebAssembly.Instance(new WebAssembly.Module('
-        'new Uint8Array([0,97,115,109,1,0,0,0]))); } catch (e) {} const X = W ? "" : ".raw", Y = W && (/iPhone|iPod/.test(navigator.userAgent) || Math.min(screen.width, screen.height) < 500 && navigator.maxTouchPoints > 1) ? ".lo" : X;')
-lazy = ' '.join(f'window.{n.upper()}_LOAD = () => import("./models/{n}" + {"Y" if n in SHIPS else "X"} + ".js").then(m => m.default);' for n in SHIPS + LAZY)
-loader = f'<script>{wasm} {lazy} window.MEN_META_URL = "./models/men.json"; window.HANDS_META_URL = "./models/hands.json";</script>'
+# every model loads when it is first needed; a phone's copy of a ship on a phone (render/device.ts PHONE)
+phone = 'const Y = /iPhone|iPod/.test(navigator.userAgent) || Math.min(screen.width, screen.height) < 500 && navigator.maxTouchPoints > 1 ? ".lo" : "";'
+lazy = ' '.join(f'window.{n.upper()}_LOAD = () => import("./models/{n}"{" + Y + " if n in SHIPS else " + "}".js").then(m => m.default);' for n in SHIPS + LAZY)
+loader = f'<script>{phone} {lazy} window.MEN_META_URL = "./models/men.json"; window.HANDS_META_URL = "./models/hands.json";</script>'
 html = re.sub(r'<script>/\* the ships.*?</script>\n?', '', open('/tmp/artdist/index.html').read(), flags=re.S).replace('<script type="module" crossorigin', loader + '\n<script type="module" crossorigin', 1)
 open(OUT + '/index.html', 'w').write(html)
 print('assets:', os.listdir(OUT + '/assets'))

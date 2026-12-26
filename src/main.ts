@@ -117,19 +117,32 @@ for (const s of SHIPS) sailShip(s, 0);
 // (nothing is drawn behind the loading screen until the ships wear their models: it was seconds of drawing, and of building
 // shaders, for stand-ins nobody sees)
 let dressed = false;
-/** The raid is made ready while a battle with a port goes on (land/ahead.ts): once her island is up; on a phone only as you close her, for the memory it takes. */
-function getAhead() { if (AHEAD.stage === 'off' || !PORTM.PORT.on || PORTM.PORT.raided || !PORTM.PORT.root || rehearsing || $('load')) return;
-  const lock = !!PORTM.PORT.lock; if (!lock && PHONE && PORTM.harbourDist() > 900) return;
+/** The raid is made ready while a battle with a port goes on (land/ahead.ts), once her island is up and you are on your way in to her: it is some seconds of work
+ *  between the frames, which a battle that never goes near the land is spared. */
+function getAhead() { if (AHEAD.stage === 'off' || !PORTM.PORT.on || PORTM.PORT.raided || !PORTM.PORT.root || rehearsing || !isMade) return;
+  const lock = !!PORTM.PORT.lock; if (!lock && AHEAD.stage === 'idle' && !standingIn()) return;
   ahead(() => SHIPS.filter(s => s !== P && !s.gone && !s.benched).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)).slice(0, PHONE ? 1 : 3), lock); }
-engine.runRenderLoop(() => { if (mode !== 'battle' || !dressed) return; try { getAhead(); scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
+// The chart needs none of the battle: it is up as soon as the page has read its script, and the ships are made ready behind it. A
+// battle asked for before they are waits behind the loading screen (whenReady).
+let made; const madeReady = new Promise(done => { made = done; }); let isMade = false;
+function whenReady(go) { if (isMade) { go(); return; } document.body.append(load); load.classList.remove('gone'); madeReady.then(() => { go(); veil(); }); }
+/** The loading screen fades. */
+function veil() { load.classList.add('gone'); setTimeout(() => { if (load.classList.contains('gone')) load.remove(); }, 900); }
+document.body.classList.add('making');   // (the port's island waits for it: port.ts)
+const straightIn = /^#(boarding|battle|fight|land)\b/.test(location.hash);
+chartHooks({ battle: () => whenReady(() => PLAN ? sailWith(null, P.C.kind) : campaignBattle()), held: on => { paused = on || document.hidden; last = performance.now(); }, skirmish: () => whenReady(restart), land: () => whenReady(() => startLand()), ship: P.C.kind,
+  here: { ours: [P, ...SHIPS.filter(s => s !== P && s.team === 0 && !s.benched)].map(s => s.C.kind), foes: SHIPS.filter(s => s.team === 1 && !s.benched).map(s => s.C.kind) } });
+if (!straightIn && !globalThis.__HEADLESS) { setMode('chart'); veil(); }
+function standingIn() { const d = PORTM.harbourDist(); if (d > (PHONE ? 900 : 1300)) return false; if (d < 800) return true;
+  const b = Math.atan2(PORTM.PORT.hx - P.x, PORTM.PORT.hz - P.z); return P.spd > 1 && Math.abs(wrap(b - P.hdg)) < .9; }
+engine.runRenderLoop(() => { if (mode !== 'battle' && !rehearsing || !dressed) return; try { getAhead(); scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
 useSloopModel(SHIPS.filter(s => !s.benched)).finally(() => { dressed = true; setupLighting(SHIPS); prepareHands();   // (the crews: the battle does not wait for them)
-  scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); load.classList.add('gone'); setTimeout(() => load.remove(), 900);
+  scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); isMade = true; document.body.classList.remove('making'); if (straightIn) veil(); made();
   const land = () => startLand();
   portHooks({ land: o => startLand(o), tick, letGo: () => { keys.left = keys.right = false; }, ahead: () => AHEAD.ready || AHEAD.stage === 'off' });
-  chartHooks({ battle: () => PLAN ? sailWith(null, P.C.kind) : campaignBattle(), held: on => { paused = on || document.hidden; last = performance.now(); }, skirmish: restart, land, ship: P.C.kind });
   if (!PHONE) aheadOfRaid();
   resetSeed();
-  if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else if (location.hash === '#fight' && camp.voyage && !PLAN) { history.replaceState(null, '', location.pathname + location.search); campaignBattle(); } else if (location.hash === '#land') land(); else setMode('chart'); }); });
+  if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else if (location.hash === '#fight' && camp.voyage && !PLAN) { history.replaceState(null, '', location.pathname + location.search); campaignBattle(); } else if (location.hash === '#land') land(); else if (mode !== 'chart') setMode('chart'); }); });
 // The raid's island (its ground, town and cliffs) is worked out by a worker as soon as the page is free for it, so that a raid opened
 // from the chart, too, finds it ready and does not stand still for it. (A battle that comes near the port asks for it anyway: tick().)
 function aheadOfRaid() { setTimeout(() => { if (mode === 'chart' && ISLE_PREP.state === 'busy') return aheadOfRaid(); if (mode !== 'land') prepareRaid(Q.cur.ground); }, 2500); }

@@ -171,4 +171,4 @@ export function hideChart() { root.hidden = true; document.body.classList.remove
 export const chartOpen = () => !root.hidden;
 
 /* ---------- quick battle: who fights (fleets.ts) ---------- */
-export function quickBattle() { chooseFleets({ go: hooks.skirmish, ship: hooks.ship, held: hooks.held }); }
+export function quickBattle() { chooseFleets({ go: hooks.skirmish, ship: hooks.ship, held: hooks.held, here: hooks.here }); }

@@ -17,7 +17,13 @@ export function setHeightProvider(f: ((x: number, z: number) => number) | null):
 let shelter: ((x: number, z: number) => number) | null = null;
 export function setShelter(f: ((x: number, z: number) => number) | null): void { shelter = f; }
 export function waveHeight(x: number, z: number, t: number): number { const k = shelter ? shelter(x, z) : 1; return k < .01 ? 0 : k * openHeight(x, z, t); }
-function openHeight(x: number, z: number, t: number): number { if (provider) return provider(x, z); let px = x, pz = z, d;
-  for (let i = 0; i < 3; i++) { d = displaced(px, pz, t); px += x - d[0]; pz += z - d[2]; }
-  return displaced(px, pz, t)[1]; }
-
+// (asked for some hundreds of times a frame: the sums of displaced(), with nothing made and thrown away)
+const K = new Float64Array(5), W_ = new Float64Array(5), A_ = new Float64Array(5);
+function openHeight(x: number, z: number, t: number): number { if (provider) return provider(x, z);
+  for (let i = 0; i < 5; i++) { const k = 2 * Math.PI / waveVec[i * 4 + 3]; K[i] = k; W_[i] = k * Math.sqrt(9.8 / k) * t; A_[i] = waveVec[i * 4 + 2] / k; }
+  let px = x, pz = z;
+  for (let n = 0; n < 3; n++) { let gx = px, gz = pz;
+    for (let i = 0; i < 5; i++) { const dx = waveVec[i * 4], dz = waveVec[i * 4 + 1], c = A_[i] * Math.cos(K[i] * (dx * px + dz * pz) - W_[i]); gx += dx * c; gz += dz * c; }
+    px += x - gx; pz += z - gz; }
+  let y = 0; for (let i = 0; i < 5; i++) y += A_[i] * Math.sin(K[i] * (waveVec[i * 4] * px + waveVec[i * 4 + 1] * pz) - W_[i]);
+  return y; }

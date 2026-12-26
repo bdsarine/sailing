@@ -522,7 +522,7 @@ function* create() {
 
   yield;
   /* ---------- musket smoke, flashes, the bell ---------- */
-  const smokeTex = new B.Texture(sized('./textures/smoke.png'), scene, false, true); smokeTex.hasAlpha = true;
+  const smokeTex = new B.Texture(sized('./textures/smoke.webp'), scene, false, true); smokeTex.hasAlpha = true;
   function emissions(ps) {
     ps.q = new Emissions(ps, () => ({}));
     return ps.q;

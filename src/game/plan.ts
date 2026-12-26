@@ -16,7 +16,8 @@ export function keepPlan(p) { try { localStorage.setItem(KEY, write(p)); localSt
 /** What this page's ships were built for (null: the ordinary fight, as the voyage has it). */
 export const PLAN = (() => { const q = new URLSearchParams(page), p = sound(read(q.get('ours')), read(q.get('foes'))); if (p) return p;
   return /[?&](voyage|fleet|port|ship|sloop|brig|brigantine|mow|schooner|frigate|74)\b/.test(page) ? null : lastPlan(); })();
-export const samePlan = (a, b) => !!a && !!b && write(a) === write(b);
+const inOrder = p => write({ ours: [p.ours[0], ...p.ours.slice(1).sort()], foes: [...p.foes].sort() });
+export const samePlan = (a, b) => !!a && !!b && inOrder(a) === inOrder(b);
 /** The page again, with these ships (p), or with the voyage's own (null), and straight into the fight. */
 export function sailWith(p, ship) { const q = new URLSearchParams(location.search);
   for (const k of ['voyage', 'fleet', 'ship', 'ours', 'foes', 'sloop', 'brig', 'brigantine', 'mow', 'manofwar', 'schooner', 'frigate', '74', 'seventyfour']) q.delete(k);

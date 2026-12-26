@@ -102,7 +102,7 @@ ShaderStore.ShadersStoreWGSL.smokePaintPixelShader = swap(particlesPixelShaderWG
   'var textureColor: vec4f=textureSample(diffuseSampler,diffuseSamplerSampler,input.vUV);var baseColor: vec4f=(textureColor*uniforms.textureMask+( vec4f(1.,1.,1.,1.)-uniforms.textureMask))*input.vColor;', WGSL_BODY,
   'var diffuseSampler: texture_2d<f32>;');
 
-export const smokeSheet = new B.Texture('./textures/smokeP.png', scene, false, true);
+export const smokeSheet = new B.Texture('./textures/smokeP.webp', scene, false, true);
 const noise = new B.Texture('./textures/smokeN.png', scene, false, true); noise.wrapU = noise.wrapV = B.Texture.WRAP_ADDRESSMODE;
 
 /** Put a particle system on the painted shader.

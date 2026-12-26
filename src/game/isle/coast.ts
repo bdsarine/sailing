@@ -13,11 +13,13 @@ import { ISLE } from '../../land/kit/island';
 import { buildCoast } from '../../land/kit/coast';
 import { COAST_OPTS } from './coastOpts';
 import { shade } from './shade';
+import { farther } from './farther';
 export { COAST_OPTS, prepCoast } from './coastOpts';
 
 export function drawCoast(ctx) {
   const P = ctx.prepared?.coast;
   const coast = buildCoast(scene, ISLE, ctx.KM, { ...COAST_OPTS, lite: true, prepared: P?.data, pixels: P?.pixels, frame: ctx.root });
+  for (const [k, name] of [['RF', 'kCliffs'], ['SH', 'kShallows'], ['SD', 'kSand'], ['WS', 'kWetSand']]) farther(coast.meshes.find(m => m.name === name), P?.data?.[k]?.far);
   // the white water is drawn self-lit (emissive), so it would blaze at dusk and at night: it takes the battle's light
   // (light.ts sets GLOW for the time of day, as it does for the ships' wakes)
   const lit = coast.meshes.filter(m => m.material && /kWave|kSwash|kCliffFoam/.test(m.name)).map(m => ({ m: m.material, e: m.material.emissiveColor.clone(), d: m.material.diffuseColor.clone() }));

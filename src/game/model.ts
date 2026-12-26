@@ -153,7 +153,7 @@ function mergeParts(parts, kind, C) {
  *  ragged, and thin mouldings in gold or ochre run between the bands. bands: [from, to (m above the waterline), colour];
  *  lines: [height, colour]. The hull's v is height / 4 m (build_sloop.py), so 1024 px span 4 m. */
 let planksImg = null;
-const loadPlanks = () => planksImg ||= new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = './textures/hull_albedo.png'; });
+const loadPlanks = () => planksImg ||= new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = './textures/hull_albedo.webp'; });
 function paintedHull(id, scheme) {
   // glTF textures are not flipped on upload, so this one must not be either, or the bands land upside down
   const N = 1024, tx = new B.DynamicTexture(id + '_paint', PHONE ? N / 2 : N, scene, true, B.Texture.TRILINEAR_SAMPLINGMODE, B.Engine.TEXTUREFORMAT_RGBA, false);

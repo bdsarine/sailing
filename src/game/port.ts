@@ -120,7 +120,7 @@ function build() {
 async function warmIsle(meshes) {
   await outerOf(meshes);
   const all = [...new Set(meshes.flatMap(m => m ? [m, ...m.getChildMeshes(false)] : []))].filter(m => m.material && m.getTotalVertices());
-  while ($('load')) await new Promise(r => setTimeout(r, 300));   // (the loading screen has enough to do without her)
+  while ($('load') || document.body.classList.contains('making')) await new Promise(r => setTimeout(r, 300));   // (the loading screen has enough to do without her)
   for (let i = 0; i < all.length; i += 3) await warm(all.slice(i, i + 3));
   PORT.warmed = true;
   if (PHONE) letGo(all);   // (drawn from the graphics card's copy; nothing asks for ours again)
