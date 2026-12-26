@@ -4,9 +4,9 @@
    (ships load with the page; crew and plants only when the raid opens), sounds, textures, the bundle and index.html.
 3. Upload the folder as the artifact (in batches if the upload is too large at once).
 
-Models: package.py writes each model twice: `<name>.js` compressed (WebP textures, then meshopt geometry and animation;
-decoded by src/render/meshopt.ts with a decoder bundled into the game) and `<name>.raw.js` uncompressed. The page's
-loader uses the compressed copies when WebAssembly may run there, else the raw ones (`?rawmodels` forces those). Every
+Models: package.py writes each model compressed, as `<name>.js` (WebP textures, then meshopt geometry and animation), and each
+ship once more for a phone (`<name>.lo.js`, smaller pictures). src/render/meshopt.ts decodes them with a decoder bundled into
+the game: WebAssembly, or plain script where a page may not run that (`?nowasm` tries it). Every
 model loads only when first needed, so a battle fetches only the ships in it. Needs `npm install` (gltf-transform, sharp).
 
 Babylon: code imports `* as BABYLON from 'src/babylon'`, which re-exports only the parts the game uses (about half the

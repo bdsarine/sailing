@@ -72,7 +72,7 @@ scene.onAfterRenderObservable.add(() => { if (mode === 'battle') try { updateTag
 scene.onBeforeRenderObservable.add(() => { try { frame(); } catch (e) { if (frameErrs++ < 3) window.__err('Frame', e); } });
 function frame() {
   const now = performance.now(), elapsed = (now - last) / 1000; last = now;
-  if (paused || mode !== 'battle' || rehearsing) return;
+  if (isMade && (paused || mode !== 'battle') || rehearsing) return;   // (until it is made ready it runs behind the chart as well: the sea and the sky have what they are drawn with only once they have moved)
   const started = metrics && performance.now();
   const dt = advanceFrame(elapsed, tick);
   metrics?.step(started, dt);
@@ -135,7 +135,7 @@ chartHooks({ battle: () => whenReady(() => PLAN ? sailWith(null, P.C.kind) : cam
 if (!straightIn && !globalThis.__HEADLESS) { setMode('chart'); veil(); }
 function standingIn() { const d = PORTM.harbourDist(); if (d > (PHONE ? 900 : 1300)) return false; if (d < 800) return true;
   const b = Math.atan2(PORTM.PORT.hx - P.x, PORTM.PORT.hz - P.z); return P.spd > 1 && Math.abs(wrap(b - P.hdg)) < .9; }
-engine.runRenderLoop(() => { if (mode !== 'battle' && !rehearsing || !dressed) return; try { getAhead(); scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
+engine.runRenderLoop(() => { if (mode !== 'battle' && isMade || !dressed) return; try { getAhead(); scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
 useSloopModel(SHIPS.filter(s => !s.benched)).finally(() => { dressed = true; setupLighting(SHIPS); prepareHands();   // (the crews: the battle does not wait for them)
   scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); isMade = true; document.body.classList.remove('making'); if (straightIn) veil(); made();
   const land = () => startLand();
