@@ -176,8 +176,10 @@ body.helm #lcards{display:none}body.helm #lland,body.helm:not(.aboard) #lland{bo
 #lhint{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);padding:4px 12px;font:italic 15px var(--script);white-space:nowrap;z-index:5;pointer-events:none;text-shadow:0 1px 4px rgba(0,0,0,.9)}#lhint[hidden]{display:none}#lhint b{font-weight:400;color:#f0d68a}#lland:not([hidden])~#lhint{bottom:128px}
 body.on-land #cmdhint{display:none!important}
 body.helm .lban.en{display:block;padding:4px 10px 5px;opacity:.95;text-align:center}body.helm .lban.en i{min-width:0;margin-top:3px}body.helm .lban.en .cg,body.helm .lban.en .hd,body.helm .lban.en .ty{display:none}body.helm .lban.en b{font-size:15px}
-body.helm.is-touch #lrow{bottom:134px;gap:4px;max-width:calc(100vw - 12px)}body.helm.is-touch .lic{width:55px;height:60px}body.helm.is-touch .lic b{font-size:12px;max-width:53px}body.helm.is-touch .lic i{width:40px}body.helm.is-touch .lic.ally{width:36px}body.helm.is-touch .lic.ally i{width:26px}body.helm.is-touch .lic.town{width:46px}body.helm.is-touch .lic.ally b{display:none}body.helm.is-touch .lic.town{margin-right:3px}body.helm.is-touch .lic.party+.ally{margin-left:3px}
+body.helm.is-touch #lrow{bottom:134px;width:max-content;flex-wrap:wrap;justify-content:center;gap:4px;max-width:calc(100vw - 12px)}body.helm.is-touch .lic{width:55px;height:60px}body.helm.is-touch .lic b{font-size:12px;max-width:53px}body.helm.is-touch .lic i{width:40px}body.helm.is-touch .lic.ally{width:36px}body.helm.is-touch .lic.ally i{width:26px}body.helm.is-touch .lic.town{width:46px}body.helm.is-touch .lic.ally b{display:none}body.helm.is-touch .lic.town{margin-right:3px}body.helm.is-touch .lic.party+.ally{margin-left:3px}
 body.helm.is-touch #lland,body.helm.is-touch:not(.aboard) #lland{bottom:208px}body.helm.is-touch #llog{bottom:282px}body.helm.is-touch #lhint{bottom:206px}body.helm.is-touch #lland:not([hidden])~#lhint{bottom:250px}
+/* (more allies than an upright phone's one row holds) */
+@media(max-width:480px){body.helm.many.is-touch #lland,body.helm.many.is-touch:not(.aboard) #lland{bottom:272px}body.helm.many.is-touch #llog{bottom:346px}body.helm.many.is-touch #lhint{bottom:270px}body.helm.many.is-touch #lland:not([hidden])~#lhint{bottom:314px}}
 .lstate,#lcards,.lctl #lsail{transition:opacity .8s}
 body.aboard .lstate,body.aboard #lcards,body.aboard .lctl #lsail{opacity:0;pointer-events:none}body.aboard .lctl #lsail,body.aboard .lhouse,body.aboard .lban.es{display:none!important}
 #lland{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);min-height:34px;padding:0 14px;display:inline-flex;align-items:center;gap:7px;font:italic 400 17px var(--script);border-color:rgba(232,177,77,.55);z-index:3;opacity:.75;transition:bottom .6s,opacity .4s}
@@ -274,14 +276,23 @@ body.from-sea .lstate{top:96px}
    game offers a 'Comment' box on any selection) */
 html, body, body * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 input, textarea { -webkit-user-select: text; user-select: text; }
-/* quick battle: choose your ship */
-#shipPick{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(10,8,5,.6)}
-#shipPick .box{width:min(760px,94vw);max-height:92vh;overflow:auto;padding:18px 20px;color:#f4efe2;background:rgba(24,19,13,.96)}
-#shipPick h2{margin:0 0 2px;font:400 22px 'IM Fell English',Georgia,serif}
-#shipPick .sub{margin:0 0 12px;opacity:.7;font-size:13px}
-#shipPick .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px}
-#shipPick .grid button{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;padding:10px 12px;white-space:normal}
-#shipPick .grid b{font:600 15px Spectral,serif}
-#shipPick .grid i{font-size:12px;opacity:.65}
-#shipPick .grid span{font-size:12.5px;line-height:1.35;opacity:.85}
-#shipPick .close{margin-top:12px}
+/* quick battle: the ships on each side (campaign/fleets.ts) */
+#fleets{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(6,12,18,.62)}
+#fleets .box{display:flex;flex-direction:column;width:min(720px,96vw);max-height:min(94vh,94dvh);overflow:auto;padding:16px 20px 0;color:var(--ink);background:rgba(11,24,35,.97)}
+#fleets header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:10px}
+#fleets h2{margin:0;font:400 24px var(--script)}#fleets h3{margin:0;font:italic 400 15px var(--script);color:var(--muted)}
+#fleets .pre{display:flex;flex-wrap:wrap;gap:6px}#fleets .pre button{min-height:32px;padding:4px 11px;font-size:13px}
+#fleets svg{display:block;fill:currentColor}#fleets svg .l{fill:none;stroke:currentColor;stroke-width:.9}#fleets svg .g{fill:none;stroke:#0b1823;stroke-width:1.3;stroke-dasharray:1.5 1.7}
+#fleets .you{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:6px 0 14px}
+#fleets .you button{display:grid;justify-items:center;gap:1px;min-width:0;padding:8px 2px 7px;white-space:normal;color:var(--muted);text-align:center}
+#fleets .you svg{width:62px;height:38px}#fleets .you b{font:600 13px/1.2 Spectral,serif;color:var(--ink)}#fleets .you i{font:400 11px/1.25 Spectral,serif}
+#fleets .you [aria-pressed=true]{border-color:var(--brass);background:rgba(210,166,74,.2);color:var(--friend)}
+#fleets .row{display:grid;grid-template-columns:1fr 150px 150px;align-items:center;gap:8px;padding:4px 0;border-top:1px solid var(--line)}
+#fleets .row.heads{border:0;padding:0 0 4px}#fleets .row.heads h3{text-align:center}
+#fleets .who{display:flex;align-items:center;gap:10px;min-width:0;color:var(--muted)}#fleets .who svg{width:46px;height:28px;flex:none}#fleets .who b{display:block;font:600 14px/1.2 Spectral,serif;color:var(--ink)}#fleets .who i{font:400 12px Spectral,serif}
+#fleets .step{display:flex;justify-content:center;align-items:center;gap:4px}#fleets .step button{width:38px;height:36px;min-height:0;padding:0;font-size:19px;line-height:1;touch-action:manipulation}#fleets button:disabled{opacity:.3}
+#fleets .step output{width:26px;text-align:center;font:600 17px Spectral,serif;font-variant-numeric:tabular-nums;color:var(--muted);opacity:.55}#fleets .step.some output{opacity:1}#fleets .step.us.some output,#fleets .sum .us b{color:var(--friend)}#fleets .step.them.some output,#fleets .sum .them b{color:#ee8a74}
+#fleets footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:6px -20px 0;padding:11px 20px 14px;background:#0b1823;border-top:1px solid var(--line)}
+#fleets .sum{display:flex;flex-wrap:wrap;gap:2px 18px;margin:0;font-size:13.5px}#fleets .sum b{font-weight:600}#fleets .sum small{flex-basis:100%;color:var(--muted)}
+#fleets .acts{display:flex;gap:8px;margin-left:auto}#fleets .acts button{min-height:40px;padding:6px 18px}
+@media(max-width:560px){#fleets .box{padding:12px 12px 0}#fleets .you{grid-template-columns:repeat(3,1fr);margin-bottom:10px}#fleets .row{grid-template-columns:1fr 104px 104px;gap:2px}#fleets .who{gap:6px}#fleets .who svg{width:36px;height:23px}#fleets .who b{font-size:13px}#fleets .step{gap:0}#fleets footer{margin:6px -12px 0;padding:9px 12px calc(10px + env(safe-area-inset-bottom))}#fleets .acts{width:100%}#fleets .acts .go{flex:1}}

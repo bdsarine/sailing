@@ -1,8 +1,9 @@
 // @ts-nocheck
 // Keyboard, touch and button controls.
-import { enemies, SHIP_KEY } from './ship';
+import { enemies } from './ship';
 import { ASHORE, raidStyle, setRaidStyle } from './ashore';
-import { fleet, setFleet } from './game';
+import { PLAN } from './plan';
+import { quickBattle } from '../campaign/map';
 import { toggleLight, lightName } from './light';
 import { W, setStorm, weatherName, stormWanted } from './weather';
 import * as BABYLON from '../babylon';
@@ -88,18 +89,8 @@ $('boardb').addEventListener('click', () => { if (board) sendWave(); else startB
 // only her three decks can be chosen ('Our deck' shares the look but is not a target)
 document.querySelectorAll('.zone[data-z]').forEach(z => z.addEventListener('click', () => { const zi = +z.dataset.z; if (board && zi >= 0 && zi <= 2) board.sel = zi; }));
 $('wind').addEventListener('click', cycleWind);
-$('fleetb').addEventListener('click', () => { setFleet(!fleet); $('fleetb').textContent = 'Battle: ' + (fleet ? '4 v 6' : '2 v 2'); restart(); });
-$('fleetb').textContent = 'Battle: ' + (fleet ? '4 v 6' : '2 v 2');
-// the ship you sail: ships are built when the page loads, so choosing another reloads with ?ship=... (and remembers it).
-// The button goes round all six: the c.1715 sloop and brigantine, the 1660 man-of-war, the c.1760 schooner, frigate and 74.
-{ const KINDS = ['sloop', 'brigantine', 'manofwar', 'schooner', 'frigate', 'seventyfour'],
-    LABEL = { sloop: 'Sloop', brigantine: 'Brigantine', manofwar: 'Man-of-war', schooner: 'Schooner', frigate: 'Frigate', seventyfour: 'Seventy-four' };
-  $('shipb').textContent = 'Ship: ' + LABEL[P.C.kind];
-  $('shipb').addEventListener('click', () => { const next = KINDS[(KINDS.indexOf(P.C.kind) + 1) % KINDS.length];
-    try { localStorage.setItem(SHIP_KEY, next); } catch (e) {}
-    // every older way of choosing (?sloop, ?brig, ?mow, ?schooner, ?frigate, ?74) gives way to ?ship=
-    const q = new URLSearchParams(location.search); for (const k of ['sloop', 'brig', 'brigantine', 'mow', 'manofwar', 'schooner', 'frigate', '74', 'seventyfour']) q.delete(k); q.set('ship', next);
-    location.search = q.toString().replace(/=(?=&|$)/g, ''); }); }
+$('fleetb').addEventListener('click', quickBattle);
+$('orderb').hidden = !!P2.benched || !!PLAN && PLAN.ours.length < 2;
 { const show = () => { $('raidb').textContent = 'Raids: ' + (raidStyle() === 'captain' ? 'like the battles' : 'classic'); };
   $('raidb').addEventListener('click', () => { setRaidStyle(raidStyle() === 'captain' ? 'classic' : 'captain'); show(); }); show(); }
 $('lightb').addEventListener('click', () => { toggleLight(); $('lightb').textContent = 'Light: ' + lightName(); });

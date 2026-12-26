@@ -1,5 +1,6 @@
 // @ts-nocheck
 // Hull geometry, sails and rigging, ship construction, and the sailing, buoyancy and flooding step for a ship.
+import { PLAN, CREW } from './plan';
 import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
 import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
@@ -265,7 +266,11 @@ export function resetShip(s) { const o = s.o;
 // your ship: ?ship=sloop|brigantine|manofwar in the address (or ?sloop, ?brig, ?mow), else the last choice made with the
 // Ship button in the drawer (localStorage), else the man-of-war (for now, while she is being tried out)
 export const SHIP_KEY = 'sailing.ship';
-const P_CLS = (() => { const q = typeof location !== 'undefined' ? location.search : '';
+const CLS = { sloop: SLOOP, brigantine: BRIGANTINE, manofwar: MANOFWAR, schooner: SCHOONER, frigate: FRIGATE, seventyfour: SEVENTYFOUR };
+/** The i-th ship of a side, as a quick battle's choice has her (plan.ts); as she always was without one. A slot nobody sails in is a plain sloop, never fitted out. */
+const as = (o, side, i) => { if (!PLAN) return makeShip(o); const kind = PLAN[side][i] || 'sloop', C = CLS[kind];
+  return makeShip({ ...o, cls: C, crew: kind === 'sloop' ? Math.min(o.crew, 80) : CREW[kind], tex: side === 'foes' && C.rig === 'ship' ? { frieze: friezeRed(C) } : undefined }); };
+const P_CLS = (() => { if (PLAN) return CLS[PLAN.ours[0]]; const q = typeof location !== 'undefined' ? location.search : '';
   if (/[?&](sloop|ship=sloop)\b/.test(q)) return SLOOP;
   if (/[?&](brig|brigantine|ship=brigantine)\b/.test(q)) return BRIGANTINE;
   if (/[?&](mow|ship=manofwar)\b/.test(q)) return MANOFWAR;
@@ -279,20 +284,20 @@ export const P = makeShip({ id: 'p', x: 0, z: 0, hdg: 200, crew: { manofwar: 300
   // an old merchantman's dress: oiled natural wood, an ochre strake along the gunports, dark wood above
   paint: { bands: [[.3, 1.15, '#8a6a4a'], [1.15, 1.62, '#c9a560'], [1.62, 3, '#6e5238']], lines: [[1.15, '#2a2018'], [1.62, '#2a2018']] }, flag: jollyTex });
 // your consort: a second Bermuda sloop, sailed by her own captain under your orders
-export const P2 = makeShip({ id: 'p2', x: -150, z: -60, hdg: 200, crew: 66, side: [.27, .24, .2], wale: [.56, .53, .46], inner: [.18, .3, .22], canvas: '#e6dfcc',
-  paint: { bands: [[.3, .95, '#3a332c'], [.95, 3, '#8a8478']], lines: [[.95, '#c4b48c']] }, flag: jollyTex });
+export const P2 = as({ id: 'p2', x: -150, z: -60, hdg: 200, crew: 66, side: [.27, .24, .2], wale: [.56, .53, .46], inner: [.18, .3, .22], canvas: '#e6dfcc',
+  paint: { bands: [[.3, .95, '#3a332c'], [.95, 3, '#8a8478']], lines: [[.95, '#c4b48c']] }, flag: jollyTex }, 'ours', 1);
 // two guarda costas of the Spanish coast guard
-export const E1 = makeShip({ id: 'e', x: 600, z: 560, hdg: 228, crew: 64, side: [.4, .19, .12], wale: [.12, .1, .09], canvas: '#efeadc',
+export const E1 = as({ id: 'e', x: 600, z: 560, hdg: 228, crew: 64, side: [.4, .19, .12], wale: [.12, .1, .09], canvas: '#efeadc',
   // Spanish: black below, a red band along the ports, blue above, picked out in gold
-  paint: { bands: [[.3, 1.0, '#2c2622'], [1.0, 1.6, '#9a3a2a'], [1.6, 3, '#3c4a6a']], lines: [[1.0, '#c9a24c'], [1.6, '#c9a24c'], [2.1, '#c9a24c']] }, flag: burgundyTex });
-export const E2 = makeShip({ id: 'e2', x: 760, z: 640, hdg: 228, crew: 58, side: [.35, .25, .16], wale: [.7, .56, .32], inner: [.3, .22, .14], canvas: '#e7e0ce',
-  paint: { bands: [[.3, 1.05, '#4a3626'], [1.05, 1.55, '#b89a5c'], [1.55, 3, '#5c3e2c']], lines: [[1.05, '#2a2018'], [1.55, '#2a2018']] }, flag: burgundyTex });
+  paint: { bands: [[.3, 1.0, '#2c2622'], [1.0, 1.6, '#9a3a2a'], [1.6, 3, '#3c4a6a']], lines: [[1.0, '#c9a24c'], [1.6, '#c9a24c'], [2.1, '#c9a24c']] }, flag: burgundyTex }, 'foes', 0);
+export const E2 = as({ id: 'e2', x: 760, z: 640, hdg: 228, crew: 58, side: [.35, .25, .16], wale: [.7, .56, .32], inner: [.3, .22, .14], canvas: '#e7e0ce',
+  paint: { bands: [[.3, 1.05, '#4a3626'], [1.05, 1.55, '#b89a5c'], [1.55, 3, '#5c3e2c']], lines: [[1.05, '#2a2018'], [1.55, '#2a2018']] }, flag: burgundyTex }, 'foes', 1);
 // the rest of a fleet action: two more consorts for you, four more Spaniards (a brigantine flagship among them).
 // They sit out ordinary fights (benched); a fleet action brings them all in, ten sail in all.
-export const P3 = makeShip({ id: 'p3', x: -300, z: -120, hdg: 200, crew: 60, side: [.3, .26, .2], wale: [.5, .42, .3], canvas: '#e8e1cf',
-  paint: { bands: [[.3, 1.0, '#4a4036'], [1.0, 1.45, '#a89060'], [1.45, 3, '#6a5a48']], lines: [[1.0, '#2a2018'], [1.45, '#2a2018']] }, flag: jollyTex });
-export const P4 = makeShip({ id: 'p4', x: -450, z: -180, hdg: 200, crew: 58, side: [.25, .22, .18], wale: [.6, .3, .2], canvas: '#e3dbc8',
-  paint: { bands: [[.3, .95, '#2e2a26'], [.95, 1.5, '#7a2e22'], [1.5, 3, '#5a4c40']], lines: [[.95, '#b89c5c']] }, flag: jollyTex });
+export const P3 = as({ id: 'p3', x: -300, z: -120, hdg: 200, crew: 60, side: [.3, .26, .2], wale: [.5, .42, .3], canvas: '#e8e1cf',
+  paint: { bands: [[.3, 1.0, '#4a4036'], [1.0, 1.45, '#a89060'], [1.45, 3, '#6a5a48']], lines: [[1.0, '#2a2018'], [1.45, '#2a2018']] }, flag: jollyTex }, 'ours', 2);
+export const P4 = as({ id: 'p4', x: -450, z: -180, hdg: 200, crew: 58, side: [.25, .22, .18], wale: [.6, .3, .2], canvas: '#e3dbc8',
+  paint: { bands: [[.3, .95, '#2e2a26'], [.95, 1.5, '#7a2e22'], [1.5, 3, '#5a4c40']], lines: [[.95, '#b89c5c']] }, flag: jollyTex }, 'ours', 3);
 /** A Spanish ship's friezes are red where an English ship's are blue: the texture model.ts swaps in (o.tex) for a class
  *  with a painted frieze (public/textures/mow_frieze_red.png, frigate_frieze_red.png, seventyfour_frieze_red.png).
  *  window.<KIND>_FRIEZE_RED_URL (MOW_FRIEZE_RED_URL for the man-of-war) lets a host page supply it. If the file is
@@ -301,16 +306,20 @@ export function friezeRed(C) { const k = C.kind === 'manofwar' ? 'mow' : C.kind;
   return (typeof window !== 'undefined' && window[k.toUpperCase() + '_FRIEZE_RED_URL']) || `./textures/${k}_frieze_red.png`; }
 // the Spanish flagship: a great ship of war (her friezes red where an English ship's are blue: o.tex swaps the texture).
 // 'side' and 'paint' are unused by her model (her topsides carry their own texture); o.hullTint, if given, multiplies it.
-export const E3 = makeShip({ id: 'e3', x: 920, z: 720, hdg: 228, crew: 300, cls: MANOFWAR, side: [.38, .2, .13], wale: [.12, .1, .09], canvas: '#f0ebde',
+export const E3 = as({ id: 'e3', x: 920, z: 720, hdg: 228, crew: 300, cls: MANOFWAR, side: [.38, .2, .13], wale: [.12, .1, .09], canvas: '#f0ebde',
   tex: { frieze: friezeRed(MANOFWAR) },
-  paint: { bands: [[.3, 1.1, '#2a2420'], [1.1, 1.65, '#8e3426'], [1.65, 3, '#2e3c5a']], lines: [[1.1, '#c9a24c'], [1.65, '#c9a24c'], [2.2, '#c9a24c']] }, flag: burgundyTex });
-export const E4 = makeShip({ id: 'e4', x: 1080, z: 800, hdg: 228, crew: 60, side: [.36, .24, .15], wale: [.66, .54, .3], canvas: '#e9e2cf',
-  paint: { bands: [[.3, 1.0, '#3e2e22'], [1.0, 1.5, '#a8905a'], [1.5, 3, '#4e3828']], lines: [[1.0, '#2a2018'], [1.5, '#2a2018']] }, flag: burgundyTex });
-export const E5 = makeShip({ id: 'e5', x: 1240, z: 880, hdg: 228, crew: 56, side: [.33, .22, .14], wale: [.12, .1, .09], canvas: '#ebe4d2',
-  paint: { bands: [[.3, 1.0, '#2c2622'], [1.0, 1.55, '#6e3a2a'], [1.55, 3, '#3a3026']], lines: [[1.0, '#b89a54'], [1.55, '#b89a54']] }, flag: burgundyTex });
-export const E6 = makeShip({ id: 'e6', x: 1400, z: 960, hdg: 228, crew: 54, side: [.37, .25, .17], wale: [.7, .58, .34], canvas: '#e6dfcb',
-  paint: { bands: [[.3, 1.05, '#46362a'], [1.05, 1.5, '#b69c62'], [1.5, 3, '#5a4232']], lines: [[1.05, '#2a2018'], [1.5, '#2a2018']] }, flag: burgundyTex });
-export const SHIPS = [P, P2, E1, E2, P3, P4, E3, E4, E5, E6];
+  paint: { bands: [[.3, 1.1, '#2a2420'], [1.1, 1.65, '#8e3426'], [1.65, 3, '#2e3c5a']], lines: [[1.1, '#c9a24c'], [1.65, '#c9a24c'], [2.2, '#c9a24c']] }, flag: burgundyTex }, 'foes', 2);
+export const E4 = as({ id: 'e4', x: 1080, z: 800, hdg: 228, crew: 60, side: [.36, .24, .15], wale: [.66, .54, .3], canvas: '#e9e2cf',
+  paint: { bands: [[.3, 1.0, '#3e2e22'], [1.0, 1.5, '#a8905a'], [1.5, 3, '#4e3828']], lines: [[1.0, '#2a2018'], [1.5, '#2a2018']] }, flag: burgundyTex }, 'foes', 3);
+export const E5 = as({ id: 'e5', x: 1240, z: 880, hdg: 228, crew: 56, side: [.33, .22, .14], wale: [.12, .1, .09], canvas: '#ebe4d2',
+  paint: { bands: [[.3, 1.0, '#2c2622'], [1.0, 1.55, '#6e3a2a'], [1.55, 3, '#3a3026']], lines: [[1.0, '#b89a54'], [1.55, '#b89a54']] }, flag: burgundyTex }, 'foes', 4);
+export const E6 = as({ id: 'e6', x: 1400, z: 960, hdg: 228, crew: 54, side: [.37, .25, .17], wale: [.7, .58, .34], canvas: '#e6dfcb',
+  paint: { bands: [[.3, 1.05, '#46362a'], [1.05, 1.5, '#b69c62'], [1.5, 3, '#5a4232']], lines: [[1.05, '#2a2018'], [1.5, '#2a2018']] }, flag: burgundyTex }, 'foes', 5);
+// a fifth and a sixth of yours, only when a quick battle asks for them
+export const MORE = PLAN ? [['p5', 'the Providence', [.28, .2, .15], '#e9e0cb'], ['p6', 'the Endeavour', [.24, .23, .2], '#e4dcc6']].slice(0, Math.max(0, PLAN.ours.length - 4)).map(([id, name, side, canvas], i) =>
+  Object.assign(as({ id, x: -600 - i * 150, z: -240, hdg: 200, crew: 60, side, wale: [.5, .4, .28], canvas,
+    paint: { bands: [[.3, 1, '#40382f'], [1, 1.5, '#9c8350'], [1.5, 3, '#574a3c']], lines: [[1, '#2a2018'], [1.5, '#2a2018']] }, flag: jollyTex }, 'ours', 4 + i), { name, Name: 'T' + name.slice(1), team: 0, order: 'target' })) : [];
+export const SHIPS = [P, P2, E1, E2, P3, P4, E3, E4, E5, E6, ...MORE];
 export const RESERVE = [P3, P4, E3, E4, E5, E6];
 /** Every ship of a side in this fight (benched reserves are not in it). */
 export const enemies = () => SHIPS.filter(s => s.team === 1 && !s.benched);

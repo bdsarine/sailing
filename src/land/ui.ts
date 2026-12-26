@@ -523,7 +523,7 @@ function icon(key, cls, ic, name, title, click) { const b = document.createEleme
   $('lrow').append(b); const o = { b, bar: b.querySelector('s'), em: b.querySelector('em'), st: b.querySelector('.st') }; helm.icons.set(key, o); return o; }
 /** A click on an icon picks the thing and leaves the view alone; twice, and the view flies to it. A second, later click lets it go. */
 function twice(key) { const now = performance.now(), L = helm.press, y = !!L && L.key === key && now - L.t < 420; helm.press = y ? null : { key, t: now }; return y; }
-function buildRow() { $('lrow').innerHTML = ''; helm.icons.clear();
+function buildRow() { $('lrow').innerHTML = ''; helm.icons.clear(); document.body.classList.toggle('many', allies().length > 2);
   icon('her', 'her', 'ship', 'My ship', 'Your ship. Click: the keys are hers again. Twice: the view goes back to her too (V)', () => { if (twice('her')) toHer(); else pickHer(); });
   icon('town', 'town', 'church', 'Town', 'Watch the town from the land side, where your guns are laid, with your ship beyond (V)', toTown);
   for (const p of helm.parties) icon(p, 'party', p.guns ? 'longgun' : 'cutlass', p.name, `${p.name}’s party, ${p.men0} men${p.guns ? ', buccaneers with long guns among them' : ''}. Click: pick them. Twice: go to them`, () => { if (twice(p)) { pickParty(p); goTo(p); } else if (picked() === p) clearSel(); else pickParty(p); });
