@@ -107,7 +107,11 @@ export function bindResolution(engine) {
     engine.setHardwareScalingLevel(scale); // Babylon also resizes the canvas
     return true;
   };
-  Q.onScale(update);
+  // A canvas is wiped as it changes size: done once a frame is drawn, that is what the screen shows until the next (a black flash). So
+  // it waits for the end of a frame, and asks there for the browser's next turn: before the engine does, so it comes just ahead of its drawing.
+  let asked = false;
+  Q.onScale(() => { if (!engine.onEndFrameObservable || typeof requestAnimationFrame === 'undefined') { update(); return; } if (asked) return; asked = true;
+    engine.onEndFrameObservable.addOnce(() => requestAnimationFrame(() => { asked = false; update(); })); });
   return update;
 }
 

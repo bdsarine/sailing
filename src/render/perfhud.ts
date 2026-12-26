@@ -1,6 +1,6 @@
 // @ts-nocheck
 // On-screen performance readout: frames per second, frame time, draw calls and triangles per frame, and the quality
-// level. On with ?perf in the address, or Shift+P at any time. Triangles count the main view (thin instances included);
+// level and what the script takes. On with ?perf in the address, or Shift+P at any time. Triangles count the main view (thin instances included);
 // draw calls count every pass (shadows and contact shadows too).
 import { Q } from './quality';
 import { stats, triangles } from './metrics';
@@ -14,13 +14,14 @@ export function perfHud(engine, currentScene) {
   show(on);
   addEventListener('keydown', e => { if (e.code === 'KeyP' && e.shiftKey && !e.metaKey && !e.ctrlKey) show(!on); });
   const dc = engine._drawCalls;
-  engine.onBeginFrameObservable.add(() => { if (dc) c0 = dc.current; });
+  let js = 0, b0 = 0;   // (the script's own part of a frame: near the whole of it, the processor is what holds the game up; far below it, the graphics card)
+  engine.onBeginFrameObservable.add(() => { if (dc) c0 = dc.current; b0 = performance.now(); });
   engine.onEndFrameObservable.add(() => { if (!on) return; if (dc) calls += dc.current - c0;
-    frames++; ms += engine.getDeltaTime(); const now = performance.now(); if (last) intervals.push(now - last);
+    frames++; ms += engine.getDeltaTime(); const now = performance.now(); js += now - b0; if (last) intervals.push(now - last);
     last = now;
     if (now - t < 500 || !intervals.length) return;
     const tris = triangles(currentScene()), timing = stats(intervals);
     const fps = frames * 1000 / Math.max(1, now - t), f = frames;
-    el.textContent = `${fps.toFixed(0).padStart(3)} fps  ${(ms / f).toFixed(1)} ms\np99 ${timing.p99.toFixed(1)} ms  max ${timing.max.toFixed(1)} ms\n${Math.round(calls / f)} draw calls\n${(tris / 1e6).toFixed(2)} M triangles\nQuality: ${Q.name}${Q.locked ? " (locked)" : ""}  ${engine.getRenderWidth()}×${engine.getRenderHeight()}`;
-    intervals.length = 0; t = now; frames = 0; ms = 0; calls = 0; });
+    el.textContent = `${fps.toFixed(0).padStart(3)} fps  ${(ms / f).toFixed(1)} ms\nscript ${(js / f).toFixed(1)} ms\np99 ${timing.p99.toFixed(1)} ms  max ${timing.max.toFixed(1)} ms\n${Math.round(calls / f)} draw calls\n${(tris / 1e6).toFixed(2)} M triangles\n${engine.isWebGPU ? 'WebGPU' : 'WebGL'}  Quality: ${Q.name}${Q.locked ? " (locked)" : ""}  ${engine.getRenderWidth()}×${engine.getRenderHeight()}`;
+    intervals.length = 0; t = now; frames = 0; ms = 0; calls = 0; js = 0; });
 }
