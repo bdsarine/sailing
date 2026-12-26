@@ -20,10 +20,10 @@ const pic = k => `<svg viewBox="0 0 70 43" aria-hidden="true">${ART[k]}</svg>`;
 
 const tally = ks => ({ n: ks.length, guns: ks.reduce((a, k) => a + SHIP[k][2], 0), men: ks.reduce((a, k) => a + CREW[k], 0) });
 const some = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-/** The screen. go(): fight again with the ships this page has. held(on): stop and start the game behind it. */
-export function chooseFleets({ go, ship, held }) {
+/** The screen. here: the ships this page has. go(): fight with them. held(on): stop and start the game behind it. */
+export function chooseFleets({ go, ship, held, here }) {
   if (document.getElementById('fleets')) return;
-  const start = PLAN || lastPlan() || { ours: [ship || 'manofwar', 'sloop'], foes: ['sloop', 'sloop'] };
+  const start = PLAN || lastPlan() || here || { ours: [ship || 'manofwar', 'sloop'], foes: ['sloop', 'sloop'] };
   let you = start.ours[0]; const n = { us: {}, them: {} }; const fill = (side, ks) => { for (const k of KINDS) n[side][k] = ks.filter(q => q === k).length; };
   fill('us', start.ours.slice(1)); fill('them', start.foes);
   const kinds = side => KINDS.slice().reverse().flatMap(k => Array(n[side][k]).fill(k)), ours = () => [you, ...kinds('us')], foes = () => kinds('them');
@@ -52,7 +52,7 @@ export function chooseFleets({ go, ship, held }) {
   m.addEventListener('click', e => { if (e.target === m || e.target.closest('.close')) return done();
     const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
     if (d.y) you = d.y; else if (d.p) PRE[d.p](); else if (d.s) n[d.s][d.k] += +d.d;
-    else if (b.classList.contains('go')) { const p = { ours: ours(), foes: foes() }; keepPlan(p); if (samePlan(p, PLAN)) { done(); go(); } else { b.disabled = true; b.textContent = 'Fitting out…'; sailWith(p); } return; }
+    else if (b.classList.contains('go')) { const p = { ours: ours(), foes: foes() }; keepPlan(p); if (samePlan(p, here || PLAN)) { done(); go(); } else { b.disabled = true; b.textContent = 'Fitting out…'; sailWith(p); } return; }
     draw(); });
   draw(); m.querySelector('.go').focus({ preventScroll: true });
 }

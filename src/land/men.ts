@@ -145,29 +145,28 @@ function fewerBones(m, n) {
     q.forEach(([w, j], c) => { W[i + c] = c < n ? w / sum : 0; J[i + c] = j; }); }
   m.setVerticesData(K.MatricesIndicesKind, J); m.setVerticesData(K.MatricesWeightsKind, W); m.numBoneInfluencers = n;
 }
-/** A figure that only throws a shadow needs no colours and no edges: its corners are joined, which leaves a quarter of them to pose.
- *  edges: only those that face the same way as well (a shadow generator with a normalBias draws a figure in by the way its corners face). */
-function weld(m, edges = false) {
-  const K = B.VertexBuffer, P = m.getVerticesData(K.PositionKind), J = m.getVerticesData(K.MatricesIndicesKind), W = m.getVerticesData(K.MatricesWeightsKind), I = m.getIndices(), N = edges && m.getVerticesData(K.NormalKind);
-  const at = new Map(), of = [], p = [], j = [], w = [], idx = [], nn = [];
-  for (let i = 0; i < P.length / 3; i++) { const k = [0, 1, 2].map(c => Math.round(P[i * 3 + c] * 1e4)).join() + (N ? [0, 1, 2].map(c => Math.round(N[i * 3 + c] * 50)).join() : ''); let q = at.get(k);
-    if (q === undefined) { at.set(k, q = p.length / 3); for (let c = 0; c < 3; c++) p.push(P[i * 3 + c]), N && nn.push(N[i * 3 + c]); for (let c = 0; c < 4; c++) { j.push(J[i * 4 + c]); w.push(W[i * 4 + c]); } } of.push(q); }
+/** A figure that only throws a shadow needs no colours and no edges: its corners are joined, which leaves a quarter of them to pose. */
+function weld(m) {
+  const K = B.VertexBuffer, P = m.getVerticesData(K.PositionKind), J = m.getVerticesData(K.MatricesIndicesKind), W = m.getVerticesData(K.MatricesWeightsKind), I = m.getIndices();
+  const at = new Map(), of = [], p = [], j = [], w = [], idx = [];
+  for (let i = 0; i < P.length / 3; i++) { const k = [0, 1, 2].map(c => Math.round(P[i * 3 + c] * 1e4)).join(); let q = at.get(k);
+    if (q === undefined) { at.set(k, q = p.length / 3); for (let c = 0; c < 3; c++) p.push(P[i * 3 + c]); for (let c = 0; c < 4; c++) { j.push(J[i * 4 + c]); w.push(W[i * 4 + c]); } } of.push(q); }
   for (let t = 0; t < I.length; t += 3) { const a = of[I[t]], b = of[I[t + 1]], c = of[I[t + 2]]; if (a !== b && b !== c && a !== c) idx.push(a, b, c); }
   for (const k of m.getVerticesDataKinds()) m.removeVerticesData(k);
-  m.setVerticesData(K.PositionKind, p); if (N) m.setVerticesData(K.NormalKind, nn); m.setVerticesData(K.MatricesIndicesKind, j); m.setVerticesData(K.MatricesWeightsKind, w); m.setIndices(idx, p.length / 3);
+  m.setVerticesData(K.PositionKind, p); m.setVerticesData(K.MatricesIndicesKind, j); m.setVerticesData(K.MatricesWeightsKind, w); m.setIndices(idx, p.length / 3);
 }
-/** The same figure with the triangles left out that can't be missed at a distance: no corner of what is left stands farther than
- *  off (m) from the figure as it was, and its colours keep their edges. The corners stay the figure's own, so it is lit alike. */
-function lighten(simplifier, m, off) {
-  const K = B.VertexBuffer, P = Float32Array.from(m.getVerticesData(K.PositionKind)), C = m.getVerticesData(K.ColorKind), I = Uint32Array.from(m.getIndices()), n = P.length / 3;
-  const A = new Float32Array(n * 3); if (C) for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) A[i * 3 + k] = C[i * 4 + k];
-  const [idx] = simplifier.simplifyWithAttributes(I, P, 3, A, 3, C ? [.03, .03, .03] : [0, 0, 0], null, 0, off, ['ErrorAbsolute', 'Permissive']);
-  const [of, left] = simplifier.compactMesh(idx);   // (idx is renumbered in place; of: where each corner went)
-  const kept = m.getVerticesDataKinds().map(k => { const d = m.getVerticesData(k), w = d.length / n, o = new Float32Array(left * w); for (let i = 0; i < n; i++) if (of[i] !== 0xffffffff) for (let c = 0; c < w; c++) o[of[i] * w + c] = d[i * w + c]; return [k, o, w]; });
-  for (const [k] of kept) m.removeVerticesData(k);
-  for (const [k, o, w] of kept) m.setVerticesData(k, o, false, w);
-  m.setIndices(idx, left);
-}
+/** The same figure with the triangles left out that can't be missed at a distance (men.worker.ts says which): no corner of what is left stands
+ *  farther than FAR's from the figure as it was, and its colours keep their edges. It is drawn with the figure's own corners. */
+function lighter(m, name, idx) {
+  const c = new B.Mesh(name, m.getScene()), n = m.getTotalVertices(); c.parent = m.parent; c.position.copyFrom(m.position); c.scaling.copyFrom(m.scaling); if (m.rotationQuaternion) c.rotationQuaternion = m.rotationQuaternion.clone(); else c.rotation.copyFrom(m.rotation);
+  for (const k of m.getVerticesDataKinds()) c.setVerticesBuffer(m.getVertexBuffer(k), false, n);
+  c.setIndices(idx, n); c.skeleton = m.skeleton; c.numBoneInfluencers = m.numBoneInfluencers; c.doNotSyncBoundingInfo = true; c.of = m.name; c.shade = true; return c; }
+/** Asks a worker for the lighter figures, one at a time: ask(name, p, c, i) resolves to the triangles for each of FAR, or null if there is no worker to ask. */
+function asker() {
+  let w = null; const waits = new Map(), end = e => { if (w) console.warn('No lighter figures:', e?.message || e); w?.terminate(); w = null; for (const f of waits.values()) f(null); waits.clear(); };
+  try { w = new Worker(new URL('./men.worker.ts', import.meta.url), { type: 'module' }); w.onmessage = ({ data }) => { if (data.error) return end(data.error); waits.get(data.name)?.(data.out); waits.delete(data.name); }; w.onerror = w.onmessageerror = end; } catch (e) { end(e); }
+  return { ask: (name, p, c, i) => !w ? Promise.resolve(null) : new Promise(done => { waits.set(name, done); setTimeout(() => { if (waits.delete(name)) done(null); }, 30000); const P = Float32Array.from(p), C = c ? Float32Array.from(c) : null, I = Uint32Array.from(i); w.postMessage({ name, P, C, I, far: FAR.map(f => f[1]) }, [P.buffer, I.buffer, ...(C ? [C.buffer] : [])]); }),
+    end: () => { w?.terminate(); w = null; } }; }
 /** The lighter figures, and how far (m) their surface may stand from the full one's: less than half a pixel of a sharp screen at 45 m
  *  for the one that is seen, less than a texel of the nearest shadow for the other. */
 const FAR = [['_m', .008], ['_s', .012]];
@@ -234,21 +233,22 @@ export async function loadMen(scene, url, max = 260, o: any = {}) {
   let mat = o.material?.(cloth(scene));
   if (!mat) { mat = new B.StandardMaterial('menM', scene); mat.specularColor = new B.Color3(.06, .06, .06); mat.diffuseTexture = cloth(scene); }
   const crowds = {}, all = [...names];   // (names is LOOKS: the figures made here are no looks of their own)
-  const simplifier = o.far && await import('meshoptimizer/simplifier').then(async ({ MeshoptSimplifier: q }) => { await q.ready; return q; }).catch(e => (console.warn('No lighter figures:', e), null));
+  const helper = o.far ? asker() : null;
     for (const name of all) { const m = meshes[name]; if (!m) continue;
     await breathe();
     if (!m.shade) finishFigure(m, anyMesh, o.linear);
     if (!m.shade && o.bones?.(name)) fewerBones(m, o.bones(name));
     // o.shades: a copy of the lightest figure that is never seen, only thrown as a shadow (hands.ts)
     if (o.shades && name.endsWith('_f')) { const c2 = m.clone(name.slice(0, -1) + 's', null); c2.makeGeometryUnique(); weld(c2); c2.numBoneInfluencers = m.numBoneInfluencers; c2.shade = true; c2.layerMask = 0; meshes[c2.name] = c2; all.push(c2.name); c.meshes.push(c2); visible.push(true); c2.isVisible = false; }
-    if (simplifier && !m.of) for (const [suf, off] of FAR) { const c2 = m.clone(name + suf, null); c2.parent = m.parent; c2.makeGeometryUnique(); if (suf === '_s') { weld(c2, true); c2.layerMask = 0; } lighten(simplifier, c2, off); c2.numBoneInfluencers = m.numBoneInfluencers; c2.of = name; c2.shade = true;
-      meshes[c2.name] = c2; all.push(c2.name); c.meshes.push(c2); visible.push(true); c2.isVisible = false; await breathe(); }
+    if (helper && !m.of) { const K = B.VertexBuffer, got = await helper.ask(name, m.getVerticesData(K.PositionKind), m.getVerticesData(K.ColorKind), m.getIndices());
+      if (got) FAR.forEach(([suf], q) => { const c2 = lighter(m, name + suf, got[q]); if (suf === '_s') c2.layerMask = 0; meshes[c2.name] = c2; all.push(c2.name); c.meshes.push(c2); visible.push(true); c2.isVisible = false; }); }
     m.material = mat; m.isPickable = false; m.alwaysSelectAsActiveMesh = true; m.bakedVertexAnimationManager = mgr;
     m.hasVertexAlpha = false;   // glTF's RGBA vertex colours would put the men in the blended pass, drawn over the water they wade in
     const W = m.computeWorldMatrix(true).clone(), Wi = W.clone().invert();
     const M = new Float32Array(max * 16), Sb = new Float32Array(max * 4);
     m.thinInstanceSetBuffer('matrix', M, 16, false); m.thinInstanceSetBuffer('bakedVertexAnimationSettingsInstanced', Sb, 4, false); m.thinInstanceCount = 0;
     crowds[name] = { mesh: m, M, S: Sb, W, Wi, n: 0, max }; }
+  helper?.end();
   c.meshes.forEach((m, i) => { m.isVisible = visible[i]; });
   // nothing else from the file is drawn
   for (const m of c.meshes) if (!crowds[m.name] && m !== root) m.setEnabled(false);

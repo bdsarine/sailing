@@ -299,11 +299,11 @@ export const P3 = as({ id: 'p3', x: -300, z: -120, hdg: 200, crew: 60, side: [.3
 export const P4 = as({ id: 'p4', x: -450, z: -180, hdg: 200, crew: 58, side: [.25, .22, .18], wale: [.6, .3, .2], canvas: '#e3dbc8',
   paint: { bands: [[.3, .95, '#2e2a26'], [.95, 1.5, '#7a2e22'], [1.5, 3, '#5a4c40']], lines: [[.95, '#b89c5c']] }, flag: jollyTex }, 'ours', 3);
 /** A Spanish ship's friezes are red where an English ship's are blue: the texture model.ts swaps in (o.tex) for a class
- *  with a painted frieze (public/textures/mow_frieze_red.png, frigate_frieze_red.png, seventyfour_frieze_red.png).
+ *  with a painted frieze (public/textures/mow_frieze_red.webp, frigate_frieze_red.webp, seventyfour_frieze_red.webp).
  *  window.<KIND>_FRIEZE_RED_URL (MOW_FRIEZE_RED_URL for the man-of-war) lets a host page supply it. If the file is
  *  missing she keeps the model's own frieze. */
 export function friezeRed(C) { const k = C.kind === 'manofwar' ? 'mow' : C.kind;
-  return (typeof window !== 'undefined' && window[k.toUpperCase() + '_FRIEZE_RED_URL']) || `./textures/${k}_frieze_red.png`; }
+  return (typeof window !== 'undefined' && window[k.toUpperCase() + '_FRIEZE_RED_URL']) || `./textures/${k}_frieze_red.webp`; }
 // the Spanish flagship: a great ship of war (her friezes red where an English ship's are blue: o.tex swaps the texture).
 // 'side' and 'paint' are unused by her model (her topsides carry their own texture); o.hullTint, if given, multiplies it.
 export const E3 = as({ id: 'e3', x: 920, z: 720, hdg: 228, crew: 300, cls: MANOFWAR, side: [.38, .2, .13], wale: [.12, .1, .09], canvas: '#f0ebde',

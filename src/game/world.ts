@@ -51,7 +51,21 @@ sky.infiniteDistance = true;
 export const skyMat = new B.ShaderMaterial('skyM', scene, { vertex: 'skyB', fragment: 'skyB' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', 'outK', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: SKY_SAMPLERS });
 skyMat.setFloat('outK', 1); skyMat.backFaceCulling = false; skyMat.disableDepthWrite = true; sky.material = skyMat; sky.applyFog = false;
 export const SEA = 2600, CELLS = 440;
-export const sea = B.MeshBuilder.CreateGround('sea', { width: SEA, height: SEA, subdivisions: CELLS }, scene);
+/** The patch of sea: cells of 6 m over the middle 1200 m, of twice that beyond, where they are too far off for anyone to tell (two in five of
+ *  the triangles of one even grid). Where the two meet, a large cell takes in the corner its small neighbours share, so no crack opens. */
+function seaPatch() {
+  const c = SEA / CELLS, H = CELLS / 2, IN = 100, at = new Map(), pos = [], idx = [];
+  const v = (i, j) => { const k = i * 1000 + j; let n = at.get(k); if (n === undefined) { at.set(k, n = pos.length / 3); pos.push(i * c, 0, j * c); } return n; };
+  for (let i = -IN; i < IN; i++) for (let j = -IN; j < IN; j++) { const a = v(i, j), b = v(i + 1, j), d = v(i, j + 1), e = v(i + 1, j + 1); idx.push(a, e, d, a, b, e); }
+  for (let i = -H; i < H; i += 2) for (let j = -H; j < H; j += 2) { const inI = i >= -IN && i < IN, inJ = j >= -IN && j < IN; if (inI && inJ) continue;
+    const ring = [v(i, j)]; if (inI && j === IN) ring.push(v(i + 1, j)); ring.push(v(i + 2, j)); if (inJ && i + 2 === -IN) ring.push(v(i + 2, j + 1)); ring.push(v(i + 2, j + 2));
+    if (inI && j + 2 === -IN) ring.push(v(i + 1, j + 2)); ring.push(v(i, j + 2)); if (inJ && i === IN) ring.push(v(i, j + 1));
+    // (a fan about the corner that has no such point beside it on its own side)
+    const from = ring.length === 5 && ring[1] === v(i + 1, j) ? 3 : ring.length === 5 && ring[4] === v(i, j + 1) ? 2 : 0;
+    for (let q = 1; q < ring.length - 1; q++) idx.push(ring[from], ring[(from + q) % ring.length], ring[(from + q + 1) % ring.length]); }
+  const m = new B.Mesh('sea', scene), d = new B.VertexData(); d.positions = pos; d.indices = idx; d.applyToMesh(m); return m;
+}
+export const sea = seaPatch();
 export const seaMat = new B.ShaderMaterial('seaM', scene, { vertex: 'sea', fragment: 'sea' },
   { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', "rainK", 'shoreR', 'shoreM', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', 'shoreT', ...SKY_SAMPLERS] });
 sea.geometry?.clearCachedData?.();   // (never asked for again: 20 MB)
@@ -116,7 +130,7 @@ export function updateWorldVisuals(px, pz) {
   if (ocean) { ocean.setWind(WINDS[windIdx].sea, new V3(-Math.sin(WIND_FROM), 0, -Math.cos(WIND_FROM))); ocean.update(t, scene.activeCamera); return; } // the mean wind: the spectrum is rebuilt only when it really changes
   // pulled far back, the camera would see past the patch of sea: stretch it (coarser cells far off, where nobody can tell)
   const k = Math.max(1, (scene.activeCamera.radius || 0) / 550); sea.scaling.x = sea.scaling.z = k;
-  const cell = SEA / CELLS * k; sea.position.x = Math.round(px / cell) * cell; sea.position.z = Math.round(pz / cell) * cell;
+  const cell = SEA / CELLS * 2 * k; sea.position.x = Math.round(px / cell) * cell; sea.position.z = Math.round(pz / cell) * cell;
   skyMat.setVector3('sunDir', sunDir); skyMat.setFloat('time', t); for (const m of [skyMat, seaMat]) { applySky(m); m.setTexture('skyAir', SKY.air); m.setTexture('skyCl', SKY.clouds); }
   seaMat.setFloat('time', t); seaMat.setArray4('waves', Array.from(waveVec));
   seaMat.setVector3('camPos', scene.activeCamera.position); seaMat.setFloat('focus', Math.max(0, (scene.activeCamera.radius || 0) - 150)); seaMat.setVector3('sunDir', sunDir); seaMat.setFloat('rough', .7 + .3 * waveScale);

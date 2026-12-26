@@ -105,7 +105,7 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | Path | What it holds |
 | --- | --- |
 | `index.html`, `src/style.css` | Page markup and styling: HUD panels, buttons |
-| `src/main.ts` | Entry point: the per-frame loop, adaptive quality, start-up |
+| `src/main.ts` | Entry point: the per-frame loop and start-up: the chart is up as soon as the script is read, and the battle is made ready behind it (`whenReady`) |
 | `src/render/shown.ts` | Has the engine go through only the meshes that are switched on |
 | `src/game/core.ts` | Engine, scene and DOM helpers |
 | `src/game/world.ts` | Clock, wind and swell, sky and sea |
@@ -141,6 +141,8 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | `src/land/shadows.ts`, `src/land/kit/tiles.ts` | What keeps the raid cheap to draw: the ground, cliffs and town cut into squares, so that what is out of the picture is left out, and each slice of the shadows drawn with only what can reach it |
 | `tools/blender/build_men.py`, `men_costumes.py`, `build_plants.py` | Build `men.glb` (Quaternius bodies dressed as period figures + KayKit animations, retargeted) and `plants.glb` (Quaternius nature pack); credits in `public/models/*_CREDITS.md` |
 | `tools/men/build_fighters.py` | Adds the five fighters from TKA Fightz and Street Brawl (B-Stylez, Bill, Chefry, Chaz, D-Pop) to `men.glb` as pirates: real human heads shaped to each man (`human_head.py`, from MakeHuman's CC0 head in `human_head.npz`), on clothes cut from the figures already there. Run it after `build_men.py` and before `tools/crew/build_hands.mjs`. They lead the player's cutlass crews in a raid, have posts on the player's own ship, and go first in a boarding |
+| `tools/men/slim.mjs` | Run after `build_fighters.py` and before `build_hands.mjs`: joins the doubled corners of the men in `men.glb` and leaves out of the fighters what can't be seen, faces least of all |
+| `src/land/men.worker.ts` | Works out the lighter figures for men far off, aside from the game |
 | `src/land/view.ts`, `ui.ts`, `land.ts` | The bay at dawn: town, forts, jungle and mangrove, figures, smoke and the church bell; crew cards, banners, orders and camera; entry and exit |
 | `src/land/raidship.ts` | The player's ship in the raid: the naval battle's own ship (`src/game/ship.ts`, `rig.ts`, `schooner.ts`, `model.ts`) built for the raid's scene, in its light and wind, furled at anchor. Change a ship there and it changes in both |
 | `src/land/kit/rowboat.ts` | Rowing boats and oars, plank by plank: the ship's boats and those moored at the town's piers |
@@ -154,6 +156,7 @@ swivel guns, **X** cuts the grapnels. The **Boarding test** button (or `#boardin
 | `docs/` | Roadmap and guides (including how the sloop model is built) |
 | `tools/blender/` | Python scripts that build the ships in Blender and export their `.glb` models |
 | `tools/textures/smoke.py` | Draws the lit powder-smoke sprite sheet, `public/textures/smoke.png` |
+| `tools/textures/webp.py` | Turns the pictures those tools write into the WebP files the game loads. Run it after any of them |
 
 The game modules import from each other freely. Each module-level variable is only ever assigned inside the module
 that declares it; other modules read it, or call a function from its owner to change it (for example

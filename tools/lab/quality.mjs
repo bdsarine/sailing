@@ -28,30 +28,35 @@ try {
     assert.equal(localStorage.getItem('sailing.quality'), null);
   } else {
     Q.set(2); update();
-    run(40, 9); resetWatch(); // a scene change
-    run(40, 9); watchFrame(1000);
+    run(40, 4); resetWatch(); // a scene change
+    run(40, 4); watchFrame(2500);
     document.hidden = true; run(40, 20); document.hidden = false;
     assert.deepEqual(changes, []);
-    // a phone saving its battery shows 30 frames a second, whatever it draws: nothing to cut
-    run(33.4, 60); assert.deepEqual(changes, []);
-    // a slow frame the picture has no part in: one cut, seen to be no help, and put back
-    run(40, 80); assert.deepEqual(changes, [1.2, 1]); changes.length = 0;
+    // a slow frame the picture has no part in (or a phone saving its battery, which shows 30 a second whatever it draws): one cut, seen to
+    // be no help, and put back
+    run(33.4, 60); assert.deepEqual(changes, [1.2, 1]); changes.length = 0;
+    // a hitch now and then is no reason to cut
+    Q.set(2); for (let i = 0; i < 60; i++) { run(16.7, 1); watchFrame(200); } assert.deepEqual(changes, []);
     // a picture that is too much: every cut helps, and it goes on until the frames come fast enough, or there is no more to cut
-    Q.set(2); let ms = 120, last = engine.scale; for (let t = 0; t < 120; t += ms / 1000) { watchFrame(ms); if (engine.scale !== last) { last = engine.scale; ms *= .85; } }
-    assert.deepEqual(changes, [1.2, 1.5, 1.75, 2, 2.25]);
-    assert.equal(localStorage.getItem('sailing.quality'), '2');
+    const melt = (start, k) => { const at = () => Q.name + engine.scale; let ms = start, last = at(); changes.length = 0; for (let t = 0; t < 90; t += ms / 1000) { watchFrame(ms); if (at() !== last) { last = at(); ms *= k; } } return ms; };
+    Q.set(2); melt(120, .85); assert.deepEqual(changes, [1.2, 1.44, 1.5, 1.8, 2.1, 2.4]);
+    assert.equal(localStorage.getItem('sailing.quality'), '2'); assert.equal(localStorage.getItem('sailing.sharp'), '0.3');
     for (const shadow of shadows) assert.deepEqual(shadow, { mapSize: 512, numCascades: 2 });
     resetWatch(); update();
-    assert.equal(engine.scale, 2.25);
-    run(16, 15);
-    assert.equal(engine.scale, 2.25);
-    run(16, 55);
+    assert.equal(engine.scale, 2.4);
+    run(16, 10);
+    assert.equal(engine.scale, 2.4);
+    run(16, 70);
     assert.equal(engine.scale, 1.5);
     Q.set(2);
     for (const shadow of shadows) assert.deepEqual(shadow, { mapSize: 1024, numCascades: 3 });
-    run(25, 40);
-    assert.equal(engine.scale, 1);
-    globalThis.devicePixelRatio = 3;
+    // a screen with two dots to a pixel keeps its preset: sharpness alone brings it back to speed
+    globalThis.devicePixelRatio = 2; update(); assert.equal(engine.scale, .5);
+    const at = melt(29, .78); assert.deepEqual(changes, [.6, .7]); assert.ok(at < 20.5); assert.equal(Q.name, 'High');
+    Q.set(2); changes.length = 0;
+    // between 40 and 60 frames a second with nothing left to give in sharpness, the preset stays
+    run(16.7, 5); run(19, 40); assert.deepEqual(changes, []);
+    globalThis.devicePixelRatio = 1; update(); globalThis.devicePixelRatio = 3;
     assert.ok(update()); assert.equal(engine.scale, .5);
     assert.equal(update(), false);
     Q.set(1); assert.equal(localStorage.getItem('sailing.quality'), '1');
