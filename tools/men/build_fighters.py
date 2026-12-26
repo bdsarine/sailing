@@ -322,6 +322,23 @@ def neckw(y):
     wn = step(1.575, 1.50, y)[:, None]; wc = step(1.50, 1.455, y)[:, None]; return bone(Head=1) * (1 - wn) + bone(Neck=1) * wn * (1 - .5 * wc) + bone(Chest=1) * wn * .5 * wc
 
 
+def bandana(H, col, seed=3):
+    """A kerchief tied about his head: tight over the skull, rolled along his brow, knotted behind his left ear with two ends hanging."""
+    from human_head import finer
+    ang = lambda R: np.arctan2(np.abs(R[:, 0]), R[:, 2] - .45); edge = lambda R: R[:, 1] - np.interp(ang(R), [0, .5, .95, 1.4, 1.9, 2.5, 3.15], [8.70, 8.69, 8.62, 8.50, 8.30, 8.02, 7.92])
+    m = Mesh(H.P, H.I[~EAR[H.I].any(1)], 0, HEAD, H.N); m = m.pick(np.ones(len(m.I), bool)); A = np.concatenate([m.P, REST_OF(H, m.P)], 1); I = m.I
+    for _ in range(2): A, I = finer(A, I, (A[I][:, :, 4] > 7.8).any(1) & ((A[I][:, :, 5] < .9) | (A[I][:, :, 4] > 8.4)).all(1))
+    m = Mesh(A[:, :3], I, 0, HEAD); m, _ = m.split(edge(A[:, 3:])); m.C[:] = 0; R = REST_OF(H, m.P); e = edge(R); th = ang(R) * np.sign(R[:, 0] + 1e-9)
+    roll = bell(e, .055, .05); pull = np.sin(e * 34 + 2.2 * np.sin(th * 1.5) + noise(R, 5, seed) * 1.2) * step(.10, .22, e) * step(1.2, .5, R[:, 2] * -1 + .6)          # the roll on his brow; the folds drawn back from it to the knot
+    m.P = m.P + m.N * (.0065 + .0050 * roll + .0013 * pull * (.4 + .6 * step(.2, 2.2, np.abs(th))) + .0008 * noise(R, 30, seed + 1))[:, None]; m.P[:, 1] += .004 * step(8.9, 9.25, R[:, 1])
+    m.N = m.normals(); m.C = np.clip(lin(col) * (1 + .20 * pull + .10 * noise(R, 12, seed) - .30 * bell(e, .12, .03) - .25 * bell(e, .0, .02))[:, None], 0, 1); L = [m, Mesh(m.P - m.N * .003, m.I[:, ::-1], m.C * .5, HEAD)]
+    k = H.sP[np.argmin(np.linalg.norm(H.sR - [.42, 8.10, -.42], axis=1))] + [.004, .002, -.012]; L.append(ball(k, .0135, lin(col, .85), HEAD, 10, 7))
+    for dx, dz, ln, tw in ((.020, -.030, .105, .3), (-.022, -.036, .080, -.5)):          # its two ends
+        t = np.linspace(0, 1, 8)[:, None]; mid = k + np.array([dx, 0, dz]) * np.sin(t * 1.6) + np.array([0, -1, 0]) * ln * t ** 1.25; w = .007 + .019 * t ** .8; a = tw + .5 * np.sin(t * 3); side = np.concatenate([np.cos(a), 0 * a, np.sin(a)], 1); mid = mid + [0, 0, -.004]
+        q = grid(np.stack([mid - side * w, mid - side * w * .3 + [.002, 0, -.003], mid + side * w * .4 - [.002, 0, -.002], mid + side * w], 1), np.repeat(lin(col) * (.9 + .15 * np.sin(t * 9)), 4, 0).reshape(-1, 3), HEAD); L.append(both(q, .0016))
+    return L
+
+
 def swept_hair(M, hf, o):
     """Cut close at the sides and nape, long on top: up off his brow, over to one side (to: -1 his right) and back, the front standing a little forward of his brow."""
     q = o['comb']; to = q.get('to', -1); ang = lambda R: np.arctan2(np.abs(R[:, 0]), R[:, 2] - .45); hair, hl = o['hair'], o['hair_light']
@@ -329,11 +346,12 @@ def swept_hair(M, hf, o):
     front = lambda R: step(.35, 1.1, R[:, 2]); over = lambda R: step(-.1, .55, to * R[:, 0])          # how near his brow; how far over on the side it is combed to
     wavy = lambda R: .035 * np.sin(R[:, 0] * 21 + 1) + .02 * np.sin(R[:, 0] * 47); hf0 = hf; hf = lambda R: hf0(R) - wavy(R) * (R[:, 2] > .3)      # (no straight edge to it)
     thick = lambda R: q.get('high', .018) * step(-.02, .40, edge(R)) * step(-.02, .13, hf(R)) * (.62 + .55 * front(R) + .10 * over(R) * front(R)) * (1 - .65 * step(.34, .72, np.abs(R[:, 0]))) + .0025
+    lid = o.get('hat') or o.get('wrap'); long_ = not lid
     # the body of it: his skull stood off, a lock's furrows in it
     ok = ~EAR[M.I].any(1); m = Mesh(M.P, M.I[ok], 0, HEAD, M.N); m = m.pick(np.ones(len(m.I), bool)); A = np.concatenate([m.P, REST_OF(M, m.P)], 1)
     from human_head import finer
     A, I = finer(A, m.I, (A[m.I][:, :, 4] > 8.5).any(1)); m = Mesh(A[:, :3], I, 0, HEAD); m, _ = m.split(np.minimum(hf(A[:, 3:]), edge(A[:, 3:]) + .10)); R = REST_OF(M, m.P); th = thick(R)
-    m.N = m.normals(); m.P = m.P + m.N * (th * .80)[:, None] + np.stack([to * .003 * front(R), .0 * th, .004 * front(R)], 1) * step(.004, .020, th)[:, None]; m.N = m.normals(); m.C = np.clip(mix(hair, hl, .35) * (.8 + .3 * noise(m.P * [2, 5, 2], 60, 3))[:, None], 0, 1); L = [m]
+    m.N = m.normals(); m.P = m.P + m.N * (th * .80)[:, None] + np.stack([to * .003 * front(R), .0 * th, .004 * front(R)], 1) * step(.004, .020, th)[:, None]; m.N = m.normals(); m.C = np.clip(mix(hair, hl, .35) * (.8 + .3 * noise(m.P * [2, 5, 2], 60, 3))[:, None], 0, 1); L = [m] if long_ else []
     add = lambda k: L.append(Mesh(k[0], k[1], k[2], HEAD, k[3]))
 
     def way(R, N):
@@ -341,11 +359,14 @@ def swept_hair(M, hf, o):
 
     def lf(t, R): return thick(R) * (.80 + .28 * np.sin(np.pi * min(1, .15 + .8 * t)))
     lf.here = 1
-    tf = lambda R: np.minimum(hf(R) - .015, edge(R)); add(M.locks(M.seeds(tf, q.get('n', 420), 5), way, lambda R: q.get('long', .06) * (.6 + .4 * front(R)) * (1 - .45 * step(.35, .7, to * R[:, 0])), q.get('wide', .0085), lf, M.tint(hair, hl, o.get('grey', 0), 4), 5, wild=q.get('wild', .10), thick=.30, taper=2.2))
+    tf = lambda R: np.minimum(hf(R) - .015, edge(R))
+    if long_: add(M.locks(M.seeds(tf, q.get('n', 420), 5), way, lambda R: q.get('long', .06) * (.6 + .4 * front(R)) * (1 - .45 * step(.35, .7, to * R[:, 0])), q.get('wide', .0085), lf, M.tint(hair, hl, o.get('grey', 0), 4), 5, wild=q.get('wild', .10), thick=.30, taper=2.2))
     # a few loose ones over his brow, on the side it goes to
-    r = M.seeds(lambda R: np.where((R[:, 2] > .9) & (to * R[:, 0] > .05) & (to * R[:, 0] < .62), .10 - np.abs(hf(R) - .10), -1), q.get('loose', 14), 8); add(M.locks(r, lambda R, N: np.stack([to * .85 + 0 * R[:, 0], -.55 + 0 * R[:, 0], .1 + 0 * R[:, 0]], 1), .036, .0042, lambda t, R: thick(R) * (1 - .75 * t) + .002, M.tint(hair, hl, 0, 5), 5, wild=.38, taper=1.4))
+    if o.get('hat') and not o.get('wrap'): thick = lambda R: .004 + 0 * R[:, 0]
+    r = M.seeds(lambda R: np.where((R[:, 2] > .9) & (to * R[:, 0] > .05) & (to * R[:, 0] < .62), .10 - np.abs(hf(R) - .10), -1), q.get('loose', 14), 8)
+    if not o.get('wrap'): add(M.locks(r, lambda R, N: np.stack([to * .85 + 0 * R[:, 0], -.55 + 0 * R[:, 0], .1 + 0 * R[:, 0]], 1), .036, .0042, lambda t, R: thick(R) * (1 - .75 * t) + .002, M.tint(hair, hl, 0, 5), 5, wild=.38, taper=1.4))
     # the sides and the nape: short, in the colours measured there
-    sf = lambda R: np.minimum(hf(R) + .02, .06 - edge(R)); r = M.seeds(sf, q.get('m', 700), 15); add(M.locks(r, lambda R, N: np.stack([0 * R[:, 0], -1 + 0 * R[:, 0], -.75 + .5 * step(.6, .9, R[:, 2])], 1), lambda R: .0075 + .010 * step(8.2, 8.75, R[:, 1]), lambda R: .0020 + .0026 * step(8.2, 8.75, R[:, 1]), lambda t, R: .0006 + (.0006 + .0060 * step(8.35, 8.75, R[:, 1])) * (.4 + .6 * t), shades(M, r, .55, hair), 2, wild=.12))
+    sf = lambda R: np.minimum(hf(R) + .02, .06 - edge(R)) if long_ else np.minimum(hf(R) + .02, 8.70 - R[:, 1]); r = M.seeds(sf, q.get('m', 700), 15); add(M.locks(r, lambda R, N: np.stack([0 * R[:, 0], -1 + 0 * R[:, 0], -.75 + .5 * step(.6, .9, R[:, 2])], 1), lambda R: .0075 + .010 * step(8.2, 8.75, R[:, 1]), lambda R: .0020 + .0026 * step(8.2, 8.75, R[:, 1]), lambda t, R: .0006 + (.0006 + .0060 * step(8.35, 8.75, R[:, 1])) * (.4 + .6 * t), shades(M, r, .55, hair), 2, wild=.12))
     return L
 
 
@@ -371,7 +392,7 @@ def head(o):
     fade = o.get('comb', {}).get('fade'); swept = o.get('comb', {}).get('swept')
     if swept: L += swept_hair(M, hf, o)
     else: L.append(solid(M, (lambda R: np.minimum(hh(R), R[:, 1] - np.interp(np.arctan2(np.abs(R[:, 0]), R[:, 2] - .45), [0, 1.0, 1.4, 2.1, 2.6], [8.8, 8.72, 8.66, 7.3, 7.0]))) if fade else hh, .004 if hat else o.get('comb', {}).get('under', .007), lin(hair) * .55))
-    if hat:
+    if hat and not swept:
         add(M.locks(M.seeds(hh, 190, 5), lambda R, N: np.stack([.2 * sg(R), -1 + 0 * R[:, 0], -.75 + 1.0 * step(.35, .75, R[:, 2])], 1), .022, .0065, .006, M.tint(hair, hl, o.get('grey', 0), 4), 3))
         if o.get('fringe'):      # what shows on his brow under the hat
             add(M.locks(M.seeds(lambda R: np.where(R[:, 2] > .95, np.minimum(R[:, 1] - 8.74, 8.98 - R[:, 1]), -1), 80, 6), lambda R, N: np.stack([.75 + 0 * R[:, 0], -.75 + 0 * R[:, 0], 0 * R[:, 0]], 1), .026, .008, .005, M.tint(hair, hl, 0, 5), 4, wild=.2))
@@ -403,6 +424,7 @@ def head(o):
         r_ = M.seeds(f, q.get('n', 170), 10); add(M.locks(r_, lambda R, N: np.stack([sg(R) * (.35 + 1.5 * step(0, .16, np.abs(R[:, 0]))), -.95 - .9 * step(.18, .36, np.abs(R[:, 0])), 0 * R[:, 0]], 1), q.get('long', .017), q.get('w', .0045), lambda t, R: np.full(len(R), (.003 + .0045 * np.sin(np.pi * min(1, .2 + .7 * t))) * full), shades(M, r_, .75, None, q.get('grey', 0)) if o.get('measured') else M.tint(q.get('col', bc), q.get('light', bl), q.get('grey', g), 6), 4, wild=.10))
     if o.get('earring'): e = M.sP[M.sE & (np.sign(M.sP[:, 0]) == o['earring'])]; lobe = e[e[:, 1].argmin()]; a = np.linspace(0, 2 * np.pi, 14, endpoint=False); L.append(tube(lobe + [o['earring'] * .001, -.0055, 0] + np.stack([0 * a, np.sin(a) * .0085, np.cos(a) * .0085], 1), .0014, lin('#d8a83a'), HEAD, 5, closed=True))
     if o.get('specs'): L += spectacles(M, o['specs'])
+    if o.get('wrap'): L += o['wrap'](M)
     if hat:                  # set back a little, clear of his eyes
         t = -np.radians(o.get('tip', 5)); c, s_ = np.cos(t), np.sin(t); q0 = np.array([0, M.at[1] + 8.62 * M.size, M.at[2] + .1 * M.size]); R = np.array([[1, 0, 0], [0, c, -s_], [0, s_, c]]).T
         for h in hat(M): h.P = (h.P - q0) @ R + q0; h.N = h.N @ R; L.append(h)
@@ -553,9 +575,10 @@ def d_pop():
 SK = dict(b='#d3a087', w='#dca688', j='#e4b196', c='#dfab8a', d='#d3a080')
 # who: his body and clothes; his face, after his own photograph ('shape' in MakeHuman's words, the rest in human_head.py's); his height and breadth
 FIGHTERS = {
-    'fighter_bstylez': (b_stylez, dict(measured='head_bstylez.npz', shape={'eye-opened-up': 1.2, 'eye-height2-incr': .65, 'mouth-corner-puller': .25, 'jaw-narrow': .75, 'head-scale-horiz-decr': .5, 'skull-narrow': .1}, skin='#d6a288', hair='#1c1511', hair_light='#4a392d', beard_col='#4a4039', beard_light='#7a6c62', grey_beard=.18, iris='#22140d', white=.72, glint=.6, ball=.95, bright=1.36, ruddy=.95, close=.40, rested=.75, lips=.95, brow=dict(col='#2a1d16', thick=.040, arch=.03, y=8.375, w=.0016, hair=.0075, lift=.0004, n=230),
+    'fighter_bstylez': (b_stylez, dict(measured='head_bstylez.npz', shape={'mouth-corner-puller': .25, 'jaw-narrow': .35, 'head-scale-horiz-decr': .5, 'skull-narrow': .1}, skin='#d6a288', hair='#1c1511', hair_light='#4a392d', beard_col='#4a4039', beard_light='#7a6c62', grey_beard=.18, iris='#22140d', white=.72, glint=.6, lids=dict(wide=1.13, open=1.24, hood=.014), bright=1.36, ruddy=.95, close=.40, rested=.75, lips=.95, brow=dict(col='#2a1d16', thick=.040, arch=.03, y=8.375, w=.0016, hair=.0075, lift=.0004, n=230),
         line=dict(at=[(0, 8.92), (.3, 8.91), (.55, 8.87), (.75, 8.79), (.92, 8.63), (1.0, 8.52), (1.08, 8.2), (1.14, 7.95), (1.42, 7.95), (1.5, 8.25), (1.75, 8.22), (2.0, 7.95), (2.15, 7.65), (2.4, 7.4), (3.15, 7.25)]), comb=dict(swept=1, to=-1, high=.0185, long=.060, wide=.0072, wild=.07, loose=16, n=560, m=680),
-        beard=dict(long=.0050, short=.0036, n=900, w=.0014, off=.0016, solid=0, hang=.12, seg=1, cheek=-.03, neck=6.95), stache=dict(wide=.33, long=.0065, w=.0015, n=220, full=.25, droop=.8), earring=1, teeth=0), 1.04, 1.0),
+        beard=dict(long=.0050, short=.0036, n=900, w=.0014, off=.0016, solid=0, hang=.12, seg=1, cheek=-.03, neck=6.95), stache=dict(wide=.33, long=.0065, w=.0015, n=220, full=.25, droop=.8), earring=1, teeth=0,
+        hat=lambda H: tricorne(H, '#1d1b1c', '#a5813a', y0=.735), wrap=lambda H: bandana(H, '#8c2f27')), 1.04, 1.0),
     'fighter_bill': (bill, dict(skin=SK['w'], hair='#1c130e', hair_light='#40291d', iris='#33201a', shape={'head-oval': .5, 'head-scale-vert-incr': .15, 'head-scale-horiz-decr': .22, 'cheek-bones-incr': .3, 'nose-scale-vert-incr': .15, 'nose-point-width-incr': .4, 'chin-width-decr': .15,
         'mouth-corner-puller': .75, 'mouth-upward-retraction': .5, 'mouth-scale-horiz-incr': .3, 'eye-slit': .10, 'age': .06},
         brow=dict(thick=.054, arch=.055), stubble=.16, goatee=dict(long=.017), stache=dict(wide=.40, droop=1.15, long=.019, n=210), neck=.95, specs=dict(frame='#a88a52'), tip=2, hat=lambda H: cap(H, '#66676b')), 1.03, .93),

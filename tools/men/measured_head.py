@@ -15,5 +15,5 @@ for _ in range(150):
 X = REST + D; t = np.clip((REST[:, 1] - 8.7) / .6, 0, 1); X[:, 1] -= .10 * t * t * (3 - 2 * t)          # (and no higher than the outline of his hair allows)
 R, I = finer(REST, SKIN, fine_region(SKIN)); d, i = cKDTree(c['R']).query(R); assert d.max() < 1e-6, d.max()
 C = np.clip(c['C'][i], 0, 1); K = np.concatenate([C, np.clip(c['conf'][i] * 4, 0, 1)[:, None]], 1)
-K[(np.abs(R[:, 0]) > .55) & (C[:, 2] > .55 * C[:, 0]) & (C[:, 0] > .25), 3] = 0          # (white things in his ears)
+K[(np.abs(R[:, 0]) > .55) & (C[:, 2] > .55 * C[:, 0]) & (C[:, 0] > .25) | (np.abs(R[:, 0]) > .64) & (np.abs(R[:, 1] - 8.03) < .26) & (R[:, 2] < .64), 3] = 0          # (white things in his ears)
 np.savez_compressed(dst, head=np.round(X * 5000).astype('i2' if np.abs(X).max() < 6.5 else 'i4'), colour=np.round(K * 255).astype('u1') if 0 else np.round(K * 65535).astype('u2')); print(dst, len(X), 'points', len(R), 'of skin')
