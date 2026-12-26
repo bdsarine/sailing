@@ -14,6 +14,7 @@
 //   g  whole: frame x 64 (0-960) + 1024 x sunlight reaching it (0-63);                                   fraction: open to the sky
 //   b  whole: seed (0-63) + 64 x flash glow x 15 (0-60);                                                 fraction: softness
 //   a  whole: smoke left (0-1023) + 1024 x fire (0-31);                                                  fraction: waterline
+import { sized } from '../render/device';
 import { ShaderStore } from '@babylonjs/core/Engines/shaderStore';
 import { particlesPixelShader } from '@babylonjs/core/Shaders/particles.fragment';
 import { particlesPixelShaderWGSL } from '@babylonjs/core/ShadersWGSL/particles.fragment';
@@ -89,7 +90,7 @@ W.smokeLitPixelShader = put(particlesPixelShaderWGSL.shader, ['var diffuseSample
   `var diffuseSampler: texture_2d<f32>;var sheetSamplerSampler: sampler;var sheetSampler: texture_2d<f32>;var noiseSamplerSampler: sampler;var noiseSampler: texture_2d<f32>;${uniW}${varyW}`],
   ['var textureColor: vec4f=textureSample(diffuseSampler,diffuseSamplerSampler,input.vUV);var baseColor: vec4f=(textureColor*uniforms.textureMask+( vec4f(1.,1.,1.,1.)-uniforms.textureMask))*input.vColor;', fragW(FRAG)]);
 
-const sheetFor = (scene, f) => { const x = new B.Texture('./textures/' + f, scene, false, true); x.wrapU = x.wrapV = B.Texture.CLAMP_ADDRESSMODE; x.anisotropicFilteringLevel = 1; return x; };
+const sheetFor = (scene, f) => { const x = new B.Texture('./textures/' + sized(f), scene, false, true); x.wrapU = x.wrapV = B.Texture.CLAMP_ADDRESSMODE; x.anisotropicFilteringLevel = 1; return x; };
 
 // The light's colours (palette.ts SMOKE, blended live under a storm) as light to add up: sun, light through the edges, sky.
 // The palette was picked for the older painted smoke, which dust and hit smoke still use; from it, here:

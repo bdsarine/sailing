@@ -2,7 +2,7 @@
 // Sun, wind and swell state, the sky and sea meshes, and the world clock.
 import * as BABYLON from '../babylon';
 import { registerShaders } from '../render/shaders';
-import { WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
+import { setShelter, WAVES, waveVec, setWaves, displaced, waveHeight } from '../sim/waves';
 import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';
 import { AMMO, RHO, G, RELOAD, cdSphere, dragK, RANGE, rangeFor, elevFor } from '../sim/ballistics';
 import { $, load, B, V3, C3, D2R, canvas, engine, scene, useGPU } from './core';
@@ -53,13 +53,25 @@ skyMat.setFloat('outK', 1); skyMat.backFaceCulling = false; skyMat.disableDepthW
 export const SEA = 2600, CELLS = 440;
 export const sea = B.MeshBuilder.CreateGround('sea', { width: SEA, height: SEA, subdivisions: CELLS }, scene);
 export const seaMat = new B.ShaderMaterial('seaM', scene, { vertex: 'sea', fragment: 'sea' },
-  { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', "rainK", ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', ...SKY_SAMPLERS] });
+  { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', "rainK", 'shoreR', 'shoreM', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', 'shoreT', ...SKY_SAMPLERS] });
+sea.geometry?.clearCachedData?.();   // (never asked for again: 20 MB)
 seaMat.setTexture('lace', laceTexture(scene));
 seaMat.backFaceCulling = false; sea.material = seaMat; sea.alwaysSelectAsActiveMesh = true;
 /** WebGPU: the FFT ocean replaces the Gerstner sea (which stays as the WebGL fallback). */
 export const ocean = useGPU ? new OceanGPU(scene, sky, sunDir, PAL, true) : null;
 if (ocean) { sea.dispose(); seaMat.dispose(); skyMat.dispose(); setHeightProvider((x, z) => ocean.heightAt(x, z)); }
 /** Where each hull is, for the sea shader: [x, z, heading, speed] x 4. */
+/** The sea off San José: her shore's map (land/shelter.ts; null: no port), turned by a on this sea with its origin at (x, z). The swell
+ *  dies down toward the land and the cove lies flat, for the eye and for whatever floats on it. */
+let shoreTex = null, openTex = null;
+export function shelterSea(map, a = 0, x = 0, z = 0) {
+  if (!map) { setShelter(null); if (ocean) ocean.shoreAt(null); else if (!globalThis.__HEADLESS) { openTex ??= new B.RawTexture(new Uint8Array([255, 255, 0, 255]), 1, 1, B.Constants.TEXTUREFORMAT_RGBA, scene, false, false, B.Texture.NEAREST_SAMPLINGMODE);
+      seaMat.setTexture('shoreT', openTex); seaMat.setVector4('shoreR', new B.Vector4(0, 0, 1, 1)); seaMat.setVector4('shoreM', new B.Vector4(1, 0, 0, 0)); } return; }
+  const c = Math.cos(a), s = Math.sin(a); setShelter((X, Z) => { const dx = X - x, dz = Z - z; return map.at(dx * c - dz * s, dx * s + dz * c); });
+  if (globalThis.__HEADLESS) return; const r = map.rect;
+  if (!shoreTex) { shoreTex = new B.RawTexture(map.px(), r.n, r.n, B.Constants.TEXTUREFORMAT_RGBA, scene, false, false, B.Texture.BILINEAR_SAMPLINGMODE); shoreTex.wrapU = shoreTex.wrapV = B.Texture.CLAMP_ADDRESSMODE; }
+  if (ocean) ocean.shoreAt(shoreTex, r, a, x, z); else { seaMat.setTexture('shoreT', shoreTex); seaMat.setVector4('shoreR', new B.Vector4(r.x0, r.z0, r.w, r.h)); seaMat.setVector4('shoreM', new B.Vector4(c, s, x, z)); } }
+shelterSea(null);
 export function setSeaShips(a, k) { if (ocean) for (let i = 0; i < 4; i++) ocean.setShip(i, a[i * 4], a[i * 4 + 1], a[i * 4 + 2], a[i * 4 + 3], k[i * 4], k[i * 4 + 1], k[i * 4 + 2], k[i * 4 + 3]);
   else { seaMat.setArray4('ships', Array.from(a)); seaMat.setArray4('shipK', Array.from(k)); } }
 export const POINT_WORDS = { N: 'north', E: 'east', S: 'south', W: 'west' };

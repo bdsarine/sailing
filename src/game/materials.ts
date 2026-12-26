@@ -8,10 +8,18 @@ import { AMMO, RHO, G, RELOAD, cdSphere, dragK, RANGE, rangeFor, elevFor } from 
 import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
 import { paintCanvas, canvasNormal, canvasWeave, reefOverlay, CW } from './canvas';
 import { Tears, REACH } from './tears';
+import { PHONE } from '../render/device';
 import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals } from './world';
 
 /* ================= materials ================= */
 export function dynTex(name, w, h, draw) { const t = new B.DynamicTexture(name, { width: w, height: h }, scene, true); draw(t.getContext(), w, h); t.update(); return t; }
+/** A big painted picture. On a phone it is painted full size on one canvas that they all share and kept at half that: ten ships' sails and sides, each
+ *  with its own canvas behind it as well, were a third of a gigabyte. draw(g): paints N x N. */
+let easel = null;
+export function painted(t, N, flip, draw) { if (!PHONE) { draw(t.getContext()); t.update(flip); return; }
+  easel ??= document.createElement('canvas'); easel.width = easel.height = N; draw(easel.getContext('2d'));
+  const c = t.getContext(), n = c.canvas.width; c.imageSmoothingQuality = 'high'; c.drawImage(easel, 0, 0, N, N, 0, 0, n, n); t.update(flip);
+  c.canvas.width = c.canvas.height = 1; clearTimeout(easel.off); easel.off = setTimeout(() => { easel.width = easel.height = 1; }, 3000); }   // (nothing is painted on them again)
 export function mat(name, r, g, b, spec = .04, two = false) { const m = new B.StandardMaterial(name, scene);
   m.diffuseColor = new C3(r, g, b); m.specularColor = new C3(spec, spec, spec);
   if (two) { m.backFaceCulling = false; m.twoSidedLighting = true; } return m; }
@@ -71,9 +79,10 @@ class Cloth extends B.MaterialPluginBase {
     };
   }
 }
+const cloth = (name, draw) => { const n = PHONE ? CW / 2 : CW, t = new B.DynamicTexture(name, { width: n, height: n }, scene, true); painted(t, CW, undefined, draw); return t; };
 /** worn: another ship's sails (canvasMat's own result) to share the cloth of, damage and all: the player's ship in the raid. */
 export function canvasMat(name, base, worn = null) {
-  const tx = worn ? worn.albedoTexture : dynTex(name + 'T', CW, CW, g => paintCanvas(g, base, name)), torn = new Tears(name, worn?.torn);
+  const tx = worn ? worn.albedoTexture : cloth(name + 'T', g => paintCanvas(g, base, name)), torn = new Tears(name, worn?.torn);
   tx.wrapU = tx.wrapV = B.Texture.CLAMP_ADDRESSMODE;
   const make = (nm, ov, reef) => { const m = new B.PBRMaterial(nm, scene);
     m.metallic = 0; m.roughness = 1; m.backFaceCulling = false; m.twoSidedLighting = true;

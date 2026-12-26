@@ -5,4 +5,8 @@
 const nav: any = typeof navigator === 'undefined' ? {} : navigator, big = typeof screen === 'undefined' ? 9999 : Math.min(screen.width, screen.height);
 /** iPhone or iPad (an iPad calls itself a Mac, but no Mac has a touch screen). */
 export const IOS = /iPhone|iPod|iPad/.test(nav.userAgent || '') || /Mac/.test(nav.platform || '') && nav.maxTouchPoints > 1;
+/** A picture's file for this machine: a phone gets the half-size copy (<name>_lo), a quarter of the memory. */
+export const sized = (f: string) => PHONE ? f.replace(/(\.\w+)$/, '_lo$1') : f;
 export const PHONE = /iPhone|iPod/.test(nav.userAgent || '') || big < 500 && nav.maxTouchPoints > 1;
+/** Let go of this side's copy of these meshes' corners and triangles, once the graphics card has them: only for what is never worked out from or picked again. */
+export function letGo(meshes: any[]) { const seen = new Set(); for (const m of meshes) { const g = m?.geometry; if (!g || seen.has(g) || !g.clearCachedData) continue; seen.add(g); g.clearCachedData(); } }

@@ -6,6 +6,7 @@
 // swash running up the sand and back, white water and spray at the cliffs' feet; and the river's water. All of it is built
 // from the map data (CLIFFS, CRAGS, COAST, RIVER) and the ground's height, so a new map gets its coast by describing it.
 // buildCoast(scene, map, mats) -> { meshes, update(t), cliffs, caves, tris }. About ten draw calls in all.
+import { sized } from '../../render/device';
 import { steady } from './steady';
 import { cliffRock } from './cliffRock';
 import { Q } from '../../render/quality';
@@ -87,7 +88,7 @@ export function buildCoast(scene, M, mats, o = {}) {
     m.backFaceCulling = false; m.disableDepthWrite = true; foam.material = m; foam.hasVertexAlpha = true; foam.alphaIndex = 3; meshes.push(foam); }
   // spray thrown up the cliffs as the swell hits (in world space: under o.frame, the cliffs' feet are carried through its matrix)
   let spray = null; const feet = D.feet;
-  if (o.spray !== false && feet.length) { spray = new B.ParticleSystem('kSpray', 700, scene); const t = new B.Texture('./textures/smoke.png', scene, false, true); t.hasAlpha = true; spray.particleTexture = t;
+  if (o.spray !== false && feet.length) { spray = new B.ParticleSystem('kSpray', 700, scene); const t = new B.Texture(sized('./textures/smoke.png'), scene, false, true); t.hasAlpha = true; spray.particleTexture = t;
     Object.assign(spray, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 7, spriteCellChangeSpeed: 0, spriteRandomStartCell: true,
       minLifeTime: 1.2, maxLifeTime: 2.6, minSize: 2, maxSize: 5, emitRate: 0, minEmitPower: 1, maxEmitPower: 1, gravity: new V3(0, -5, 0), blendMode: B.ParticleSystem.BLENDMODE_STANDARD });
     spray.addColorGradient(0, new B.Color4(1, 1, 1, .7)); spray.addColorGradient(1, new B.Color4(.95, .97, 1, 0)); spray.addSizeGradient(0, 1); spray.addSizeGradient(1, 2.8);

@@ -34,6 +34,8 @@ const STORMS = {
 STORMS.golden = STORMS.day; STORMS.afterglow = STORMS.dusk; STORMS.dawn = STORMS.day;
 /** How dark the battle has the land, against these: it is let grow to what a raid needs to be read by as you come in (adapt), as eyes get used to it. */
 const DIM = { dawn: 1, day: 1, golden: 1, dusk: .72, afterglow: .6, night: .3 };
+/** And, as you come in: what its white water and clear shallows have of the light, and how much redder a low sun has the rock. */
+const SPARK = { dusk: .45, afterglow: .6, night: .6 }, LOW = { dusk: .78 };
 const lerp = (a, b, f) => a + (b - a) * f, mix3 = (o, a, b, f) => o.set(lerp(a[0], b[0], f), lerp(a[1], b[1], f), lerp(a[2], b[2], f));
 
 /** What a raid is lit and blown by. turn: how far the raid's map is turned against the battle's sea (port.ts), or null for a raid from the chart. */
@@ -96,6 +98,7 @@ export function daylight({ scene, cam, hemi, sun, sunDir, windTo, pipe }) {
     adapt: 1,
     /** The sky's fill against the morning's; what of the sun her own ship is to have, against her materials' share; what glows (water, foam, leaves). */
     fillK: [1], shipK: 1, gleam,
+    get spark() { return turn == null ? 1 : lerp(SPARK[light] ?? 1, 1, api.adapt); }, get low() { return turn == null ? 1 : lerp(LOW[light] ?? 1, 1, api.adapt); },
     get storm() { return SKYW.storm || 0; }, get rain() { return SKYW.rain || 0; }, get night() { return turn != null && light === 'night'; }, get morning() { return turn == null; },
     /** Called when the sky has changed enough for reflections to be taken again. */
     set changed(f) { onChange = f; },

@@ -18,6 +18,10 @@ const FILL = .32, SUN_K = 1.25, SAIL_K = .72;
 /** Parts too small, or too close against the planking, for their own shadow to be seen from the raid's camera. */
 const FINE = /_(iron|dark|glass|gilt|frieze|blue|port_red|hull_(bottom|black|inner))$/;
 
+const PIVOTS = ['mainPivot', 'topPivot', 'forePivot', 'mizPivot', 'mizTopPivot'];
+/** What a rig remembers from frame to frame, in short rows of numbers (how far each sail is up, how it bellies, how the yards are braced), from a to b, a ship of the same class. */
+function numbers(a, b) { if (a && b) for (const k in a) { if (OWN.includes(k)) continue; const p = a[k], q = b[k]; if (p && q && p !== q && typeof p[0] === 'number' && p.length === q.length && p.length <= 12) for (let i = 0; i < p.length; i++) q[i] = p[i]; } }
+const OWN = ['load', 'warnAt'];
 /** of: the battle's ship it is, hers (P) unless another's (offing.ts); lit: { probe, fill }, the light of hers, for the others to share. */
 export function raidShip({ scene, sky, hemi, node, windTo, flat, caster, of = () => P, lit = null, day = null }) {
   const own = !lit, SHIP = own ? HERS : { get kind() { return of().C.kind; }, get C() { return of().C; }, halfW: z => { const C = of().C; return C.halfW(Math.max(-1, Math.min(1, C.sAt(z)))); } };
@@ -104,7 +108,9 @@ export function raidShip({ scene, sky, hemi, node, windTo, flat, caster, of = ()
     if (flat) for (const m of done) if (/_hull_bottom$/.test(m.name)) m.albedoColor = new C3(.03, .12, .15).toLinearSpace();
     showShip(s, .1);   // (furled, before she is seen)
     // everything she is drawn with, built behind the curtain
-    for (const m of s.root.getChildMeshes(false)) if (m.material && m.getTotalVertices()) m.material.forceCompilationAsync(m).catch(() => {});
+    // (a material at a time, with a breath between: all at once they stop the game for a quarter of a second, and you may be sailing in)
+    { const seen = new Set(), L = s.root.getChildMeshes(false).filter(m => m.material && m.getTotalVertices() && !seen.has(m.material) && seen.add(m.material)), me = s;
+      const next = () => { const m = L.shift(); if (!m || s !== me) return; if (!m.isDisposed()) m.material.forceCompilationAsync(m).catch(() => {}); setTimeout(next, 45); }; next(); }
   }
   return {
     get ship() { return s; }, node, probe, fill, clear,
@@ -124,8 +130,9 @@ export function raidShip({ scene, sky, hemi, node, windTo, flat, caster, of = ()
       clear(); measure(C); loadModel(C).then(() => { if (my === turn) build(C); }, e => console.warn('Raid ship model not loaded:', e));
     },
     /** Her canvas as it is on the battle's ship (O), or (back) that ship's as it is here. */
-    trim(O, back) { if (!s || !O) return; const a = back ? s : O, b = back ? O : s; if (a.hoist && b.hoist) for (let i = 0; i < b.hoist.length; i++) b.hoist[i] = a.hoist[i] ?? b.hoist[i];
-      if (a.R?.H && b.R?.H) for (let i = 0; i < b.R.H.length; i++) b.R.H[i] = a.R.H[i]; b.sail = a.sail; if (back) O.stow = true; else under = O.sail > 0; },
+    trim(O, back) { if (!s || !O) return; const a = back ? s : O, b = back ? O : s; for (const k of PIVOTS) if (a[k] && b[k]) { b[k].rotation.y = a[k].rotation.y; b[k].rotation.z = a[k].rotation.z; }
+      numbers(a, b); numbers(a.R, b.R); numbers(a.RS, b.RS); if (a.hoist && b.hoist) for (let i = 0; i < b.hoist.length; i++) b.hoist[i] = a.hoist[i] ?? b.hoist[i];
+      if (a.R?.H && b.R?.H) for (let i = 0; i < b.R.H.length; i++) b.R.H[i] = a.R.H[i]; if (own) { b.sail = a.sail; if (back) O.stow = true; else { under = O.sail > 0; set = under ? 1 : 0; } } },
     /** Every frame, for a ship of the battle's (offing.ts): her sails to the wind that blows. */
     sail(dt, t) { if (!s) return; lamp(); air.t = t; air.windTo.copyFrom(windTo); showShip(s, Math.min(.1, dt), .9); },
     /** Every frame, once she has been placed (node): S is the simulation's ship, t the picture's clock. */

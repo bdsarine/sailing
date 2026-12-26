@@ -38,9 +38,13 @@ import { onQuay, addSolids } from './nav';
 import { gunfire } from './gunfire';
 import { raidShip, SET_DOWN } from './raidship';
 import { offing } from './offing';
+import { SHORE, shoreMap, swellAt } from './shelter';
+import { PLACED } from '../game/isle/plants';
+import { drawFlags } from '../game/isle/town';
+import { islandPlants, PLANT_SETS } from './kit/plants';
 import { updateTags } from '../game/hud';
 import { laceTexture } from '../render/hullWater';
-import { PHONE } from '../render/device';
+import { PHONE, sized } from '../render/device';
 import { landRain } from './rain';
 import { runOut } from '../sim/broadside';
 /** Resolve a model on demand. The packaged game uses window.<NAME>_LOAD, older pages set <NAME>_URL directly. */
@@ -53,82 +57,105 @@ export const V: any = {};
  *  ?freecam gives back the old wide range (down to street level), for the map review shots (tools/map/shoot). */
 export const FREE_CAM = typeof location !== 'undefined' && /[?&]freecam\b/.test(location.search);
 export const RAID_CAM = FREE_CAM ? { betaMin: .25, betaMax: 1.4, rMin: 7, rMax: 560 } : { betaMin: .6, betaMax: 1.05, rMin: 60, rMax: 480 };
-export function initView() { if (!V.scene) Object.assign(V, create()); return V; }
+let making = null;
+/** The raid's scene. It is made once. Made ahead (ahead(), below) a piece at a time while the battle goes on; whatever is still missing when it is asked for is made on the spot. */
+export function initView() { if (!V.scene) { making ??= create(); let q; do q = making.next(); while (!q.done); Object.assign(V, q.value); making = null; } return V; }
+/** The next piece of it. True once it is all there. */
+export function makeSome() { if (V.scene) return true; making ??= create(); const q = making.next(); if (q.done) { Object.assign(V, q.value); making = null; } return !!q.done; }
 
-function create() {
+const PALES = { kCliffM: .84, kSandM: .86, kWetM: .9, kPlasterM: .8, kTilesM: .82, kStoneM: .84, kRubbleM: .84, kWoodM: .84, kCobbleM: .84, kThatchM: .84 };
+const _mapR = new B.Vector4(1, 0, 0, 0);
+function* create() {
   const D2R = Math.PI / 180, rnd = (a = 1) => (Math.random() * 2 - 1) * a;
   const scene = new B.Scene(engine); onlyShown(scene);
   scene.clearColor = new B.Color4(.86, .8, .74, 1);
   scene.fogMode = B.Scene.FOGMODE_EXP2; scene.fogDensity = .00055; scene.fogColor = new C3(.8, .79, .76);   // a cool grey haze: far hills fall back in layers
   scene.skipPointerMovePicking = true;
   // dawn: the sun just up over the sea to the east, long shadows west across the town
+  yield;
   const SUN_AZ = 104 * D2R, SUN_EL = 27 * D2R;   // (a little after sunrise: low enough for long shadows, high enough to light the streets)
+  yield;
   const sunDir = new V3(Math.sin(SUN_AZ) * Math.cos(SUN_EL), Math.sin(SUN_EL), Math.cos(SUN_AZ) * Math.cos(SUN_EL));
   // the sky's light is kept well under the sun's, so shade is shade, and the exposure below makes up for it: a StandardMaterial
   // stops at white, so a stronger sun would only flatten the lit side
+  yield;
   const hemi = new B.HemisphericLight('lhemi', new V3(0, 1, 0), scene); hemi.intensity = .6; hemi.diffuse = new C3(.78, .82, .95); hemi.groundColor = new C3(.42, .36, .3);
+  yield;
   const sun = new B.DirectionalLight('lsun', sunDir.scale(-1), scene); sun.intensity = 1.75; sun.diffuse = new C3(1, .86, .7); sun.position = sunDir.scale(300);
 
+  yield;
   /* ---------- camera ---------- */
   const windTo = new V3(-.4, 0, .9).normalize();
+  yield;
   const cam = new B.ArcRotateCamera('lcam', -Math.PI / 2, 1.05, 150, new V3(0, 4, 70), scene);
+  yield;
   Object.assign(cam, { minZ: .5, maxZ: 7000, fov: .8, lowerRadiusLimit: RAID_CAM.rMin, upperRadiusLimit: RAID_CAM.rMax, lowerBetaLimit: RAID_CAM.betaMin, upperBetaLimit: RAID_CAM.betaMax });
+  yield;
   const pipe = new B.DefaultRenderingPipeline('lpp', true, scene, [cam]);
-  pipe.samples = 4; pipe.bloomEnabled = true; pipe.bloomThreshold = .9; pipe.bloomWeight = .2;
+  yield;
+  pipe.samples = PHONE ? 2 : 4; pipe.bloomEnabled = true; pipe.bloomThreshold = .9; pipe.bloomWeight = .2;
+  yield;
   pipe.imageProcessing.toneMappingEnabled = true; pipe.imageProcessing.toneMappingType = B.ImageProcessingConfiguration.TONEMAPPING_ACES;
+  yield;
   pipe.imageProcessing.exposure = 1.72; pipe.imageProcessing.contrast = 1.08;
+  yield;
   pipe.imageProcessing.vignetteEnabled = true; pipe.imageProcessing.vignetteWeight = .7; pipe.imageProcessing.vignetteColor = new B.Color4(.08, .06, .1, 0);
   // the grade: only a little quieter overall, as in the naval battle. The warmth and the cool shade come from the lights
+  yield;
   { const cc = new B.ColorCurves(); cc.globalSaturation = -10;
     pipe.imageProcessing.colorCurvesEnabled = true; pipe.imageProcessing.colorCurves = cc; }
   // the hour and the weather: the battle's, or the raid's own morning (daylight.ts)
+  yield;
   const DAY = daylight({ scene, cam, hemi, sun, sunDir, windTo, pipe });
   // the shade where things meet the ground and one another (screen-space ambient occlusion); ?nossao turns it off
   // (High quality only: it costs a full extra pass over the scene; Medium and Low go without)
+  yield;
   let ao = null; const aoOn = on => { try { const PM = scene.postProcessRenderPipelineManager;
       if (on && !ao) { ao = new B.SSAO2RenderingPipeline('lssao', scene, { ssaoRatio: .5, blurRatio: .5 }, [cam], false);
         Object.assign(ao, { radius: 1.6, totalStrength: 1.1, base: .12, samples: 12, maxZ: 260, minZAspect: .3, expensiveBlur: false }); }
       else if (on) PM.attachCamerasToRenderPipeline('lssao', cam); else if (ao) PM.detachCamerasFromRenderPipeline('lssao', cam); } catch (e) { console.warn('No ambient occlusion:', e); } };
+  yield;
   if (!/nossao/.test(location.search)) aoOn(QL.cur.ssao);
+  yield;
   { const off = QL.onChange(c => { if (!/nossao/.test(location.search)) aoOn(c.ssao); lodUpdate(true); }); scene.onDisposeObservable.add(off); }
 
+  yield;
   /* ---------- sky and sea ---------- */
   const sky = B.MeshBuilder.CreateSphere('lsky', { diameter: 5000, segments: 24, sideOrientation: B.Mesh.BACKSIDE }, scene);
+  yield;
   sky.infiniteDistance = true; sky.applyFog = false; sky.isPickable = false;
+  yield;
   const ocean = useGPU ? new OceanGPU(scene, sky, sunDir, DAY.pal, true, BATTLE_SEA) : null; if (ocean) ocean.outK = DAY.outK;
   // the shore for the swell to die down toward (WebGPU only: elsewhere the sea is flat): 1 in the open sea; less in water
   // sheltered from it (the fetch over a fan of bearings, ended by land or a reef, as the surf works it out in kit/coast.ts);
   // nothing at the water's edge, so the shallows, surf and swash laid over the sea there never have the swell through them
-  let swellK = () => 1;   // how much of the open sea's swell there is at a place
-  let sheet = null, shoreMap = null, seaT = 0;   // seaT: the sea's clock (the battle's, while it goes on outside)
-  { const N = 128, X0 = BOUNDS.x0 - 300, Z0 = BOUNDS.z0 - 300, WX = BOUNDS.x1 - BOUNDS.x0 + 600, WZ = BOUNDS.z1 - BOUNDS.z0 + 600, px = new Uint8Array(N * N * 4);
-    const fan = [0, .785, 1.571, 2.356, 3.142, 3.927, 4.712, 5.498];
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = X0 + (i + .5) / N * WX, z = Z0 + (j + .5) / N * WZ, d = coastD(x, z); let k = 0;
-      if (d < 0) { let sum = 0; for (const a of fan) { const dx = Math.cos(a), dz = Math.sin(a); let f = 8;
-          while (f < 700) { const qx = x + dx * f, qz = z + dz * f, qd = coastD(qx, qz); if (qd >= 0 || (qd < -30 && hAt(qx, qz) > -1.8)) break; f += 16; } sum += f; }
-        const open = sum / fan.length / 700; k = .18 + .82 * smooth(.25, .85, open); }
-      // r: how high the swell stands, nothing until it is clear of the shallows' sheet (it fades out 40 to 80 m off: kit/coastData.ts),
-      // or it breaks through the sheet in hard-edged patches. g: how much of its ripple still shows, right up to the beach
-      const o = (j * N + i) * 4; px[o] = Math.round(k * smooth(55, 130, -d) * 255); px[o + 1] = px[o + 2] = Math.round(k * smooth(2, 55, -d) * 255); px[o + 3] = 255; }
-    const t = new B.RawTexture(px, N, N, B.Constants.TEXTUREFORMAT_RGBA, scene, false, false, B.Texture.BILINEAR_SAMPLINGMODE);
-    if (ocean) ocean.setShore(t, X0, Z0, WX, WZ); shoreMap = { t, r: new B.Vector4(X0, Z0, WX, WZ) };
-    swellK = (x, z) => { const i = Math.max(0, Math.min(N - 1, ((x - X0) / WX * N) | 0)), j = Math.max(0, Math.min(N - 1, ((z - Z0) / WZ * N) | 0)); return px[(j * N + i) * 4] / 255; }; }
+  yield;
+  const swellK = swellAt;   // how much of the open sea's swell there is at a place (shelter.ts: the battle's sea reads the same)
+  let sheet = null, seaT = 0;   // seaT: the sea's clock (the battle's, while it goes on outside)
+  const shoreT = new B.RawTexture(shoreMap(), SHORE.n, SHORE.n, B.Constants.TEXTUREFORMAT_RGBA, scene, false, false, B.Texture.BILINEAR_SAMPLINGMODE); shoreT.wrapU = shoreT.wrapV = B.Texture.CLAMP_ADDRESSMODE;
+  if (ocean) ocean.setShore(shoreT, SHORE.x0, SHORE.z0, SHORE.w, SHORE.h);
+  yield;
   if (!ocean) { // WebGL: the battle's GLSL sky, and a plain sheet of water in the battle's colours
     const sm = new B.ShaderMaterial('lskyM', scene, { vertex: 'skyB', fragment: 'skyB' }, { attributes: ['position'], uniforms: ['worldViewProjection', 'sunDir', 'time', 'outK', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: SKY_SAMPLERS });
     sm.backFaceCulling = false; sm.disableDepthWrite = true; sky.material = sm; sm.setFloat('outK', DAY.outK);
     // the battle's own sea (render/shaders.ts seaL): the very waves your ship was riding out there, on this map
-    const SIZE = 1700, N = PHONE ? 210 : 288, cell = SIZE / N, water = B.MeshBuilder.CreateGround('lwater', { width: SIZE, height: SIZE, subdivisions: N }, scene);
-    const wm = new B.ShaderMaterial('lwaterM', scene, { vertex: 'seaL', fragment: 'seaL' }, { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'wph', 'shoreR', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', 'rainK', 'outK', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', 'shoreT', ...SKY_SAMPLERS] });
-    wm.setTexture('lace', laceTexture(scene)); wm.setTexture('shoreT', shoreMap.t); wm.setVector4('shoreR', shoreMap.r); wm.setFloat('outK', DAY.outK); wm.backFaceCulling = false; water.material = wm; water.isPickable = false; water.alwaysSelectAsActiveMesh = true;
+    const SIZE = 1700, N = PHONE ? 210 : 288, cell = SIZE / N, water = B.MeshBuilder.CreateGround('lwater', { width: SIZE, height: SIZE, subdivisions: N, updatable: true }, scene);
+    // (out to where the battle's sea ends, or the horizon would drop as you come in: its outer rows lie wider apart)
+    { const P = water.getVerticesData('position'), I = SIZE * .3, H = SIZE / 2, far = v => { const a = Math.abs(v); if (a <= I) return v; const u = (a - I) / (H - I); return Math.sign(v) * (I + (H - I) * u + (1300 - H) * u * u); };
+      for (let i = 0; i < P.length; i += 3) { P[i] = far(P[i]); P[i + 2] = far(P[i + 2]); } water.setVerticesData('position', P); water.geometry?.clearCachedData?.(); }
+    const wm = new B.ShaderMaterial('lwaterM', scene, { vertex: 'seaL', fragment: 'seaL' }, { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'wph', 'shoreR', 'shoreM', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', 'rainK', 'outK', 'mapR', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', 'shoreT', ...SKY_SAMPLERS] });
+    wm.setTexture('lace', laceTexture(scene)); wm.setTexture('shoreT', shoreT); wm.setVector4('shoreR', new B.Vector4(SHORE.x0, SHORE.z0, SHORE.w, SHORE.h)); wm.setVector4('shoreM', new B.Vector4(1, 0, 0, 0)); wm.setFloat('outK', DAY.outK); wm.backFaceCulling = false; water.material = wm; water.isPickable = false; water.alwaysSelectAsActiveMesh = true;
     const wv = new Float32Array(20), wp = new Float32Array(5);
     sheet = () => { for (const m of [sm, wm]) { applySky(m, DAY.pal); m.setTexture('skyAir', SKY.air); m.setTexture('skyCl', SKY.clouds); m.setVector3('sunDir', sunDir); m.setFloat('time', seaT); }
       DAY.swell(wv, wp); wm.setArray4('waves', Array.from(wv)); wm.setFloats('wph', Array.from(wp)); wm.setArray4('ships', ships); wm.setArray4('shipK', shipK); wm.setVector4('rainK', DAY.rainK);
-      wm.setVector3('camPos', cam.globalPosition); wm.setFloat('focus', Math.max(0, cam.radius - 150)); wm.setFloat('rough', DAY.rough);
+      wm.setVector3('camPos', cam.globalPosition); wm.setFloat('focus', Math.max(0, cam.radius - 150)); wm.setFloat('rough', DAY.rough); { const o = DAY.origin, a = o ? DAY.turn || 0 : 0; wm.setVector4('mapR', _mapR.set(Math.cos(a), Math.sin(a), o ? o.x : 0, o ? o.z : 0)); }
       const k = Math.max(1, cam.radius / 420), c = cell * k; water.scaling.x = water.scaling.z = k; water.position.x = Math.round(cam.target.x / c) * c; water.position.z = Math.round(cam.target.z / c) * c; }; }
   /** Where each hull lies (0 her own, 1 to 3 others), for the sea about it: x, z, heading, speed, and her class's seaK. */
   const ships = new Array(16).fill(1e6), shipK = new Array(16).fill(0);
+  yield;
   const seaShip = ocean ? (...a) => ocean.setShip(...a) : (i, x, z, h, v, a = 0, b = 0, c = 0, d = 0) => { ships[i * 4] = x; ships[i * 4 + 1] = z; ships[i * 4 + 2] = h; ships[i * 4 + 3] = v; shipK[i * 4] = a; shipK[i * 4 + 1] = b; shipK[i * 4 + 2] = c; shipK[i * 4 + 3] = d; };
 
+  yield;
   /* ---------- morning mist: soft sheets lying low in the hollows, drifting, thinning as the day comes on ---------- */
   const mist = (() => { const N = 128, t = new B.DynamicTexture('lmistT', { width: N, height: N }, scene, true), g = t.getContext(), im = g.createImageData(N, N);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const dx = i / N - .5, dz = j / N - .5, r = Math.hypot(dx, dz) * 2, k = (j * N + i) * 4;
@@ -147,18 +174,27 @@ function create() {
     const buf = new Float32Array(L.length * 16); plane.thinInstanceSetBuffer('matrix', buf, 16, false); plane.thinInstanceCount = L.length; plane.alwaysSelectAsActiveMesh = true;
     return { plane, m, L, buf }; })();
 
+  yield;
   /* ---------- the land ---------- */
   const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+  yield;
   const { grid, town, coast: rockAndShore, pixels } = takeGrid(QL.cur.ground);
+  yield;
   const { mesh: ground } = buildGround(scene, { prepared: grid, lite: QL.level === 0, tiles: 110 });
+  yield;
   /* ---------- the coast: cliffs, caves, crags, shallows, surf, swash, the river (kit/coast.ts) ---------- */
   const KM = kitMaterials(scene);
+  yield;
   const coast = buildCoast(scene, MAP, KM, { prepared: rockAndShore, pixels, tiles: 160 });
+  yield;
   ground.receiveShadows = true; ground.isPickable = false;
 
+  yield;
   /* ---------- helpers ---------- */
   const paint = (m, c) => { m.setVerticesData(B.VertexBuffer.ColorKind, new Float32Array(m.getTotalVertices() * 4).map((_, i) => [...c, 1][i % 4])); return m; };
+  yield;
   const box = (w, h, d, x, y, z, c, ry = 0) => { const m = B.MeshBuilder.CreateBox('p', { width: w, height: h, depth: d }, scene); m.position.set(x, y, z); m.rotation.y = ry; m.bakeCurrentTransformIntoVertices(); return paint(m, c); };
+  yield;
   const solid = (name, parts, spec = .04) => { const m = B.Mesh.MergeMeshes(parts, true, true); m.name = name; const mt = new B.StandardMaterial(name + 'M', scene); mt.specularColor = new C3(spec, spec, spec); m.material = mt; m.isPickable = false; return m; };
   function instances(mesh, list, colors) { const m = new Float32Array(list.length * 16), c = colors ? new Float32Array(list.length * 4) : null;
     list.forEach((M, i) => { M.copyToArray(m, i * 16); if (c) c.set(colors[i], i * 4); });
@@ -175,6 +211,7 @@ function create() {
     for (const L of levels) { L.M = new Float32Array(mats); L.C = cols ? new Float32Array(cols) : null; L.m.thinInstanceSetBuffer('matrix', L.M, 16, false); if (cols) L.m.thinInstanceSetBuffer('color', L.C, 4, false);
       L.m.thinInstanceRefreshBoundingInfo(false); L.m.isPickable = false; L.m.alwaysSelectAsActiveMesh = true; }
     LODS.push({ levels, mats, cols, P, n, o }); lodUpdate(true); }
+  yield;
   const NOLOD = /[?&]nolod\b/.test(location.search);   // (a test switch: the first split only)
   function lodUpdate(force = false) { if (!LODS.length || (NOLOD && !force)) return; const cp = cam.globalPosition, fw = cam.getDirection(B.Axis.Z);
     if (!force && ((++lodK & 1) || (B.Vector3.DistanceSquared(cp, lodAt) < .3 && B.Vector3.Dot(fw, lodFw) > .9999))) return;
@@ -191,8 +228,10 @@ function create() {
       // (an empty level is switched off, never drawn with no copies: Babylon then drops the instance defines from the
       //  shader while the colour buffer stays bound, and the shared plant material fails to compile)
       levels.forEach((L, j) => { L.m.setEnabled(cnt[j] > 0); if (cnt[j]) { L.m.thinInstanceCount = cnt[j]; L.m.thinInstanceBufferUpdated('matrix'); if (cols) L.m.thinInstanceBufferUpdated('color'); } }); } }
+  yield;
   let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
+  yield;
   /* ---------- crew colours and the Spanish standard ---------- */
   function flagTex(team) { const t = new B.DynamicTexture('lflag' + team, { width: 128, height: 88 }, scene, true), g = t.getContext();
     if (team === 0) { g.fillStyle = '#121214'; g.fillRect(0, 0, 128, 88); g.fillStyle = '#efe9da'; g.beginPath(); g.arc(64, 36, 15, 0, 7); g.fill(); g.fillRect(56, 45, 16, 9);
@@ -201,12 +240,17 @@ function create() {
     else { g.fillStyle = '#f1ede2'; g.fillRect(0, 0, 128, 88); g.strokeStyle = '#b3242c'; g.lineWidth = 10; g.lineCap = 'round';
       g.beginPath(); g.moveTo(16, 10); g.lineTo(112, 78); g.moveTo(112, 10); g.lineTo(16, 78); g.stroke(); }
     t.update(); return t; }
+  yield;
   const flagMats = [0, 1].map(team => { const m = new B.StandardMaterial('lflagM' + team, scene); m.diffuseTexture = flagTex(team); m.backFaceCulling = false; m.specularColor = new C3(0, 0, 0); m.emissiveColor = new C3(.15, .15, .15); return m; });
+  yield;
   const poleMat = new B.StandardMaterial('lpoleM', scene); poleMat.diffuseColor = new C3(.35, .26, .16); poleMat.specularColor = new C3(0, 0, 0);
 
+  yield;
   /* ---------- the town: houses, church, forts, waterfront, streets, bridges (kit/buildings.ts) ---------- */
   const TOWN = buildTown(scene, MAP, KM, town); for (const id in TOWN.ranges) MAP.BUILDINGS[id].belfry = TOWN.ranges[id].belfry || null;
+  yield;
   if (!TOWN.worker) wrecker(w => { TOWN.worker = w; });
+  yield;
   addSolids(TOWN.solids);   // (the raid worker's nav fields have them already: then this does nothing)
   // The combat simulation is horizontal. Project figures and standards onto
   // the same sloping stone surface as the fixed guards, including during a raid.
@@ -218,7 +262,9 @@ function create() {
     if (b.kind === 'church') return Math.max(y,d.y + Math.min(.18, .18 - Math.max(0,depth-.75)*.32));
     return depth < .5 ? Math.max(y,d.y) : y;
   }
+  yield;
   const ramps = MAP.FORTS.map(f => TOWN.towers[f.id].ramp);
+  yield;
   const walkHeight = (x, z) => {
     const ground = hAt(x, z);
     for (const r of ramps) {
@@ -241,12 +287,14 @@ function create() {
       ball.muzzle = new V3(best.x + best.nx * 2.62, tower.walk + .95, best.z + best.nz * 2.62); ball.out = new V3(best.nx, 0, best.nz);
     }
   }
+  yield;
   const fortFlags = [];
-  for (const fl of TOWN.flags) { const pole = B.MeshBuilder.CreateCylinder('fpole', { height: 8, diameter: .14, tessellation: 5 }, scene); pole.material = poleMat; pole.isPickable = false; pole.position.set(fl.x, fl.y + 4, fl.z);
-    const cloth = B.MeshBuilder.CreatePlane('fcloth', { width: 2.4, height: 1.6 }, scene); cloth.material = flagMats[1]; cloth.parent = pole; cloth.position.set(1.25, 2.8, 0); cloth.isPickable = false;
-    fortFlags.push({ f: fl.f, pole, cloth }); }
+  yield;
+  // the King's colours over each fort: the same great flags that are seen from the sea (game/isle/town.ts)
+  fortFlags.push(...TOWN.flags.map(f => ({ ...f, drop: 0 }))); const COLOURS = drawFlags(fortFlags, KM, { scene, wind: windTo }); if (COLOURS) COLOURS.pole.isPickable = false;
   /** Soldiers posted in the forts: gunners by the guns, sentries on the bastions, a guard at each gate (drawn in drawPeople). */
   const POSTS = TOWN.posts.map((p, i) => ({ ...p, i, x: p.x, z: p.z, yaw: p.yaw, pyaw: p.yaw }));
+  yield;
   /* ---------- rocks: on the beaches, heaped at the cliffs' feet, along the river, out on the hillsides ---------- */
   { const spots = []; let s4 = 41, nFoot = 0; const q = () => (s4 = (s4 * 16807) % 2147483647) / 2147483647;
     // at the cliffs' feet: kit/cliffFoot.ts (counted, and the dice thrown, as if they were still strewn here, so the rest of the island's boulders stay where they were)
@@ -264,21 +312,31 @@ function create() {
       if (BUILDINGS.some(b => Math.abs(x - b.x) < b.w / 2 + 10 && Math.abs(z - b.z) < b.d / 2 + 10)) continue; const sc = .8 + q() * 2.4 * Math.min(1, sl * 1.5); const sy = sc * (.45 + q() * .35); spots.push({ x, y: h - .4 * sy - Math.min(1.6, sl) * sc * .4, z, s: sc, sy, tilt: .6, tint: .62 + q() * .2 }); }
     spots.push(...footRocks(MAP));
     const RK = scatterRocks(scene, 'kRocks', spots, { kinds: 6, col: [.98, .94, .85], moss: [.6, .6, .46], mix: .75 }); RK.meshes.forEach(m => { m.receiveShadows = true; }); var ROCKS = RK.meshes; }
+  yield;
   /* ---------- the plants (kit/trees.ts): jungle trees, palms, fruit trees, undergrowth, scrub, mangrove, grass ---------- */
   const rock = B.MeshBuilder.CreateIcoSphere('lrock', { radius: 1, subdivisions: 1, flat: true }, scene);
+  yield;
   const rm = new B.StandardMaterial('lrockM', scene); rm.diffuseColor = new C3(.55, .52, .46); rm.specularColor = new C3(.05, .05, .05); rock.material = rm;
+  yield;
   const clearOf = (x, z, pad) => !BUILDINGS.some(b => Math.abs(x - b.x) < b.w / 2 + pad + (b.kind === 'fort' ? 8 : 0) && Math.abs(z - b.z) < b.d / 2 + pad + (b.kind === 'fort' ? 8 : 0))
     && !COVER.some(c => Math.hypot(x - c.x, z - c.z) < c.r + 2) && Math.hypot(x - LOOKOUT.x, z - LOOKOUT.z) > 14 && Math.hypot(x - MAP.WATCH.x, z - MAP.WATCH.z) > 9 + pad && Math.hypot(x - COVE.x, z - COVE.z - 18) > 28 && Math.hypot(x - PLAZA.x, z - PLAZA.z) > PLAZA.r + 2
     && !BRIDGES.some(b => Math.hypot(x - b.x, z - b.z) < b.len / 2 + 12) && (rq => rq.d > rq.hw + 1.5)(riverAt(x, z));   // nothing growing on the bridges or in the river
+  yield;
   const rx0 = BOUNDS.x0 - 120, rxw = BOUNDS.x1 - BOUNDS.x0 + 240, rz0 = BOUNDS.z0 - 120, rzw = BOUNDS.z1 - BOUNDS.z0 + 240;
+  yield;
   const CLIFFTOP = cliffPlants(MAP);   // what grows on the sea cliffs, and the loose stones along their brinks
+  yield;
   { const rl = [], rc = [];   // boulders heaped in the cover spots
     for (const cv of COVER) { const n = Math.round(cv.r * cv.r * .09);
       for (let i = 0; i < n; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * cv.r, x = cv.x + Math.cos(a) * d, z = cv.z + Math.sin(a) * d, y = hAt(x, z), s = .6 + r() * 1.6;
         rl.push(B.Matrix.Compose(new V3(s * (1 + r()), s * (.5 + r() * .5), s * (1 + r())), B.Quaternion.FromEulerAngles(0, r() * 6, 0), new V3(x, y - .2 * s, z))); rc.push([1, 1, 1, 1]); } }
     for (const p of CLIFFTOP.stones) rc.push(p.col), rl.push(B.Matrix.Compose(new V3(p.sx, p.sy, p.sz), B.Quaternion.FromEulerAngles(.3, p.ry, 0), new V3(p.x, p.y, p.z)));
     instances(rock, rl, rc); }
+  yield;
   const TK = treeKit(scene, { low: QL.level === 0 }), PLANT_CASTERS = [];
+  yield;
+  const ISLEP = PLACED.P || islandPlants({ density: [.6, .8, 1][QL.level] ?? 1 }), LEAF = .85;   // LEAF: the battle's leaves are tinted for its own dimmer light
+  yield;
   { let s2 = 99; const q = () => (s2 = (s2 * 16807) % 2147483647) / 2147483647;
     const edge = (x, z, k, d = 9) => [[d, 0], [-d, 0], [0, d], [0, -d]].some(([a, b]) => kindAt(x + a, z + b) !== k);
     // a set per plant variant: its copies' placements and tints
@@ -298,31 +356,40 @@ function create() {
       st.C.push(col); };
     const steep = (x, z) => Math.hypot(hAt(x + 1.5, z) - hAt(x - 1.5, z), hAt(x, z + 1.5) - hAt(x, z - 1.5)) / 3;   // (no tree stands on a rock face)
     const n = { palm: 0, tree: 0, under: 0, bush: 0, man: 0, tuft: 0 };
-    for (let i = 0; i < 90000; i++) { const x = rx0 + q() * rxw, z = rz0 + q() * rzw, k = kindAt(x, z);
+    for (let i = 0; i < 90000; i++) { if (i % 5000 === 4999) yield; const x = rx0 + q() * rxw, z = rz0 + q() * rzw, k = kindAt(x, z);
       if (k === 0 || k === 1 && MAP.trackD(x, z) < 3.5) continue; const d = coastD(x, z);   // (nor where a track crosses a beach)
       if (k === 5) continue;   // the town's ground: its trees are laid out with the houses (kit/gardens.ts planTown)
-      if ((k === 1 && d > 5 && q() < .35 || k === 2 && q() < .03) && n.palm < 560 && clearOf(x, z, 4) && steep(x, z) < .95 && MAP.trackD(x, z) > 4.2) { putPalm(TK.palm[Math.floor(q() * 3)], x, z, .75 + q() * .4, d); n.palm++; continue; }
+      if ((k === 1 && d > 5 && q() < .35 || k === 2 && q() < .03) && !ISLEP && n.palm < 560 && clearOf(x, z, 4) && steep(x, z) < .95 && MAP.trackD(x, z) > 4.2) { putPalm(TK.palm[Math.floor(q() * 3)], x, z, .75 + q() * .4, d); n.palm++; continue; }
       // the jungle: a broken canopy of round-headed and spreading trees, one in seven an emergent silk-cotton above it
-      if (k === 3 && n.tree < 3300 && (edge(x, z, 3) ? q() < .6 : q() < .5) && clearOf(x, z, 3) && steep(x, z) < .95 && MAP.trackD(x, z) > 4.2) { const e = q(), v = e < .14 ? 2 : e < .45 ? 1 : 0, sc = (v === 2 ? .8 : .85) + q() * .4;
+      if (!ISLEP && k === 3 && n.tree < 3300 && (edge(x, z, 3) ? q() < .6 : q() < .5) && clearOf(x, z, 3) && steep(x, z) < .95 && MAP.trackD(x, z) > 4.2) { const e = q(), v = e < .14 ? 2 : e < .45 ? 1 : 0, sc = (v === 2 ? .8 : .85) + q() * .4;
         put(TK.broad[v], x, z, sc, sc * (.88 + q() * .25), .06); n.tree++; continue; }
       if ((k === 3 && edge(x, z, 3, 14) && q() < .5 || k === 2 && q() < .1 && !edge(x, z, 2, 20)) && n.under < 2200 && clearOf(x, z, 2)) { put(TK.under[Math.floor(q() * 2)], x, z, .7 + q() * .7); n.under++; continue; }
       if ((k === 3 && q() < .5 || k === 2 && q() < .05) && n.bush < 3400 && clearOf(x, z, 2)) { const sc = .9 + q() * 1.1; put(TK.bush[Math.floor(q() * 2)], x, z, sc, sc * (.7 + q() * .4), 0, tint(.9), -.1); n.bush++; continue; }
-      if (k === 4 && n.man < 650) { const sc = .75 + q() * .5; put(TK.mangrove[0], x, z, sc, sc, 0, tint(.85), Math.max(hAt(x, z), -.4) - hAt(x, z) - .1); n.man++; continue; }
+      if (!ISLEP && k === 4 && n.man < 650) { const sc = .75 + q() * .5; put(TK.mangrove[0], x, z, sc, sc, 0, tint(.85), Math.max(hAt(x, z), -.4) - hAt(x, z) - .1); n.man++; continue; }
       // grass and sedge on the open ground and the back of the beaches
       if ((k === 2 || k === 1 && d > 9) && n.tuft < 12000 && q() < .7 && MAP.streetD(x, z) > 2 && clearOf(x, z, .5)) { const sc = .7 + q() * .8; put(TK.tuft[0], x, z, sc, sc * (.7 + q() * .6), .2, [1, 1, 1, 1], -.04); n.tuft++; } }
+    // the jungle, the palms and the mangrove are the ones the battle's island has (kit/plants.ts): the same trees in the same places, so
+    // that nothing on the hills changes as you come in; less those that would stand in the way of a raid
+    if (ISLEP) for (const key in ISLEP.sets) { const [kind, v] = PLANT_SETS[key], st = S(TK[kind][Math.min(v, TK[kind].length - 1)]), { n: N, mats, cols } = ISLEP.sets[key], pad = kind === 'bush' ? 6.5 : 4.2, k = LEAF;
+      for (let i = 0; i < N; i++) { if (i % 700 === 699) yield; const x = mats[i * 16 + 12], z = mats[i * 16 + 14]; if (kindAt(x, z) === 5 && x > BOUNDS.x0) continue;
+        if (x > rx0 && x < rx0 + rxw && z > rz0 && z < rz0 + rzw && (MAP.trackD(x, z) < pad || !clearOf(x, z, 2))) continue;
+        st.L.push(B.Matrix.FromArray(mats, i * 16)); st.C.push([cols[i * 4] * k, cols[i * 4 + 1] * k, cols[i * 4 + 2] * k, 1]); } }
     for (const p of CLIFFTOP.plants) { const st = S(TK[p.kind][p.v]); st.L.push(B.Matrix.FromArray(p.m)); st.C.push(p.col); }
     // Append after the wild scatter so garden edits never move the jungle.
+    yield;
     plantTown(MAP, TOWN, TK, put);
+    yield;
     for (const p of coast.ledges) put(TK.bush[Math.floor(q() * 2)], p.x, p.z, p.s, p.s * .8, .3, tint(.85), p.y - hAt(p.x, p.z));   // scrub on the crags' ledges
-    const DIST = { broad: [45, 150], palm: [50, 170], under: [30], bush: [30], mangrove: [45], tuft: [] }, FAR = { under: 230, bush: 300, tuft: 120 };
+    const DIST = { broad: [45, 150], palm: [50, 170], under: [30], bush: [30], mangrove: [45], tuft: [] }, FAR = { under: 230, bush: ISLEP ? 1500 : 300, tuft: 120 };
     const ONLY = (/[?&]plantkinds=([a-z,]+)/.exec(location.search) || [])[1];   // (a test switch: only these kinds)
     for (const kind of ['broad', 'palm', 'under', 'bush', 'mangrove', 'tuft']) for (const lv of TK[kind]) { const st = ONLY && !ONLY.split(',').includes(kind) ? null : sets.get(lv);
-      for (const part of ['leaf', 'bark']) { const ms = lv.map(L => L[part]); if (!ms[0]) continue;
+      for (const part of ['leaf', 'bark']) { yield; const ms = lv.map(L => L[part]); if (!ms[0]) continue;
         if (!st) { ms.forEach(m => m && m.setEnabled(false)); continue; }
         const cast = kind === 'broad' || kind === 'palm' || kind === 'mangrove';
         lodSet(ms.map((m, i) => ({ m, to: DIST[kind][i] ?? 1e9 })), st.L, part === 'leaf' ? st.C : null, { far: FAR[kind] || 0, cast });
         ms.forEach((m, i) => { if (!m) return; m.receiveShadows = kind !== 'tuft'; if (cast && (i < 2 || part === 'leaf')) PLANT_CASTERS.push(m); }); } }
     if (/[?&]plants\b/.test(location.search)) console.log('plants', JSON.stringify({ ...n, cliff: CLIFFTOP.plants.length, stones: CLIFFTOP.stones.length })); }
+  yield;
   /* ---------- the ship's boats ----------
      Plank by plank (kit/rowboat.ts), bow at +z; the oars are separate meshes: lying shipped along the thwarts, or out at the
      thole pins sweeping with the stroke. Drawn from W.skiffs (boats.ts) once it has entries;
@@ -330,24 +397,33 @@ function create() {
   // her frame as boats.ts: 6.6 m long (stern -3.3, stem +3.3), 1.9 m beam, bottom boards .18 and thwarts .5 above the
   // waterline she rests at (s.y); the keel .2 below it
   const BOAT_MAX = 24, OAR_MAX = BOAT_MAX * 8, SEAT_TOP = .5;
+  yield;
   const boat = (() => { const T = batch(); rowboat(T, 0, 0, 0, 0, { len: 6.6, beam: 1.9, seats: [-1.55, -.5, .55, 1.6], paint: [.74, .55, .28] }); return toMesh(T, 'lboat', scene, KM.wood); })();
   // one oar, pivoting at its thole pin (the origin): the loom inboard (-x) to the oarsman's hands, the blade outboard (+x)
+  yield;
   const oarT = batch(); oar(oarT); const oarMesh = toMesh(oarT, 'loar', scene, KM.wood);
   // and three of them lying shipped along the thwarts
+  yield;
   const shipped = (() => { const T = batch(); for (const [x, y, z] of [[.42, .55, -1.1], [-.42, .55, -1], [.24, .6, -1.25]]) { const k = T.p.length / 3;
       for (let i = 0; i < oarT.p.length; i += 3) { T.p.push(x - oarT.p[i + 2], y + oarT.p[i + 1], z + oarT.p[i]); T.n.push(-oarT.n[i + 2], oarT.n[i + 1], oarT.n[i]); }
       T.c.push(...oarT.c); T.u.push(...oarT.u); for (const i of oarT.i) T.i.push(i + k); } return toMesh(T, 'lboatoars', scene, KM.wood); })();
+  yield;
   const HB = new Float32Array(BOAT_MAX * 16), SB = new Float32Array(BOAT_MAX * 16), OB = new Float32Array(OAR_MAX * 16);
+  yield;
   for (const [m, b] of [[boat, HB], [shipped, SB], [oarMesh, OB]]) { m.hasVertexAlpha = false; m.thinInstanceSetBuffer('matrix', b, 16, false); m.thinInstanceCount = 0; m.alwaysSelectAsActiveMesh = true; m.isPickable = false; m.receiveShadows = true; }
+  yield;
   const COVE_BOATS = []; for (let i = 0; i < 5; i++) { const x = COVE.x - 14 + i * 7; let z = COVE.z; while (coastD(x, z) < .4 && z < COVE.z + 80) z += .5; z += r() * 1.5;
     COVE_BOATS.push(B.Matrix.Compose(new V3(1, 1, 1), B.Quaternion.FromEulerAngles(0, rnd(.35), 0), new V3(x, Math.max(hAt(x, z), 0) + .05, z))); }
+  yield;
   let coveShown = false;
   function showCove() { coveShown = true; COVE_BOATS.forEach((M, i) => { M.copyToArray(HB, i * 16); M.copyToArray(SB, i * 16); });
     boat.thinInstanceCount = shipped.thinInstanceCount = COVE_BOATS.length; oarMesh.thinInstanceCount = 0;
     boat.thinInstanceBufferUpdated('matrix'); shipped.thinInstanceBufferUpdated('matrix'); }
+  yield;
   showCove();
   /** The stroke: boats.ts may give s.oar (radians, one stroke per turn); else the boat keeps its own steady stroke. */
   const oarPh = s => s.oar ?? s.oarPhase ?? (t * 2.5 + s.id * 1.7);
+  yield;
   const _bm = new B.Matrix(), _bq = new B.Quaternion(), _bp = new V3(), _one = new V3(1, 1, 1), _om = new B.Matrix(), _om2 = new B.Matrix(), _bv = new V3();
   /** A skiff's placement into _bm: at s.y with s.pitch (bow up +) from boats.ts; afloat it rides a little low and rocks
    *  on the swell (and surges with each pull), beached it lies canted on the sand. */
@@ -363,7 +439,7 @@ function create() {
   function drawSkiffs() {
     const L = W.skiffs; if (!L || !L.length) { if (!coveShown) showCove(); return; }
     coveShown = false; let nh = 0, ns = 0, no = 0;
-    for (const s of L) { if (nh >= BOAT_MAX) break; skiffPose(s); _bm.copyToArray(HB, nh++ * 16);
+    for (const s of L) { if (nh >= BOAT_MAX) break; if (s.tow && s.under) continue; skiffPose(s); _bm.copyToArray(HB, nh++ * 16);
       const k = s.oars ?? (s.state === 'rowing' ? 1 : 0);
       if (k < .5) _bm.copyToArray(SB, ns++ * 16);                                // oars lying along the thwarts
       if (k > .02) { const o = oarPh(s), sweep = -.42 * Math.cos(o) * k, elev = (-.1 - .12 * Math.sin(o)) * k + (1 - k) * .25, inb = (1 - k) * 2.4;
@@ -377,20 +453,27 @@ function create() {
   function skiffDY(s, x, z) { skiffPose(s); const dx = x - s.x, dz = z - s.z, c = Math.cos(s.hdg), sn = Math.sin(s.hdg), lz = dx * sn + dz * c;
     V3.TransformCoordinatesFromFloatsToRef(dx * c - dz * sn, 0, lz, _bm, _bv); return _bv.y - ((s.y ?? 0) + lz * Math.sin(s.pitch || 0)); }
   // dropped plunder: a sea chest
+  yield;
   const chest = solid('lchest', [box(1, .6, .7, 0, .3, 0, [.38, .24, .13]), box(1.04, .1, .74, 0, .62, 0, [.78, .62, .25])]); chest.setEnabled(false);
 
+  yield;
   /* ---------- the men ---------- */
   // two meshes sharing one matrix per man: the coat (tinted per man) and the rest (face, hat, breeches, musket)
   function part(kind, o, c) { const m = B.MeshBuilder['Create' + kind]('mp', o, scene); if (c) paint(m, c); return m; }
+  yield;
   const coatParts = (both = true) => { const t = part('Box', { width: .46, height: .64, depth: .27 }); t.position.y = 1.16; t.bakeCurrentTransformIntoVertices();
     const a1 = part('Box', { width: .12, height: .56, depth: .14 }); a1.position.set(.3, 1.12, .04); a1.bakeCurrentTransformIntoVertices(); const a2 = a1.clone(); a2.position.x = -.6; a2.bakeCurrentTransformIntoVertices(); return both ? [t, a1, a2] : [t, a2]; };
   // the right arm hangs from the shoulder (the origin); the blade from the hand: a cutlass, or a sword or bayonet for the musket men
+  yield;
   const SHOULDER = new V3(.3, 1.4, .04);
+  yield;
   const armMesh = name => { const a = part('Box', { width: .12, height: .58, depth: .14 }); a.position.y = -.27; a.bakeCurrentTransformIntoVertices();
     const m = solid(name, [a]); return m; };
+  yield;
   const bladeMesh = name => { const STEEL = [.82, .84, .88], HILT = [.2, .15, .1];
     const b = box(.035, .74, .07, 0, -.98, .03, STEEL), tip = box(.035, .14, .045, 0, -1.4, .045, STEEL), gd = box(.06, .05, .2, 0, -.6, .03, [.55, .45, .2]), gr = box(.05, .14, .05, 0, -.53, 0, HILT);
     const m = solid(name, [b, tip, gd, gr], .6); return m; };
+  yield;
   const kitParts = gun => { const legs = part('Box', { width: .34, height: .86, depth: .22 }, [.22, .2, .17]); legs.position.y = .43;
     const head = part('Sphere', { diameter: .25, segments: 5 }, [.78, .58, .44]); head.position.y = 1.61;
     const brim = part('Cylinder', { diameter: .46, height: .04, tessellation: 3 }, [.1, .09, .08]); brim.position.y = 1.72; brim.rotation.y = Math.PI / 6;
@@ -406,26 +489,33 @@ function create() {
       F.arm.thinInstanceSetBuffer('color', Cb, 4, false); }
     return F; }
   // the crews and the militia carry blades in hand (cutlass, machete); musket men sling the musket and draw a sword to fight
+  yield;
   const MEN = figures('lmen', true, 420), BLADES = figures('lcut', false, 420), FOLK = figures('lfolk', false, 120, false);
+  yield;
   const figOf = u => u.type === 'crew' || u.type === 'militia' ? BLADES : MEN;
   // coats: the crews in whatever they shipped in, the Spanish soldiers in grey-white, the townsfolk and militia in homespun
+  yield;
   const PAL = {
     crew: [[.32, .38, .52], [.62, .2, .16], [.5, .4, .3], [.25, .3, .4], [.7, .16, .13], [.4, .3, .22], [.55, .45, .2], [.22, .22, .25]],
     bucc: [[.48, .3, .2], [.42, .26, .18], [.55, .38, .26]], soldiers: [[.9, .88, .82], [.86, .85, .8]],
     sentry: [[.6, .5, .36], [.4, .42, .5]], militia: [[.6, .5, .36], [.78, .72, .58], [.45, .4, .3], [.5, .5, .55]],
     folk: [[.86, .82, .72], [.62, .36, .3], [.4, .45, .6], [.75, .65, .45], [.5, .35, .45]] };
 
+  yield;
   /* ---------- selection and order marks ---------- */
   function discs(name, color, alpha, rad = .42) { const d = B.MeshBuilder.CreateDisc(name, { radius: rad, tessellation: 12 }, scene); d.rotation.x = Math.PI / 2; d.bakeCurrentTransformIntoVertices();
     const m = new B.StandardMaterial(name + 'M', scene); m.disableLighting = true; m.emissiveColor = color; m.alpha = alpha; m.zOffset = -4; d.material = m; d.isPickable = false; d.alwaysSelectAsActiveMesh = true;
     const buf = new Float32Array(700 * 16); d.thinInstanceSetBuffer('matrix', buf, 16, false); d.thinInstanceCount = 0; d.applyFog = false; return { d, buf, n: 0 }; }
+  yield;
   const SEL = discs('lsel', new C3(.95, .76, .32), .7), HOV = discs('lhov', new C3(1, 1, 1), .45), FOE = discs('lfoe', new C3(1, .38, .28), .55), GHOST = discs('lghost', new C3(1, .95, .8), .5, .5);
+  yield;
   const _m = new B.Matrix(), _q = new B.Quaternion(), _s = new V3(1, 1, 1), _p = new V3();
   function put(D, x, z, lift = .06) { if (D.n >= 700) return; _p.set(x, hAt(x, z) + lift, z); B.Matrix.TranslationToRef(_p.x, _p.y, _p.z, _m); _m.copyToArray(D.buf, D.n++ * 16); }
   function flush(D) { D.d.thinInstanceCount = D.n; D.d.thinInstanceBufferUpdated('matrix'); D.n = 0; }
 
+  yield;
   /* ---------- musket smoke, flashes, the bell ---------- */
-  const smokeTex = new B.Texture('./textures/smoke.png', scene, false, true); smokeTex.hasAlpha = true;
+  const smokeTex = new B.Texture(sized('./textures/smoke.png'), scene, false, true); smokeTex.hasAlpha = true;
   function emissions(ps) {
     ps.q = new Emissions(ps, () => ({}));
     return ps.q;
@@ -435,6 +525,7 @@ function create() {
     if (!slot) return;
     slot.x = x; slot.y = y; slot.z = z; slot.dx = dx; slot.dz = dz; slot.water = water;
   }
+  yield;
   const smoke = (() => { const ps = new B.ParticleSystem('lsmoke', 5000, scene); ps.particleTexture = smokeTex;
     Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 8, endSpriteCellID: 15, spriteCellChangeSpeed: 0, spriteRandomStartCell: true,
       updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD, minLifeTime: 6, maxLifeTime: 12, minSize: .6, maxSize: 1.1, emitRate: 0, minEmitPower: 1, maxEmitPower: 1,
@@ -445,10 +536,12 @@ function create() {
     ps.emitter = V3.Zero(); const queue = emissions(ps); ps.startPositionFunction = (wm, pos, p) => { const q = queue.take() || { x: 0, y: -50, z: 0, dx: 0, dz: 0 }; pos.set(q.x + rnd(.3), q.y + rnd(.2), q.z + rnd(.3)); p._q = q; };
     ps.startDirectionFunction = (wm, dir, p) => { const q = p._q || { dx: 0, dz: 1 }; dir.set(q.dx * (3 + Math.random() * 4) + windTo.x * .6 + rnd(.6), .3 + Math.random() * .5, q.dz * (3 + Math.random() * 4) + windTo.z * .6 + rnd(.6)); };
     ps.start(); return ps; })();
+  yield;
   const flash = (() => { const ps = new B.ParticleSystem('lflash', 800, scene); ps.particleTexture = smokeTex;
     Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 3, spriteRandomStartCell: true, spriteCellChangeSpeed: 0,
       updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_ADD, minLifeTime: .06, maxLifeTime: .12, minSize: .5, maxSize: .9, emitRate: 0, color1: new B.Color4(1, .75, .35, 1), color2: new B.Color4(1, .6, .25, 1), colorDead: new B.Color4(1, .4, .1, 0), minEmitPower: 0, maxEmitPower: 0 });
     ps.emitter = V3.Zero(); const fq = emissions(ps); ps.startPositionFunction = (wm, pos) => { const q = fq.take() || { x: 0, y: -50, z: 0 }; pos.set(q.x, q.y, q.z); }; ps.start(); return ps; })();
+  yield;
   const ear = (x, z) => V3.Distance(new V3(x, hAt(x, z), z), cam.position);
   function musket(x, z) { if (!actx || !soundOn || !noise) return; const d = ear(x, z), at = actx.currentTime + d / 343, vol = .35 * Math.min(1, 80 / (d + 50));
     const src = actx.createBufferSource(); src.buffer = noise; const f = actx.createBiquadFilter(), g = actx.createGain();
@@ -460,21 +553,28 @@ function create() {
       o.frequency.value = f; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol * a * .3, at + .005); g.gain.exponentialRampToValueAtTime(.0005, at + dec);
       o.connect(g); g.connect(actx.destination); o.start(at); o.stop(at + dec + .1); } }
 
+  yield;
   /* ---------- her: the player's own ship (vessel.ts: the battle's class, or the sloop for a raid from the chart) ---------- */
   const shipNode = new B.TransformNode('lship', scene);
+  yield;
   const HER = raidShip({ scene, sky, hemi, node: shipNode, windTo, day: DAY, flat: false, caster: (m, on) => on ? sg.addShadowCaster(m, false) : sg.removeShadowCaster(m, false) });
+  yield;
   let SHIP_K = 1;   // her size against the sloop's
+  yield;
   const loadShip = () => { SHIP_K = Math.max(1, SHIP.L / 17.4); HER.load(); };
   // the cannon: flash, smoke, shot, sound and every kind of hit, by the naval battle's own code (gunfire.ts)
   // A fort's guns and their crews go with the rampart they stand on (kit/damage.ts), and it fires the fewer for it.
+  yield;
   const toppling = [];
   function wrecked(b, loss) { b.lossAt = loss; if (b.kind !== 'fort') return; const T = TOWN.towers[b.id];
     for (const p of POSTS) if (p.fort === b) p.gone = !!loss && loss(p.x, p.z) > .34;
     if (!loss) { toppling.length = 0; for (const g of T.guns) if (g.down) TOWN.topple(g, 0, 0); b.lost = 0; return; }
     for (const g of T.guns) if (!g.down && loss(g.x + g.nx * 1.5, g.z + g.nz * 1.5) > .34) { g.down = true; toppling.push({ g, k: 0, y: hAt(g.x + g.nx * 5, g.z + g.nz * 5) + .5 }); }
     b.lost = T.guns.filter(g => g.down).length / T.guns.length; }
+  yield;
   const GUNS = gunfire({ scene, cam, sunDir, windTo, day: DAY, shipNode, shipSide: [.3, .19, .11], town: dust => townDamage(scene, TOWN, KM, MAP, dust, wrecked) });
   // a cut man's knock of dust; white water where the ship goes down
+  yield;
   const dust = (() => { const ps = new B.ParticleSystem('ldust', 3000, scene); ps.particleTexture = smokeTex;
     Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 7, spriteCellChangeSpeed: 0, spriteRandomStartCell: true,
       updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD, minLifeTime: 1.5, maxLifeTime: 3.5, minSize: .8, maxSize: 2, emitRate: 0, minEmitPower: 1, maxEmitPower: 1, gravity: new V3(0, -3, 0) });
@@ -483,15 +583,18 @@ function create() {
     ps.startPositionFunction = (wm, pos, p) => { const e = q.take() || { x: 0, y: -50, z: 0 }; pos.set(e.x + rnd(.6), e.y, e.z + rnd(.6)); p._e = e; };
     ps.startDirectionFunction = (wm, dir, p) => { const e = p._e || {}; dir.set(rnd(2.5), 3 + Math.random() * (e.water ? 9 : 5), rnd(2.5)); };
     ps.colorDead = new B.Color4(.7, .65, .55, 0); ps.start(); return ps; })();
+  yield;
   const spray = (() => { const ps = dust.clone('lspray'); emissions(ps); ps.particleTexture = smokeTex; ps.removeColorGradient(0); ps.removeColorGradient(1);
     ps.addColorGradient(0, new B.Color4(.95, .97, 1, .9)); ps.addColorGradient(1, new B.Color4(.9, .95, 1, 0));
     const q = ps.q; ps.startPositionFunction = (wm, pos, p) => { const e = q.take() || { x: 0, y: -50, z: 0 }; pos.set(e.x + rnd(.5), e.y, e.z + rnd(.5)); }; ps.startDirectionFunction = (wm, dir) => dir.set(rnd(1.2), 5 + Math.random() * 7, rnd(1.2)); ps.start(); return ps; })();
+  yield;
   const sparks = (() => { const ps = new B.ParticleSystem('lspark', 600, scene); ps.particleTexture = smokeTex;
     Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 3, spriteRandomStartCell: true, spriteCellChangeSpeed: 0,
       updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_ADD, minLifeTime: .12, maxLifeTime: .32, minSize: .05, maxSize: .16, emitRate: 0, minEmitPower: 2, maxEmitPower: 5,
       color1: new B.Color4(1, .95, .7, 1), color2: new B.Color4(1, .75, .35, 1), colorDead: new B.Color4(1, .4, .1, 0), gravity: new V3(0, -9.8, 0) });
     ps.emitter = V3.Zero(); emissions(ps); ps.startPositionFunction = (wm, pos) => { const e = ps.q.take() || { x: 0, y: -50, z: 0 }; pos.set(e.x, e.y, e.z); };
     ps.startDirectionFunction = (wm, dir) => dir.set(rnd(1), Math.random() * .9, rnd(1)); ps.start(); return ps; })();
+  yield;
   let clangN = 0;
   /** Steel on steel: a bright, inharmonic ring that dies fast; a cut is a duller knock. */
   function clang(x, z, cut) { if (!actx || !soundOn || clangN > 5) return; const d = ear(x, z); if (d > 260) return; clangN++;
@@ -505,26 +608,36 @@ function create() {
     for (let i = 0; i < n; i++) emit(ps, x, y, z, 0, 0, !!extra?.water);
   }
 
+  yield;
   /* ---------- shadows ---------- */
   const sg = new LandShadows(QL.cur.shadow, sun);
   // Include casters beyond the camera slice (low sun, tall walls), with a
   // small depth bias now that each slice spans the island toward the sun. (Under .001 the
   // low sun, nearly in line with the town's north walls, striped them with their own shadow.)
+  yield;
   Object.assign(sg, { depthClamp: false, numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .0012, normalBias: .07, darkness: .13 });
+  yield;
   bindShadows(scene, sg, { cascades: false });   // map size live; the cascade count at the next raid's start (build)
+  yield;
   for (const m of [MEN.coat, MEN.kit, MEN.arm, BLADES.coat, BLADES.kit, BLADES.arm, FOLK.coat, FOLK.kit, boat, shipped, oarMesh, ...PLANT_CASTERS, ...TOWN.casters, ...GUNS.RUIN.casters, ...ROCKS, ...coast.faces]) sg.addShadowCaster(m, false);
+  yield;
   loadShip();
+  yield;
   /* compile every plant's shaders (and their shadow casters') now, while the raid loads, rather than the first time a level
      comes into view: the leaves' alpha-cut shaders are slow to build and would hitch the frame. A level that has no copies
      yet is given one for the compile (it stays switched off), as an empty one would compile without its tint colours. */
   { const ms = scene.meshes.filter(m => /^(tree|palm|under|bush|mangrove|tuft)/.test(m.name) && m.material && m.hasThinInstances);
     for (const m of ms) if (!m.isEnabled() && !m.thinInstanceCount) m.thinInstanceCount = 1;
-    Promise.all(ms.map(m => m.material.forceCompilationAsync(m, { useInstances: true }).catch(() => {})))
+    const built = []; for (const m of ms) { built.push(m.material.forceCompilationAsync(m, { useInstances: true }).catch(() => {})); yield; }
+    Promise.all(built)
       .then(() => lodUpdate(true)).catch(() => {}); }
+  yield;
   GUNS.warm();   // and the cannon's, so the first gun is not a hitch
 
+  yield;
   /* ---------- the people: real figures once they have loaded (the block men stand in until then) ---------- */
   let FIG = null, GT = null;
+  yield;
   assetUrl('MEN', './models/men.glb').then(u => loadMen(scene, u, 260, { far: true })).then(r => { FIG = r; const g = (set, up) => gaitTable(r.clips, set, up); GT = { crew: g(''), raised: g('', true), heavy: g('h'), heavyUp: g('h', true), quick: g('q'), quickUp: g('q', true), drill: g('d'), gun: g('b'), flee: oneGait(r.clips, 'flee') }; 
       // (the lightest figure throws the shadow of whichever is seen: men.ts show)
       const light = r.meshes.some(m => m.name.endsWith('_s')); for (const m of r.meshes) { const s = m.name.endsWith('_s'); if (s || !light) sg.addShadowCaster(m, false); m.receiveShadows = !s; } })
@@ -532,7 +645,9 @@ function create() {
   /* which look each man wears: the looks of his company (men.json says which look dresses which), the first man of a
      company of soldiers in the officer's coat and the first of a pirate crew in the captain's; and his own height and build */
   const GROUP = u => u.type === 'crew' || u.type === 'bucc' || u.type === 'militia' ? u.type : 'soldier';
+  yield;
   const OLD_LOOKS = { crew: ['pirate_a', 'pirate_b', 'pirate_c', 'pirate_d'], bucc: ['bucc'], militia: ['militia_a', 'militia_b'], soldier: ['soldier'], folk: ['folk'] };
+  yield;
   const LEADER = { soldier: 'officer', crew: 'pirate_capt' };
   function lookFor(group, i, id) {
     const all = (FIG.groups && FIG.groups[group]) || OLD_LOOKS[group], lead = LEADER[group];
@@ -556,14 +671,21 @@ function create() {
   /** How he gets about: pirates and the militia each in his own way (low and quick, heavy and rolling, loose and long-legged), some of the crew
    *  charging with the cutlass up, and never two alike side by side; soldiers as they were drilled. */
   const WAYS = { crew: ['quickUp', 'raised', 'heavy', 'quick', 'raised', 'heavyUp', 'crew'], bucc: ['gun'], militia: ['heavy', 'crew', 'quick', 'raised', 'crew'] };
+  yield;
   const gaits = (u, m) => { const w = WAYS[u.type]; return w ? GT[w[(m.i * 3 + u.id * 2) % w.length]] : GT.drill; };
+  yield;
   const GUN = u => u.type !== 'crew' && u.type !== 'militia';
+  yield;
   const DIES = ['die1', 'die2', 'die1', 'die3'], HITS = ['hit', 'hit2', 'hit3'];
+  yield;
   const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
   /* where a man is drawn this frame and how he leans (from animate, then place), in scratch so the hot loop allocates nothing */
   let _pitch = 0, _mx = 0, _my = 0, _mz = 0;
+  yield;
   const SIT_DROP = .55;           // from a thwart's top down to the feet of a figure in the sit clip
+  yield;
   const QUAY_TOP = 1.6;           // the quay's planking
+  yield;
   const WADE_FLOOR = -1.05;       // a wading man stands on the bottom; never deeper than this (waist deep)
   /** One man's figure: what the simulation says he is doing, turned into moves on his animator (see anim.ts).
    *  Dying, fighting and firing come first, then m.anim from the movement system (sit, climb, wade, crouch), then walking,
@@ -641,7 +763,9 @@ function create() {
   }
   /* wading: small splashes at the knees as they push through, rings spreading on the water round their legs */
   const RIP_MAX = 128, RX = new Float32Array(RIP_MAX), RZ = new Float32Array(RIP_MAX), RA = new Float32Array(RIP_MAX).fill(-1), RS = new Float32Array(RIP_MAX), RL = new Float32Array(RIP_MAX);
+  yield;
   let ripHead = 0;
+  yield;
   const ripple = (() => { const N = 128, tx = new B.DynamicTexture('lripT', { width: N, height: N }, scene, true), g = tx.getContext();
     g.clearRect(0, 0, N, N); for (let k = 0; k < 3; k++) { g.strokeStyle = `rgba(255,255,255,${[.5, .18, .25][k]})`; g.lineWidth = [3, 8, 1.5][k]; g.beginPath(); g.arc(N / 2, N / 2, N / 2 - 8 - k * 3, 0, 6.283); g.stroke(); }
     tx.update(); tx.hasAlpha = true;
@@ -653,6 +777,7 @@ function create() {
   function addRipple(x, z, size, life) { const i = ripHead; ripHead = (ripHead + 1) % RIP_MAX; RX[i] = x; RZ[i] = z; RA[i] = 0; RS[i] = size; RL[i] = life; }
   // Reserve eight slots beyond the wading pool. The fountain never evicts
   // a crew ripple and uses the same texture and draw call.
+  yield;
   const bowlY = hAt(PLAZA.x, PLAZA.z) + .887;
   function drawRipples(dt) { const M = ripple.M, C = ripple.Cb; let n = 0;
     for (let i = 0; i < RIP_MAX; i++) { if (RA[i] < 0) continue; RA[i] += dt; const k = RA[i] / RL[i]; if (k >= 1) { RA[i] = -1; continue; }
@@ -674,7 +799,9 @@ function create() {
       }
     }
     ripple.m.thinInstanceCount = n; if (n) { ripple.m.thinInstanceBufferUpdated('matrix'); ripple.m.thinInstanceBufferUpdated('color'); } }
+  yield;
   const SPL_MAX = 256, SPL = new Float32Array(SPL_MAX * 3); let splHead = 0, splTail = 0;
+  yield;
   const splash = (() => { const ps = new B.ParticleSystem('lsplash', 600, scene); ps.particleTexture = smokeTex;
     Object.assign(ps, { isAnimationSheetEnabled: true, spriteCellWidth: 256, spriteCellHeight: 256, startSpriteCellID: 0, endSpriteCellID: 7, spriteCellChangeSpeed: 0, spriteRandomStartCell: true,
       updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD, minLifeTime: .35, maxLifeTime: .7, minSize: .1, maxSize: .26, emitRate: 0, minEmitPower: 1, maxEmitPower: 1,
@@ -692,11 +819,17 @@ function create() {
     else { m.wfx = 1.6 + Math.random() * 2; addRipple(m.x, m.z, .8, 2.2); } }
   // Soft contact under the boots survives at distances where the sun map
   // cannot resolve a foot. Keep it off skiffs, water and climbing figures.
+  yield;
   const contact = discs('bootShade', new C3(.055,.044,.04), .54, .64);
+  yield;
   const falloff = new B.DynamicTexture('bootFalloff', 64, scene, true);
+  yield;
   const ctx = falloff.getContext(), grad = ctx.createRadialGradient(32,32,0,32,32,32);
+  yield;
   grad.addColorStop(0,'white'); grad.addColorStop(.48,'rgba(255,255,255,.52)'); grad.addColorStop(1,'transparent');
+  yield;
   ctx.fillStyle = grad; ctx.fillRect(0,0,64,64); falloff.hasAlpha = true; falloff.update();
+  yield;
   contact.d.material.opacityTexture = falloff;
   function shadeBoots(x,y,z) {
     if (contact.n >= 700 || y < .04 || y > hAt(x,z) + .1) return;
@@ -706,6 +839,7 @@ function create() {
     _m.m[9] = (hAt(x,z+.4) - hAt(x,z-.4)) / .8;
     _m.copyToArray(contact.buf, contact.n++ * 16);
   }
+  yield;
   const FIGS3 = [MEN, BLADES, FOLK];
   function drawPeople(dt) {
     for (const F of FIGS3) { F.coat.thinInstanceCount = F.kit.thinInstanceCount = 0; if (F.arm) F.arm.thinInstanceCount = F.blade.thinInstanceCount = 0; }
@@ -748,6 +882,7 @@ function create() {
     FIG.flush();
   }
 
+  yield;
   /* ---------- per raid ---------- */
   let flags = [], chests = new Map();
   function build() { loadShip();
@@ -759,6 +894,7 @@ function create() {
   function dress(F, m, pal) { if (F.n >= F.max) return; const c = pal[(m.i * 7 + (m.unit?.id || 0) * 3) % pal.length], j = .88 + Math.random() * .24;
     F.Cb.set([c[0] * j, c[1] * j, c[2] * j, 1], F.n * 4); m.k = F.n++; m.phase = Math.random() * 6; F.dirty = true; }
   function pose(F, m, yaw, pitch, y) { B.Quaternion.RotationYawPitchRollToRef(yaw, pitch, 0, _q); _p.set(m.x, y, m.z); B.Matrix.ComposeToRef(_s, _q, _p, _m); _m.copyToArray(F.M, m.k * 16); }
+  yield;
   const _ra = new B.Matrix(), _ts = B.Matrix.Translation(SHOULDER.x, SHOULDER.y, SHOULDER.z), _t1 = new B.Matrix(), _t2 = new B.Matrix(), _zero = B.Matrix.Scaling(0, 0, 0);
   /** The sword arm, after pose(): pitch swings it forward (negative) or back, roll out to the side; the blade shown or not. */
   function arm(F, m, pitch, roll, blade) { if (!F.arm) return; B.Matrix.RotationYawPitchRollToRef(0, pitch, roll, _ra); _ra.multiplyToRef(_ts, _t1); _t1.multiplyToRef(_m, _t2);
@@ -773,6 +909,7 @@ function create() {
     if (a < .62) { const k = (a - .4) / .22; return [-3.3 + (-.35 + 3.3) * k, -.35 + .7 * k]; }
     const k = (a - .62) / .38; return [-.35 + (GUARD + .35) * k, .35 * (1 - k)]; }
 
+  yield;
   /* ---------- the sea under her ---------- */
   /** The water's height at (x, z): the swell as it is drawn, less of it in the shelter of the land */
   const seaAt = (x, z) => { const k = swellK(x, z); return k < .02 ? 0 : (ocean ? ocean.heightAt(x, z) : DAY.height(x, z, seaT)) * k; };
@@ -780,16 +917,25 @@ function create() {
   function ride(o, S, L, dt) { const c = Math.cos(S.hdg), n = Math.sin(S.hdg), a = L * .36, b = Math.max(2.5, L * .15), k = Math.min(1, dt * 1.6 * Math.pow(17.4 / L, .4));
     const f = seaAt(S.x + n * a, S.z + c * a), r = seaAt(S.x - n * a, S.z - c * a), p = seaAt(S.x - c * b, S.z + n * b), q = seaAt(S.x + c * b, S.z - n * b);
     o.y += ((f + r + p + q) / 4 - o.y) * k; o.pitch += (Math.atan2(r - f, 2 * a) + Math.sin(t * .6 + 1) * .008 - o.pitch) * k; o.roll += (Math.atan2(q - p, 2 * b) * .6 + Math.sin(t * .5) * .02 - o.roll) * k; }
+  yield;
   const RIDE = { y: 0, pitch: 0, roll: 0 };
   /** She comes in from the battle lying on the sea as she lay there. */
   const rideFrom = ([y, pitch, , roll]) => Object.assign(RIDE, { y: y + .1, pitch, roll: -roll });
 
+  yield;
   /* ---------- each frame ---------- */
   let t = 0, bellT = -1, sinkT = 0; const _ms = new V3(), _mp = new V3(), _mq = new B.Quaternion(), _wind = new V3();
   // what is lit from within (the clear water, its foam, the leaves, the flags) goes with the light of the hour
+  yield;
   const GLOWS = scene.materials.filter(m => /^(kShallowM|kWaveM|kSwashM|kFoamM|kRiverM|lripM|treeLeafM|lflagM\d|kGlowM)$/.test(m.name) && m.name !== 'kGlowM' && m.emissiveColor).map(m => [m, m.emissiveColor.clone()]);
-  DAY.changed = () => { for (const [m, c] of GLOWS) c.multiplyToRef(DAY.gleam, m.emissiveColor); HER.probe.cubeTexture.resetRefreshCounter(); setSwayWind(windTo.x, windTo.z); setLandWind(windTo.x, windTo.z); };
+  yield;
+  // bare rock, sand and walls take the raid's sun harder than the battle's: they are held to what they were out there as you come in, and rise with the rest (adapt)
+  const PALE = scene.materials.filter(m => PALES[m.name] && m.diffuseColor).map(m => [m, m.diffuseColor.clone(), PALES[m.name]]);
+  DAY.changed = () => { for (const [m, c, k] of PALE) { const f = DAY.morning ? 1 : k + (1 - k) * DAY.adapt, w = DAY.low; m.diffuseColor.set(c.r * f, c.g * f * w, c.b * f * w); }
+    for (const [m, c] of GLOWS) c.multiplyToRef(DAY.gleam, m.emissiveColor), m.emissiveColor.scaleInPlace(DAY.spark); HER.probe.cubeTexture.resetRefreshCounter(); setSwayWind(windTo.x, windTo.z); setLandWind(windTo.x, windTo.z); };
+  yield;
   const OFF = offing({ scene, sky, hemi, windTo, cam, her: HER, guns: GUNS, day: DAY, seaShip, ride }), RAIN = landRain({ scene, cam, windTo });
+  yield;
   scene.onAfterRenderObservable.add(() => { if (OFF.at) updateTags(scene, OFF.at); });   // (the names over the ships, as at sea)
   function sync(dt) { lodUpdate(); TOWN.doors.update(W.t);
     t += dt; seaT = DAY.morning ? t : DAY.clock; DAY.step(dt);
@@ -869,8 +1015,8 @@ function create() {
     // a fort's guns run in as they fire and out again as they are loaded, as hers do (ship.ts showShip)
     for (const f of FORTS) { const T = TOWN.towers[f.id]; if (T.fired) TOWN.recoil(T.fired, .9 * (1 - runOut(f.load))); }
     // the King's colours come down when a fort is silenced
-    for (const ff of fortFlags) { const down = ff.f.silenced; ff.cloth.position.y += ((down ? -2.4 : 2.6) - ff.cloth.position.y) * Math.min(1, dt * .8); ff.cloth.setEnabled(ff.cloth.position.y > -2.2);
-      ff.pole.rotation.y = Math.atan2(windTo.x, windTo.z) - Math.PI / 2 + Math.sin(t * 1.7 + ff.f.id) * .2; }
+    for (const f of fortFlags) f.drop += ((f.f.silenced ? 11 : 0) - f.drop) * Math.min(1, dt * .5);
+    if (COLOURS) { COLOURS.wave(t, null); const e = .1 * Math.min(1, hemi.intensity / .6); COLOURS.mat.emissiveColor.set(e, e, e); }
     if (ocean) { const o = DAY.origin; ocean.place(DAY.turn || 0, o ? o.x : 0, o ? o.z : 0); ocean.mat.setVector4('rainK', DAY.rainK); ocean.setWaveMul(DAY.waves); ocean.setWind(DAY.sea, DAY.morning ? _wind.copyFrom(windTo) : DAY.meanWind(_wind)); ocean.update(seaT, cam); } else sheet();
     { const k = DAY.morning ? Math.max(0, 1 - W.t / 900) : 0; mist.m.alpha = .25 * k; mist.plane.setEnabled(k > .02);   // burns off over a quarter of an hour
       if (k > .02) { for (let i = 0; i < mist.L.length; i++) { const p = mist.L[i]; _ms.set(p.s, 1, p.s * .6); B.Quaternion.RotationYawPitchRollToRef(p.a + t * .004, 0, 0, _mq); _mp.set(p.x + Math.sin(t * .02 + i) * 6, p.y, p.z + t * .15 % 40);
@@ -886,6 +1032,7 @@ function create() {
     flush(SEL); flush(HOV); flush(FOE); flush(GHOST);
   }
 
+  yield;
   /* ---------- order preview: a painted line along each path, a chalk ring at each man's end slot, a facing arrow ----------
      V.preview(paths, slots, faceArrow, opts) draws them at once (the same frame as the click); V.preview() clears.
      paths: [[{x, z}, ...], ...], or squad.previewMove's [{ path, slots }] (then slots may be left out);
@@ -959,6 +1106,7 @@ function create() {
     const api = { preview, alpha, fade: 0, age: 0 };
     preview(null, null, null); return api; })();
 
+  yield;
   /* ---------- picking and projection ---------- */
   function groundAt(px, py) {
     const r0 = engine.getRenderingCanvas().getBoundingClientRect(), ray = scene.createPickingRay(px - r0.left, py - r0.top, B.Matrix.Identity(), cam); // CSS pixels: Babylon applies the device pixel ratio itself
@@ -972,6 +1120,7 @@ function create() {
     for (const k of ['x', 'y', 'z']) { if (Math.abs(d[k]) < 1e-9) { if (o[k] < mn[k] || o[k] > mx[k]) return Infinity; continue; }
       let a = (mn[k] - o[k]) / d[k], b = (mx[k] - o[k]) / d[k]; if (a > b) [a, b] = [b, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 > t1) return Infinity; }
     return t0; }
+  yield;
   const bbox = b => { const y0 = hAt(b.x, b.z), fort = b.kind === 'fort', p = fort ? 3.5 : .3; return [{ x: b.x - b.w / 2 - p, y: y0 - .5, z: b.z - b.d / 2 - p }, { x: b.x + b.w / 2 + p, y: y0 + b.h + (fort ? 1.5 : Math.min(b.w, b.d) * .35), z: b.z + b.d / 2 + p }]; };
   /** The building actually under a screen point: the nearest one the ray meets before it meets the ground. */
   function buildingAt(px, py) {
@@ -984,12 +1133,17 @@ function create() {
     return best;
   }
   // a gold glow round the building the cursor is on, or that the selected crews are making for
+  yield;
   const hlMat = new B.StandardMaterial('lhlM', scene); hlMat.disableLighting = true; hlMat.emissiveColor = new C3(1, .8, .3); hlMat.alpha = .16; hlMat.backFaceCulling = false;
+  yield;
   const hls = [0, 1, 2, 3, 4, 5].map(i => { const m = B.MeshBuilder.CreateBox('lhl' + i, { size: 1 }, scene); m.material = hlMat; m.isPickable = false; m.setEnabled(false); m.applyFog = false; return m; });
+  yield;
   const edgeCol = new B.Color4(1, .85, .35, 1);
+  yield;
   hls.forEach(m => { m.enableEdgesRendering(); m.edgesWidth = 6; m.edgesColor = edgeCol; });
   function highlight(list) { hls.forEach((m, i) => { const b = list[i]; if (!b || b.taken) { m.setEnabled(false); return; } const [mn, mx] = bbox(b);
     m.setEnabled(true); m.position.set((mn.x + mx.x) / 2, (mn.y + mx.y) / 2, (mn.z + mx.z) / 2); m.scaling.set(mx.x - mn.x + .4, mx.y - mn.y + .4, mx.z - mn.z + .4); }); }
+  yield;
   const _o = new V3(), _sp = new V3();
   function toScreen(x, y, z) {
     const w = engine.getRenderWidth(), h = engine.getRenderHeight(), c = engine.getRenderingCanvas();
@@ -1000,5 +1154,5 @@ function create() {
   function shipAt(px, py) { const S = W.ship; if (!S) return false; const fx = Math.sin(S.hdg), fz = Math.cos(S.hdg), sloop = SHIP.kind === 'sloop', m = sloop ? 0 : SHIP.mid, r0 = sloop ? 9 : SHIP.L / 2, hy = sloop ? 4 : SHIP.deckAt(SHIP.mid) + 2;
     const a = toScreen(S.x + fx * m, hy, S.z + fz * m), b = toScreen(S.x + fx * (m + r0), hy, S.z + fz * (m + r0)); if (!a || !b) return false;
     const r = Math.max(26, Math.hypot(a.x - b.x, a.y - b.y)); return Math.hypot(px - a.x, py - a.y) < r; }
-  return { scene, cam, sunDir, ocean, day: DAY, off: OFF, rideFrom, seaAt, ride, pipe, build, loadShip, sync, marks, groundAt, buildingAt, toScreen, highlight, shipAt, preview: PV.preview, guns: GUNS, ship: HER, walkAt: HER.walkAt, deckAt: (lz, lx) => { const y = HER.deckAt(lz, lx); return y == null ? null : y - SET_DOWN; } };
+  return { scene, cam, sunDir, ocean, shadows: sg, day: DAY, off: OFF, rideFrom, seaAt, ride, pipe, build, loadShip, sync, marks, groundAt, buildingAt, toScreen, highlight, shipAt, preview: PV.preview, guns: GUNS, ship: HER, walkAt: HER.walkAt, deckAt: (lz, lx) => { const y = HER.deckAt(lz, lx); return y == null ? null : y - SET_DOWN; } };
 }

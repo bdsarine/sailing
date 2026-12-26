@@ -50,7 +50,7 @@ export function drawTown(ctx) {
 
 /* ---------- the King's colours ---------- */
 // the cross of Burgundy: a red ragged saltire on white
-function flagTex() { const t = new B.DynamicTexture('isleFlagT', { width: 192, height: 128 }, scene, true), g = t.getContext();
+function flagTex(scene) { const t = new B.DynamicTexture('isleFlagT', { width: 192, height: 128 }, scene, true), g = t.getContext();
   g.fillStyle = '#efe9db'; g.fillRect(0, 0, 192, 128); g.strokeStyle = '#b8222a'; g.fillStyle = '#b8222a'; g.lineCap = 'round'; g.lineWidth = 15;
   for (const [a, b, c, d] of [[22, 14, 170, 114], [170, 14, 22, 114]]) { g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.stroke();
     // the stubs of lopped branches along each arm
@@ -60,20 +60,22 @@ function flagTex() { const t = new B.DynamicTexture('isleFlagT', { width: 192, h
 
 const FW = 6.6, FH = 4.4, POLE = 16, NU = 10, NV = 4;   // the castle's colours 6.6 x 4.4 m (they read at 300-800 m) on a 16 m staff; a smaller fort's smaller
 const fsize = f => Math.max(.62, Math.min(1, Math.sqrt((f.f?.w || 24) * (f.f?.d || 24)) / 24));
-function drawFlags(list, mats) {
+/** o: the raid's own scene and wind (land/view.ts). A flag with .drop is lowered by that many metres. */
+export function drawFlags(list, mats, o: any = {}) {
+  const sc = o.scene || scene, wind = o.wind || windTo;
   if (!list || !list.length) return null;
   const P = batch(); for (const f of list) { const H = POLE * (.55 + .45 * fsize(f)); box(P, f.x, f.y + H / 2, f.z, .26, H, .26, [.42, .32, .22], 0, 1, ''); box(P, f.x, f.y + H + .2, f.z, .45, .4, .45, [.7, .6, .3]); box(P, f.x, f.y + .3, f.z, 1.2, .6, 1.2, [.8, .78, .74]); }
-  const pole = toMesh(P, 'isleFlagPoles', scene, mats.wood);
-  const mat = new B.StandardMaterial('isleFlagM', scene); mat.diffuseTexture = flagTex(); mat.backFaceCulling = false; mat.twoSidedLighting = true; mat.specularColor = new C3(0, 0, 0); mat.maxSimultaneousLights = 2;
+  const pole = toMesh(P, 'isleFlagPoles', sc, mats.wood);
+  const mat = new B.StandardMaterial('isleFlagM', sc); mat.diffuseTexture = flagTex(sc); mat.backFaceCulling = false; mat.twoSidedLighting = true; mat.specularColor = new C3(0, 0, 0); mat.maxSimultaneousLights = 2;
   const n = (NU + 1) * (NV + 1), pos = new Float32Array(list.length * n * 3), col = new Float32Array(list.length * n * 4), nrm = new Float32Array(list.length * n * 3), uv = [], idx = [];
   list.forEach((f, k) => { const o = k * n; for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) { uv.push(i / NU, j / NV); col.set([1, 1, 1, 1], (o + j * (NU + 1) + i) * 4); }
     for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) { const a = o + j * (NU + 1) + i, b = a + NU + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); } });
-  const cloth = new B.Mesh('isleFlags', scene), vd = new B.VertexData(); vd.positions = pos; vd.normals = nrm; vd.colors = col; vd.uvs = uv; vd.indices = idx; vd.applyToMesh(cloth, true);
+  const cloth = new B.Mesh('isleFlags', sc), vd = new B.VertexData(); vd.positions = pos; vd.normals = nrm; vd.colors = col; vd.uvs = uv; vd.indices = idx; vd.applyToMesh(cloth, true);
   cloth.material = mat; cloth.isPickable = false; cloth.alwaysSelectAsActiveMesh = true; cloth.hasVertexAlpha = false;
   const wave = (t, root) => { // the wind in the map's frame (the island's node turns the map by its rotation.y)
-    const a = root ? -root.rotation.y : 0, c = Math.cos(a), s = Math.sin(a), wl = Math.hypot(windTo.x, windTo.z) || 1;
-    const dx = (windTo.x * c + windTo.z * s) / wl, dz = (-windTo.x * s + windTo.z * c) / wl, px = -dz, pz = dx;
-    list.forEach((f, k) => { const o = k * n, ph = f.x * .1 + k * 1.7, sz = fsize(f), top = f.y + POLE * (.55 + .45 * sz) - .3, fw = FW * sz, fh = FH * sz;
+    const a = root ? -root.rotation.y : 0, c = Math.cos(a), s = Math.sin(a), wl = Math.hypot(wind.x, wind.z) || 1;
+    const dx = (wind.x * c + wind.z * s) / wl, dz = (-wind.x * s + wind.z * c) / wl, px = -dz, pz = dx;
+    list.forEach((f, k) => { const o = k * n, ph = f.x * .1 + k * 1.7, sz = fsize(f), top = f.y + POLE * (.55 + .45 * sz) - .3 - (f.drop || 0), fw = FW * sz, fh = FH * sz;
       for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) { const u = i / NU, v = j / NV, q = o + j * (NU + 1) + i;
         const w = Math.sin(u * 5.5 - t * 3.1 + ph + v * .6) * (.15 + u * .75), w2 = Math.sin(u * 9 - t * 4.7 + ph * 1.3) * .12 * u, along = u * fw * (1 - .035 * Math.abs(w));
         pos[q * 3] = f.x + dx * along + px * (w + w2) * sz; pos[q * 3 + 1] = top - (1 - v) * fh - u * u * .5 * sz + Math.sin(u * 3 - t * 2.3 + ph) * .1 * u; pos[q * 3 + 2] = f.z + dz * along + pz * (w + w2) * sz;

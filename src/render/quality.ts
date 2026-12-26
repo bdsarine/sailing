@@ -10,6 +10,10 @@ export const LEVELS = [
   { name: 'Medium', scale: 1.2, ssao: false, shadow: 1024, seaShadow: 2048, cascades: 2, ground: 520, lod: 1.4, cull: .8, spray: .75 },
   { name: 'High', scale: 1, ssao: true, shadow: 1024, seaShadow: 2048, cascades: 3, ground: 520, lod: 1, cull: 1, spray: 1 },
 ];
+// A phone's Low is lighter in everything but sharpness (it is held close to the eye), and gives way by half a step at the most: it went on
+// down until a ship was a few dozen blocks.
+if (PHONE) LEVELS[0].scale = 1.25;
+const STEPS = PHONE ? 2 : 3;
 const KEY = 'sailing.quality';
 const presets = new Set(), scales = new Set();
 let level = PHONE && !benchmark ? 0 : 2;
@@ -25,6 +29,10 @@ if (index >= 0) level = index;
 // Preset changes never cancel an earlier resolution reduction during a slowdown.
 let extra = 0;
 let ema = 16, warm = 0, slow = 0, fast = 0;
+// A frame of 33 ms is not a slow machine: it is a phone or a laptop saving its battery, which shows 30 frames a second whatever it is given to draw.
+const SLOW = 38;
+// What the last cut was made for, and whether it helped: if the frames came no faster it was not the picture that held them up, and it is put back.
+let trial = null, vain = 0;
 // Each change of resolution remakes every picture the game draws into, a small hitch of its own. When the sharper
 // picture proves too much again, wait twice as long before the next try, so it doesn't swing to and fro all battle.
 const TRY_AFTER = 12; let patience = TRY_AFTER, tried = false;
@@ -50,7 +58,7 @@ export const Q = {
   get scale() { return LEVELS[level].scale + extra * .25; },
   set(next) {
     if (locked || !Number.isInteger(next) || !LEVELS[next]) return;
-    patience = TRY_AFTER; tried = false; apply(next, 0);
+    patience = TRY_AFTER; tried = false; trial = null; vain = 0; apply(next, 0);
     if (!benchmark) try { localStorage.setItem(KEY, String(next)); } catch {}
   },
   onChange(fn) { presets.add(fn); return () => presets.delete(fn); },
@@ -66,14 +74,17 @@ export function watchFrame(ms) {
   ema += (ms - ema) * (1 - Math.exp(-dt / .5));
   warm += dt;
   if (warm < 6) return;
-  slow = ema > 33 ? slow + dt : 0;
+  if (trial) { const t = trial; trial = null; if (ema > t.ema * .92 && ema > SLOW * .9) { vain = ema; apply(t.level, t.extra); return; } }
+  slow = ema > (vain ? vain * 1.35 : SLOW) ? slow + dt : 0;
   fast = ema < 18 ? fast + dt : 0;
   if (slow >= 5) {
     if (tried) { patience = Math.min(120, patience * 2); tried = false; }
+    const cut = { ema, level, extra };
     if (level > 0) {
       apply(level - 1, 0);
       toast('Running slowly: graphics set to ' + Q.name + ' (settings menu to change)');
-    } else if (extra < 3) apply(0, extra + 1);
+    } else if (extra < STEPS) apply(0, extra + 1); else return;
+    trial = cut;
   } else if (fast >= patience && extra > 0) { apply(0, extra - 1); tried = true; }
 }
 

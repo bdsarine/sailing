@@ -21,10 +21,12 @@ const DRAWS = {
   mangrove: [[1, 'leaf', 0, 1800], [1, 'bark', 0, 500]],
 };
 
+/** Where the island's plants stand, once worked out: the raid plants the same ones (land/view.ts). */
+export const PLACED = { P: null };
 export function drawPlants(ctx) {
   const t0 = performance.now();
   const P = ctx.prepared?.plants || islandPlants({ density: [.6, .8, 1][Q.level] ?? 1 });
-  const tP = performance.now();
+  const tP = performance.now(); PLACED.P = P;
   // the kit's middle and far levels only, its far crowns of fewer, bigger leaf cards (half the triangles, the same crown)
   const TK = treeKit(scene, { low: Q.level === 0, levels: [1, 2], kinds: ['broad', 'palm', 'bush', 'mangrove'], crown: .5 });
   const tT = performance.now(), used = new Set(), draws = [];

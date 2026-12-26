@@ -11,8 +11,9 @@
 // the shader frays it (materials.ts Cloth). Only the pixels round a new wound are drawn, and sent to the graphics card.
 // Sizes here are in metres on the cloth. Texture x runs foot to head, y across, as on the painted cloth (canvas.ts).
 import { B, V3, engine, scene } from './core';
+import { PHONE } from '../render/device';
 
-const SIZE = 1024;
+const SIZE = PHONE ? 512 : 1024;
 /** How far from a torn edge (m) its distance is told in alpha: .5 is the edge, 0 this far inside the hole, 1 this far off it. */
 export const REACH = .4;
 const PUCKER = 1.3;   // how far (m) from a tear's ends the cloth is puckered

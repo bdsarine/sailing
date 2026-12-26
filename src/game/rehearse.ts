@@ -2,6 +2,7 @@
 // Behind the loading screen: draw everything a battle can show, once, so nothing has to be built while you play. Every
 // ship and her sails and shadow (close up and at night as well), shot, splashes, foam, smoke, holes and debris. Without
 // it the first zoom in on a ship, the first broadside and the first night each stopped the game (render/warm.ts).
+import { PHONE } from '../render/device';
 import { B, V3, scene } from './core';
 import { SHIPS } from './ship';
 import { clearBursts } from './fx';
@@ -19,13 +20,13 @@ const PROPS = /^(ball|streak|rain|cmdRing|aim(Path|Ring|Dot)|debris|hullWash|wak
 export async function rehearse() {
   if (globalThis.__HEADLESS) return;
   rehearsing = true; const t0 = performance.now();
-  const night = NIGHT.on, roots = SHIPS.map(s => [s.root, s.root.isEnabled(false)]), tmp = [], thin = [], systems = [];
+  const night = NIGHT.on, roots = SHIPS.filter(s => !PHONE || s.dressed).map(s => [s.root, s.root.isEnabled(false)]), tmp = [], thin = [], systems = [];
   try {
     for (const [r] of roots) r.setEnabled(true);
     allCast(true);
     // shot and their streaks are drawn as copies, which takes a program of its own
     for (const n of ['ball', 'streak']) { const m = scene.getMeshByName(n); if (m) tmp.push(m.createInstance(n)); }
-    const ships = SHIPS.flatMap(s => s.root.getChildMeshes(false)).filter(m => m.material && m.getTotalVertices());
+    const ships = SHIPS.filter(s => !PHONE || s.dressed).flatMap(s => s.root.getChildMeshes(false)).filter(m => m.material && m.getTotalVertices());
     // Three times over: by day; by night, when a gun's flash is one more light and every lit thing needs a second program;
     // and by day again, since what has once been lit by night keeps a slightly different one from what was made since.
     for (const [pass, dark] of [false, true, false].entries()) {

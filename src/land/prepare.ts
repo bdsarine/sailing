@@ -32,6 +32,9 @@ export function prepareRaid(n: number) {
   } catch { stop(); }
 }
 
+/** The worker's answer is in (or there will be none). */
+export const raidReady = () => finished || !!ready || !pending;
+
 export function takeGrid(n: number) {
   const result = requested === n && ready;
   finished = true;

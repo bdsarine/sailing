@@ -56,6 +56,10 @@ function guard() {
 }
 guard();
 
+/** Draw something with every program it lacks ordered, not waited for (the raid's scene: land/ahead.ts); waiting(): how many are still being built. */
+export function aside(draw) { const h = holding, f = inFrame; holding = inFrame = true; try { draw(); } finally { holding = h; inFrame = f; } }
+export const waiting = () => pending.size;
+
 let busy = Promise.resolve();
 /** Draw these meshes, wherever they are and at any distance, until nothing more has to be built for them; then put them
  *  back as they were. Waits its turn if another set is being drawn. Gives up at the time until() says (performance.now()),
