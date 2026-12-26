@@ -41,6 +41,8 @@ import { offing } from './offing';
 import { SHORE, shoreMap, swellAt } from './shelter';
 import { PLACED } from '../game/isle/plants';
 import { drawFlags } from '../game/isle/town';
+import { OUTER, outerMesh } from '../game/isle/outer';
+import { shore } from './shore';
 import { islandPlants, PLANT_SETS } from './kit/plants';
 import { updateTags } from '../game/hud';
 import { laceTexture } from '../render/hullWater';
@@ -57,6 +59,8 @@ export const V: any = {};
  *  ?freecam gives back the old wide range (down to street level), for the map review shots (tools/map/shoot). */
 export const FREE_CAM = typeof location !== 'undefined' && /[?&]freecam\b/.test(location.search);
 export const RAID_CAM = FREE_CAM ? { betaMin: .25, betaMax: 1.4, rMin: 7, rMax: 560 } : { betaMin: .6, betaMax: 1.05, rMin: 60, rMax: 480 };
+/** And in a raid at your own helm (land/helm.ts): from half way up the sky to nearly overhead. */
+export const HELM_CAM = { betaMin: .3, betaMax: 1.1, rMin: 60, rMax: 560 };
 let making = null;
 /** The raid's scene. It is made once. Made ahead (ahead(), below) a piece at a time while the battle goes on; whatever is still missing when it is asked for is made on the spot. */
 export function initView() { if (!V.scene) { making ??= create(); let q; do q = making.next(); while (!q.done); Object.assign(V, q.value); making = null; } return V; }
@@ -186,6 +190,8 @@ function* create() {
   const KM = kitMaterials(scene);
   yield;
   const coast = buildCoast(scene, MAP, KM, { prepared: rockAndShore, pixels, tiles: 160 });
+  // the rest of the island, beyond the raid's own map: the battle's (game/isle/outer.ts)
+  for (const o of OUTER.list) { yield; const mat = o.name === 'lground' ? ground.material : coast.meshes.find(m => m?.name.startsWith(o.name))?.material; if (mat) outerMesh(o, scene, mat); }
   yield;
   ground.receiveShadows = true; ground.isPickable = false;
 
@@ -371,7 +377,8 @@ function* create() {
     // the jungle, the palms and the mangrove are the ones the battle's island has (kit/plants.ts): the same trees in the same places, so
     // that nothing on the hills changes as you come in; less those that would stand in the way of a raid
     if (ISLEP) for (const key in ISLEP.sets) { const [kind, v] = PLANT_SETS[key], st = S(TK[kind][Math.min(v, TK[kind].length - 1)]), { n: N, mats, cols } = ISLEP.sets[key], pad = kind === 'bush' ? 6.5 : 4.2, k = LEAF;
-      for (let i = 0; i < N; i++) { if (i % 700 === 699) yield; const x = mats[i * 16 + 12], z = mats[i * 16 + 14]; if (kindAt(x, z) === 5 && x > BOUNDS.x0) continue;
+      for (let i = 0; i < N; i++) { if (i % 700 === 699) yield; const x = mats[i * 16 + 12], z = mats[i * 16 + 14]; if (kindAt(x, z) === 5 && x > BOUNDS.x0 || !OUTER.list.length && (x < BOUNDS.x0 - 155 || x > BOUNDS.x1 + 155 || z < BOUNDS.z0 - 155 || z > BOUNDS.z1 + 155)) continue;   // (nor where there is no ground for it)
+       
         if (x > rx0 && x < rx0 + rxw && z > rz0 && z < rz0 + rzw && (MAP.trackD(x, z) < pad || !clearOf(x, z, 2))) continue;
         st.L.push(B.Matrix.FromArray(mats, i * 16)); st.C.push([cols[i * 4] * k, cols[i * 4 + 1] * k, cols[i * 4 + 2] * k, 1]); } }
     for (const p of CLIFFTOP.plants) { const st = S(TK[p.kind][p.v]); st.L.push(B.Matrix.FromArray(p.m)); st.C.push(p.col); }
@@ -936,6 +943,8 @@ function* create() {
   yield;
   const OFF = offing({ scene, sky, hemi, windTo, cam, her: HER, guns: GUNS, day: DAY, seaShip, ride }), RAIN = landRain({ scene, cam, windTo });
   yield;
+  const SHOT = shore({ scene, cam, windTo, guns: GUNS });
+  yield;
   scene.onAfterRenderObservable.add(() => { if (OFF.at) updateTags(scene, OFF.at); });   // (the names over the ships, as at sea)
   function sync(dt) { lodUpdate(); TOWN.doors.update(W.t);
     t += dt; seaT = DAY.morning ? t : DAY.clock; DAY.step(dt);
@@ -946,7 +955,7 @@ function* create() {
       HER.step(dt, t, S);
       // the sea about her hull, and none of it inside her (the battle's sea shader)
       if (S.sunk) seaShip(0, 1e6, 1e6, 0, 0); else seaShip(0, S.x, S.z, S.hdg, S.spd || 0, ...SHIP.C.seaK, 0); }
-    OFF.step(dt, t); RAIN(dt, DAY.rain, DAY.fillK[0]);
+    OFF.step(dt, t); SHOT.step(dt); RAIN(dt, DAY.rain, DAY.fillK[0]);
     drawSkiffs();
     if (FIG) drawPeople(dt);
     drawRipples(dt); if (PV.fade > 0) { PV.age += dt > 0 ? dt : 1 / 60; PV.alpha(Math.max(0, 1 - PV.age / PV.fade)); }
@@ -1154,5 +1163,5 @@ function* create() {
   function shipAt(px, py) { const S = W.ship; if (!S) return false; const fx = Math.sin(S.hdg), fz = Math.cos(S.hdg), sloop = SHIP.kind === 'sloop', m = sloop ? 0 : SHIP.mid, r0 = sloop ? 9 : SHIP.L / 2, hy = sloop ? 4 : SHIP.deckAt(SHIP.mid) + 2;
     const a = toScreen(S.x + fx * m, hy, S.z + fz * m), b = toScreen(S.x + fx * (m + r0), hy, S.z + fz * (m + r0)); if (!a || !b) return false;
     const r = Math.max(26, Math.hypot(a.x - b.x, a.y - b.y)); return Math.hypot(px - a.x, py - a.y) < r; }
-  return { scene, cam, sunDir, ocean, shadows: sg, day: DAY, off: OFF, rideFrom, seaAt, ride, pipe, build, loadShip, sync, marks, groundAt, buildingAt, toScreen, highlight, shipAt, preview: PV.preview, guns: GUNS, ship: HER, walkAt: HER.walkAt, deckAt: (lz, lx) => { const y = HER.deckAt(lz, lx); return y == null ? null : y - SET_DOWN; } };
+  return { scene, cam, sunDir, ocean, shadows: sg, day: DAY, off: OFF, gunnery: SHOT, rideFrom, seaAt, ride, pipe, build, loadShip, sync, marks, groundAt, buildingAt, toScreen, highlight, shipAt, preview: PV.preview, guns: GUNS, ship: HER, walkAt: HER.walkAt, deckAt: (lz, lx) => { const y = HER.deckAt(lz, lx); return y == null ? null : y - SET_DOWN; } };
 }

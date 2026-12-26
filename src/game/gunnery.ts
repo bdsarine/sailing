@@ -88,6 +88,10 @@ export function discharge(s, g, volley) {
   if (s.guns.length <= 32 || (volley.sn = (volley.sn || 0) + 1) % 2) sound('boom', mz, g.lb ? Math.min(1.25, .8 + g.lb / 80) : 1);
   if (s === P) kick(view === 1 ? .22 : .12); else kick(.12 * Math.max(0, 1 - V3.Distance(mz, scene.activeCamera.position) / 500));
 }
+/** A gun of the town's forts (fortguns.ts). Her ball does a ship far less harm than its size says: there are three forts, and she has to live through them. */
+export function fortShot(by, mz, dir, volley, guns, lb) { const a = AMMO.round, still = new V3(0, 0, 0), out = new V3(dir.x, 0, dir.z).normalize();
+  shots.push({ p: mz.clone(), v: dir.scale(a.v0), a, kind: 'round', owner: by, volley, mesh: LOOK.ball(mz, 'round', lb), age: 0, rigDone: false, lb, k: .6, bk: .3, streak: LOOK.streak('round') }); volley.live++;
+  gunFlame(mz, out); gunFlash(mz, out, lb); gunSmoke(mz, out, guns * 2, lb, still); sound('boom', mz, 1.1); }
 export function segBox(a, b, mn, mx) { let t0 = 0, t1 = 1;
   for (const ax of ['x', 'y', 'z']) { const d = b[ax] - a[ax];
     if (Math.abs(d) < 1e-9) { if (a[ax] < mn[ax] || a[ax] > mx[ax]) return -1; }
@@ -181,6 +185,7 @@ export function stepShots(dt) {
         const th = segBox(a, b, tgt.C.HULL_BOX[0], tgt.C.HULL_BOX[1]);
         if (th >= 0) { const lp = V3.Lerp(a, b, th); hitShip(sh, tgt, V3.Lerp(sh.p, np, th), lp); dead = true; break; } }
       if (dead) break;
+      if (ASHORE.strike && ASHORE.strike(sh, np)) { dead = true; break; }   // (the shore, or a house: land/shore.ts)
       if (np.y < 2.5 && sh.age > .04) { const surf = waveHeight(np.x, np.z, t);
         if (np.y <= surf) { const hv = Math.hypot(sh.v.x, sh.v.z), graze = Math.atan2(-sh.v.y, hv) / D2R;
           if (graze < 8 && hv > 100 && sh.kind !== 'grape') { // shallow angle: the ball skips off the sea
@@ -206,6 +211,7 @@ export function report(v) { if (v.done) return; v.done = true; const mine = v.s 
   if (v.rig) bits.push(`${v.rig} through ${mine ? 'her' : 'our'} rigging`);
   if (v.rake) bits.push(`${v.rake} raking`);
   if (v.crew) bits.push(`${v.crew} ${mine ? 'of her men' : 'of ours'} down`);
+  if (v.town) bits.push(`${v.town} into the town`); if (v.ashore) bits.push(`${v.ashore} ashore`);
   if (v.short) bits.push(`${v.short} short`); if (v.over) bits.push(`${v.over} over`);
   const what = v.kind === 'grape' ? 'grape' : v.kind === 'chain' ? 'chain shot' : 'broadside';
   say((mine ? `Your ${what}: ` : `${v.s.Name}'s ${what}: `) + (bits.join(', ') || 'lost in the smoke') + '.', !mine); }

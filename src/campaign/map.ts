@@ -121,7 +121,6 @@ function render() {
       ${sails}
       <button id="cWait">Lie in port and refit · 3 months</button>
       <button id="cSkirm" class="quiet">Quick battle</button>
-      <button id="cLand" class="quiet">Raid a town at dawn</button>
     </div>`;
   $('cSell').onclick = () => { camp.gold += sale; note(`Sold ${camp.prizes.length} prize${camp.prizes.length > 1 ? 's' : ''} for ${fmt(sale)} pieces of eight.`); camp.prizes = []; save(); render(); };
   $('cFix').onclick = () => { camp.gold -= repairCost; camp.hull = 100; camp.rig = 100; if (camp.consort.alive) { camp.consort.hull = 100; camp.consort.rig = 100; } note('The carpenters make all good.'); save(); render(); };
@@ -132,7 +131,7 @@ function render() {
   $('cWait').onclick = () => { camp.day += 91; camp.hull = Math.min(100, camp.hull + 25); camp.rig = Math.min(100, camp.rig + 25);
     if (camp.consort.alive) { camp.consort.hull = Math.min(100, camp.consort.hull + 25); camp.consort.rig = Math.min(100, camp.consort.rig + 25); }
     hear(); note(`A season in ${p.name}. It is ${fmtDate(camp.day)}.`); save(); placeShip(); render(); };
-  $('cSkirm').onclick = () => pickShip(); $('cLand').onclick = () => hooks.land();
+  $('cSkirm').onclick = () => pickShip();
 }
 let noteT = 0;
 function note(text) { let n = $('cnote'); if (!n) { n = document.createElement('div'); n.id = 'cnote'; root.append(n); } n.textContent = text; n.classList.add('on'); clearTimeout(noteT); noteT = setTimeout(() => n.classList.remove('on'), 3200); }

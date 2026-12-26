@@ -40,7 +40,9 @@ import { prepareRaid } from './land/prepare';
 import { ahead, AHEAD } from './land/ahead';
 import { ISLE_PREP } from './game/isle/prepare';
 import { start as startLand } from './land/land';
+import { ASHORE } from './game/ashore';
 import { stepPort, portHooks } from './game/port';
+import { stepForts } from './game/fortguns';
 import * as PORTM from './game/port';
 import { Q, watchFrame, resetWatch, bindResolution } from './render/quality';
 import { perfHud } from './render/perfhud';
@@ -79,7 +81,7 @@ function frame() {
 const TP = !import.meta.env.DEV ? (k, f) => f() : (k, f) => { const P_ = window.__tprof; if (!P_) return f(); const a = performance.now(); f(); P_[k] = (P_[k] || 0) + performance.now() - a; };
 function tick(dt, visualDt = dt) {
   TP('weather', () => { stepWeather(dt); advanceWorld(dt); });
-  if (!window.__autoP) P.steer = (keys.left ? -1 : 0) + (keys.right ? 1 : 0);   // (dev tests: under __autoP her captain's helm stands between his orders)
+  if (!window.__autoP) P.steer = ASHORE.steer ?? (keys.left ? -1 : 0) + (keys.right ? 1 : 0);   // (dev tests: under __autoP her captain's helm stands between his orders)
   TP('ai', () => { thinkAI(dt); watchRoll(dt); });
   TP('sail', () => { for (const s of SHIPS) { sailShip(s, dt, visualDt);
     const crewF = Math.max(.25, Math.min(1, s.crew / (s.crew0 * .5)));
@@ -100,6 +102,7 @@ function tick(dt, visualDt = dt) {
     prepareRaid(Q.cur.ground);
     primeGround();
   }
+  TP('forts', () => stepForts(dt, ended || !!board));   // the town's forts, at a black flag
   TP('port', () => stepPort(dt, { ended, board }));   // the port on the horizon: her label, the shoals, and the raid when you stand in (port.ts)
 }
 function fit() { if (!applyQuality()) engine.resize(); const tall = engine.getRenderWidth() < engine.getRenderHeight();
@@ -120,8 +123,8 @@ engine.runRenderLoop(() => { if (mode !== 'battle' || !dressed) return; try { ge
 useSloopModel(PHONE ? SHIPS.filter(s => !s.benched) : SHIPS).finally(() => { dressed = true; setupLighting(SHIPS); prepareHands();   // (the crews: the battle does not wait for them)
   scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); load.classList.add('gone'); setTimeout(() => load.remove(), 900);
   const land = () => startLand();
-  portHooks({ land: o => startLand(o), tick, ahead: () => AHEAD.ready || AHEAD.stage === 'off' });
-  chartHooks({ battle: campaignBattle, skirmish: restart, land, ship: P.C.kind }); $('landb').addEventListener('click', land);
+  portHooks({ land: o => startLand(o), tick, letGo: () => { keys.left = keys.right = false; }, ahead: () => AHEAD.ready || AHEAD.stage === 'off' });
+  chartHooks({ battle: campaignBattle, skirmish: restart, land, ship: P.C.kind });
   if (!PHONE) aheadOfRaid();
   resetSeed();
   if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else if (location.hash === '#land') land(); else setMode('chart'); }); });

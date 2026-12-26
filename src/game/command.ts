@@ -5,6 +5,7 @@
 // selection. The captains' side of it is in ai.ts (S.cmd: { kind: 'move', x, z } or { kind: 'attack', ship }).
 import { B, V3, C3, scene, engine, canvas } from './core';
 import { P, P2, SHIPS, fighting } from './ship';
+import { ASHORE } from './ashore';
 import { say } from './hud';
 import { waveHeight } from '../sim/waves';
 import { t } from './world';
@@ -58,7 +59,7 @@ let down = null;
 canvas.addEventListener('contextmenu', e => { if (hasSelection()) e.preventDefault(); });
 canvas.addEventListener('pointerdown', e => { if (e.button === 2) down = { x: e.clientX, y: e.clientY }; });
 canvas.addEventListener('pointerup', e => { if (e.button !== 2 || !down) return; const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y); down = null;
-  if (moved > 6 || !hasSelection()) return;
+  if (moved > 6 || !hasSelection() || ASHORE.on) return;   // (in a raid: land/ui.ts)
   const cam = scene.activeCamera; if (!cam) return;
   const r = canvas.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
   const w = engine.getRenderWidth(), h = engine.getRenderHeight(), sx = px * w / canvas.clientWidth, sy = py * h / canvas.clientHeight;
