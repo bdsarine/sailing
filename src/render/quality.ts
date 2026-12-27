@@ -97,6 +97,10 @@ export function watchFrame(ms) {
   } else if (fast >= patience && extra > 0) { apply(level, extra - 1); tried = true; }
 }
 
+/** Let go of the pictures these scenes are drawn into on their way to the screen (each makes its own again as it is next drawn). Babylon keeps
+ *  those of a size no longer drawn for a hundred frames, and those of a scene that isn't drawn at all for good: 60 MB a set on a phone. */
+export function letGoPictures(scenes) { for (const s of scenes) for (const p of new Set((s.cameras || []).flatMap(c => c._postProcesses || []))) p?._disposeTextures?.(); }
+
 /** Both scenes share this engine. Apply the scale only when it actually changes. */
 export function bindResolution(engine) {
   const update = () => {
@@ -104,6 +108,7 @@ export function bindResolution(engine) {
     const scale = Q.scale / ratio;
     if (engine.getHardwareScalingLevel() === scale) return false;
     engine.setHardwareScalingLevel(scale); // Babylon also resizes the canvas
+    letGoPictures(engine.scenes || []);
     return true;
   };
   // A canvas is wiped as it changes size: done once a frame is drawn, that is what the screen shows until the next (a black flash). So

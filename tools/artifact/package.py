@@ -3,7 +3,9 @@
 Ship models load with the page; the crew is fetched only when the land raid opens."""
 import base64, glob, os, re, shutil, sys
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-OUT = sys.argv[1] if len(sys.argv) > 1 else '/home/claude/art'
+FULL = '--full-sea' in sys.argv   # a trial page: the WebGPU sea on an iPhone too, with a readout of how it does (src/render/trial.ts)
+ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
+OUT = ARGS[0] if ARGS else '/home/claude/art'
 SHIPS = ['sloop', 'brigantine', 'manofwar', 'schooner', 'frigate', 'seventyfour']   # needed for every battle
 LAZY = ['men', 'hands']                                                                       # the raid's men; the ships' crews, which a battle fetches once it is under way (the plants are built in code: src/land/kit/trees.ts)
 os.makedirs(OUT + '/models', exist_ok=True); os.makedirs(OUT + '/assets', exist_ok=True)
@@ -37,5 +39,6 @@ phone = 'const Y = /iPhone|iPod/.test(navigator.userAgent) || Math.min(screen.wi
 lazy = ' '.join(f'window.{n.upper()}_LOAD = () => import("./models/{n}"{" + Y + " if n in SHIPS else " + "}".js").then(m => m.default);' for n in SHIPS + LAZY)
 loader = f'<script>{phone} {lazy} window.MEN_META_URL = "./models/men.json"; window.HANDS_META_URL = "./models/hands.json";</script>'
 html = re.sub(r'<script>/\* the ships.*?</script>\n?', '', open('/tmp/artdist/index.html').read(), flags=re.S).replace('<script type="module" crossorigin', loader + '\n<script type="module" crossorigin', 1)
+if FULL: html = html.replace('<head>', '<head>\n<script>window.__FULLSEA = true</script>', 1)
 open(OUT + '/index.html', 'w').write(html)
 print('assets:', os.listdir(OUT + '/assets'))
