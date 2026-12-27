@@ -46,7 +46,7 @@ import { camp } from './campaign/state';
 import { PLAN, sailWith } from './game/plan';
 import { stepForts } from './game/fortguns';
 import * as PORTM from './game/port';
-import { Q, watchFrame, resetWatch, bindResolution } from './render/quality';
+import { Q, watchFrame, resetWatch, bindResolution, letGoPictures } from './render/quality';
 import { perfHud } from './render/perfhud';
 import { onlyShown } from './render/shown';
 import { PHONE } from './render/device';
@@ -55,11 +55,12 @@ onlyShown(scene);
 let paused = false, last = performance.now(), hud = 0;
 document.addEventListener('visibilitychange', () => { paused = document.hidden; resetWatch(); last = performance.now(); });
 /* ================= loop ================= */
+let isMade = false;   // (the battle is ready to be fought: whenReady, below)
 const applyQuality = bindResolution(engine);
 Q.onChange(() => { $('gfxb').textContent = 'Graphics: ' + Q.name; });
 let previousMode = mode;
 engine.onEndFrameObservable.add(() => {
-  if (previousMode !== mode) { previousMode = mode; if (PHONE) pipe.samples = mode === 'land' ? 1 : 4; resetWatch(); last = performance.now(); return; }
+  if (previousMode !== mode) { previousMode = mode; if (PHONE && mode !== 'chart') letGoPictures(engine.scenes.filter(s => s !== currentScene())); resetWatch(); last = performance.now(); return; }
   if (mode !== 'chart' && !paused) watchFrame(engine.getDeltaTime());
 });
 $('gfxb').textContent = 'Graphics: ' + Q.name; $('gfxb').addEventListener('click', () => Q.set((Q.level + 2) % 3));
@@ -124,7 +125,7 @@ function getAhead() { if (AHEAD.stage === 'off' || !PORTM.PORT.on || PORTM.PORT.
   ahead(() => SHIPS.filter(s => s !== P && !s.gone && !s.benched).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)).slice(0, PHONE ? 1 : 3), lock); }
 // The chart needs none of the battle: it is up as soon as the page has read its script, and the ships are made ready behind it. A
 // battle asked for before they are waits behind the loading screen (whenReady).
-let made; const madeReady = new Promise(done => { made = done; }); let isMade = false;
+let made; const madeReady = new Promise(done => { made = done; });
 function whenReady(go) { if (isMade) { go(); return; } document.body.append(load); load.classList.remove('gone'); madeReady.then(() => { go(); veil(); }); }
 /** The loading screen fades. */
 function veil() { load.classList.add('gone'); setTimeout(() => { if (load.classList.contains('gone')) load.remove(); }, 900); }
