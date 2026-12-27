@@ -53,6 +53,8 @@ try {
     // a screen with two dots to a pixel keeps its preset: sharpness alone brings it back to speed
     globalThis.devicePixelRatio = 2; update(); assert.equal(engine.scale, .5);
     const at = melt(29, .78); assert.deepEqual(changes, [.6, .7]); assert.ok(at < 20.5); assert.equal(Q.name, 'High');
+    // a phone saving its battery shows 30 a second at the most: what was given up comes back, since it makes no difference there
+    changes.length = 0; run(33.4, 150); assert.deepEqual(changes, [.8, .7, .6, .5]);
     Q.set(2); changes.length = 0;
     // between 40 and 60 frames a second with nothing left to give in sharpness, the preset stays
     run(16.7, 5); run(19, 40); assert.deepEqual(changes, []);

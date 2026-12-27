@@ -46,6 +46,7 @@ import { shore } from './shore';
 import { islandPlants, PLANT_SETS } from './kit/plants';
 import { updateTags } from '../game/hud';
 import { laceTexture } from '../render/hullWater';
+import { rippleTexture } from '../render/ripples';
 import { PHONE, sized } from '../render/device';
 import { landRain } from './rain';
 import { runOut } from '../sim/broadside';
@@ -147,8 +148,8 @@ function* create() {
     // (out to where the battle's sea ends, or the horizon would drop as you come in: its outer rows lie wider apart)
     { const P = water.getVerticesData('position'), I = SIZE * .3, H = SIZE / 2, far = v => { const a = Math.abs(v); if (a <= I) return v; const u = (a - I) / (H - I); return Math.sign(v) * (I + (H - I) * u + (1300 - H) * u * u); };
       for (let i = 0; i < P.length; i += 3) { P[i] = far(P[i]); P[i + 2] = far(P[i + 2]); } water.setVerticesData('position', P); water.geometry?.clearCachedData?.(); }
-    const wm = new B.ShaderMaterial('lwaterM', scene, { vertex: 'seaL', fragment: 'seaL' }, { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'wph', 'shoreR', 'shoreM', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', 'rainK', 'outK', 'mapR', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', 'shoreT', ...SKY_SAMPLERS] });
-    wm.setTexture('lace', laceTexture(scene)); wm.setTexture('shoreT', shoreT); wm.setVector4('shoreR', new B.Vector4(SHORE.x0, SHORE.z0, SHORE.w, SHORE.h)); wm.setVector4('shoreM', new B.Vector4(1, 0, 0, 0)); wm.setFloat('outK', DAY.outK); wm.backFaceCulling = false; water.material = wm; water.isPickable = false; water.alwaysSelectAsActiveMesh = true;
+    const wm = new B.ShaderMaterial('lwaterM', scene, { vertex: 'seaL', fragment: 'seaL' }, { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'wph', 'shoreR', 'shoreM', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', 'rainK', 'outK', 'mapR', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', 'ripT', 'shoreT', ...SKY_SAMPLERS] });
+    wm.setTexture('lace', laceTexture(scene)); wm.setTexture('ripT', rippleTexture(scene)); wm.setTexture('shoreT', shoreT); wm.setVector4('shoreR', new B.Vector4(SHORE.x0, SHORE.z0, SHORE.w, SHORE.h)); wm.setVector4('shoreM', new B.Vector4(1, 0, 0, 0)); wm.setFloat('outK', DAY.outK); wm.backFaceCulling = false; water.material = wm; water.isPickable = false; water.alwaysSelectAsActiveMesh = true;
     const wv = new Float32Array(20), wp = new Float32Array(5);
     sheet = () => { for (const m of [sm, wm]) { applySky(m, DAY.pal); m.setTexture('skyAir', SKY.air); m.setTexture('skyCl', SKY.clouds); m.setVector3('sunDir', sunDir); m.setFloat('time', seaT); }
       DAY.swell(wv, wp); wm.setArray4('waves', Array.from(wv)); wm.setFloats('wph', Array.from(wp)); wm.setArray4('ships', ships); wm.setArray4('shipK', shipK); wm.setVector4('rainK', DAY.rainK);

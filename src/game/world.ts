@@ -9,6 +9,7 @@ import { $, load, B, V3, C3, D2R, canvas, engine, scene, useGPU } from './core';
 import { setHeightProvider } from '../sim/waves';
 import { OceanGPU } from '../render/oceanGPU';
 import { laceTexture } from '../render/hullWater';
+import { rippleTexture } from '../render/ripples';
 import { PAL, PAL_UNIFORMS, SKY_UNIFORMS, applySky } from '../render/palette';
 import { SKY, SKY_SAMPLERS, initSky } from '../render/sky';
 import { W, veer, stormWanted } from './weather';
@@ -67,13 +68,13 @@ function seaPatch() {
 }
 export const sea = seaPatch();
 export const seaMat = new B.ShaderMaterial('seaM', scene, { vertex: 'sea', fragment: 'sea' },
-  { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', "rainK", 'shoreR', 'shoreM', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', 'shoreT', ...SKY_SAMPLERS] });
+  { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', "rainK", 'shoreR', 'shoreM', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', 'ripT', 'shoreT', ...SKY_SAMPLERS] });
 sea.geometry?.clearCachedData?.();   // (never asked for again: 20 MB)
 seaMat.setTexture('lace', laceTexture(scene));
 seaMat.backFaceCulling = false; sea.material = seaMat; sea.alwaysSelectAsActiveMesh = true;
 /** WebGPU: the FFT ocean replaces the Gerstner sea (which stays as the WebGL fallback). */
 export const ocean = useGPU ? new OceanGPU(scene, sky, sunDir, PAL, true) : null;
-if (ocean) { sea.dispose(); seaMat.dispose(); skyMat.dispose(); setHeightProvider((x, z) => ocean.heightAt(x, z)); }
+if (ocean) { sea.dispose(); seaMat.dispose(); skyMat.dispose(); setHeightProvider((x, z) => ocean.heightAt(x, z)); } else if (!globalThis.__HEADLESS) seaMat.setTexture('ripT', rippleTexture(scene));
 /** Where each hull is, for the sea shader: [x, z, heading, speed] x 4. */
 /** The sea off San José: her shore's map (land/shelter.ts; null: no port), turned by a on this sea with its origin at (x, z). The swell
  *  dies down toward the land and the cove lies flat, for the eye and for whatever floats on it. */

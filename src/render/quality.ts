@@ -10,12 +10,11 @@ export const LEVELS = [
   { name: 'Medium', scale: 1.2, ssao: false, shadow: 1024, seaShadow: 2048, cascades: 2, ground: 520, lod: 1.4, cull: .8, spray: .75 },
   { name: 'High', scale: 1, ssao: true, shadow: 1024, seaShadow: 2048, cascades: 3, ground: 520, lod: 1, cull: 1, spray: 1 },
 ];
-// A phone's Low is lighter in everything but sharpness (it is held close to the eye), and gives way by a step less: it went on
-// down until a ship was a few dozen blocks.
-if (PHONE) LEVELS[0].scale = 1.25;
+// A phone's Low is lighter in everything but sharpness: it is held close to the eye.
+if (PHONE) LEVELS[0].scale = 1.1;
 /** Sharpness gives way first, a fifth at a time: on a screen with two dots to a pixel three steps of it can hardly be seen, and
  *  each takes a quarter to a third of the dots off the graphics card. A screen with one shows it, so there it is a single step. */
-const STEP = .2, most = l => l === 0 ? PHONE ? 2 : 3 : (globalThis.devicePixelRatio || 1) >= 1.5 ? 3 : 1;
+const STEP = .2, most = l => l === 0 ? 3 : (globalThis.devicePixelRatio || 1) >= 1.5 ? 3 : 1;
 const sharpness = (l, n) => +(LEVELS[l].scale * (1 + STEP * n)).toFixed(3);
 const KEY = 'sailing.quality', SHARP = 'sailing.sharp';
 const presets = new Set(), scales = new Set();
@@ -83,9 +82,9 @@ export function watchFrame(ms) {
   if (warm < 3) return;
   if (trial) { const t = trial; trial = null; if (ema > t.ema * .94 && ema > FULL) { vain = ema; apply(t.level, t.extra); return; } }
   if (vain) { light = ema < vain * .75 ? light + dt : 0; if (light > 3) vain = 0; }   // (it was something else that held it up, and that is over)
-  const bar = Math.max(vain * 1.3, extra < most(level) ? FULL : SLOW);
+  const bar = Math.max(vain * (tried ? 1.08 : 1.3), extra < most(level) ? FULL : SLOW);
   slow = ema > bar ? slow + dt : 0;
-  fast = ema < 17.6 ? fast + dt : 0;
+  fast = ema < 17.6 || vain && ema < vain * 1.03 ? fast + dt : 0;   // (as fast as they come here, whatever is drawn: then it may as well be sharp)
   if (slow >= (extra < most(level) ? 2 : 4)) {
     if (tried) { patience = Math.min(1200, patience * 3); tried = false; }
     const was = { ema, level, extra };

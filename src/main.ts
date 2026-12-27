@@ -59,7 +59,7 @@ const applyQuality = bindResolution(engine);
 Q.onChange(() => { $('gfxb').textContent = 'Graphics: ' + Q.name; });
 let previousMode = mode;
 engine.onEndFrameObservable.add(() => {
-  if (previousMode !== mode) { previousMode = mode; resetWatch(); last = performance.now(); return; }
+  if (previousMode !== mode) { previousMode = mode; if (PHONE) pipe.samples = mode === 'land' ? 1 : 4; resetWatch(); last = performance.now(); return; }
   if (mode !== 'chart' && !paused) watchFrame(engine.getDeltaTime());
 });
 $('gfxb').textContent = 'Graphics: ' + Q.name; $('gfxb').addEventListener('click', () => Q.set((Q.level + 2) % 3));
