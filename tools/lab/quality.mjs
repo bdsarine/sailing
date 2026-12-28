@@ -5,7 +5,7 @@ import './env.mjs';
 const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false },
   optimizeDeps: { noDiscovery: true }, appType: 'custom' });
 try {
-  const { Q, bindResolution, bindShadows, watchFrame, resetWatch } =
+  const { Q, bindResolution, bindShadows, watchFrame, resetWatch, newScene } =
     await server.ssrLoadModule('/src/render/quality.ts');
   const changes = [];
   const engine = {
@@ -36,6 +36,9 @@ try {
     run(33.4, 60); assert.deepEqual(changes, []);
     // a slow frame the picture has no part in: one cut, seen to be no help, and put back
     run(40, 80); assert.deepEqual(changes, [1.2, 1]); changes.length = 0;
+    // a cut that was no help at sea does not stop one that is wanted ashore, but does within the same scene
+    Q.set(2); changes.length = 0; run(50, 30); assert.deepEqual(changes, [1.2, 1]); run(60, 30); assert.deepEqual(changes, [1.2, 1]);
+    newScene(); run(60, 12); assert.deepEqual(changes, [1.2, 1, 1.2]); Q.set(2); changes.length = 0;
     // a picture that is too much: every cut helps, and it goes on until the frames come fast enough, or there is no more to cut
     Q.set(2); let ms = 120, last = engine.scale; for (let t = 0; t < 120; t += ms / 1000) { watchFrame(ms); if (engine.scale !== last) { last = engine.scale; ms *= .85; } }
     assert.deepEqual(changes, [1.2, 1.5, 1.75, 2, 2.25]);

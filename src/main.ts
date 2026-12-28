@@ -46,7 +46,7 @@ import { camp } from './campaign/state';
 import { PLAN, sailWith } from './game/plan';
 import { stepForts } from './game/fortguns';
 import * as PORTM from './game/port';
-import { Q, watchFrame, resetWatch, bindResolution } from './render/quality';
+import { Q, watchFrame, resetWatch, newScene, bindResolution } from './render/quality';
 import { perfHud } from './render/perfhud';
 import { onlyShown } from './render/shown';
 import { PHONE } from './render/device';
@@ -59,7 +59,7 @@ const applyQuality = bindResolution(engine);
 Q.onChange(() => { $('gfxb').textContent = 'Graphics: ' + Q.name; });
 let previousMode = mode;
 engine.onEndFrameObservable.add(() => {
-  if (previousMode !== mode) { previousMode = mode; resetWatch(); last = performance.now(); return; }
+  if (previousMode !== mode) { previousMode = mode; newScene(); last = performance.now(); return; }
   if (mode !== 'chart' && !paused) watchFrame(engine.getDeltaTime());
 });
 $('gfxb').textContent = 'Graphics: ' + Q.name; $('gfxb').addEventListener('click', () => Q.set((Q.level + 2) % 3));

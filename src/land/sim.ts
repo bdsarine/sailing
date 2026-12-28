@@ -589,7 +589,8 @@ export function setupRaid(o: any = {}) {
     b.taken = !b.loot; b.prog = 0; b.breach = 0;
     b.openedAt = null; b.nextEntry = b.nextExit = b.nextFolk = 0;
   }
-  for (const f of FORTS) { f.load = f.seaLoad ?? 1; f.seaLoad = undefined; f.breach = 0; f.lost = 0; f.silenced = false; }
+  // (made ready ahead, the battle still going on: the forts go on loading at sea, and are asked again when you land)
+  for (const f of FORTS) { f.load = f.seaLoad ?? 1; if (!o.ahead) f.seaLoad = undefined; f.breach = 0; f.lost = 0; f.silenced = false; }
   // six boats' crews of SQUADS_PER_BOAT squads of five (the captain's, then his mate's); Long Tom's are buccaneers
   // (from the sea: as many squads as her crew spares, nSq; the captains' squads first, then the mates')
   for (let q = 0; q < nSq; q++) { const i = q % 6, h = Math.floor(q / 6), [boat, a, b, ty] = CREWS[i], nm = h ? b : a;

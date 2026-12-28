@@ -169,14 +169,20 @@ export function ammoBlast(s) {
   kick(V3.Distance(hp, scene.activeCamera.globalPosition) < 150 ? .5 : .15);
   s.hull = Math.max(0, s.hull - 3 / (C.tough || 1)); s.crew = Math.max(0, s.crew - Math.round(2 + Math.random() * 5));
 }
+/** How far from her middle any of a class's boxes goes (m), and a little over: a ball that stays outside it touches nothing of hers. */
+const REACH = new WeakMap();
+function reachOf(C) { let r = REACH.get(C); if (r === undefined) { r = 0;
+  for (const [mn, mx] of [C.HULL_BOX, C.RIG_BOX, C.CREW_BOX]) r = Math.max(r, Math.hypot(Math.max(-mn.x, mx.x), Math.max(-mn.y, mx.y), Math.max(-mn.z, mx.z)));
+  REACH.set(C, r += 3); } return r; }
 export function stepShots(dt) {
   const N = 4, h = dt / N, wv = windTo.scale(WINDS[windIdx].ms);
   for (let i = shots.length - 1; i >= 0; i--) { const sh = shots[i]; let dead = false; const prev = sh.p.clone();
     for (let n = 0; n < N && !dead; n++) {
       const rel = sh.v.subtract(wv), v = rel.length(), kk = dragK(sh.a, v);
       sh.v.addInPlace(rel.scale(-kk * v * h)); sh.v.y -= G * h;
-      const np = sh.p.add(sh.v.scale(h));
+      const np = sh.p.add(sh.v.scale(h)), leg = sh.v.length() * h;
       for (const tgt of SHIPS) { if (tgt === sh.owner || tgt.gone) continue;
+        const o = tgt.root.position, far = reachOf(tgt.C) + leg; if (V3.DistanceSquared(np, o) > far * far) continue;   // (nowhere near her)
         const a = V3.TransformCoordinates(sh.p, tgt.inv), b = V3.TransformCoordinates(np, tgt.inv);
         if (!sh.rigDone && segBox(a, b, tgt.C.RIG_BOX[0], tgt.C.RIG_BOX[1]) >= 0) { sh.rigDone = true;
           if (Math.random() < sh.a.rigP) { tgt.rig = Math.max(0, tgt.rig - sh.a.rigD * (sh.k || 1) * (sh.bk || 1) / (tgt.C.rigTough || 1)); sh.volley.rig++; impactSound('rig', np, .4); (ASHORE.show?.rig || IMPACT.rig)(tgt, a, b.subtract(a).normalize(), sh.v, sh.kind, sh.lb); tgt.sm.hole(sh.kind !== 'grape', sh.kind === 'chain', a, b.subtract(a), tgt.root, tgt.rig); } }

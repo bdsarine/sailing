@@ -424,7 +424,7 @@ function beachEnd(kt, bx, bz) { const sx = X0 + kt % NX + .5, sz = Z0 + Math.flo
   return { x: px, z: pz }; }
 
 /* ---------- flow fields ---------- */
-const FF_CACHE = [], FF_MAX = 4, FF_POOL = [];
+const FF_CACHE = [], FF_MAX = 4;
 let ffWin = 0, ffSpent = 0;
 export const FLOW_STATS = { lastBuildMs: 0, lastCells: 0, slices: 0 };
 /** A shared flow field toward a goal, for big group moves: dirAt(x,z[,out]) -> {x,z} unit direction (bilinear-smoothed
@@ -444,7 +444,8 @@ export function flowField(gx, gz, opts = {}) {
     if (f.kg === kg0 && f.x0 <= x0 - X0 + 1 && f.z0 <= z0 - Z0 + 1 && f.x0 + f.w >= x1 - X0 - 1 && f.z0 + f.h >= z1 - Z0 - 1 || f.kg === kg0 && !opts.from) {
       if (c) { FF_CACHE.splice(c, 1); FF_CACHE.unshift(f); } if (opts.sync) f.pump(1e9, true); return f; } }
   const f = new Field(gx, gz, kg0, x0, z0, x1, z1);
-  FF_CACHE.unshift(f); if (FF_CACHE.length > FF_MAX) { const old = FF_CACHE.pop(); FF_POOL.push(old.dist); if (FF_POOL.length > 2) FF_POOL.shift(); }
+  // (one dropped from the cache is not taken apart for its memory: a squad may still be walking by it, and keeps it until it is there)
+  FF_CACHE.unshift(f); if (FF_CACHE.length > FF_MAX) FF_CACHE.pop();
   if (opts.sync) f.pump(1e9, true);
   return f; }
 /** Advance pending flow-field builds by up to ms milliseconds (call once a frame if you like; reading .ready does it). */
@@ -463,8 +464,7 @@ class Field {
       i0 = Math.min(Math.max(i0, gi + 20 - w), gi - 20); j0 = Math.min(Math.max(j0, gj + 20 - h), gj - 20); i1 = i0 + w; j1 = j0 + h; }
     i0 = Math.max(0, i0); j0 = Math.max(0, j0); i1 = Math.min(NX - 1, i1); j1 = Math.min(NZ - 1, j1);
     this.x0 = i0; this.z0 = j0; this.w = i1 - i0 + 1; this.h = j1 - j0 + 1; const n = this.w * this.h;
-    let d = null; for (let p = 0; p < FF_POOL.length; p++) if (FF_POOL[p].length >= n) { d = FF_POOL.splice(p, 1)[0]; break; }
-    this.dist = d || new Float32Array(n); this.dist.fill(Infinity, 0, n);
+    this.dist = new Float32Array(n).fill(Infinity);
     this.hk = new Int32Array(Math.min(n * 2, 1 << 17)); this.hf = new Float32Array(this.hk.length); this.hn = 0;
     this.done = false; this.ms = 0; this.cells = 0;
     const g = nearestCell(kg, 20, false);

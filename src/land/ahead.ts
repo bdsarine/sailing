@@ -27,7 +27,7 @@ function piece(others) {
       if (!raidReady() && performance.now() - asked < 45000) return false; setRaidShip(P.C.kind); kind = P.C.kind; AHEAD.stage = 'scene'; return true;
     case 'scene': if (makeSome()) AHEAD.stage = 'her'; return true;
     case 'her': setRaidShip(P.C.kind); kind = P.C.kind; { const f = portFrame(); V.day.adapt = 0; V.day.begin(f.turn, f.origin); } V.loadShip(); AHEAD.stage = 'men'; return false;
-    case 'men': { const p = toMap(P.x, P.z); setupRaid({ squads: landingSquads(P.crew) }); startAboard({ x: p.x, z: p.z, hdg: P.hdg - portFrame().turn, spd: P.spd }); navWarm(); } AHEAD.stage = 'set'; return false;
+    case 'men': { const p = toMap(P.x, P.z); setupRaid({ squads: landingSquads(P.crew), ahead: true }); startAboard({ x: p.x, z: p.z, hdg: P.hdg - portFrame().turn, spd: P.spd }); navWarm(); } AHEAD.stage = 'set'; return false;
     case 'set': V.build(); V.sync(0); AHEAD.stage = 'others'; return false;
     case 'others': { const S = others().find(s => !V.off.has(s)); if (S && V.off.prepare(S)) return false; AHEAD.stage = 'warm'; list = null; return false; }
     case 'warm': return draw();

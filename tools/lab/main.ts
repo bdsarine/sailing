@@ -5,6 +5,8 @@ export * as ships from '../../src/game/ship';
 export * as game from '../../src/game/game';
 export { advanceWorld } from '../../src/game/world';
 export { CLASSES } from '../../src/game/hulls';
+export * as nav from '../../src/land/nav';
+export { FORTS, PLAZA } from '../../src/land/terrain';
 export * as sim from '../../src/land/sim';
 export * as boats from '../../src/land/boats';
 export * as vessel from '../../src/land/vessel';
