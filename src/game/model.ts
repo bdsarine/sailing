@@ -8,6 +8,8 @@ import { PHONE } from '../render/device';
 import { FINE, addShadow } from './lighting';
 import '../render/meshopt';
 import { B, V3, C3, scene } from './core';
+import { isMast, cutMasts, cutYards } from './spars';
+import { lines, wornAs, woundable } from './battered';
 
 /* ================= the part-name map (adjust here if a model names a part differently) =================
  * Every glb part is a node of that name (multi-material parts arrive as <name>_primitiveN under it).
@@ -117,12 +119,12 @@ async function loadParts(url, C) {
   // a part this scheme does not know: still shown (fixed to the hull), but say so, so the map above can be put right
   const known = new Set(KNOWN[scheme(C)]), odd = Object.keys(out).filter(n => !known.has(n) && !/^gun_[SP]\d/.test(n) && !(scheme(C) !== 'ship' && n.startsWith('yard_')));
   if (odd.length) console.warn(`${C?.model}: parts not in model.ts's map (shown fixed to the hull): ${odd.join(', ')}`);
-  if (!out.hull) console.warn(`${C?.model}: the model has no 'hull' part (shot holes find the planking by it)`);
+  if (!out.hull) console.warn(`${C?.model}: the model has no 'hull' part (shot finds the planking by it)`);
   return out;
 }
 /** Merge parts per material into fewer meshes, once per model, after loading: every ship then draws a handful of
  *  meshes where it drew dozens. Into '_static' go the parts that never move (all but the hull, which stays apart because
- *  shot holes are found by casting rays at it, and the parts on sail pivots); into 'guns_S' / 'guns_P' go a side's guns
+ *  a shot hole is seen into there and nowhere else, and the parts on sail pivots); into 'guns_S' / 'guns_P' go a side's guns
  *  (the sloop's and brigantine's gun_S1.. parts; the man-of-war's come merged already), all of which run in and out
  *  together anyway. Every merged part has its origin at the ship's origin. Meshes whose vertex layouts differ (one has
  *  UVs, another not) cannot share a buffer, so they are grouped by layout too; anything that fails to merge is kept as
@@ -133,14 +135,15 @@ function mergeParts(parts, kind, C) {
   const groups = new Map();
   for (const [name, part] of Object.entries(parts)) { const dst = into(name); if (!dst) continue;
     for (const m of part.meshes) { const key = dst + '|' + (m.material?.name || '') + '|' + m.getVerticesDataKinds().sort().join(',');
-      (groups.get(key) || groups.set(key, []).get(key)).push({ m, origin: part.origin }); } }
+      (groups.get(key) || groups.set(key, []).get(key)).push({ m, origin: part.origin, mast: isMast(name) ? 1 : 0 }); } }
   if (!groups.size) return parts;
   const out = {}, used = new Set();
-  for (const [key, list] of groups) { const [dst, matName] = key.split('|');
+  for (const [key, list] of groups) { const [dst, matName] = key.split('|'), masts = list.sort((a, b) => a.mast - b.mast).reduce((n, q) => n + (q.mast && q.m.getTotalIndices()), 0);   // (the masts last: spars.ts)
     try {
       const copies = list.map(({ m, origin }) => { const c = m.clone(m.name + '_mc', null); c.makeGeometryUnique(); c.bakeTransformIntoVertices(B.Matrix.Translation(origin.x, origin.y, origin.z)); return c; });
       const mm = copies.length > 1 ? B.Mesh.MergeMeshes(copies, true, true) : copies[0];
       if (!mm) { copies.forEach(c => c.dispose()); continue; }
+      if (masts) cutMasts(mm, masts, C);
       mm.name = (dst === '_static' ? 'static_' : dst + '_') + matName; mm.material = list[0].m.material; mm.setEnabled(false); mm.isPickable = false;
       (out[dst] ||= { origin: V3.Zero(), meshes: [] }).meshes.push(mm); list.forEach(({ m }) => used.add(m));
     } catch (e) { console.warn(`${kind}: could not merge`, key, e); }
@@ -173,9 +176,9 @@ function paintedHull(id, scheme) {
 
 function materialsFor(s) {
   const o = s.o, cache = {};
-  return pbr => {
-    const key = pbr?.name || 'wood';
-    if (cache[key]) return cache[key];
+  return (pbr, part) => {
+    const key = pbr?.name || 'wood', how = wornAs(key, part), id = key + (how || '');   // (the same wood once more where shot does otherwise with it: battered.ts)
+    if (cache[id]) return cache[id];
     const look = LOOK[key] || LOOK.wood, m = new B.PBRMaterial(o.id + '_' + key, scene);
     const col = look.tint ? (o[look.tint] || look.def || [.45, .14, .09]).map(v => Math.min(1, v * look.k)) : look.color;
     m.albedoColor = new C3(...col).toLinearSpace(); m.metallic = look.metal || 0; m.roughness = look.rough;
@@ -205,7 +208,8 @@ function materialsFor(s) {
       if (key === 'gilt') { m.metallic = .72; m.environmentIntensity = .8; m.directIntensity = 1.3; } }
     if (pbr?.bumpTexture) { m.bumpTexture = pbr.bumpTexture; m.bumpTexture.level = .6; m.invertNormalMapX = true; }
     if (look.two) { m.backFaceCulling = false; m.twoSidedLighting = true; }
-    return (cache[key] = m);
+    if (how) woundable(m, how, s.wounds, () => s.root);
+    return (cache[id] = m);
   };
 }
 
@@ -218,13 +222,14 @@ function holder(s, name, part, parentNode) {
   const h = new B.TransformNode(s.o.id + '_' + name, scene), matFor = s._matFor;
   h.parent = parentNode;
   for (const m of part.meshes) {
-    const c = copyOf(m, s.o.id + '_' + m.name, h); c.setEnabled(true); c.material = matFor(m.material); c.isPickable = false; c.metadata = { part: name };
+    const c = copyOf(m, s.o.id + '_' + m.name, h); c.setEnabled(true); c.material = matFor(m.material, name); c.isPickable = false; c.metadata = { part: name };
   }
   return h;
 }
 
 /** Replace a ship's placeholder parts with clones of the loaded model. */
 function dress(s, parts) {
+  if (!globalThis.__HEADLESS && parts.hull) lines(s.C, parts.hull);
   s._matFor = materialsFor(s);
   const shipRig = s.C.rig === 'ship';
   // an older model with the mizzen topsail yard and crossjack merged into yard_mizzen: let them all follow the lateen
@@ -273,7 +278,7 @@ export async function loadModel(cls) {
   const kind = cls.model, K = kind.toUpperCase();
   if (PARTS[kind]) return PARTS[kind];
   const url = await (window[K + '_LOAD'] ? window[K + '_LOAD']() : window[K + '_URL'] || await early(kind) || `./models/${kind}.glb`);   // _LOAD: the packaged game picks a copy
-  return PARTS[kind] ||= await loadParts(url, cls).then(p => mergeParts(p, kind, cls));
+  return PARTS[kind] ||= await loadParts(url, cls).then(p => cutYards(mergeParts(p, kind, cls), cls));
 }
 /** Put the class's model on a ship of another scene (inside core.ts onStage). False if it has not been loaded. */
 export function dressFrom(s) { const parts = PARTS[s.C.model]; if (parts) dress(s, parts); return !!parts; }

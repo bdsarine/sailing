@@ -13,6 +13,7 @@ import { stepRain } from './game/rain';
 import { stepLightning } from './game/lightning';
 import { stormLight } from './game/light';
 import { stepNight } from './game/night';
+import { stepFalls, rehearseFalls } from './game/falling';
 import { rehearse, rehearsing } from './game/rehearse';
 import { seaHear } from './game/fx';
 import './errors';
@@ -95,7 +96,7 @@ function tick(dt, visualDt = dt) {
   if (visualDt === null) return;
   // Only the final substep updates the camera, wakes and other presentation.
   dt = visualDt;
-  TP('wakes', () => updateWakes(dt));
+  TP('wakes', () => updateWakes(dt)); TP('falls', () => stepFalls(dt, SHIPS, view === 1 ? P : null));   // (masts going over, and what floats)
   TP('aim', updateAim);
   TP('camera', () => { updateCamera(dt); stepWindFx(dt, SHIPS); seaHear(dt); }); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
   TP('hands', () => stepHands(dt));   // the men on deck, where the ships and the camera now are
@@ -138,7 +139,7 @@ function standingIn() { const d = PORTM.harbourDist(); if (d > (PHONE ? 900 : 13
   const b = Math.atan2(PORTM.PORT.hx - P.x, PORTM.PORT.hz - P.z); return P.spd > 1 && Math.abs(wrap(b - P.hdg)) < .9; }
 engine.runRenderLoop(() => { if (mode !== 'battle' && isMade || !dressed) return; try { getAhead(); scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
 useSloopModel(SHIPS.filter(s => !s.benched)).finally(() => { dressed = true; setupLighting(SHIPS); prepareHands();   // (the crews: the battle does not wait for them)
-  scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); isMade = true; document.body.classList.remove('making'); if (straightIn) veil(); made();
+  scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); try { rehearseFalls(SHIPS); } catch (e) { console.warn('rehearse:', e); } isMade = true; document.body.classList.remove('making'); if (straightIn) veil(); made();
   const land = () => startLand();
   portHooks({ land: o => startLand(o), tick, letGo: () => { keys.left = keys.right = false; }, ahead: () => AHEAD.ready || AHEAD.stage === 'off' });
   if (!PHONE) aheadOfRaid();
@@ -154,7 +155,7 @@ if (import.meta.env.DEV) Object.assign(window, { __game: { B, Q, resetSeed, get 
 W, setStorm, get weather() { return import('./game/weather'); }, get windfx() { return import('./game/windfx'); }, get lightning() { return import('./game/lightning'); }, get rain() { return import('./game/rain'); },
   get fx() { return import('./game/fx'); },
   get impact() { return import('./game/impact'); },
-  get debris() { return import('./game/debris'); },
+  get debris() { return import('./game/debris'); }, get falling() { return import('./game/falling'); }, get wreckage() { return import('./game/wreckage'); },
   get world() { return import('./game/world'); },
   get land() { return Promise.all([import('./land/sim'), import('./land/view').then(m => m.V), import('./land/ui')]); },
   sim(sec) { for (let i = 0; i < sec * 20; i++) tick(.05); } } });

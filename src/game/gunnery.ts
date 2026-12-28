@@ -17,7 +17,7 @@ import { shotLook } from './shotlook';
 import { stir } from './gunSmoke';
 import { gauss, ragged, hangFire } from '../sim/broadside';
 export { gauss };
-import { dot, stream, fx, rnd, burst, smoke, dust, gunFlame, gunSmoke, blastPuffs, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound, blast } from './fx';
+import { dot, stream, fx, rnd, burst, smoke, dust, gunFlame, gunSmoke, blastPuffs, flash, splash, splinter, actx, noise, soundOn, audio, sound, toggleSound, blast, seaEnv } from './fx';
 import { ST, Z0, Z1, BEAM, halfW, topY, keel, sAt, SEC, MAST_Z, GUN_Z, HULL_BOX, CREW_BOX, RIG_BOX, makeSail, spar, makeShip, resetShip, P, P2, E, E1, E2, SHIPS, setTarget, fighting, foesOf, friendsOf, sailShip } from './ship';
 import { thinkAI, aiMorale } from './ai';
 import { aimMat, onMat, dotBase, DOTS, dots, ring, predict, aimTick, updateAim, aimOn, setAim } from './aim';
@@ -92,6 +92,7 @@ export function discharge(s, g, volley) {
 export function fortShot(by, mz, dir, volley, guns, lb) { const a = AMMO.round, still = new V3(0, 0, 0), out = new V3(dir.x, 0, dir.z).normalize();
   shots.push({ p: mz.clone(), v: dir.scale(a.v0), a, kind: 'round', owner: by, volley, mesh: LOOK.ball(mz, 'round', lb), age: 0, rigDone: false, lb, k: .6, bk: .3, streak: LOOK.streak('round') }); volley.live++;
   gunFlame(mz, out); gunFlash(mz, out, lb); gunSmoke(mz, out, guns * 2, lb, still); sound('boom', mz, 1.1); }
+Object.defineProperty(seaEnv, 'ships', { configurable: true, get: () => SHIPS });   // (a splash close alongside climbs a ship's side: impact.ts beside)
 export function segBox(a, b, mn, mx) { let t0 = 0, t1 = 1;
   for (const ax of ['x', 'y', 'z']) { const d = b[ax] - a[ax];
     if (Math.abs(d) < 1e-9) { if (a[ax] < mn[ax] || a[ax] > mx[ax]) return -1; }
@@ -179,7 +180,7 @@ export function stepShots(dt) {
       for (const tgt of SHIPS) { if (tgt === sh.owner || tgt.gone) continue;
         const a = V3.TransformCoordinates(sh.p, tgt.inv), b = V3.TransformCoordinates(np, tgt.inv);
         if (!sh.rigDone && segBox(a, b, tgt.C.RIG_BOX[0], tgt.C.RIG_BOX[1]) >= 0) { sh.rigDone = true;
-          if (Math.random() < sh.a.rigP) { tgt.rig = Math.max(0, tgt.rig - sh.a.rigD * (sh.k || 1) * (sh.bk || 1) / (tgt.C.rigTough || 1)); sh.volley.rig++; impactSound('rig', np, .4); (ASHORE.show?.rig || IMPACT.rig)(tgt, a, b.subtract(a).normalize(), sh.v, sh.kind, sh.lb); tgt.sm.hole(sh.kind !== 'grape', sh.kind === 'chain', a, b.subtract(a), tgt.root, tgt.rig); } }
+          if (Math.random() < sh.a.rigP) { tgt.rig = Math.max(0, tgt.rig - sh.a.rigD * (sh.k || 1) * (sh.bk || 1) / (tgt.C.rigTough || 1)); sh.volley.rig++; tgt.rigHit = [a, b]; impactSound('rig', np, .4); (ASHORE.show?.rig || IMPACT.rig)(tgt, a, b.subtract(a).normalize(), sh.v, sh.kind, sh.lb); tgt.sm.hole(sh.kind !== 'grape', sh.kind === 'chain', a, b.subtract(a), tgt.root, tgt.rig); } }
         if (segBox(a, b, tgt.C.CREW_BOX[0], tgt.C.CREW_BOX[1]) >= 0 && !sh.crewDone) { sh.crewDone = true;
           const pc = sh.kind === 'grape' ? .45 : .2; if (Math.random() < pc) { const hurt = 1 + (Math.random() < .3 ? 1 : 0); tgt.crew = Math.max(0, tgt.crew - hurt); sh.volley.crew += hurt; } }
         const th = segBox(a, b, tgt.C.HULL_BOX[0], tgt.C.HULL_BOX[1]);

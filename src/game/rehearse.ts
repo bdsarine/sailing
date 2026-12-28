@@ -1,6 +1,6 @@
 // @ts-nocheck
 // Behind the loading screen: draw everything a battle can show, once, so nothing has to be built while you play. Every
-// ship and her sails and shadow (close up and at night as well), shot, splashes, foam, smoke, holes and debris. Without
+// ship and her sails and shadow (close up and at night as well), shot, splashes, foam, smoke and debris. Without
 // it the first zoom in on a ship, the first broadside and the first night each stopped the game (render/warm.ts).
 import { PHONE } from '../render/device';
 import { B, V3, scene } from './core';
@@ -15,7 +15,7 @@ import { warm } from '../render/warm';
 export let rehearsing = false;
 /** The loading screen waits for it no longer than this (ms). */
 const LIMIT = 12000;
-const PROPS = /^(ball|streak|rain|cmdRing|aim(Path|Ring|Dot)|debris|hullWash|wake|foam$|hole$)/;
+const PROPS = /^(ball|streak|rain|cmdRing|aim(Path|Ring|Dot)|debris|hullWash|wake|foam$)/;
 
 export async function rehearse() {
   if (globalThis.__HEADLESS) return;
@@ -31,15 +31,12 @@ export async function rehearse() {
     // and by day again, since what has once been lit by night keeps a slightly different one from what was made since.
     for (const [pass, dark] of [false, true, false].entries()) {
       setNight(dark);
-      if (pass < 2) { // what is made new in the middle of a fight, by day and by night: a patch of foam, a shot hole
-        IMPACT.water(new V3(0, 0, 0), new V3(10, -30, 0), 'plunge');   // (its drops are cleared below)
-        tmp.push(IMPACT.mark('hole')); }
+      if (pass < 2) IMPACT.water(new V3(0, 0, 0), new V3(10, -30, 0), 'plunge');   // what is made new in the middle of a fight, by day and by night: a patch of foam (its drops are cleared below)
       // one particle from every kind of smoke and spray
       for (const ps of scene.particleSystems) if (!systems.some(s => s[0] === ps)) systems.push([ps, ps.manualEmitCount, ps.isStarted()]);
       for (const [ps, , on] of systems) { if (!on) ps.start(); ps.manualEmitCount = 1; }
       const props = scene.meshes.filter(m => PROPS.test(m.name) && m.material && m.getTotalVertices());
-      for (const m of props) { if (m.name === 'foam') m.material.alpha = .5;
-        if ((m.hasThinInstances || m.name.startsWith('debris')) && !thin.some(q => q[0] === m)) { thin.push([m, m.thinInstanceCount]); m.thinInstanceCount = Math.max(1, m.thinInstanceCount); } }
+      for (const m of props) { if ((m.hasThinInstances || m.name.startsWith('debris')) && !thin.some(q => q[0] === m)) { thin.push([m, m.thinInstanceCount]); m.thinInstanceCount = Math.max(1, m.thinInstanceCount); } }
       await warm(pass ? [...ships, ...props] : props, () => t0 + LIMIT);
     }
   } finally {
