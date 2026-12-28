@@ -16,6 +16,7 @@ import { Q as QL, bindShadows } from '../render/quality';
 import { hAt, coastD, kindAt, COVER, vn, smooth, BUILDINGS, FORTS, PLAZA, QUAY, COVE, LOOKOUT, BOUNDS, COAST, CLIFFS, RIVER, BRIDGES, riverAt, bridgeDeck } from './terrain';
 import { kitMaterials } from './kit/materials';
 import { townDamage } from './kit/damage';
+import { staffs } from './kit/staffs';
 import { buildCoast } from './kit/coast';
 import { buildTown } from './kit/buildings';
 import { batch, toMesh } from './kit/mesh';
@@ -299,6 +300,7 @@ function* create() {
   yield;
   // the King's colours over each fort: the same great flags that are seen from the sea (game/isle/town.ts)
   fortFlags.push(...TOWN.flags.map(f => ({ ...f, drop: 0 }))); const COLOURS = drawFlags(fortFlags, KM, { scene, wind: windTo }); if (COLOURS) COLOURS.pole.isPickable = false;
+  const STAFFS = staffs(fortFlags, COLOURS);
   /** Soldiers posted in the forts: gunners by the guns, sentries on the bastions, a guard at each gate (drawn in drawPeople). */
   const POSTS = TOWN.posts.map((p, i) => ({ ...p, i, x: p.x, z: p.z, yaw: p.yaw, pyaw: p.yaw }));
   yield;
@@ -574,13 +576,13 @@ function* create() {
   // A fort's guns and their crews go with the rampart they stand on (kit/damage.ts), and it fires the fewer for it.
   yield;
   const toppling = [];
-  function wrecked(b, loss) { b.lossAt = loss; if (b.kind !== 'fort') return; const T = TOWN.towers[b.id];
+  function wrecked(b, loss) { b.lossAt = loss; if (b.kind !== 'fort') return; STAFFS.wreck(b, loss); const T = TOWN.towers[b.id];
     for (const p of POSTS) if (p.fort === b) p.gone = !!loss && loss(p.x, p.z) > .34;
     if (!loss) { toppling.length = 0; for (const g of T.guns) if (g.down) TOWN.topple(g, 0, 0); b.lost = 0; return; }
     for (const g of T.guns) if (!g.down && loss(g.x + g.nx * 1.5, g.z + g.nz * 1.5) > .34) { g.down = true; toppling.push({ g, k: 0, y: hAt(g.x + g.nx * 5, g.z + g.nz * 5) + .5 }); }
     b.lost = T.guns.filter(g => g.down).length / T.guns.length; }
   yield;
-  const GUNS = gunfire({ scene, cam, sunDir, windTo, day: DAY, shipNode, shipSide: [.3, .19, .11], town: dust => townDamage(scene, TOWN, KM, MAP, dust, wrecked) });
+  const GUNS = gunfire({ scene, cam, sunDir, windTo, day: DAY, shipNode, shipSide: [.3, .19, .11], wounds: () => HER.ship?.wounds, town: (dust, wet) => townDamage(scene, TOWN, KM, MAP, dust, wrecked, wet) });
   // a cut man's knock of dust; white water where the ship goes down
   yield;
   const dust = (() => { const ps = new B.ParticleSystem('ldust', 3000, scene); ps.particleTexture = smokeTex;
@@ -1025,7 +1027,7 @@ function* create() {
     // a fort's guns run in as they fire and out again as they are loaded, as hers do (ship.ts showShip)
     for (const f of FORTS) { const T = TOWN.towers[f.id]; if (T.fired) TOWN.recoil(T.fired, .9 * (1 - runOut(f.load))); }
     // the King's colours come down when a fort is silenced
-    for (const f of fortFlags) f.drop += ((f.f.silenced ? 11 : 0) - f.drop) * Math.min(1, dt * .5);
+    STAFFS.step(dt); for (const f of fortFlags) if (f.fall === undefined) f.drop += ((f.f.silenced ? 11 : 0) - f.drop) * Math.min(1, dt * .5);
     if (COLOURS) { COLOURS.wave(t, null); const e = .1 * Math.min(1, hemi.intensity / .6); COLOURS.mat.emissiveColor.set(e, e, e); }
     if (ocean) { const o = DAY.origin; ocean.place(DAY.turn || 0, o ? o.x : 0, o ? o.z : 0); ocean.mat.setVector4('rainK', DAY.rainK); ocean.setWaveMul(DAY.waves); ocean.setWind(DAY.sea, DAY.morning ? _wind.copyFrom(windTo) : DAY.meanWind(_wind)); ocean.update(seaT, cam); } else sheet();
     { const k = DAY.morning ? Math.max(0, 1 - W.t / 900) : 0; mist.m.alpha = .25 * k; mist.plane.setEnabled(k > .02);   // burns off over a quarter of an hour

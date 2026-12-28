@@ -9,6 +9,8 @@
 import { advanceFrame } from '../sim/frame';
 import { engine } from '../game/core';
 import { mode, setMode } from '../game/game';
+import { P } from '../game/ship';
+import { mend } from '../game/falling';
 import * as SIM from './sim';
 import { W, step, setupRaid, sailAway, LANDING } from './sim';
 import { startAboard } from './boats';
@@ -33,7 +35,7 @@ export function start(o = {}) {
   setRaidShip(sea && sea.cls || 'sloop');
   const V = initView(), { scene, build, sync, cam } = V;
   V.day.adapt = sea ? 0 : 1; V.day.begin(sea ? sea.turn ?? null : null, sea?.origin);   // the light and the weather out there, or the raid's own morning
-  V.loadShip(); mark('ship');   // (before the crew are set out along her deck)
+  if (!sea) mend(P); V.loadShip(); mark('ship'); if (!sea) V.guns.her.wounds?.mend();   // (before the crew are set out along her deck; sound, unless she comes from a battle)
   (window as any).__land = { V, W, SIM, opts, leave: () => exit() };   // for headless looks and tests (tools/map/shoot.cjs)
   setupRaid(sea ? { squads: landingSquads(sea.crew) } : {}); if (sea) startAboard({ ...sea.at, helm: sea.helm }); navWarm(); build(); resetWatch(); mark('build');
   if (sea) { W.ship.black = !!sea.black; if (sea.hull != null) W.ship.hull = sea.hull; if (sea.load) W.ship.load = [...sea.load]; }
