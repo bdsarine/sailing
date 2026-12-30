@@ -135,6 +135,8 @@ useSloopModel(SHIPS.filter(s => !s.benched)).finally(() => { dressed = true; set
 function aheadOfRaid() { setTimeout(() => { if (mode === 'chart' && ISLE_PREP.state === 'busy') return aheadOfRaid(); if (mode !== 'land') prepareRaid(Q.cur.ground); }, 2500); }
 // the captains' debug overlay, only when asked for (?aidebug): their plans, goal points and your gun arcs
 if (/[?&]aidebug\b/.test(location.search)) import('./game/aidebug').then(m => m.start());
+// a town kit to look at by itself, only when asked for (?town=english: land/gallery.ts), once the game has settled on its chart
+if (/[?&]town=english\b/.test(location.search)) import('./land/gallery').then(m => { const open = () => mode === 'chart' && !$('load') && !document.body.classList.contains('making') ? m.start() : setTimeout(open, 100); open(); });
 // dev-only handle for poking at the scene from the console or test scripts
 if (import.meta.env.DEV) Object.assign(window, { __game: { B, Q, resetSeed, get mode() { return mode; }, get ended() { return ended; }, tick, advanceFrame, BATTLE_TIME: () => t, scene, engine, cam, gunCam, camTarget, P, P2, E1, E2, P3, P4, E3, E4, E5, E6, SHIPS, fire, startBoard, sendWave, ZONES, get board() { return board; }, boardTest, restart, get view() { return view; }, setView, setTarget, hitShip, ammoBlast, shots, get E() { return E; },
 W, setStorm, get weather() { return import('./game/weather'); }, get windfx() { return import('./game/windfx'); }, get lightning() { return import('./game/lightning'); }, get rain() { return import('./game/rain'); },

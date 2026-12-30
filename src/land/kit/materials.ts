@@ -22,17 +22,18 @@ function img(scene, name, scale, level) { const base = './textures/land/town_' +
   for (const t of [c, n]) { t.wrapU = t.wrapV = B.Texture.WRAP_ADDRESSMODE; t.uScale = t.vScale = scale; t.anisotropicFilteringLevel = 8; }
   n.level = level; return [c, n]; }
 
-export function kitMaterials(scene) {
+/** other: pictures to put in place of the Spanish town's own ({ plaster, tiles, rubble, glass: names of town_*.webp }): english/materials.ts. */
+export function kitMaterials(scene, other: any = {}) {
   const mk = (name, t, spec = .04, power = 16) => { const m = new B.StandardMaterial(name, scene); if (t) { m.diffuseTexture = t[0] || t; if (t[1] && !useGPU) m.bumpTexture = t[1]; }   // (no relief map under WebGPU: with vertex colour, uvs and shadows it passes the limit on what a vertex can hand the fragment shader, and the device is lost when such a building comes into view)
     m.specularColor = new C3(spec, spec, spec); m.specularPower = power;
     m.backFaceCulling = false; m.twoSidedLighting = false; return m; };
   // lime plaster: house walls carry uvs u = metres / 6 and v = 0 at the ground .. 1 at the eaves (damp foot, streaked top);
   // other plaster is put in the texture's clean middle band (buildings.ts midUV)
-  const plaster = img(scene, 'plaster', 1, .35);
-  const tiles = img(scene, 'tiles', .5, .9);        // roofs: uvs metres / 1.2, the texture 2.4 m
+  const plaster = img(scene, other.plaster || 'plaster', 1, .35);
+  const tiles = img(scene, other.tiles || 'tiles', other.tiles ? 1 : .5, .9);        // roofs: uvs metres / 1.2, the texture 2.4 m
   const planks = img(scene, 'planks', 1, .6);       // wood: uvs metres / 2 (boards), / 1 on posts
   const ashlar = img(scene, 'ashlar', 1, .7);       // cut stone: uvs metres / 3, the texture 3 m
-  const rubble = img(scene, 'rubble', 1, .8);       // rubble: uvs metres / 2.5
+  const rubble = img(scene, other.rubble || 'rubble', 1, .8);       // rubble: uvs metres / 2.5
   const cobble = img(scene, 'cobble', 1 / 6, .8);   // the streets' uvs are metres; the texture 6 m (a scan: stones 10-25 cm)
   const thatch = img(scene, 'thatch', 1, .7);       // uvs metres / 1.5
   // rock: strata and fractures; 6 m tile (rocks.ts and the ground use it; still drawn here)
