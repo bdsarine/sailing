@@ -188,7 +188,7 @@ body.aboard .lstate,body.aboard #lcards,body.aboard .lctl #lsail{opacity:0;point
 #landui svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .lstate{position:fixed;left:50%;top:10px;transform:translateX(-50%);display:grid;justify-items:center;gap:3px;text-shadow:0 1px 3px rgba(0,0,0,.75);pointer-events:none}
 #ltown{display:flex;align-items:center;gap:6px;font:italic 16px var(--script);color:var(--ink)}#ltown svg{width:16px;height:16px;color:#f2b35a}
-#ltown .quiet{color:#cfe0ea}#ltown .loud{color:#ffb88c}#ltown b{font:600 15px Spectral,serif;font-variant-numeric:tabular-nums}
+#ltown b.soon{color:#ff8a6a}#ltown .quiet{color:#cfe0ea}#ltown .loud{color:#ffb88c}#ltown b{font:600 15px Spectral,serif;font-variant-numeric:tabular-nums}
 .lplunder{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}.lplunder svg{width:16px;height:16px;color:#e6c25a}
 .lplunder b{font:600 18px Spectral,serif;color:#f2d98a;font-variant-numeric:tabular-nums}.lplunder em{font-style:normal;color:#e6c25a}
 .lmen{display:flex;align-items:center;gap:3px;margin-left:10px}.lmen b{font-size:14px!important;color:var(--ink)!important}

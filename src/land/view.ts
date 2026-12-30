@@ -442,6 +442,8 @@ function* create() {
     if (afloat) { y += -.1 + Math.sin(ph) * .045 + seaAt(s.x, s.z); pitch += Math.sin(ph * .8 + 1) * .02; roll = Math.sin(ph * .9) * .035;
       const k = s.oars || 0; if (k > 0) { const o = oarPh(s); pitch += Math.cos(o) * .01 * k; } }
     else roll = s.id % 2 ? .045 : -.045;
+    if (s.phase === 'wreck') { roll *= 9; y -= .12; }   // stove in: over on her bilge
+    else if (s.phase === 'sinking') roll += (s.id % 2 ? .035 : -.035) * s.sinkT;
     B.Quaternion.RotationYawPitchRollToRef(s.hdg, pitch, roll, _bq); _bp.set(s.x, y, s.z); B.Matrix.ComposeToRef(_one, _bq, _bp, _bm); }
   /** Oar i at its rowlock on one side (+1 starboard) at z in the boat (_bm): swept, its blade dipped or raised, drawn in. */
   function putOar(i, side, z, sw, el, inb) { B.Matrix.RotationYawPitchRollToRef(side > 0 ? sw : Math.PI - sw, 0, el, _om);
@@ -1014,7 +1016,8 @@ function* create() {
         if (b.lead && b.muzzle) GUNS.gun(b.muzzle, b.out, b.lb, ours ? SHIP.battery.length * 2 : b.from.guns, ours, b.n + 1);
         if (b.atShip && b.y1 > 0) b.lp = GUNS.sidePoint(b.x1, b.z1, b.x0, b.z0);
         if (b.muzzle) GUNS.follow(b, b.muzzle); }
-      if (e.kind === 'impact' || e.kind === 'splash' || e.kind === 'shiphit') GUNS.landed(e);
+      if (e.kind === 'impact' || e.kind === 'splash' || e.kind === 'shiphit' || e.kind === 'boathit') GUNS.landed(e);
+      if (e.kind === 'boatlost' || e.kind === 'staving') GUNS.boatBroken(e.sk);
       if (e.kind === 'impact' && !(e.b && e.b.grape)) startle(e.x, e.z);
       if (e.kind === 'charred') GUNS.RUIN?.burn(e.b, e.char);
       if (e.kind === 'towerhit') GUNS.towerHit(e.b.belfry);

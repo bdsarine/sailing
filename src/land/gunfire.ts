@@ -115,6 +115,7 @@ export function gunfire({ scene, cam, sunDir, windTo, day, shipNode, shipSide, w
       her.C = SHIP.C; const a = AMMO.round, dcm = a.d * 100;
       const pen = .5 * a.m * v.lengthSquared() * shotK(b) / (dcm * dcm * 46);   // (gunnery.ts hitShip: cm of oak)
       kick(.55); hurtFlash(); I.hull(her, lp, v, b.grape ? 'grape' : 'round', b.lb, pen); impactSound('hull', hp); return; }
+    if (e.kind === 'boathit') { const p = new V3(e.x, .35, e.z); I.water(new V3(e.x, .1, e.z), v, 'plunge', b.lb); planks(p, v, 1); impactSound('hull', p, .6); return; }
     if (e.wall) { const w = e.wall, M = masonry(b, w);
       if (b.grape) { S.patter('wall', M.hp); impactSound(w.kind === 'fort' ? 'stone' : 'house', M.hp, .4); return; }
       const at = meets(M, w, width(b)); S.strike(at.how, at.p, M.v, at.n, at.k, { door: at.door, eaves: eaves(w), dark: dark(at.p, at.n, w) }); RUIN?.hit(w, M.hp, M.nrm.x, M.nrm.z, at);
@@ -125,6 +126,9 @@ export function gunfire({ scene, cam, sunDir, windTo, day, shipNode, shipSide, w
     // round shot skims on along the ground (sim.ts land: e.len metres), then buries itself
     graze(e.x, e.z, v, width(b)); impactSound('earth', new V3(e.x, hAt(e.x, e.z), e.z)); v.scaleInPlace(.72); letRun(b, new V3(e.x, hAt(e.x, e.z) + .3, e.z), v, { x: e.x, z: e.z, len: e.len || 30 });
   }
+  /** Splintered planking thrown out of a boat at p. */
+  function planks(p, v, k) { const n = new V3(-v.x, 0, -v.z); if (n.lengthSquared() < .01) n.set(0, 0, 1); n.normalize(); S.strike('window', p, v, n, k, { door: true, dark: null }); }
+  function boatBroken(sk) { planks(new V3(sk.x, (sk.y || 0) + .5, sk.z), new V3(Math.sin(sk.hdg + 1.3) * 6, 0, Math.cos(sk.hdg + 1.3) * 6), .6); impactSound('hull', new V3(sk.x, 1, sk.z), .35); }
   /** A church's bell tower is struck through (it stands a moment yet), or comes down. t: its place (townData.ts belfry). */
   function towerHit(t) { own(() => { for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; burst(i % 2 ? S.lime : S.stone, new V3(t.x + Math.cos(a) * t.r, (t.y0 + t.by) / 2 + rnd(1.5), t.z + Math.sin(a) * t.r), 3, () => new V3(Math.cos(a) * 3 + rnd(1), rnd(.5), Math.sin(a) * 3 + rnd(1)), .7, 0, () => .7 + rand() * .7); } }); kick(.15); }
   function towerFall(b) { const t = b.belfry; RUIN?.topple(b); if (!t) return; towerHit(t); falls.push({ t, k: 0 }); kick(.4 * far(new V3(t.x, 5, t.z)) + .1); impactSound('stone', new V3(t.x, 8, t.z)); }
@@ -160,7 +164,7 @@ export function gunfire({ scene, cam, sunDir, windTo, day, shipNode, shipSide, w
   return {
     /** A shot from the ships outside goes into her side at lp (her own frame): what 'shiphit' shows. */
     struck(lp, v, kind, lb, pen) { her.C = SHIP.C; kick(.55); hurtFlash(); I.hull(her, lp, v, kind, lb, pen); impactSound('hull', V3.TransformCoordinates(lp, shipNode.getWorldMatrix())); },
-    I, F, D, LOOK, RUIN, FIRE, towerHit, towerFall, gun, follow, landed, kick, her, sidePoint,
+    I, F, D, LOOK, RUIN, FIRE, boatBroken, towerHit, towerFall, gun, follow, landed, kick, her, sidePoint,
     /** Every frame, after the sim's news: the shot in the air (balls: W.ship.balls), what skips on, the pieces, the shake. */
     step(dt, balls) {
       for (const b of balls) { const sh = seen.get(b); if (!sh) continue; prev.copyFrom(sh.p); fly(b, sh, Math.max(0, b.t)); LOOK.place(sh); LOOK.wisps(prev, sh.p, sh.kind, seen.size + loose.length); }

@@ -7,4 +7,5 @@ export { advanceWorld } from '../../src/game/world';
 export { CLASSES } from '../../src/game/hulls';
 export * as sim from '../../src/land/sim';
 export * as boats from '../../src/land/boats';
+export * as escape from '../../src/land/escape';
 export * as vessel from '../../src/land/vessel';
