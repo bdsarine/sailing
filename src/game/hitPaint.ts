@@ -57,7 +57,7 @@ var baseColor: vec4f=vec4f(col,max(a*uniforms.burstT.w,wood*.9));
 `;
 const WATER = `
 float seed=floor(vColor.r)/255., lean=(fract(vColor.r)-.5)/.35, high=floor(vColor.g)/8., tau=max(fract(vColor.g)*2.2,.03), wide=floor(vColor.b)/8., foot=fract(vColor.b), flare=floor(vColor.a)/63., vis=fract(vColor.a);
-float X=vUV.x*2.-1.+lean*.75, way=vUV.y*1.06+tau*tau, u=way/(2.*tau), sw=(X-lean*way)/(foot+flare*way);
+float X=vUV.x*2.-1.+lean*.75, way=vUV.y*1.06+tau*tau, u=way/(2.*tau), sw=(X-lean*way)/max(foot+flare*way,.004);
 vec2 m=vec2(sw*(foot+flare*.8)*wide,u*high);
 vec3 n0=texture2D(diffuseSampler,vec2(seed*3.1,seed*7.7)+m*vec2(.06,.05),2.).rgb;
 vec3 n2=texture2D(diffuseSampler,vec2(seed*2.7,seed*4.1)+m*vec2(.42,.13)+(n0.rg-.5)*.2,.4).rgb;
@@ -76,7 +76,7 @@ vec4 baseColor=vec4(mix(burstT.rgb*(burstAmb+burstSun*.6)*1.3,lit,.35+.65*white)
 `;
 const WATER_WGSL = `
 let seed=floor(input.vColor.r)/255.; let lean=(fract(input.vColor.r)-.5)/.35; let high=floor(input.vColor.g)/8.; let tau=max(fract(input.vColor.g)*2.2,.03); let wide=floor(input.vColor.b)/8.; let foot=fract(input.vColor.b); let flare=floor(input.vColor.a)/63.; let vis=fract(input.vColor.a);
-let X=input.vUV.x*2.-1.+lean*.75; let way=input.vUV.y*1.06+tau*tau; let u=way/(2.*tau); let sw=(X-lean*way)/(foot+flare*way);
+let X=input.vUV.x*2.-1.+lean*.75; let way=input.vUV.y*1.06+tau*tau; let u=way/(2.*tau); let sw=(X-lean*way)/max(foot+flare*way,.004);
 let m=vec2f(sw*(foot+flare*.8)*wide,u*high);
 let n0=textureSampleBias(diffuseSampler,diffuseSamplerSampler,vec2f(seed*3.1,seed*7.7)+m*vec2f(.06,.05),2.).rgb;
 let n2=textureSampleBias(diffuseSampler,diffuseSamplerSampler,vec2f(seed*2.7,seed*4.1)+m*vec2f(.42,.13)+(n0.rg-.5)*.2,.4).rgb;
