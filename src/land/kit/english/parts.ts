@@ -22,6 +22,10 @@ const painted = c => c[0] + c[1] + c[2] > 1.2 && c[0] - c[2] < .15;
 export const STUFF = {
   brick: { T: 'RB', m: 2.35 }, board: { T: 'PL', m: 4.8, band: 0, bm: 2.4 }, lime: { T: 'PL', m: 4.8, band: .5, bm: 2.4 },
   shingle: { T: 'TL', m: 4.8, band: 0, bm: 2.4 }, tile: { T: 'TL', m: 4.8, band: .5, bm: 2.4 },
+  // for the other towns (towns/materials.ts puts their pictures in the same slots): reeds and stakes set upright, daub; small yellow brick, lime over
+  // rubble with deep openings; pantiles; palm leaf plaited in courses, fan palm in shaggy ones
+  reed: { T: 'PL', m: 3.2, band: 0, bm: 1.6 }, daub: { T: 'PL', m: 3.2, band: .5, bm: 1.6 }, yellow: { T: 'PL', m: 4.8, band: 0, bm: 2.4 }, plaster: { T: 'PL', m: 4.8, band: .5, bm: 2.4 },
+  pantile: { T: 'TL', m: 4.8, band: 0, bm: 2.4 }, palm: { T: 'TH', m: 4.8, band: 0, bm: 2.4 }, fan: { T: 'TH', m: 4.8, band: .5, bm: 2.4 },
   stone: { T: 'ST', m: 3 }, wood: { T: 'WD', m: 2 }, thatch: { T: 'TH', m: 1.5 }, iron: { T: 'IR', m: 1 }, cloth: { T: 'CL', m: 1 }, pave: { T: 'CB', m: 1 },
 };
 // colours: they tint pictures that have their own (brick, shingle, tile, stone) or are near grey (boards, limewash)
@@ -30,6 +34,10 @@ export const BOARD = { grey: [.70, .67, .62], silver: [.80, .79, .77], white: [.
 export const LIME = [.97, .95, .89], STONE = [1, .97, .93], COPE = [.86, .83, .78], OAK = [.56, .46, .35], OAKD = [.38, .30, .23], DARK = [.05, .045, .04], IRON = [.12, .12, .13], ROPE = [.66, .55, .38];
 export const LEAD = [.90, .88, .82], STONECOL = [.66, .64, .58];   // lead white, and the greyish 'stone colour', for joinery
 export const SHINGLE = [[1, .97, .92], [.84, .79, .73], [1.08, 1.02, .93], [.93, .90, .87]], TILE = [[1, 1, 1], [.86, .86, .88], [1.05, 1.02, .95]];
+
+/** Walls built up solid: their openings are deep, and have no wooden frame round the outside. */
+const MASON = new Set(['brick', 'stone', 'yellow', 'plaster', 'rubble']);
+STUFF.rubble = { T: 'RB', m: 2.5 };
 
 /** o: { T: the batches, x, z: the middle of the front, ry: the way it faces, y: its floor, foot: how far the ground lies under the floor
  *  at its lowest (m, below 0), seed, far: the version seen from a ship, solid(x, z, w, d, ry), entrance(...) } */
@@ -88,7 +96,7 @@ export function pen(o) {
     for (const q of openings) opening(stuff, F, q, col); }
   const on = (F, u, v, d = 0) => [F.O[0] + F.U[0] * u + F.V[0] * v + F.N[0] * d, F.O[1] + F.U[1] * u + F.V[1] * v + F.N[1] * d, F.O[2] + F.U[2] * u + F.V[2] * v + F.N[2] * d];
   // a rectangle on a wall, d out from it; and a bar with its long sides, d0 to d1 out
-  const masonry = s => s === 'brick' || s === 'stone';
+  const masonry = s => s === 'brick' || s === 'stone' || s === 'rubble';
   const rect = (stuff, F, u0, u1, v0, v1, d, col) => { const S = STUFF[stuff]; put(S ? S.T : stuff, [on(F, u0, v0, d), on(F, u1, v0, d), on(F, u1, v1, d), on(F, u0, v1, d)], S ? [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => u1 - u0 > v1 - v0 || S.band != null || masonry(stuff) ? uvOf(S, u, S.band != null ? v - v0 + .3 : v, 0) : uvOf(S, v, u, 0)) : plain, col, F.N); };   // (wood runs along its piece; courses of brick and stone lie level)
   function strip(F, u0, u1, v0, v1, d0, d1, col, stuff = 'wood', sides = 2) { rect(stuff, F, u0, u1, v0, v1, d1, col); if (!sides) return; const tall = v1 - v0 > u1 - u0, S = STUFF[stuff], uv = l => [[0, 0], [l / S.m, 0], [l / S.m, .05], [0, .05]], neg = mul(F.N, 0);
     const level = masonry(stuff), dd = (d1 - d0) / S.m, side = (a, b, n, l) => put(S.T, [on(F, a[0], a[1], d0), on(F, b[0], b[1], d0), on(F, b[0], b[1], d1), on(F, a[0], a[1], d1)], !level ? uv(l) : a[0] === b[0] ? [[0, a[1] / S.m], [0, b[1] / S.m], [dd, b[1] / S.m], [dd, a[1] / S.m]] : [[a[0] / S.m, 0], [b[0] / S.m, 0], [b[0] / S.m, dd], [a[0] / S.m, dd]], mul(col, .82), n);
@@ -101,16 +109,16 @@ export function pen(o) {
    *  let down for a counter, its upper one propped up for a shelter; load: a warehouse's or loft's boarded doors; vent: louvre-less slatted opening, barred: iron bars, no glass;
    *  hole: nothing in it. q.quarrel: 0 diamond, 1 square. q.trim: joinery's colour; q.shut: board shutters' colour, laid back against the wall */
   function opening(stuff, F, q, wallCol) {
-    const { u, v, w, h } = q, k = q.kind, u0 = u - w / 2, u1 = u + w / 2, v1 = v + h, masonry = stuff === 'brick' || stuff === 'stone', dp = q.depth ?? (masonry ? .13 : .05), trim = q.trim || LEAD, rc = mul(wallCol, .72);
+    const { u, v, w, h } = q, k = q.kind, u0 = u - w / 2, u1 = u + w / 2, v1 = v + h, masonry = MASON.has(stuff), dp = q.depth ?? (masonry ? stuff === 'brick' || stuff === 'stone' ? .13 : .24 : .05), trim = q.trim || LEAD, rc = mul(wallCol, .72);
     const glassy = k === 'cross' || k === 'two' || k === 'one' || k === 'sash', door = k === 'door' || k === 'load';
     const light = (a0, a1, b0, b1, d, n, tone = 1) => { const i = (n & 1) * .25, j = q.quarrel ? .5 : 0, e = .004; put('DK', [on(F, a0, b0, d), on(F, a1, b0, d), on(F, a1, b1, d), on(F, a0, b1, d)], [[i + e, j + e], [i + .25 - e, j + e], [i + .25 - e, j + .5 - e], [i + e, j + .5 - e]], [tone, tone, tone], F.N); };
     if (FAR) { if (glassy) light(u0, u1, v, v1, .05, 0); else rect('DK', F, u0, u1, v, v1, .05, DARK); if (door) rect('wood', F, u0 + .03, u1 - .03, v, v1 - .04, .07, q.leaf || OAKD); return; }
     // the sides of the hole, and what is dark behind
-    if (k !== 'flat') { const jamb = masonry ? stuff : 'wood', jc = masonry ? rc : mul(trim, .8), S = STUFF[jamb], uv = l => [[0, 0], [l / S.m, 0], [l / S.m, dp / S.m], [0, dp / S.m]], g = (a, b, n, l, c) => put(S.T, [on(F, ...a, 0), on(F, ...b, 0), on(F, ...b, -dp - .02), on(F, ...a, -dp - .02)], uv(l), c, n);
+    if (k !== 'flat') { const jamb = masonry ? stuff : 'wood', jc = masonry ? rc : mul(trim, .8), S = STUFF[jamb], uv = S.band == null ? l => [[0, 0], [l / S.m, 0], [l / S.m, dp / S.m], [0, dp / S.m]] : l => [[0, .5], [l, .5], [l, .5 + dp], [0, .5 + dp]].map(([a, b]) => uvOf(S, a, b, 0)), g = (a, b, n, l, c) => put(S.T, [on(F, ...a, 0), on(F, ...b, 0), on(F, ...b, -dp - .02), on(F, ...a, -dp - .02)], uv(l), c, n);
       g([u0, v], [u0, v1], F.U, h, jc); g([u1, v], [u1, v1], mul(F.U, -1), h, jc); g([u0, v1], [u1, v1], [0, -1, 0], w, mul(jc, .7)); g([u0, v], [u1, v], [0, 1, 0], w, mul(jc, 1.15)); }
     if (!glassy) rect('DK', F, u0, u1, v, v1, k === 'flat' ? .012 : -dp - .02, k === 'shop' ? mul(DARK, 1.6) : DARK);
     // over it: a flat arch of bricks on end, or a board to throw the rain off; under a window a sill
-    if (masonry && k !== 'hole' && q.arch !== false) { const a = .23, x = .09, B = STUFF.brick; if (stuff === 'brick') put('RB', [on(F, u0 - .02, v1, .012), on(F, u1 + .02, v1, .012), on(F, u1 + x, v1 + a, .012), on(F, u0 - x, v1 + a, .012)], [[0, .1], [0, .1 + w / B.m], [a / B.m, .13 + w / B.m], [a / B.m, .07]], mul(wallCol, 1.12), F.N); else strip(F, u0 - .12, u1 + .12, v1, v1 + .22, 0, .05, STONE, 'stone', 3); }
+    if (masonry && k !== 'hole' && q.arch !== false) { const a = .23, x = .09, B = STUFF.brick; if (stuff === 'brick') put('RB', [on(F, u0 - .02, v1, .012), on(F, u1 + .02, v1, .012), on(F, u1 + x, v1 + a, .012), on(F, u0 - x, v1 + a, .012)], [[0, .1], [0, .1 + w / B.m], [a / B.m, .13 + w / B.m], [a / B.m, .07]], mul(wallCol, 1.12), F.N); else if (stuff === 'stone' || q.lintel) strip(F, u0 - .12, u1 + .12, v1, v1 + .22, 0, .05, STONE, 'stone', 3); }
     if (!masonry && k !== 'hole') { const c = trim, e = .09; strip(F, u0 - e, u0, v - (door ? 0 : .02), v1 + e, 0, .035, c); strip(F, u1, u1 + e, v - (door ? 0 : .02), v1 + e, 0, .035, c); strip(F, u0 - e - .03, u1 + e + .03, v1, v1 + e, 0, .06, c); }
     if (!door && k !== 'hole') strip(F, u0 - .1, u1 + .1, v - .09, v, 0, masonry ? .07 : .06, masonry && q.stone ? COPE : trim, masonry && q.stone ? 'stone' : 'wood');
     if (glassy) { const fw = .065, d = -dp + .045, g = -dp + .01, m = .055;
@@ -133,7 +141,7 @@ export function pen(o) {
         const nb = Math.max(2, Math.round((b - a) / .24)); for (let i = 0; i < nb; i++) rect('wood', F, a + (b - a) * i / nb + .006, a + (b - a) * (i + 1) / nb - .006, v + .02, lh - .02, -dp + .03 + .006 * (i % 2), mul(leaf, .88 + .24 * r()));
         for (const y of [.16, .5, .84]) strip(F, a + .04, b - .04, v + (lh - v) * y - .07, v + (lh - v) * y + .07, -dp + .035, -dp + .062, mul(leaf, .82), 'wood', 0); }
       if (k === 'load') { rect('iron', F, u0 + fw, u0 + fw + .5, v + .3, v + .36, -dp + .07, IRON); }
-      else if (v < .5) { const g = o.ground ? o.ground(W[0] + n[0] * .8, W[2] + n[2] * .8) - Y : foot * .5, ns = Math.max(1, Math.min(5, Math.round((v - g) / .17))); for (let i = 0; i < ns; i++) { const e = .12 * i; stepBox(F, u0 - .12 - e, u1 + .12 + e, foot, v - .02 - i * .17, 0, .34 + i * .3); } } }
+      else if (v < .5 && q.step !== false) { const g = o.ground ? o.ground(W[0] + n[0] * .8, W[2] + n[2] * .8) - Y : foot * .5, ns = Math.max(1, Math.min(5, Math.round((v - g) / .17))); for (let i = 0; i < ns; i++) { const e = .12 * i; stepBox(F, u0 - .12 - e, u1 + .12 + e, foot, v - .02 - i * .17, 0, .34 + i * .3); } } }
     if (k === 'shop') { const c = trim, bd = q.board || OAK, d = .5;   // (stall boards were let to stand 11 inches into a London street in 1667; here in the sand a little more)
       const B0 = v - .04; put('WD', [on(F, u0, B0, 0), on(F, u1, B0, 0), on(F, u1, B0 - .02, d), on(F, u0, B0 - .02, d)], [[0, 0], [w / 2, 0], [w / 2, d / 2], [0, d / 2]], bd, [0, 1, 0]); put('WD', [on(F, u0, B0 - .06, 0), on(F, u1, B0 - .06, 0), on(F, u1, B0 - .08, d), on(F, u0, B0 - .08, d)], plain, mul(bd, .5), [0, -1, 0]); strip(F, u0, u1, B0 - .08, B0 - .02, 0, d, mul(bd, .8), 'wood', 3);
       for (const e of [u0 + .12, u1 - .12]) bar(on(F, e, B0 - .5, .02), on(F, e, B0 - .08, d - .08), .028, OAKD);
@@ -159,9 +167,9 @@ export function pen(o) {
       const pts = [A, Bq, C, E], vs = [v0, v0, v1, v1], drop = Math.hypot(...sub(C.p, E.p)) < .02 ? 3 : -1, keep = [0, 1, 2, 3].filter(n => n !== drop);
       put(S.T, keep.map(n => pts[n].p), keep.map(n => uvOf(S, pts[n].u, vs[n], j)), keep.map(n => pts[n].c), want); } }
   /** A pitched roof over s0..s1, t0..t1 with its eaves at y. ridge: 's' along the front, 't' gable to the street; hip: 0 gables .. 1 full hips;
-   *  over: the eaves, verge: past the gables; sag; skin: shingle | tile | thatch */
+   *  over: the eaves, verge: past the gables; sag; skin: shingle | tile | thatch, or another town's pantile | palm | fan (STUFF) */
   function roof({ s0, s1, t0, t1, y, pitch = 1, ridge = 's', hip = 0, over = .28, verge = .12, sag = .05, skin = 'shingle', col, soffit = OAK, vl, vr }) {
-    const alongS = ridge === 's', a0 = alongS ? s0 : t0, a1 = alongS ? s1 : t1, c0 = alongS ? t0 : s0, c1 = alongS ? t1 : s1, half = (c1 - c0) / 2, mid = (c0 + c1) / 2, L = a1 - a0, h = half * pitch, thick = skin === 'thatch' ? .22 : .07;
+    const alongS = ridge === 's', a0 = alongS ? s0 : t0, a1 = alongS ? s1 : t1, c0 = alongS ? t0 : s0, c1 = alongS ? t1 : s1, half = (c1 - c0) / 2, mid = (c0 + c1) / 2, L = a1 - a0, h = half * pitch, thick = STUFF[skin].T === 'TH' ? .22 : .07;
     const e0 = hip ? over : vl ?? verge, e1 = hip ? over : vr ?? verge, pt = (a, c, yy) => alongS ? [a, yy, c] : [c, yy, a], inset = Math.min(L / 2 - .02, half * hip), len = Math.hypot(half + over, h + over * pitch), yE = y - over * pitch + thick;
     const dipE = a => -sag * .35 * Math.sin(Math.PI * a), dipR = a => -sag * Math.sin(Math.PI * a), low = q => [q[0], q[1] - thick, q[2]];
     for (const sd of [-1, 1]) { const eave = a => pt(a0 - e0 + a * (L + e0 + e1), mid + sd * (half + over), yE + dipE(a)), rid = a => pt(a0 - (hip ? -inset : e0) + a * (L + (hip ? -2 * inset : e0 + e1)), mid, y + h + thick + dipR(a));
@@ -174,7 +182,7 @@ export function pen(o) {
       put(STUFF[skin].T, [at(0, 0), at(1, 0), low(at(1, 0)), low(at(0, 0))], [[0, .01], [.4, .01], [.4, .02], [0, .02]], mul(col, .55), alongS ? [sd, 0, 0] : [0, 0, sd]);
       if (!FAR) put('WD', [low(at(0, 0)), low(at(1, 0)), pt(sd < 0 ? a0 : a1, mid + half, y - .02), pt(sd < 0 ? a0 : a1, mid - half, y - .02)], plain, mul(soffit, .5), [0, -1, 0]);
       if (!FAR) for (const a of [0, 1]) bar(at(a, .02), at(a, 1), .06, mul(col, .82), 4, STUFF[skin].T); }
-    const R0 = pt(a0 - (hip ? -inset : e0), mid, y + h + thick), R1 = pt(a1 + (hip ? -inset : e1), mid, y + h + thick), Rm = pt((a0 + a1) / 2, mid, y + h + thick - sag); if (hip < 1 || L > 2 * half + .2) for (const [p, q] of FAR ? [[R0, R1]] : [[R0, Rm], [Rm, R1]]) if (Math.hypot(...sub(p, q)) > .05) bar(p, q, skin === 'thatch' ? .16 : .075, mul(col, .84), 4, STUFF[skin].T, skin === 'tile' ? .5 : 0);
+    const R0 = pt(a0 - (hip ? -inset : e0), mid, y + h + thick), R1 = pt(a1 + (hip ? -inset : e1), mid, y + h + thick), Rm = pt((a0 + a1) / 2, mid, y + h + thick - sag); if (hip < 1 || L > 2 * half + .2) for (const [p, q] of FAR ? [[R0, R1]] : [[R0, Rm], [Rm, R1]]) if (Math.hypot(...sub(p, q)) > .05) bar(p, q, STUFF[skin].T === 'TH' ? .16 : .075, mul(col, .84), 4, STUFF[skin].T, skin === 'tile' ? .5 : 0);
     return { h, top: y + h + thick, at: (c, side) => y + (half - Math.abs(c - mid)) * pitch }; }
   /** The gable walls a roof leaves open: wall() with a gable does the same for a whole wall. */
   /** A dormer window ('Lutheran light') on a slope that rises from the front (side -1) or the back (1): at s, its sill y, its face at t. */
@@ -223,5 +231,7 @@ export function pen(o) {
   const line = (a, b, sag, rr, col = ROPE) => { if (!FAR) rope(T.WD, P(a), P(b), sag, rr, col, 5); };
   /** A pen for a part of this building, its front's middle at [s, t]. */
   const part = (s, t, i = 0, door = true, turn = 0) => { const q = P([s, 0, t]); return pen({ ...o, x: q[0], z: q[2], ry: ry + turn, seed: (o.seed ?? 1) + i * 7.3 + 1, entrance: door ? o.entrance : undefined }); };
-  return { way, sub: part, T, P, D, r, pick, between, foot, FAR, Y, ry, put, face, box, bar, post, drum, wallFrame, wall, on, rect, strip, opening, roof, slope, dormer, band, cornice, pent, balcony, sign, stack, cask, solid, line, plain, shade, ground: o.ground };
+  /** Smoke rising from a hearth, a grill or a kettle: drawn by whoever shows the town (land/gallery.ts). k: how much. */
+  const smoke = (s, y, t, k = 1) => { const q = P([s, y, t]); if (!FAR) o.smoke?.(q[0], q[1], q[2], k); };
+  return { way, smoke, uvOf, sub: part, T, P, D, r, pick, between, foot, FAR, Y, ry, put, face, box, bar, post, drum, wallFrame, wall, on, rect, strip, opening, roof, slope, dormer, band, cornice, pent, balcony, sign, stack, cask, solid, line, plain, shade, ground: o.ground };
 }

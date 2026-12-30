@@ -1,8 +1,8 @@
 // @ts-nocheck
-// A place to look at a town kit by itself, off unless asked for: ?town=english in the address. It lays out the kit's sample
-// (kit/english/sample.ts) under the raid's own morning light, lens and camera limits, and names the piece in the middle of the picture, with
-// what it rests on. Arrow keys (or the buttons) go from piece to piece; dragging and the wheel turn and close in, as in a raid.
-//   &beside    a few houses of the Spanish town stand on the same sand, east of the English town, to compare
+// A place to look at a town kit by itself, off unless asked for: ?town=english, tortuga, willemstad or nassau in the address
+// (kit/towns/index.ts). It lays out the kit's sample under the raid's own morning light, lens and camera limits, and names the piece in the
+// middle of the picture, with what it rests on. Only the town asked for is fetched. Arrow keys (or the buttons) go from piece to piece; dragging and the wheel turn and close in, as in a raid.
+//   &beside    (english only) a few houses of the Spanish town stand on the same sand, east of the English town, to compare
 //   &freecam   the camera may come down to the street
 import { B, V3, C3, engine, useGPU } from '../game/core';
 import { setMode } from '../game/game';
@@ -10,31 +10,33 @@ import { Q as QL } from '../render/quality';
 import { LandShadows } from './shadows';
 import { FREE_CAM, RAID_CAM } from './view';
 import { buildTown } from './kit/buildings';
-import { englishMaterials } from './kit/english/materials';
-import { englishData } from './kit/english/data';
-import { PIECES } from './kit/english/catalogue';
-import * as SAMPLE from './kit/english/sample';
+import { treeKit } from './kit/trees';
+import { TOWNS, asked } from './kit/towns/index';
 
-const BASIS = { port: 'Recorded at Port Royal', english: 'After English buildings of the time', guess: 'A guess' };
-
-export function start() {
-  const D2R = Math.PI / 180, scene = new B.Scene(engine), M = SAMPLE.sample(), { hAt } = M;
+/** Fetch the kit asked for. Null, with a word in the console, if there is no such town or it cannot be fetched. */
+export async function fetchTown(name = asked()) { if (!name) { console.warn('No town of that name; there are ' + Object.keys(TOWNS).join(', ')); return null; } try { return { name, kit: await TOWNS[name].load() }; } catch (e) { console.warn('The town could not be fetched:', e); return null; } }
+/** Show a town fetched so. */
+export function show({ name, kit }) {
+  const { PIECES, BASIS } = kit;
+  const D2R = Math.PI / 180, scene = new B.Scene(engine), M = kit.sample(), { hAt } = M;
   scene.clearColor = new B.Color4(.62, .74, .80, 1); scene.fogMode = B.Scene.FOGMODE_EXP2; scene.fogDensity = .00055; scene.fogColor = new C3(.8, .79, .76);
   // the raid's morning (view.ts, daylight.ts)
   const az = 104 * D2R, el = 27 * D2R, dir = new V3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
   const hemi = new B.HemisphericLight('ghemi', new V3(0, 1, 0), scene); hemi.intensity = .6; hemi.diffuse = new C3(.78, .82, .95); hemi.groundColor = new C3(.42, .36, .3);
   const sun = new B.DirectionalLight('gsun', dir.scale(-1), scene); sun.intensity = 1.75; sun.diffuse = new C3(1, .86, .7); sun.position = dir.scale(300);
-  const cam = new B.ArcRotateCamera('gcam', -Math.PI / 2, .95, 150, new V3(-14, 3, 26), scene);
+  const cam = new B.ArcRotateCamera('gcam', -Math.PI / 2, .95, 150, new V3(...(M.LOOK || [-14, 3, 26])), scene);
   Object.assign(cam, { minZ: .5, maxZ: 3000, fov: .8, lowerRadiusLimit: RAID_CAM.rMin, upperRadiusLimit: RAID_CAM.rMax, lowerBetaLimit: RAID_CAM.betaMin, upperBetaLimit: RAID_CAM.betaMax, wheelDeltaPercentage: .02, panningSensibility: 60 }); if (!FREE_CAM) cam.lowerRadiusLimit = 26;
   cam.attachControl(engine.getRenderingCanvas(), true);
   const pipe = new B.DefaultRenderingPipeline('gpp', true, scene, [cam]), ip = pipe.imageProcessing; pipe.samples = 4; pipe.bloomEnabled = true; pipe.bloomThreshold = .9; pipe.bloomWeight = .2;
   ip.toneMappingEnabled = true; ip.toneMappingType = B.ImageProcessingConfiguration.TONEMAPPING_ACES; ip.exposure = 1.72; ip.contrast = 1.08; ip.vignetteEnabled = true; ip.vignetteWeight = .7; ip.vignetteColor = new B.Color4(.08, .06, .1, 0); const cc = new B.ColorCurves(); cc.globalSaturation = -10; ip.colorCurvesEnabled = true; ip.colorCurves = cc;
   if (QL.cur.ssao && !/nossao/.test(location.search)) try { const ao = new B.SSAO2RenderingPipeline('gao', scene, { ssaoRatio: .5, blurRatio: .5 }, [cam], false); Object.assign(ao, { radius: 1.6, totalStrength: 1.1, base: .12, samples: 12, maxZ: 260, minZAspect: .3, expensiveBlur: false }); } catch (e) { console.warn('No ambient occlusion:', e); }
 
-  ground(scene, M); streets(scene, M); const water = harbour(scene, M);
-  const data = englishData(M), town = buildTown(scene, M, englishMaterials(scene), data), meshes = [...town.meshes], casters = [...town.casters], ready = [];
-  if (/[?&]beside\b/.test(location.search)) ready.push(import('./kit/english/beside').then(m => { const q = m.spanish(scene, M); casters.push(...q.casters); q.casters.forEach(c => sg.addShadowCaster(c, false)); G.spanish = q; }));
-  const sg = new LandShadows(QL.cur.shadow, sun); Object.assign(sg, { depthClamp: false, numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .0012, normalBias: .07, darkness: .13 }); casters.forEach(m => sg.addShadowCaster(m, false));
+  if (M.GROUND) { layers(scene, M); if (M.BACK) back(scene, M); } else { ground(scene, M); streets(scene, M); } const water = harbour(scene, M);
+  const data = kit.data(M), town = buildTown(scene, M, kit.materials(scene), data), meshes = [...town.meshes], casters = [...town.casters], ready = [];
+  if (M.TREES?.length) { const t = plants(scene, M); meshes.push(...t.meshes); casters.push(...t.casters); } const drift = data.smokes.length ? smoke(scene, data.smokes) : () => {};
+  if (name === 'english' && /[?&]beside\b/.test(location.search)) ready.push(import('./kit/english/beside').then(m => { const q = m.spanish(scene, M); casters.push(...q.casters); q.casters.forEach(c => sg.addShadowCaster(c, false)); G.spanish = q; }));
+  // (the later towns' white walls, grazed by the sun, and their thatch need more bias than the raid's own)
+  const sg = new LandShadows(QL.cur.shadow, sun); Object.assign(sg, { depthClamp: false, numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .0012, normalBias: .07, darkness: .13 }, M.GROUND ? { bias: .002, normalBias: .3 } : {}); casters.forEach(m => sg.addShadowCaster(m, false));
 
   /* ---------- the pieces, and their names ---------- */
   const seen = new Set(), STOPS = []; for (const b of M.BUILDINGS) if (!seen.has(b.piece)) { seen.add(b.piece); STOPS.push({ piece: b.piece, x: b.x, z: b.z, ry: Math.atan2(b.dx, b.dz), size: Math.max(b.w, b.d), h: b.h }); }
@@ -46,11 +48,44 @@ export function start() {
   const say = (t, i, p) => { title.textContent = t; basis.textContent = i; note.textContent = p; };
   function go(i, near = false) { at = (i + STOPS.length) % STOPS.length; const s = STOPS[at], q = PIECES[s.piece]; say(q.title, BASIS[q.basis], q.note); cam.target.set(s.x, Math.max(0, hAt(s.x, s.z)) + (s.h || 1) * .5, s.z); cam.alpha = Math.PI / 2 - s.ry + .5; cam.beta = 1.02; cam.radius = Math.max(cam.lowerRadiusLimit, s.size * (near ? 1.6 : 2.4) + 12); }
   const [prev, next] = box.querySelectorAll('button'); prev.onclick = () => go(at - 1); next.onclick = () => go(at + 1); addEventListener('keydown', e => { if (e.key === 'ArrowRight') go(at + 1); if (e.key === 'ArrowLeft') go(at - 1); });
-  say('An English port, 1660 to 1692', 'The whole kit', 'The arrows go from piece to piece. Drag to turn, scroll to close in.');
+  say(kit.TITLE, 'The whole kit', 'The arrows go from piece to piece. Drag to turn, scroll to close in.');
 
-  setMode('land'); document.body.classList.add('on-land', 'gallery'); let t = 0; scene.onBeforeRenderObservable.add(() => { t += Math.min(.05, engine.getDeltaTime() / 1000); water(t); }); engine.runRenderLoop(() => scene.render());
-  const G = { scene, cam, town, data, M, STOPS, go, meshes, PIECES, all: Promise.all(ready), V: { scene, cam } }; window.__land = G; return G;
+  setMode('land'); document.body.classList.add('on-land', 'gallery'); let t = 0; scene.onBeforeRenderObservable.add(() => { t += Math.min(.05, engine.getDeltaTime() / 1000); water(t); drift(t); }); engine.runRenderLoop(() => scene.render());
+  const G = { name, scene, cam, town, data, M, STOPS, go, meshes, PIECES, all: Promise.all(ready), V: { scene, cam } }; window.__land = G; return G;
 }
+
+/** A town's own ground: M.GROUND = { base: { tex, scale, tint }, layers: [{ tex, scale, tint, at(x, z): 0..1 how much of it lies there }], step }. Each layer is
+ *  drawn over the one before it, and only where it lies; tex: a public/textures/land/ground_*.webp. */
+function layers(scene, M) {
+  const { bounds: Bd, hAt, GROUND: Q } = M, st = Q.step || 1.6, nx = Math.round((Bd.x1 - Bd.x0) / st), nz = Math.round((Bd.z1 - Bd.z0) / st), sx = (Bd.x1 - Bd.x0) / nx, sz = (Bd.z1 - Bd.z0) / nz, P = [], N = [], X = [];
+  for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) { const x = Bd.x0 + i * sx, z = Bd.z0 + j * sz, h = hAt(x, z), e = .6, ax = (hAt(x + e, z) - hAt(x - e, z)) / (2 * e), az = (hAt(x, z + e) - hAt(x, z - e)) / (2 * e), l = Math.hypot(ax, 1, az); P.push(x, h, z); N.push(-ax / l, 1 / l, -az / l); X.push([x, z, h, Math.max(0, Math.min(1, (.5 - h) / .6))]); }
+  [Q.base, ...Q.layers].forEach((L, n) => { const p = [], N1 = [], c = [], u = [], I = [], s = L.scale || 5, A = X.map(([x, z, h]) => n ? Math.max(0, Math.min(1, L.at(x, z, h))) : 1), at = new Int32Array(X.length).fill(-1), t = L.tint || [1, 1, 1];
+    // only the corners this layer uses
+    const v = k => { if (at[k] >= 0) return at[k]; const [x, z, , wet] = X[k], w = .5 + .5 * Math.sin(x * .21 + Math.sin(z * .17) * 2) * Math.sin(z * .19 + Math.sin(x * .13) * 2), g = Math.sin(x * 2.9 + z * 1.3) * Math.sin(z * 3.7 - x * 1.9) * .05, q = (.86 + .16 * w + g) * (1 - .42 * wet); p.push(P[k * 3], P[k * 3 + 1], P[k * 3 + 2]); N1.push(N[k * 3], N[k * 3 + 1], N[k * 3 + 2]); c.push(t[0] * q, t[1] * q, t[2] * q, A[k]); u.push(x / s, z / s); return at[k] = p.length / 3 - 1; };
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const a = j * (nx + 1) + i, b = a + nx + 1; if (A[a] + A[a + 1] + A[b] + A[b + 1] > .03) I.push(v(a), v(a + 1), v(b + 1), v(a), v(b + 1), v(b)); }
+    if (!n && M.BACK) { const e = (k0, dk, m) => { for (let i = 0; i < m; i++) { const a = v(k0 + i * dk), b = v(k0 + (i + 1) * dk), k = p.length / 3; for (const q of [a, b]) { p.push(p[q * 3], p[q * 3 + 1] - 4, p[q * 3 + 2]); N1.push(N1[q * 3], N1[q * 3 + 1], N1[q * 3 + 2]); c.push(...M.BACK.tint.map(v => v * .6), 1); u.push(u[q * 2], u[q * 2 + 1]); } for (const q of [a, b]) { p.push(p[q * 3], p[q * 3 + 1] - .02, p[q * 3 + 2]); N1.push(0, 1, 0); c.push(...M.BACK.tint.map(v => v * .6), 1); u.push(u[q * 2], u[q * 2 + 1]); } I.push(k + 2, k + 3, k + 1, k + 2, k + 1, k); } }; e(nz * (nx + 1), 1, nx); e(0, nx + 1, nz); e(nx, nx + 1, nz); }   // (a skirt, so that no slit shows where the land behind takes over)
+    if (!I.length) return;
+    const m = new B.Mesh('gground' + n, scene), d = new B.VertexData(); Object.assign(d, { positions: p, normals: N1, colors: c, uvs: u, indices: I }); d.applyToMesh(m); const mt = new B.StandardMaterial('ggroundM' + n, scene); mt.diffuseTexture = new B.Texture('./textures/land/ground_' + L.tex + '.webp', scene); mt.diffuseTexture.anisotropicFilteringLevel = 8; mt.specularColor = new C3(0, 0, 0); mt.backFaceCulling = false; if (n) { m.hasVertexAlpha = true; m.alphaIndex = -10 + n; } m.material = mt; m.receiveShadows = true; }); }
+
+/** The land going on past the sample's own ground, so that it ends in hills and not in the sea: M.BACK = { tint, tex, rise: how much higher the hills behind go (m),
+ *  bump: the size of the woods or knolls on them (m) }. Coarse, and nothing stands on it. The shore goes on as it leaves the sample at each side. */
+function back(scene, M) { const { x0, x1, z0, z1 } = M.bounds, Q = M.BACK, S = 14, X = [], Z = [], P = [], C = [], U = [], I = [], cl = (v, a, b) => Math.max(a, Math.min(b, v)); for (let x = x0 - 40 * S; x < x0 - 1; x += S) X.push(x); for (let i = 0; i <= 24; i++) X.push(x0 + (x1 - x0) * i / 24); for (let i = 1; i <= 40; i++) X.push(x1 + i * S); for (let i = 0; i <= 24; i++) Z.push(z0 + (z1 - z0) * i / 24); for (let i = 1; i <= 46; i++) Z.push(z1 + i * S);
+  let mean = 0; for (let i = 0; i < 24; i++) mean += M.hAt(x0 + (x1 - x0) * (i + .5) / 24, z1) / 24;   // (the hills behind even out to this)
+  Z.forEach(z => X.forEach(x => { const cx = cl(x, x0, x1), cz = cl(z, z0, z1), h0 = M.hAt(cx, cz), h = z > z1 ? h0 + (mean - h0) * Math.min(1, (z - z1) / 60) : h0, d = Math.max(Math.abs(x - cx), Math.abs(z - cz)), k = Math.min(1, d / 160), g = Math.sin(x * .071 + z * .043) * Math.sin(z * .083 - x * .029), n = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453, r = n - Math.floor(n), land = cl((h - .8) / 3, 0, 1), v = .86 + .3 * r; P.push(x, h - .12 + land * (k * (Q.rise ?? 8) * (.8 + .5 * g) + (d > 1 ? (Q.bump ?? 2) * r : 0)), z); const t = Q.tint, s = [1, .96, .88], bare = r > .8 && Q.bump < 5 ? 1.35 : 1; C.push(...t.map((c, i) => (s[i] + (c * bare - s[i]) * land) * v * (h < .4 ? .7 : 1)), 1); U.push(x / 9, z / 9); }));
+  const W = X.length, inn = (i, j) => X[i] >= x0 - .1 && X[i + 1] <= x1 + .1 && Z[j + 1] <= z1 + .1; for (let j = 0; j < Z.length - 1; j++) for (let i = 0; i < W - 1; i++) { if (inn(i, j)) continue; const a = j * W + i; I.push(a, a + 1, a + W + 1, a, a + W + 1, a + W); } const N = []; B.VertexData.ComputeNormals(P, I, N); for (let i = 1; i < N.length; i += 3) if (N[i] < 0) { N[i - 1] *= -1; N[i] *= -1; N[i + 1] *= -1; } else if (!N[i] && !N[i - 1]) N[i] = 1;
+  const m = new B.Mesh('gback', scene), d = new B.VertexData(); Object.assign(d, { positions: P, normals: N, colors: C, uvs: U, indices: I }); d.applyToMesh(m); const mt = new B.StandardMaterial('gbackM', scene); mt.diffuseTexture = new B.Texture('./textures/land/ground_' + (Q.tex || 'grass') + '.webp', scene); mt.specularColor = new C3(0, 0, 0); mt.backFaceCulling = false; m.material = mt; m.receiveShadows = true; }
+
+/** A town's trees and scrub: the raid's own (kit/trees.ts), copies of a few of them. Its far level from the raid's usual height, as the raid shows them, its middle one when the camera is close. */
+function plants(scene, M) { const kinds = [...new Set(M.TREES.map(t => t.k))], K = treeKit(scene, { low: QL.level === 0, levels: [1, 2], kinds }), sets = new Map(), casters = [], near = [], far = [], same = []; for (const t of M.TREES) { const k = t.k + t.v; if (!sets.has(k)) sets.set(k, []); sets.get(k).push(t); }
+  for (const L of sets.values()) { const a = K[L[0].k][L[0].v], mx = new Float32Array(L.length * 16), cs = new Float32Array(L.length * 4); L.forEach((t, i) => { const y = t.y ?? M.hAt(t.x, t.z), g = t.x * 3.1 + t.z * 1.7; B.Matrix.Compose(new V3(t.s, t.s * (.92 + .16 * Math.abs(Math.sin(g))), t.s), B.Quaternion.RotationAxis(V3.Up(), g), new V3(t.x, y - .05, t.z)).copyToArray(mx, i * 16); cs.set([...t.tint, 1], i * 4); });
+    const use = a.length > 2 ? [[a[1], near], [a[2], far]] : [[a[a.length - 1].leaf ? a[a.length - 1] : a[0], same]];
+    for (const [q, list] of use) for (const [m, leaf] of [[q.leaf, true], [q.bark, false]]) if (m) { m.setEnabled(true); m.thinInstanceSetBuffer('matrix', mx, 16, true); if (leaf) m.thinInstanceSetBuffer('color', cs, 4, true); m.thinInstanceRefreshBoundingInfo(false); m.receiveShadows = true; list.push(m); if (L[0].k !== 'tuft') casters.push(m); } }
+  let was = null; const show = () => { const c = scene.activeCamera, n = !!c && c.radius < 75; if (n === was) return; was = n; near.forEach(m => m.setEnabled(n)); far.forEach(m => m.setEnabled(!n)); }; near.forEach(m => m.setEnabled(false)); scene.onBeforeRenderObservable.add(show); return { meshes: [...near, ...far, ...same], casters }; }
+
+/** Smoke from the hearths and grills: soft puffs that climb, spread and lean with the trade wind. [{ x, y, z, k }], k: how thick. One mesh, moved by hand. */
+function smoke(scene, L) { const n = 14, T = new B.DynamicTexture('gsmokeT', { width: 64, height: 64 }, scene, true), g = T.getContext(), gr = g.createRadialGradient(32, 32, 2, 32, 32, 31); gr.addColorStop(0, 'rgba(255,255,255,.85)'); gr.addColorStop(.5, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.clearRect(0, 0, 64, 64); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); T.hasAlpha = true; T.update();
+  const m = B.MeshBuilder.CreatePlane('gsmoke', { size: 1 }, scene), mt = new B.StandardMaterial('gsmokeM', scene); mt.diffuseTexture = T; mt.useAlphaFromDiffuseTexture = true; mt.disableLighting = true; mt.emissiveColor = new C3(.80, .80, .82); mt.specularColor = new C3(0, 0, 0); mt.backFaceCulling = false; mt.disableDepthWrite = true; m.material = mt; m.alphaIndex = 50; m.hasVertexAlpha = true; const N = n * L.length, mx = new Float32Array(N * 16), cs = new Float32Array(N * 4); m.thinInstanceSetBuffer('matrix', mx, 16, false); m.thinInstanceSetBuffer('color', cs, 4, false); m.alwaysSelectAsActiveMesh = true; const R = new B.Quaternion(), X = new B.Matrix(), sc = new V3(), at = new V3();
+  return t => { const cam = scene.activeCamera; if (!cam) return; B.Quaternion.FromRotationMatrixToRef(cam.getWorldMatrix().getRotationMatrix(), R); L.forEach((s, j) => { for (let i = 0; i < n; i++) { const a = (i / n + t * .055 + j * .37) % 1, k = s.k, w = (.35 + 2.2 * a) * (.7 + .4 * k), q = j * 14 + i; B.Matrix.ComposeToRef(sc.set(w, w, w), R, at.set(s.x - 4.6 * a * a * k - .25 * Math.sin(i * 2.1 + t * .6) * a, s.y + 5.2 * a * k, s.z + .5 * Math.sin(i * 1.3 + t * .4) * a), X); X.copyToArray(mx, q * 16); const f = Math.min(1, a * 8) * (1 - a) * (1 - a) * .72 * Math.min(1.2, k); cs[q * 4] = cs[q * 4 + 1] = cs[q * 4 + 2] = 1; cs[q * 4 + 3] = f; } }); m.thinInstanceBufferUpdated('matrix'); m.thinInstanceBufferUpdated('color'); }; }
 
 /** Trodden sand in the streets, looser and paler in the yards, wet along the shore. */
 function ground(scene, M) {
