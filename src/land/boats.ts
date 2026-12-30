@@ -498,9 +498,18 @@ function arrive(sk) { sk.way.length = 0;
   if (sk.ship) { sk.phase = 'approach'; return; }
   if (sk.goal && sk.goal.beach) return;
   sk.phase = 'idle'; sk.state = 'afloat'; sk.goal = null; }
+/** If the ship lies between the boat and (tx, tz): into Q, the corner to pull for first, round her bow or her stern, whichever is the shorter way (else she would lie grinding along the ship's side). */
+function round(sk, tx, tz) {
+  const S = W.ship; if (!S || S.sunk || Math.hypot(sk.x - S.x, sk.z - S.z) > RS.L + 12) return false;
+  worldToShip(sk.x, sk.z, Q); const ax = Q.x, az = Q.z; worldToShip(tx, tz, Q); const bx = Q.x, bz = Q.z, w = RS.BEAM / 2 + 1.5, z0 = RS.Z0 - 2, z1 = RS.Z1 + 3;
+  let hit = false; for (let i = 1; i < 40 && !hit; i++) { const k = i / 40 * Math.min(1, (RS.L * 1.5 + 12) / (Math.hypot(bx - ax, bz - az) || 1)), x = ax + (bx - ax) * k, z = az + (bz - az) * k; hit = Math.abs(x) < w && z > z0 && z < z1; }
+  if (!hit) return false;
+  const s = ax < 0 ? -1 : 1, past = az > z1 + 1 ? 1 : az < z0 - 1 ? -1 : 0, e = past || (Math.abs(z1 - az) + Math.abs(z1 - bz) < Math.abs(z0 - az) + Math.abs(z0 - bz) ? 1 : -1);
+  shipToWorld((past ? -s : s) * (w + 2.5), e > 0 ? z1 + 4 : z0 - 4, Q); return true; }
 /** Pull toward (tx, tz): turn the bow round (quicker with way on), ease the speed when the turn is sharp, the boat
  *  surging on each stroke. endHdg: lay her on this heading as she gets close (alongside, up the beach). */
 function steer(sk, tx, tz, dt, vWant, endHdg) {
+  if (sk.phase === 'row' && round(sk, tx, tz)) { tx = Q.x; tz = Q.z; }
   const dx = tx - sk.x, dz = tz - sk.z, d = Math.hypot(dx, dz);
   let want = Math.atan2(dx, dz);
   if (endHdg != null && d < 8) want = wrapA(endHdg + wrapA(want - endHdg) * clamp(d / 8, .3, 1));
