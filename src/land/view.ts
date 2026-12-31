@@ -292,7 +292,9 @@ function* create() {
       const score = g => (g.nx * event.rx + g.nz * event.rz) * 16 - Math.hypot(ball.x0 - g.x, ball.z0 - g.z);
       const best = free.reduce((a,b) => score(a) > score(b) ? a : b);
       free.splice(free.indexOf(best), 1); tower.fired.push(best);
-      ball.muzzle = new V3(best.x + best.nx * 2.62, tower.walk + .95, best.z + best.nz * 2.62); ball.out = new V3(best.nx, 0, best.nz);
+      const nx = event.ours ? event.rx : best.nx, nz = event.ours ? event.rz : best.nz;   // (in your hands: heaved round to face the town)
+      ball.muzzle = new V3(best.x + nx * 2.62, tower.walk + .95, best.z + nz * 2.62); ball.out = new V3(nx, 0, nz);
+      if (event.ours) for (const b of event.all) if (b.n === ball.n) { b.muzzle = ball.muzzle; b.out = ball.out; }
     }
   }
   yield;
@@ -1002,7 +1004,7 @@ function* create() {
         emit(smoke, m.x + fx * .9, y, m.z + fz * .9, fx, fz);
         emit(smoke, m.x + fx * 1.2, y, m.z + fz * 1.2, fx, fz);
         if (Math.random() < .5) musket(m.x, m.z); }
-      if (e.kind === 'alarm') bellT = 0;
+      if (e.kind === 'alarm' && W.bell !== false || e.kind === 'bell') bellT = 0; if (e.kind === 'bellout') bellT = -1;
       if (e.kind === 'parry' || e.kind === 'cut') { const a = e.m, b = e.by, x = (a.x + b.x) / 2, z = (a.z + b.z) / 2, y = hAt(x, z) + 1.35 + Math.random() * .3;
         if (e.kind === 'parry') puff(sparks, x, y, z, 7 + Math.floor(Math.random() * 6)); else puff(dust, a.x, hAt(a.x, a.z) + .9, a.z, 1);
         clang(x, z, e.kind === 'cut'); }
@@ -1011,7 +1013,7 @@ function* create() {
     // the cannon (gunfire.ts): each gun as it fires, and where its shot comes down
     for (const e of W.events) {
       if (e.kind === 'fortfire') fortVolley(e);
-      if (e.kind === 'gun') { const b = e.b, ours = !b.atShip;
+      if (e.kind === 'gun') { const b = e.b, ours = !b.atShip && !b.from;
         if (ours) { const wm = shipNode.getWorldMatrix(); b.muzzle = V3.TransformCoordinates(new V3(b.sg * b.gun.x, b.gun.y, b.gun.z), wm); b.out = V3.TransformNormal(new V3(b.sg, 0, 0), wm).normalize(); }
         if (b.lead && b.muzzle) GUNS.gun(b.muzzle, b.out, b.lb, ours ? SHIP.battery.length * 2 : b.from.guns, ours, b.n + 1);
         if (b.atShip && b.y1 > 0) b.lp = GUNS.sidePoint(b.x1, b.z1, b.x0, b.z0);
