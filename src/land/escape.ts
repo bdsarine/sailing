@@ -84,7 +84,7 @@ function reinforce() {
   const n = Math.min(3, 2 + Math.floor(k / 4)), size = 11 + Math.min(9, k * 2);
   for (let i = 0; i < n && up < AT_ONCE; i++) { const p = i % 2 && k > 1 ? LANE_END : ROAD_END, a = i === 0;
     const u = makeUnit(1, 'soldiers', a ? 'Compañía de la ribera' : `${['Tercera', 'Cuarta', 'Quinta', 'Sexta', 'Séptima', 'Octava'][(W.wave + i) % 6]} compañía`, size, p.x + i * 2.5 - 3, p.z - 4 - (i >> 1) * 4, Math.PI);
-    u.forBoats = a; if (a) u.stance = 'rush'; up += u.n; W.sent += u.n; W.units.push(u); W.events.push({ kind: 'arrive', u, wave: k, first: a }); }
+    u.forBoats = a; u.role = i === 1 ? k % 2 ? 'cut' : 'hold' : null; if (a) u.stance = 'rush'; up += u.n; W.sent += u.n; W.units.push(u); W.events.push({ kind: 'arrive', u, wave: k, first: a }); }
 }
 /** Boats lying empty on the sand that they may break up. */
 const prey = () => { const L = W.skiffs.filter(usable); return L.length <= LEAVE_BOATS ? [] : L.filter(sk => sk.state === 'beached' && sk.phase === 'idle' && !seated(sk)); };

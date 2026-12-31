@@ -93,7 +93,7 @@ export function mount(hooks) {
     <div id="lrow" role="group" aria-label="Your ship, your parties and your allies"${helm ? '' : ' hidden'}></div>
     <div id="llog" aria-live="polite"></div>
     <div id="lcards" role="group" aria-label="Your squads"></div>
-    <div id="lhelp"><b>Dawn.</b> Your boats are in a hidden cove down the coast. The trail through the hills comes out by the town. Break into the houses and get the plunder back to the boats and out to your ship: it counts only once it is on her deck. <b>To the ship</b> sends everyone; the boats load, row out and climb aboard by themselves. Soldiers keep coming, more each time, and one company in each lot goes for your boats.<br>
+    <div id="lhelp"><b>Dawn.</b> Your boats are in a hidden cove down the coast. The trail through the hills comes out by the town. Break into the houses and get the plunder back to the boats and out to your ship: it counts only once it is on her deck. <b>To the ship</b> sends everyone; the boats load, row out and climb aboard by themselves. Soldiers keep coming, more each time, and one company in each lot goes for your boats.<br><b>In the streets</b>: walls stop shot, and men taken from behind break sooner, so go round. Some of them hold the rich doors, and some will try to get between you and the boats.<br>
       The castle at the bay mouth and the two forts by the town will fire on the ${SN()} once the town is awake; stove in their walls or storm their gates to silence them. A lookout on the hill watches the sea.<br>
       <b>Left-click</b> a squad, a boat or the ${SN()} to select · drag a box for several · <kbd>Shift</kbd> adds · double-click a squad for all of its kind in view · <kbd>Ctrl</kbd><kbd>A</kbd> all · <kbd>Esc</kbd> or click open ground to let go<br>
       <b>Right-click</b> to order: the ground to go there · an enemy to attack · a building (it lights up gold) to break in · a boat to get in · the landing to get into the boats and row for the ship<br>
@@ -514,6 +514,7 @@ const HELM_HELP = () => `<b>Your ship</b>, while she is picked (gold ring): <kbd
   <b>Landing</b>: stand in close to a beach and lower the boats (<kbd>N</kbd>), or pick a party and click the beach it is to land on<br>
   <b>Your parties</b>: click an icon in the row below, or the men themselves, then click where to go, an enemy to attack or a house to break into · <kbd>Esc</kbd> lets go<br>
   <b>Getting away</b>: the plunder counts only once it is on your deck. <b>To the ship</b> brings everyone off, or click your ship with a party picked; the boats load, row out and climb aboard by themselves. Soldiers keep coming, and one company in each lot goes for your boats<br>
+  <b>In the streets</b>: walls stop shot, and men taken from behind break sooner. Some of them hold the rich doors, and some try to get between you and the boats<br>
   <b>The view</b> is free: push the mouse against the edge of the screen (or arrow keys; <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> too while your ship is not picked, <kbd>Q</kbd><kbd>E</kbd> to turn) · hold the button down and drag to swivel on the spot · scroll to close in or draw back · double-click an icon, or any spot, to jump there · <b>Town</b> to watch your shot come in · <kbd>V</kbd> between your ship and the town · <kbd>Space</kbd> pause`;
 /** Where a thing is now (null: nowhere to be seen). helm.her: your ship is the thing picked, and the keys are hers; helm.on: the view goes along with her ('her') or lies free (null); helm.fly: what it is on its way to. */
 function whereIs(o) { if (o?.place) return o; if (o === 'her') return W.ship.sunk ? null : { x: W.ship.x, z: W.ship.z, ship: true }; if (o?.us) return partyAt(o); if (!o || o.gone) return null; const q = fromSea.toMap(o.x, o.z); return { x: q.x, z: q.z, ship: true }; }
@@ -731,6 +732,8 @@ export function frame(dt) {
     else if (e.kind === 'arrive' && W.t - logT > 8) { logT = W.t; say('Townsmen with muskets are turning out.', true); }
     else if (e.kind === 'rout') say(ours ? `${nm} break and run for the boats!` : `${nm} break and run!`, ours);
     else if (e.kind === 'rally') say(e.boats ? `${nm} are at the water’s edge, and make for a boat.` : `${nm} rally.`, !ours);
+    else if (e.kind === 'flank') { if (ours) say(`${nm} take ${e.v.name} from behind!`); else if (!e.v.team) say(`${e.v.name} are taken from behind!`, true); }
+    else if (e.kind === 'cutoff') say(`${nm} have got between your men and the boats!`, true);
     else if (e.kind === 'charge' && ours) say(`${nm} fall on ${e.v.name}!`);
     else if (e.kind === 'engage' && W.t - (e.u.engSaid || -99) > 20) { e.u.engSaid = W.t; say(`${nm}: cutlasses out, they go for ${e.v.name}!`); }
     else if (e.kind === 'impact' && e.wall && e.wall.ban && !e.wall.hitSaid) { e.wall.hitSaid = true; say(`Our shot crashes into ${e.wall.name === 'Casa' ? 'a house' : e.wall.name}: the walls are stove in.`); }
