@@ -34,7 +34,7 @@ export function orderToShip(us = crews()) {
   const S = W.ship;
   // lying off, she stands in as close as she can to shorten the row and bring her guns to bear (at your own helm that is yours to do)
   if (S && !S.sunk && !S.helm && !S.goal && Math.hypot(S.x - LANDING.x, S.z - LANDING.z) > 150) orderSail(LANDING.x, LANDING.z);
-  const go = us.filter(u => landMen(u) && !u.melee.size); if (go.length) orderEmbark(go);
+  const go = us.filter(u => landMen(u) && !u.melee.size); if (go.length) orderEmbark(go, null, true);
   for (const u of us) u.recall = true;
   return us; }
 /** Men still on the shore, and how many of them have no seat to go to. */
@@ -47,8 +47,8 @@ export function rescuers() {
   const S = W.ship; if (!S || S.sunk || Math.hypot(S.x - LANDING.x, S.z - LANDING.z) > 420) return null;
   if (!W.skiffs.some(sk => usable(sk) && (sk.tow || sk.phase === 'manned'))) return null;
   return crews().filter(u => fighting(u) && u.onShip && !u.men.some(m => m.alive && m.bPhase !== 'deck')).sort((a, b) => (a.n < 2) - (b.n < 2) || a.n - b.n)[0] || null; }
-/** A place on the beach, o metres along it from the landing. */
-function stretch(o) { const S = W.ship, a = Math.atan2(S.x - LANDING.x, S.z - LANDING.z); return nearestBeach(LANDING.x + Math.cos(a) * o, LANDING.z - Math.sin(a) * o); }
+/** A place on the beach, o metres along it from the landing (or from another point). */
+function stretch(o, at = LANDING) { const S = W.ship, a = Math.atan2(S.x - at.x, S.z - at.z); return nearestBeach(at.x + Math.cos(a) * o, at.z - Math.sin(a) * o); }
 /** A boat goes back to the landing for the men left there, or up to three if they are many: their crews stay at the oars. */
 export function sendBack() {
   const b = nearestBeach(LANDING.x, LANDING.z) || LANDING, want = Math.max(1, Math.min(3, Math.ceil(stranded().short / 5))), sent = [], out = [];
@@ -65,13 +65,14 @@ function gather() {
     if (u.melee.size || !landMen(u)) continue;
     if (u.men.some(m => ashore(m) && (m.bWait || m.ride))) continue;            // on their way to her, or in the line at her bow
     if (u.target) { if (Math.hypot(u.target.cx - u.cx, u.target.cz - u.cz) < 14) continue; u.target = null; u.charge = false; if (u.stance === 'rush') u.stance = 'loose'; }
-    const got = orderEmbark([u]); u.recall = true;
+    const got = orderEmbark([u], null, true); u.recall = true;
     if (!got.length && !u.goal && Math.hypot(u.cx - LANDING.x, u.cz - LANDING.z) > 22) { orderBoats(u); u.recall = true; } }   // no boat for them: they wait at the landing
   const left = crews().some(u => live(u) && landMen(u));
   for (const sk of W.skiffs) { const w = sk.phase === 'row' && sk.way[0]; if (!w) { sk.mk = null; continue; } const d = Math.hypot(sk.x - w.x, sk.z - w.z);
     if (sk.mk !== w || d < sk.mkD - 3) { sk.mk = w; sk.mkD = d; sk.mkT = W.t; } else if (W.t - sk.mkT > 9) { sk.mkD = d; sk.mkT = W.t + 8; sk.slip = W.t + 14; } }   // she makes no way
   // sent back in, and she can take nobody up where she lies (other boats or wrecks have the landing, or it is too deep): along the shore, farther each time
-  for (const sk of W.skiffs) if (sk.fetch && (sk.phase === 'manned' || sk.phase === 'idle' && !sk.tow && freeSeats(sk) > 0 && !canLoad(sk))) { const k = sk.tries = (sk.tries || 0) + 1, b = stretch((k + 1 >> 1) * 9 * (k & 1 ? 1 : -1) % 90); if (b) orderSkiffMove(sk, b.x, b.z); }
+  for (const sk of W.skiffs) { if (sk.phase !== 'manned') sk.seek = null; if (!(sk.phase === 'manned' ? sk.fetch || sk.seek : sk.fetch && sk.phase === 'idle' && !sk.tow && freeSeats(sk) > 0 && !canLoad(sk))) continue;
+    const k = sk.tries = (sk.tries || 0) + 1, b = stretch((k + 1 >> 1) * 9 * (k & 1 ? 1 : -1) % 90, sk.seek || LANDING); if (b) orderSkiffMove(sk, b.x, b.z); }
   for (const sk of W.skiffs) { if (sk.phase !== 'idle' || sk.tow || sk.state !== 'beached' && sk.state !== 'afloat') continue;
     let n = 0, busy = sk.wait.length + sk.queue.length, home = sk.fetch; for (const s of sk.seats) if (s.man && s.man.alive) { n++; if (s.man.bPhase !== 'sit') busy++; else if (s.man.unit.recall) home = true; }
     if (!n || !home) continue;

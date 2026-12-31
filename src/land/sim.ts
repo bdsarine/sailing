@@ -172,6 +172,8 @@ function centre(u) { let x = 0, z = 0, n = 0;
     // Keep the squad anchor and its flag in the street even when the last man is inside.
     x += m.passage ? u.x : m.x; z += m.passage ? u.z : m.z; n++;
   }
+  // a squad split between the shore and the boats is where its men on the shore are
+  if (n && u.team === 0) { let k = 0, sx = 0, sz = 0; for (const m of u.men) if (ashore(m)) { k++; sx += m.passage ? u.x : m.x; sz += m.passage ? u.z : m.z; } if (k && k < n) { u.n = n; u.cx = sx / k; u.cz = sz / k; return; } }
   u.n = n; if (n) { u.cx = x / n; u.cz = z / n; } else if (u.state !== 'gone') { u.state = 'gone'; W.events.push({ kind: 'gone', u }); } }
 
 /* ---------- moving the anchor along its path ---------- */

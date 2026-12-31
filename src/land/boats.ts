@@ -127,11 +127,12 @@ export const freeSeats = sk => { let n = 0; for (const s of sk.seats) if (!s.man
 const liveMen = u => { let n = 0; for (const m of u.men) if (m.alive && !m.aboard && !m.ride && !m.onShip) n++; return n; };
 /** These squads go to the skiff (nearest free if none given) and board one man at a time into seats. A squad that will
  *  not fit takes the rest of its men to the next boat. Returns the boats used. */
-export function orderEmbark(units, skiff = null) {
+export function orderEmbark(units, skiff = null, ashoreOnly = false) {
   const used = [];
   // squads on the sloop's deck go down her side into a boat alongside
   const deck = units.filter(u => live(u) && u.team === 0 && u.state !== 'rout' && u.men.some(m => m.alive && m.onShip && m.bPhase === 'deck'));
-  if (deck.length) used.push(...orderManBoats(deck, skiff));
+  // (not when they have been called back to her: a squad may be split, some of it up already)
+  if (deck.length && !ashoreOnly) used.push(...orderManBoats(deck, skiff));
   const us = units.filter(u => live(u) && u.team === 0 && u.state !== 'rout' && !u.onShip);
   const ref = skiff || (us[0] ? { x: us[0].cx, z: us[0].cz } : null); if (!ref) return used;
   us.sort((a, b) => Math.hypot(a.cx - ref.x, a.cz - ref.z) - Math.hypot(b.cx - ref.x, b.cz - ref.z));
@@ -340,7 +341,7 @@ function manStep(sk, dt) {
     if (!n) { sk.phase = 'idle'; sk.tow = true; sk.slot = -1; return; }   // nobody coming after all: back in tow
     if (!wait) { sk.phase = 'manned'; W.events.push({ kind: 'manned', skiff: sk });
       if (sk.after) { const a = sk.after; sk.after = null; sk.phase = 'manned';
-        if (!orderSkiffMove(sk, a.x, a.z) && a.x0 !== undefined) orderSkiffMove(sk, a.x0, a.z0); } } }   // her stretch of shore will not do: the beach itself
+        if (!orderSkiffMove(sk, a.x, a.z) && (a.x0 === undefined || !orderSkiffMove(sk, a.x0, a.z0)) && hAt(a.x, a.z) > DRAFT - 1) { sk.seek = { x: a.x, z: a.z }; sk.tries = 0; } } } }   // her stretch of shore will not do: the beach itself
 }
 const slotFree2 = sk => !W.skiffs.some(o => o !== sk && o.slot === sk.slot && (o.phase === 'man' || o.phase === 'manned'));
 /** A man who was going down into a boat that left without him: back to a place on her deck. */
