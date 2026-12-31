@@ -47,12 +47,16 @@ export function rescuers() {
   const S = W.ship; if (!S || S.sunk || Math.hypot(S.x - LANDING.x, S.z - LANDING.z) > 420) return null;
   if (!W.skiffs.some(sk => usable(sk) && (sk.tow || sk.phase === 'manned'))) return null;
   return crews().filter(u => fighting(u) && u.onShip && !u.men.some(m => m.alive && m.bPhase !== 'deck')).sort((a, b) => (a.n < 2) - (b.n < 2) || a.n - b.n)[0] || null; }
-/** One boat goes back to the landing for the men left there: her crew stay at the oars. */
+/** A place on the beach, o metres along it from the landing. */
+function stretch(o) { const S = W.ship, a = Math.atan2(S.x - LANDING.x, S.z - LANDING.z); return nearestBeach(LANDING.x + Math.cos(a) * o, LANDING.z - Math.sin(a) * o); }
+/** A boat goes back to the landing for the men left there, or up to three if they are many: their crews stay at the oars. */
 export function sendBack() {
-  const u = rescuers(); if (!u) return null; const b = nearestBeach(LANDING.x, LANDING.z) || LANDING;
-  const boats = orderManBoats([u], W.skiffs.find(sk => usable(sk) && sk.tow) || null); if (!boats.length) return null; u.recall = false;
-  boats.forEach(sk => { sk.fetch = true; sk.after = { x: b.x, z: b.z }; });
-  orderToShip(crews().filter(o => o !== u && live(o) && landMen(o))); return { u, boats }; }
+  const b = nearestBeach(LANDING.x, LANDING.z) || LANDING, want = Math.max(1, Math.min(3, Math.ceil(stranded().short / 5))), sent = [], out = [];
+  for (let i = 0; i < want; i++) { const u = rescuers(); if (!u) break;
+    const boats = orderManBoats([u], W.skiffs.find(sk => usable(sk) && sk.tow) || null); if (!boats.length) break; u.recall = false; sent.push(u);
+    for (const sk of boats) if (!out.includes(sk)) { out.push(sk); const q = stretch([0, 10, -10][out.length - 1] || 0) || b; sk.fetch = true; sk.tries = 0; sk.after = { x: q.x, z: q.z, x0: b.x, z0: b.z }; } }
+  if (!sent.length) return null;
+  orderToShip(crews().filter(o => !sent.includes(o) && live(o) && landMen(o))); return { u: sent[0], n: out.length, boats: out }; }
 
 /** Looked at twice a second: whoever has been called back is got into a boat, and every full boat got away. */
 function gather() {
@@ -64,6 +68,10 @@ function gather() {
     const got = orderEmbark([u]); u.recall = true;
     if (!got.length && !u.goal && Math.hypot(u.cx - LANDING.x, u.cz - LANDING.z) > 22) { orderBoats(u); u.recall = true; } }   // no boat for them: they wait at the landing
   const left = crews().some(u => live(u) && landMen(u));
+  for (const sk of W.skiffs) { const w = sk.phase === 'row' && sk.way[0]; if (!w) { sk.mk = null; continue; } const d = Math.hypot(sk.x - w.x, sk.z - w.z);
+    if (sk.mk !== w || d < sk.mkD - 3) { sk.mk = w; sk.mkD = d; sk.mkT = W.t; } else if (W.t - sk.mkT > 9) { sk.mkD = d; sk.mkT = W.t + 8; sk.slip = W.t + 14; } }   // she makes no way
+  // sent back in, and she can take nobody up where she lies (other boats or wrecks have the landing, or it is too deep): along the shore, farther each time
+  for (const sk of W.skiffs) if (sk.fetch && (sk.phase === 'manned' || sk.phase === 'idle' && !sk.tow && freeSeats(sk) > 0 && !canLoad(sk))) { const k = sk.tries = (sk.tries || 0) + 1, b = stretch((k + 1 >> 1) * 9 * (k & 1 ? 1 : -1) % 90); if (b) orderSkiffMove(sk, b.x, b.z); }
   for (const sk of W.skiffs) { if (sk.phase !== 'idle' || sk.tow || sk.state !== 'beached' && sk.state !== 'afloat') continue;
     let n = 0, busy = sk.wait.length + sk.queue.length, home = sk.fetch; for (const s of sk.seats) if (s.man && s.man.alive) { n++; if (s.man.bPhase !== 'sit') busy++; else if (s.man.unit.recall) home = true; }
     if (!n || !home) continue;

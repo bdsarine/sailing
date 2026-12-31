@@ -551,6 +551,8 @@ function towStep(sk, dt) {
 function keepApart(a, b, dt) {
   if (a.state === 'beached' && b.state === 'beached') return; if ((a.tow || a.phase === 'alongside' || a.phase === 'man' || a.phase === 'manned') && (b.tow || b.phase === 'alongside' || b.phase === 'man' || b.phase === 'manned')) return;
   const dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz, R = BEAM + 1.2; if (d2 > (LEN + 1) * (LEN + 1)) return;
+  // (a boat held up among those towing astern shoulders through between them: escape.ts gather)
+  if (a.slip > W.t && b.state === 'alongside' || b.slip > W.t && a.state === 'alongside') return;
   // hulls as a short row of circles along each keel
   let px = 0, pz = 0;
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const ax = a.x + Math.sin(a.hdg) * i * 2.2, az = a.z + Math.cos(a.hdg) * i * 2.2, bx = b.x + Math.sin(b.hdg) * j * 2.2, bz = b.z + Math.cos(b.hdg) * j * 2.2;

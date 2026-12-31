@@ -176,7 +176,7 @@ function leaveWarn(how) { const L = wouldLeave(); if (!L.all || W.result || W.t 
 /** Back to the ship with these squads: the boats, the row and the climb are seen to. */
 function toShip(us) { const go = orderToShip(us); if (go.length) { mark(LANDING.x, LANDING.z, 'boats', go); drawMarks(); } ack(go); }
 /** A boat back to the beach for whoever is left there without one. */
-function boatBack() { const r = sendBack(); if (!r) { say('There is nobody aboard to take a boat back in.', true); return; } say(`${r.u.name} take a boat back in for the men on the beach.`); ack([r.u]); }
+function boatBack() { const r = sendBack(); if (!r) { say('There is nobody aboard to take a boat back in.', true); return; } say(r.n > 1 ? `${r.n > 2 ? 'Three' : 'Two'} boats go back in for the men on the beach.` : `${r.u.name} take a boat back in for the men on the beach.`); ack([r.u]); }
 let back = false, backT = 0;
 /** The button by the ship is the boats': to lower them, or to send one back when men are left on the beach without one. */
 function boatButton() { const now = performance.now(); if (now - backT < 400) return; backT = now;
