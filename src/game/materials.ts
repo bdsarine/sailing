@@ -113,7 +113,7 @@ export function canvasMat(name, base, worn = null) {
   m.course = m;
   m.redraw = () => torn.mend();
   /** A shot through her sails (tears.ts Tears.hit). */
-  m.hole = (big, chain, at, dir, root, rig) => torn.hit(big, chain, at, dir, root, rig);
+  m.hole = (big, chain, at, dir, root, rig) => torn.hit(big, chain, at, dir, root, rig); m.meets = (at, dir, root) => torn.meets(at, dir, root, true);
   return m; }
 export const sparMat = mat('spar', .36, .25, .14), blackMat = mat('black', .06, .06, .07, .25);
 export const jollyTex = dynTex('jolly', 128, 96, (g, w, h) => { g.fillStyle = '#0c0c0e'; g.fillRect(0, 0, w, h);

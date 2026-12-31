@@ -167,6 +167,7 @@ function draw(s, H, dt, at, lens, far) {
   const slow = far > 260; H.tick = (H.tick || 0) + 1; H.owed = (H.owed || 0) + dt; const go = !slow || H.tick % 3 === 0, step = go ? H.owed : 0; if (go) H.owed = 0;
   for (const m of H.men) { const A = m.A;
     if (!m.alive && t - m.diedAt > 12) continue;
+    if (m.st.aloft && s.bare?.some(z => Math.abs(z - m.z) < 2.6)) continue;   // (the mast he was on has gone by the board: falling.ts)
     let P_ = m.P; if (go || !P_) { P_ = m.P = A.update(step); const [f, l] = A.take(); if (!m.alive && (f || l)) { const sn = Math.sin(m.yaw), cs = Math.cos(m.yaw), w = Math.max(.3, (C.sideX ? C.sideX(m.z, m.y + .6) : C.halfW(C.sAt(m.z))) - .75); m.x = clamp(m.x + f * sn - l * cs, -w, w); m.z += f * cs + l * sn; } }
     let x = m.x, y = m.y, z = m.z, pitch = 0, roll = 0; const sn = Math.sin(m.yaw), cs = Math.cos(m.yaw);
     if (m.role === 'climb') { const a = m.st.at, b = m.st.to; x = a[0] + (b[0] - a[0]) * m.u; y = a[1] + (b[1] - a[1]) * m.u; z = a[2] + (b[2] - a[2]) * m.u; const l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); pitch = Math.asin(((b[0] - a[0]) * sn + (b[2] - a[2]) * cs) / l); roll = Math.asin(((b[0] - a[0]) * cs - (b[2] - a[2]) * sn) / l); const o = .3; x -= sn * o; z -= cs * o; P_.gx = P_.gz = 0; }

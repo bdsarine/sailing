@@ -2,7 +2,7 @@
 // The ship in the raid's picture: the naval battle's own ship, built by the battle's own code (game/ship.ts makeShip, rig.ts,
 // schooner.ts, model.ts, materials.ts) for the raid's scene: change a ship there and it changes in both. She wears the
 // player's paint and colours, and shares with the battle's ship what is heavy: the model's geometry and textures on the
-// graphics card, and her sails' painted cloth, shot holes and all. So there is nothing to load when a raid begins.
+// graphics card, her sails' painted cloth, shot holes and all, and what shot has done to her side. So there is nothing to load when a raid begins.
 //
 // What is the raid's own: the light (the raid's sun, and a picture of its sky for the shade and the shine), the wind she
 // trims her sails to, and that at anchor her canvas is furled along her yards and booms (s.stow) instead of gone.
@@ -10,6 +10,7 @@ import { B, V3, C3, D2R, onStage } from '../game/core';
 import { P, makeShip, showShip } from '../game/ship';
 import { dressFrom, loadModel, hullOf } from '../game/model';
 import { SHIP as HERS } from './sim';
+import { matchSpars } from '../game/falling';
 
 /** Metres she is set down by, against the battle's waterline (vessel.ts deckAt counts it in; the boats and men go by it). */
 export const SET_DOWN = .1;
@@ -92,9 +93,9 @@ export function raidShip({ scene, sky, hemi, node, windTo, flat, caster, of = ()
   function build(C) {
     clear(); if (own) measure(C);
     const O = of(), m0 = scene.materials.length, t0 = scene.textures.length;
-    s = onStage(scene, () => { const q = makeShip({ ...O.o, id: own ? 'lship' : 'l' + O.o.id, cls: C, x: 0, z: 0, hdg: 0, air, cloth: O.sm }); dressFrom(q); return q; });
-    // (the pennant's material is made once for good: rig.ts)
-    made = [...scene.materials.slice(m0), ...scene.textures.slice(t0)].filter(m => !m.name.startsWith('pennant'));
+    s = onStage(scene, () => { const q = makeShip({ ...O.o, id: own ? 'lship' : 'l' + O.o.id, cls: C, x: 0, z: 0, hdg: 0, air, cloth: O.sm, wounds: O.C === C ? O.wounds : null }); dressFrom(q); matchSpars(q, O); return q; });   // (without the spars she has lost)
+    // (the pennant's material, and a stump's, are made once for good: rig.ts, wreckage.ts)
+    made = [...scene.materials.slice(m0), ...scene.textures.slice(t0)].filter(m => !/^(pennant|stump)/.test(m.name));
     if (own) measureWalks(C);
     s.root.parent = node; s.stow = own; under = false; set = 0;
     s.hoist.fill(0); if (s.R) s.R.H.fill(0); s.sail = 0;
@@ -124,22 +125,22 @@ export function raidShip({ scene, sky, hemi, node, windTo, flat, caster, of = ()
     walkAt: lz => walkX[Math.max(0, Math.min(walkX.length - 1, Math.floor(lz + z0)))] ?? 99,
     /** The ship for this raid (vessel.ts SHIP): built again only when it is another class. */
     load() {
-      if (kind === SHIP.kind) return; kind = SHIP.kind; const my = ++turn, C = SHIP.C;
+      if (kind === SHIP.kind) { matchSpars(s, of()); return; } kind = SHIP.kind; const my = ++turn, C = SHIP.C;
       if (hullOf(C)) { build(C); return; }
       // (the battle has every class it uses; this is for a model that would not load then)
       clear(); measure(C); loadModel(C).then(() => { if (my === turn) build(C); }, e => console.warn('Raid ship model not loaded:', e));
     },
     /** Her canvas as it is on the battle's ship (O), or (back) that ship's as it is here. */
-    trim(O, back) { if (!s || !O) return; const a = back ? s : O, b = back ? O : s; for (const k of PIVOTS) if (a[k] && b[k]) { b[k].rotation.y = a[k].rotation.y; b[k].rotation.z = a[k].rotation.z; }
+    trim(O, back) { if (!s || !O) return; const a = back ? s : O, b = back ? O : s; for (const k of PIVOTS) if (a[k] && b[k]) { b[k].rotation.y = a[k].rotation.y; }
       numbers(a, b); numbers(a.R, b.R); numbers(a.RS, b.RS); if (a.hoist && b.hoist) for (let i = 0; i < b.hoist.length; i++) b.hoist[i] = a.hoist[i] ?? b.hoist[i];
       if (a.R?.H && b.R?.H) for (let i = 0; i < b.R.H.length; i++) b.R.H[i] = a.R.H[i]; if (own) { b.sail = a.sail; if (back) O.stow = true; else { under = O.sail > 0; set = under ? 1 : 0; } } },
     /** Every frame, for a ship of the battle's (offing.ts): her sails to the wind that blows. */
-    sail(dt, t) { if (!s) return; lamp(); air.t = t; air.windTo.copyFrom(windTo); showShip(s, Math.min(.1, dt), .9); },
+    sail(dt, t) { if (!s) return; matchSpars(s, of()); lamp(); air.t = t; air.windTo.copyFrom(windTo); showShip(s, Math.min(.1, dt), .9); },
     /** Every frame, once she has been placed (node): S is the simulation's ship, t the picture's clock. */
     step(dt, t, S) {
       if (day && own) { const h = day.fillK; fill.intensity = FILL * Math.pow(h[0], 1.5); fill.diffuse.copyFrom(hemi.diffuse); fill.groundColor.copyFrom(hemi.groundColor).scaleInPlace(.55); }
       if (!s) return;
-      cast(inSight(S)); lamp();
+      if (S.helm) matchSpars(s, of()); cast(inSight(S)); lamp();
       if (S.helm) { under = S.sail > 0; s.sail = S.sail; s.load[0] = S.load[0]; s.load[1] = S.load[1]; air.t = t; air.windTo.copyFrom(windTo); showShip(s, Math.min(.1, dt), .9); return; }   // (yours to sail: as you have set her)
       // sail made when she gathers way, taken in once she lies still (at anchor, aground)
       const way = Math.abs(S.spd || 0); if (way > .3) under = true; else if (way < .15) under = false;

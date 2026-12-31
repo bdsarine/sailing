@@ -16,6 +16,7 @@ import { Q as QL, bindShadows } from '../render/quality';
 import { hAt, coastD, kindAt, COVER, vn, smooth, BUILDINGS, FORTS, PLAZA, QUAY, COVE, LOOKOUT, BOUNDS, COAST, CLIFFS, RIVER, BRIDGES, riverAt, bridgeDeck } from './terrain';
 import { kitMaterials } from './kit/materials';
 import { townDamage } from './kit/damage';
+import { staffs } from './kit/staffs';
 import { buildCoast } from './kit/coast';
 import { buildTown } from './kit/buildings';
 import { batch, toMesh } from './kit/mesh';
@@ -46,6 +47,7 @@ import { shore } from './shore';
 import { islandPlants, PLANT_SETS } from './kit/plants';
 import { updateTags } from '../game/hud';
 import { laceTexture } from '../render/hullWater';
+import { rippleTexture } from '../render/ripples';
 import { PHONE, sized } from '../render/device';
 import { landRain } from './rain';
 import { runOut } from '../sim/broadside';
@@ -147,8 +149,8 @@ function* create() {
     // (out to where the battle's sea ends, or the horizon would drop as you come in: its outer rows lie wider apart)
     { const P = water.getVerticesData('position'), I = SIZE * .3, H = SIZE / 2, far = v => { const a = Math.abs(v); if (a <= I) return v; const u = (a - I) / (H - I); return Math.sign(v) * (I + (H - I) * u + (1300 - H) * u * u); };
       for (let i = 0; i < P.length; i += 3) { P[i] = far(P[i]); P[i + 2] = far(P[i + 2]); } water.setVerticesData('position', P); water.geometry?.clearCachedData?.(); }
-    const wm = new B.ShaderMaterial('lwaterM', scene, { vertex: 'seaL', fragment: 'seaL' }, { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'wph', 'shoreR', 'shoreM', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', 'rainK', 'outK', 'mapR', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', 'shoreT', ...SKY_SAMPLERS] });
-    wm.setTexture('lace', laceTexture(scene)); wm.setTexture('shoreT', shoreT); wm.setVector4('shoreR', new B.Vector4(SHORE.x0, SHORE.z0, SHORE.w, SHORE.h)); wm.setVector4('shoreM', new B.Vector4(1, 0, 0, 0)); wm.setFloat('outK', DAY.outK); wm.backFaceCulling = false; water.material = wm; water.isPickable = false; water.alwaysSelectAsActiveMesh = true;
+    const wm = new B.ShaderMaterial('lwaterM', scene, { vertex: 'seaL', fragment: 'seaL' }, { attributes: ['position'], uniforms: ['world', 'viewProjection', 'time', 'waves', 'wph', 'shoreR', 'shoreM', 'camPos', 'sunDir', 'rough', 'ships', 'shipK', 'focus', 'rainK', 'outK', 'mapR', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', 'ripT', 'shoreT', ...SKY_SAMPLERS] });
+    wm.setTexture('lace', laceTexture(scene)); wm.setTexture('ripT', rippleTexture(scene)); wm.setTexture('shoreT', shoreT); wm.setVector4('shoreR', new B.Vector4(SHORE.x0, SHORE.z0, SHORE.w, SHORE.h)); wm.setVector4('shoreM', new B.Vector4(1, 0, 0, 0)); wm.setFloat('outK', DAY.outK); wm.backFaceCulling = false; water.material = wm; water.isPickable = false; water.alwaysSelectAsActiveMesh = true;
     const wv = new Float32Array(20), wp = new Float32Array(5);
     sheet = () => { for (const m of [sm, wm]) { applySky(m, DAY.pal); m.setTexture('skyAir', SKY.air); m.setTexture('skyCl', SKY.clouds); m.setVector3('sunDir', sunDir); m.setFloat('time', seaT); }
       DAY.swell(wv, wp); wm.setArray4('waves', Array.from(wv)); wm.setFloats('wph', Array.from(wp)); wm.setArray4('ships', ships); wm.setArray4('shipK', shipK); wm.setVector4('rainK', DAY.rainK);
@@ -298,6 +300,7 @@ function* create() {
   yield;
   // the King's colours over each fort: the same great flags that are seen from the sea (game/isle/town.ts)
   fortFlags.push(...TOWN.flags.map(f => ({ ...f, drop: 0 }))); const COLOURS = drawFlags(fortFlags, KM, { scene, wind: windTo }); if (COLOURS) COLOURS.pole.isPickable = false;
+  const STAFFS = staffs(fortFlags, COLOURS);
   /** Soldiers posted in the forts: gunners by the guns, sentries on the bastions, a guard at each gate (drawn in drawPeople). */
   const POSTS = TOWN.posts.map((p, i) => ({ ...p, i, x: p.x, z: p.z, yaw: p.yaw, pyaw: p.yaw }));
   yield;
@@ -439,6 +442,8 @@ function* create() {
     if (afloat) { y += -.1 + Math.sin(ph) * .045 + seaAt(s.x, s.z); pitch += Math.sin(ph * .8 + 1) * .02; roll = Math.sin(ph * .9) * .035;
       const k = s.oars || 0; if (k > 0) { const o = oarPh(s); pitch += Math.cos(o) * .01 * k; } }
     else roll = s.id % 2 ? .045 : -.045;
+    if (s.phase === 'wreck') { roll *= 9; y -= .12; }   // stove in: over on her bilge
+    else if (s.phase === 'sinking') roll += (s.id % 2 ? .035 : -.035) * s.sinkT;
     B.Quaternion.RotationYawPitchRollToRef(s.hdg, pitch, roll, _bq); _bp.set(s.x, y, s.z); B.Matrix.ComposeToRef(_one, _bq, _bp, _bm); }
   /** Oar i at its rowlock on one side (+1 starboard) at z in the boat (_bm): swept, its blade dipped or raised, drawn in. */
   function putOar(i, side, z, sw, el, inb) { B.Matrix.RotationYawPitchRollToRef(side > 0 ? sw : Math.PI - sw, 0, el, _om);
@@ -522,7 +527,7 @@ function* create() {
 
   yield;
   /* ---------- musket smoke, flashes, the bell ---------- */
-  const smokeTex = new B.Texture(sized('./textures/smoke.png'), scene, false, true); smokeTex.hasAlpha = true;
+  const smokeTex = new B.Texture(sized('./textures/smoke.webp'), scene, false, true); smokeTex.hasAlpha = true;
   function emissions(ps) {
     ps.q = new Emissions(ps, () => ({}));
     return ps.q;
@@ -573,13 +578,13 @@ function* create() {
   // A fort's guns and their crews go with the rampart they stand on (kit/damage.ts), and it fires the fewer for it.
   yield;
   const toppling = [];
-  function wrecked(b, loss) { b.lossAt = loss; if (b.kind !== 'fort') return; const T = TOWN.towers[b.id];
+  function wrecked(b, loss) { b.lossAt = loss; if (b.kind !== 'fort') return; STAFFS.wreck(b, loss); const T = TOWN.towers[b.id];
     for (const p of POSTS) if (p.fort === b) p.gone = !!loss && loss(p.x, p.z) > .34;
     if (!loss) { toppling.length = 0; for (const g of T.guns) if (g.down) TOWN.topple(g, 0, 0); b.lost = 0; return; }
     for (const g of T.guns) if (!g.down && loss(g.x + g.nx * 1.5, g.z + g.nz * 1.5) > .34) { g.down = true; toppling.push({ g, k: 0, y: hAt(g.x + g.nx * 5, g.z + g.nz * 5) + .5 }); }
     b.lost = T.guns.filter(g => g.down).length / T.guns.length; }
   yield;
-  const GUNS = gunfire({ scene, cam, sunDir, windTo, day: DAY, shipNode, shipSide: [.3, .19, .11], town: dust => townDamage(scene, TOWN, KM, MAP, dust, wrecked) });
+  const GUNS = gunfire({ scene, cam, sunDir, windTo, day: DAY, shipNode, shipSide: [.3, .19, .11], wounds: () => HER.ship?.wounds, town: (dust, wet) => townDamage(scene, TOWN, KM, MAP, dust, wrecked, wet) });
   // a cut man's knock of dust; white water where the ship goes down
   yield;
   const dust = (() => { const ps = new B.ParticleSystem('ldust', 3000, scene); ps.particleTexture = smokeTex;
@@ -1011,7 +1016,8 @@ function* create() {
         if (b.lead && b.muzzle) GUNS.gun(b.muzzle, b.out, b.lb, ours ? SHIP.battery.length * 2 : b.from.guns, ours, b.n + 1);
         if (b.atShip && b.y1 > 0) b.lp = GUNS.sidePoint(b.x1, b.z1, b.x0, b.z0);
         if (b.muzzle) GUNS.follow(b, b.muzzle); }
-      if (e.kind === 'impact' || e.kind === 'splash' || e.kind === 'shiphit') GUNS.landed(e);
+      if (e.kind === 'impact' || e.kind === 'splash' || e.kind === 'shiphit' || e.kind === 'boathit') GUNS.landed(e);
+      if (e.kind === 'boatlost' || e.kind === 'staving') GUNS.boatBroken(e.sk);
       if (e.kind === 'impact' && !(e.b && e.b.grape)) startle(e.x, e.z);
       if (e.kind === 'charred') GUNS.RUIN?.burn(e.b, e.char);
       if (e.kind === 'towerhit') GUNS.towerHit(e.b.belfry);
@@ -1024,7 +1030,7 @@ function* create() {
     // a fort's guns run in as they fire and out again as they are loaded, as hers do (ship.ts showShip)
     for (const f of FORTS) { const T = TOWN.towers[f.id]; if (T.fired) TOWN.recoil(T.fired, .9 * (1 - runOut(f.load))); }
     // the King's colours come down when a fort is silenced
-    for (const f of fortFlags) f.drop += ((f.f.silenced ? 11 : 0) - f.drop) * Math.min(1, dt * .5);
+    STAFFS.step(dt); for (const f of fortFlags) if (f.fall === undefined) f.drop += ((f.f.silenced ? 11 : 0) - f.drop) * Math.min(1, dt * .5);
     if (COLOURS) { COLOURS.wave(t, null); const e = .1 * Math.min(1, hemi.intensity / .6); COLOURS.mat.emissiveColor.set(e, e, e); }
     if (ocean) { const o = DAY.origin; ocean.place(DAY.turn || 0, o ? o.x : 0, o ? o.z : 0); ocean.mat.setVector4('rainK', DAY.rainK); ocean.setWaveMul(DAY.waves); ocean.setWind(DAY.sea, DAY.morning ? _wind.copyFrom(windTo) : DAY.meanWind(_wind)); ocean.update(seaT, cam); } else sheet();
     { const k = DAY.morning ? Math.max(0, 1 - W.t / 900) : 0; mist.m.alpha = .25 * k; mist.plane.setEnabled(k > .02);   // burns off over a quarter of an hour

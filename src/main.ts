@@ -13,6 +13,7 @@ import { stepRain } from './game/rain';
 import { stepLightning } from './game/lightning';
 import { stormLight } from './game/light';
 import { stepNight } from './game/night';
+import { stepFalls, rehearseFalls } from './game/falling';
 import { rehearse, rehearsing } from './game/rehearse';
 import { seaHear } from './game/fx';
 import './errors';
@@ -46,7 +47,7 @@ import { camp } from './campaign/state';
 import { PLAN, sailWith } from './game/plan';
 import { stepForts } from './game/fortguns';
 import * as PORTM from './game/port';
-import { Q, watchFrame, resetWatch, bindResolution } from './render/quality';
+import { Q, watchFrame, resetWatch, bindResolution, letGoPictures } from './render/quality';
 import { perfHud } from './render/perfhud';
 import { onlyShown } from './render/shown';
 import { PHONE } from './render/device';
@@ -55,11 +56,12 @@ onlyShown(scene);
 let paused = false, last = performance.now(), hud = 0;
 document.addEventListener('visibilitychange', () => { paused = document.hidden; resetWatch(); last = performance.now(); });
 /* ================= loop ================= */
+let isMade = false;   // (the battle is ready to be fought: whenReady, below)
 const applyQuality = bindResolution(engine);
 Q.onChange(() => { $('gfxb').textContent = 'Graphics: ' + Q.name; });
 let previousMode = mode;
 engine.onEndFrameObservable.add(() => {
-  if (previousMode !== mode) { previousMode = mode; resetWatch(); last = performance.now(); return; }
+  if (previousMode !== mode) { previousMode = mode; if (PHONE && mode !== 'chart') letGoPictures(engine.scenes.filter(s => s !== currentScene())); resetWatch(); last = performance.now(); return; }
   if (mode !== 'chart' && !paused) watchFrame(engine.getDeltaTime());
 });
 $('gfxb').textContent = 'Graphics: ' + Q.name; $('gfxb').addEventListener('click', () => Q.set((Q.level + 2) % 3));
@@ -72,7 +74,7 @@ scene.onAfterRenderObservable.add(() => { if (mode === 'battle') try { updateTag
 scene.onBeforeRenderObservable.add(() => { try { frame(); } catch (e) { if (frameErrs++ < 3) window.__err('Frame', e); } });
 function frame() {
   const now = performance.now(), elapsed = (now - last) / 1000; last = now;
-  if (paused || mode !== 'battle' || rehearsing) return;
+  if (isMade && (paused || mode !== 'battle') || rehearsing) return;   // (until it is made ready it runs behind the chart as well: the sea and the sky have what they are drawn with only once they have moved)
   const started = metrics && performance.now();
   const dt = advanceFrame(elapsed, tick);
   metrics?.step(started, dt);
@@ -94,7 +96,7 @@ function tick(dt, visualDt = dt) {
   if (visualDt === null) return;
   // Only the final substep updates the camera, wakes and other presentation.
   dt = visualDt;
-  TP('wakes', () => updateWakes(dt));
+  TP('wakes', () => updateWakes(dt)); TP('falls', () => stepFalls(dt, SHIPS, view === 1 ? P : null));   // (masts going over, and what floats)
   TP('aim', updateAim);
   TP('camera', () => { updateCamera(dt); stepWindFx(dt, SHIPS); seaHear(dt); }); const seaAt = view === 1 ? P : camTarget.position;   // the sea under what the camera looks at (the gunner stands on our deck)
   TP('hands', () => stepHands(dt));   // the men on deck, where the ships and the camera now are
@@ -117,19 +119,32 @@ for (const s of SHIPS) sailShip(s, 0);
 // (nothing is drawn behind the loading screen until the ships wear their models: it was seconds of drawing, and of building
 // shaders, for stand-ins nobody sees)
 let dressed = false;
-/** The raid is made ready while a battle with a port goes on (land/ahead.ts): once her island is up; on a phone only as you close her, for the memory it takes. */
-function getAhead() { if (AHEAD.stage === 'off' || !PORTM.PORT.on || PORTM.PORT.raided || !PORTM.PORT.root || rehearsing || $('load')) return;
-  const lock = !!PORTM.PORT.lock; if (!lock && PHONE && PORTM.harbourDist() > 900) return;
+/** The raid is made ready while a battle with a port goes on (land/ahead.ts), once her island is up and you are on your way in to her: it is some seconds of work
+ *  between the frames, which a battle that never goes near the land is spared. */
+function getAhead() { if (AHEAD.stage === 'off' || !PORTM.PORT.on || PORTM.PORT.raided || !PORTM.PORT.root || rehearsing || !isMade) return;
+  const lock = !!PORTM.PORT.lock; if (!lock && AHEAD.stage === 'idle' && !standingIn()) return;
   ahead(() => SHIPS.filter(s => s !== P && !s.gone && !s.benched).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)).slice(0, PHONE ? 1 : 3), lock); }
-engine.runRenderLoop(() => { if (mode !== 'battle' || !dressed) return; try { getAhead(); scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
+// The chart needs none of the battle: it is up as soon as the page has read its script, and the ships are made ready behind it. A
+// battle asked for before they are waits behind the loading screen (whenReady).
+let made; const madeReady = new Promise(done => { made = done; });
+function whenReady(go) { if (isMade) { go(); return; } document.body.append(load); load.classList.remove('gone'); madeReady.then(() => { go(); veil(); }); }
+/** The loading screen fades. */
+function veil() { load.classList.add('gone'); setTimeout(() => { if (load.classList.contains('gone')) load.remove(); }, 900); }
+document.body.classList.add('making');   // (the port's island waits for it: port.ts)
+const straightIn = /^#(boarding|battle|fight|land)\b/.test(location.hash);
+chartHooks({ battle: () => whenReady(() => PLAN ? sailWith(null, P.C.kind) : campaignBattle()), held: on => { paused = on || document.hidden; last = performance.now(); }, skirmish: () => whenReady(restart), land: () => whenReady(() => startLand()), ship: P.C.kind,
+  here: { ours: [P, ...SHIPS.filter(s => s !== P && s.team === 0 && !s.benched)].map(s => s.C.kind), foes: SHIPS.filter(s => s.team === 1 && !s.benched).map(s => s.C.kind) } });
+if (!straightIn && !globalThis.__HEADLESS) { setMode('chart'); veil(); }
+function standingIn() { const d = PORTM.harbourDist(); if (d > (PHONE ? 900 : 1300)) return false; if (d < 800) return true;
+  const b = Math.atan2(PORTM.PORT.hx - P.x, PORTM.PORT.hz - P.z); return P.spd > 1 && Math.abs(wrap(b - P.hdg)) < .9; }
+engine.runRenderLoop(() => { if (mode !== 'battle' && isMade || !dressed) return; try { getAhead(); scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
 useSloopModel(SHIPS.filter(s => !s.benched)).finally(() => { dressed = true; setupLighting(SHIPS); prepareHands();   // (the crews: the battle does not wait for them)
-  scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); load.classList.add('gone'); setTimeout(() => load.remove(), 900);
+  scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); try { rehearseFalls(SHIPS); } catch (e) { console.warn('rehearse:', e); } isMade = true; document.body.classList.remove('making'); if (straightIn) veil(); made();
   const land = () => startLand();
   portHooks({ land: o => startLand(o), tick, letGo: () => { keys.left = keys.right = false; }, ahead: () => AHEAD.ready || AHEAD.stage === 'off' });
-  chartHooks({ battle: () => PLAN ? sailWith(null, P.C.kind) : campaignBattle(), held: on => { paused = on || document.hidden; last = performance.now(); }, skirmish: restart, land, ship: P.C.kind });
   if (!PHONE) aheadOfRaid();
   resetSeed();
-  if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else if (location.hash === '#fight' && camp.voyage && !PLAN) { history.replaceState(null, '', location.pathname + location.search); campaignBattle(); } else if (location.hash === '#land') land(); else setMode('chart'); }); });
+  if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else if (location.hash === '#fight' && camp.voyage && !PLAN) { history.replaceState(null, '', location.pathname + location.search); campaignBattle(); } else if (location.hash === '#land') land(); else if (mode !== 'chart') setMode('chart'); }); });
 // The raid's island (its ground, town and cliffs) is worked out by a worker as soon as the page is free for it, so that a raid opened
 // from the chart, too, finds it ready and does not stand still for it. (A battle that comes near the port asks for it anyway: tick().)
 function aheadOfRaid() { setTimeout(() => { if (mode === 'chart' && ISLE_PREP.state === 'busy') return aheadOfRaid(); if (mode !== 'land') prepareRaid(Q.cur.ground); }, 2500); }
@@ -140,7 +155,7 @@ if (import.meta.env.DEV) Object.assign(window, { __game: { B, Q, resetSeed, get 
 W, setStorm, get weather() { return import('./game/weather'); }, get windfx() { return import('./game/windfx'); }, get lightning() { return import('./game/lightning'); }, get rain() { return import('./game/rain'); },
   get fx() { return import('./game/fx'); },
   get impact() { return import('./game/impact'); },
-  get debris() { return import('./game/debris'); },
+  get debris() { return import('./game/debris'); }, get falling() { return import('./game/falling'); }, get wreckage() { return import('./game/wreckage'); },
   get world() { return import('./game/world'); },
   get land() { return Promise.all([import('./land/sim'), import('./land/view').then(m => m.V), import('./land/ui')]); },
   sim(sec) { for (let i = 0; i < sec * 20; i++) tick(.05); } } });

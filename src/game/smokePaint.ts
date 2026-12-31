@@ -91,19 +91,20 @@ let ew=mix(uniforms.smokeF.z,uniforms.smokeD.z,disp); let e2=max(e,ew+.03);
 let a=smoothstep(e2-ew,e2+ew,field)*uniforms.smokeK.y*mix(1.,uniforms.smokeD.w,disp)*(1.-uniforms.smokeK.z*age)*smoothstep(wl,wl+.24,1.-fract(input.vUV.y*4.)+(n1.r-.5)*.2);
 var baseColor: vec4f=vec4f(col,a);
 `;
-const swap = (src, decl, line, body, declAfter) => {
+/** The engine's own particle shader with its colour worked out by body instead: the line of it that goes, and where the declarations go in (also for hitPaint.ts). */
+export const LINE = {
+  glsl: 'vec4 textureColor=texture2D(diffuseSampler,vUV);vec4 baseColor=(textureColor*textureMask+(vec4(1.,1.,1.,1.)-textureMask))*vColor;',
+  wgsl: 'var textureColor: vec4f=textureSample(diffuseSampler,diffuseSamplerSampler,input.vUV);var baseColor: vec4f=(textureColor*uniforms.textureMask+( vec4f(1.,1.,1.,1.)-uniforms.textureMask))*input.vColor;' };
+export const AFTER = { glsl: 'uniform sampler2D diffuseSampler;', wgsl: 'var diffuseSampler: texture_2d<f32>;' };
+export const swap = (src, decl, line, body, declAfter) => {
   if (!src.includes(line) || !src.includes(declAfter)) throw new Error('smokePaint: the particle shader has changed');
   return src.replace(declAfter, declAfter + decl).replace(line, body);
 };
-ShaderStore.ShadersStore.smokePaintPixelShader = swap(particlesPixelShader.shader, GLSL_DECL,
-  'vec4 textureColor=texture2D(diffuseSampler,vUV);vec4 baseColor=(textureColor*textureMask+(vec4(1.,1.,1.,1.)-textureMask))*vColor;', GLSL_BODY,
-  'uniform sampler2D diffuseSampler;');
-ShaderStore.ShadersStoreWGSL.smokePaintPixelShader = swap(particlesPixelShaderWGSL.shader, WGSL_DECL,
-  'var textureColor: vec4f=textureSample(diffuseSampler,diffuseSamplerSampler,input.vUV);var baseColor: vec4f=(textureColor*uniforms.textureMask+( vec4f(1.,1.,1.,1.)-uniforms.textureMask))*input.vColor;', WGSL_BODY,
-  'var diffuseSampler: texture_2d<f32>;');
+ShaderStore.ShadersStore.smokePaintPixelShader = swap(particlesPixelShader.shader, GLSL_DECL, LINE.glsl, GLSL_BODY, AFTER.glsl);
+ShaderStore.ShadersStoreWGSL.smokePaintPixelShader = swap(particlesPixelShaderWGSL.shader, WGSL_DECL, LINE.wgsl, WGSL_BODY, AFTER.wgsl);
 
-export const smokeSheet = new B.Texture('./textures/smokeP.png', scene, false, true);
-const noise = new B.Texture('./textures/smokeN.png', scene, false, true); noise.wrapU = noise.wrapV = B.Texture.WRAP_ADDRESSMODE;
+export const smokeSheet = new B.Texture('./textures/smokeP.webp', scene, false, true);
+export const noise = new B.Texture('./textures/smokeN.png', scene, false, true); noise.wrapU = noise.wrapV = B.Texture.WRAP_ADDRESSMODE;
 
 /** Put a particle system on the painted shader.
  *  o.alpha: opacity of a whole puff; o.thin: how much it thins with age as well as eroding;

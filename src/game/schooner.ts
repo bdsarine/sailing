@@ -111,38 +111,36 @@ export function buildSchoonerRig(s) {
   const stem = new V3(0, 1.1, C.Z1 - .35);
   lines.push([bsAt(.62).add(new V3(0, -.15, 0)), stem], [bsAt(.4).add(new V3(0, -.15, 0)), stem.add(new V3(0, .5, -.25))]);
   for (const sd of [-1, 1]) { const zb = C.Z1 - 1.4; lines.push([bsAt(.55), new V3(sd * (sideAt(zb) + .05), railAt(zb) - .2, zb)]); }
-  const rig = ropeLook(B.MeshBuilder.CreateLineSystem(id + 'srig', { lines }, scene), 'standing'); rig.parent = root;
+  const rig = ropeLook(B.MeshBuilder.CreateLineSystem(id + 'srig', { lines, updatable: true }, scene), 'standing'); rig.parent = root;
+  s.ropes = [{ mesh: rig, lines }];   // (falling.ts takes out what parts with a mast)
 
   /* running rigging (moves with the spars): endpoints in a pivot's space (pa/pb: 0 fore, 1 main, 2 top, -1 root), or on a
-     gaff (ga: [gaff, u]) or a clew (cl: [sail, i]); recomputed in ship space each frame */
-  const run = [], P0 = 0, P1 = 1, P2 = 2;
+     gaff (ga: [gaff, u]) or a clew (cl: [sail, i]); recomputed in ship space each frame. mast, level: what it goes with (falling.ts) */
+  const run = [], P0 = 0, P1 = 1, P2 = 2, onMain = { mast: 'main', level: 0 }, onFore = { mast: 'fore', level: 0 }, onTop = { mast: 'fore', level: 1 };
   const taff = new V3(0, railAt(C.Z0 + .7) + .25, C.Z0 + .7);
-  run.push({ pa: P1, a: bM.E.add(new V3(0, 0, .5)), pb: -1, b: taff });                                         // main sheet
-  run.push({ pa: P1, a: bM.E, pb: -1, b: M.at(M.head - .2, -.2) });                                             // main topping lift
-  for (const u of [.42, .82]) run.push({ pa: P1, ga: [gM, u], a: new V3(), pb: -1, b: M.at(M.head + .4, -.1) }); // main peak halyards
-  run.push({ pa: P0, a: bF.E, pb: -1, b: new V3(0, C.deckAt(BF.z1 - .4) + .25, BF.z1 - .4) });                  // fore sheet to its horse
-  for (const u of [.45, .85]) run.push({ pa: P0, ga: [gF, u], a: new V3(), pb: -1, b: F.at(F.head + .4, -.1) }); // fore peak halyards
+  run.push({ pa: P1, a: bM.E.add(new V3(0, 0, .5)), pb: -1, b: taff, ...onMain });                                         // main sheet
+  run.push({ pa: P1, a: bM.E, pb: -1, b: M.at(M.head - .2, -.2), ...onMain });                                             // main topping lift
+  for (const u of [.42, .82]) run.push({ pa: P1, ga: [gM, u], a: new V3(), pb: -1, b: M.at(M.head + .4, -.1), ...onMain }); // main peak halyards
+  run.push({ pa: P0, a: bF.E, pb: -1, b: new V3(0, C.deckAt(BF.z1 - .4) + .25, BF.z1 - .4), ...onFore });                  // fore sheet to its horse
+  for (const u of [.45, .85]) run.push({ pa: P0, ga: [gF, u], a: new V3(), pb: -1, b: F.at(F.head + .4, -.1), ...onFore }); // fore peak halyards
   for (const sd of [-1, 1]) { const fa = fy.add(new V3(sd * (FY.hw - .2), 0, 0)), ta = ty.add(new V3(sd * (TQ.hw - .15), 0, 0));
-    run.push({ pa: P2, a: fa, pb: P2, b: loc(F, F.at(F.head + .5)) });                                          // fore yard lift
-    run.push({ pa: P2, a: ta, pb: P2, b: loc(F, F.at(F.top - .5)) });                                           // topsail lift
-    run.push({ pa: P2, a: fa, pb: -1, b: M.at(M.head - 2.2).add(new V3(sd * .3, 0, .2)) });                     // fore braces, aft to the mainmast
-    run.push({ pa: P2, a: ta, pb: -1, b: M.at(M.head + .6).add(new V3(sd * .2, 0, .15)) });                     // topsail braces
-    run.push({ pa: P2, a: fa.add(new V3(-sd * .25, 0, 0)), pb: P2, cl: [s.topsail, sd < 0 ? 0 : 1], b: new V3() }); } // topsail sheets
-  for (const hs of [s.hsStay, s.hsJib]) run.push({ pa: -1, a: hs.cl, pb: -1, b: hs.sheetTo });                   // headsail sheets
+    run.push({ pa: P2, a: fa, pb: P2, b: loc(F, F.at(F.head + .5)), ...onFore });                                          // fore yard lift
+    run.push({ pa: P2, a: ta, pb: P2, b: loc(F, F.at(F.top - .5)), ...onTop });                                           // topsail lift
+    run.push({ pa: P2, a: fa, pb: -1, b: M.at(M.head - 2.2).add(new V3(sd * .3, 0, .2)), ...onFore });                     // fore braces, aft to the mainmast
+    run.push({ pa: P2, a: ta, pb: -1, b: M.at(M.head + .6).add(new V3(sd * .2, 0, .15)), ...onTop });                     // topsail braces
+    run.push({ pa: P2, a: fa.add(new V3(-sd * .25, 0, 0)), pb: P2, cl: [s.topsail, sd < 0 ? 0 : 1], b: new V3(), ...onTop }); } // topsail sheets
+  for (const hs of [s.hsStay, s.hsJib]) run.push({ pa: -1, a: hs.cl, pb: -1, b: hs.sheetTo, sail: hs.sail });                   // headsail sheets
   const runM = B.MeshBuilder.CreateLineSystem(id + 'run', { lines: run.map(() => [V3.Zero(), new V3(0, 1, 0)]), updatable: true }, scene);
   ropeLook(runM, 'running'); runM.parent = root; runM.alwaysSelectAsActiveMesh = true;
 
-  s.RS = { F, M, gM, gF, bM, bF, run, runM, runPos: new Float32Array(run.length * 6), mats: [B.Matrix.Identity(), B.Matrix.Identity(), B.Matrix.Identity()], rigLines: [rig],
-    ang: [0, 0, 0], qz: new B.Quaternion(), one: new V3(1, 1, 1), wl: new V3(), tv: new V3(), tv2: new V3(), fwd: new V3(0, 0, 1), up: new V3(0, 1, 0), e: [new V3(), new V3(), new V3()],
+  s.RS = { F, M, gM, gF, bM, bF, run, runM, runPos: new Float32Array(run.length * 6), mats: [B.Matrix.Identity(), B.Matrix.Identity(), B.Matrix.Identity()],
+    ang: [0, 0, 0], one: new V3(1, 1, 1), wl: new V3(), tv: new V3(), tv2: new V3(), fwd: new V3(0, 0, 1), up: new V3(0, 1, 0), e: [new V3(), new V3(), new V3()],
     bill: [1, 1, 1], frame: 0, ms: 0, msN: 0, swing, c: [new V3(), new V3(), new V3(), new V3()],
     furlM: { sail: s.main, N: 16, clew: [new V3(), new V3()] }, furlF: { sail: s.fore, N: 14, clew: [new V3(), new V3()] } };
 }
 
-/** Turn pivot p about its raked mast axis ax by angle a (and roll it by rz, as the falling topsail yard does). */
-function turn(p, ax, a, rz, RS) {
-  B.Quaternion.RotationAxisToRef(ax, a, p.rotationQuaternion);
-  if (rz) { B.Quaternion.RotationAxisToRef(RS.fwd, rz, RS.qz); p.rotationQuaternion.multiplyInPlace(RS.qz); }
-}
+/** Turn pivot p about its raked mast axis ax by angle a. */
+const turn = (p, ax, a) => { B.Quaternion.RotationAxisToRef(ax, a, p.rotationQuaternion); };
 
 /** Lower and droop a gaff for hoist h (1 = full, .78 = one reef down, 0 = on the boom): the jaws slide down the mast, the
  *  peak comes down as the sail is struck. Moves whatever node is the gaff (placeholder or the model's), about its jaws. */
@@ -170,13 +168,13 @@ export function stepSchoonerRig(s, dt, k) {
   for (let g = 0; g < 5; g++) H[g] += (want[g] - H[g]) * kh;
 
   /* the spars swing about the raked masts: the main boom as sailShip swings it (mainPivot.rotation.y), the fore boom a
-     little inside it, the fore yards braced as sailShip braces them (topPivot.rotation.y, z when the yard falls) */
+     little inside it, the fore yards braced as sailShip braces them (topPivot.rotation.y) */
   RS.ang[0] += (-lee * boom * .92 - RS.ang[0]) * Math.min(1, dt * 1.5);
   const sw = RS.swing, aMb = Math.max(-sw.main, Math.min(sw.main, s.mainPivot.rotation.y));   // sailShip swings it up to 80 degrees
-  turn(s.mainPivot, RS.M.ax, aMb, 0, RS);
+  turn(s.mainPivot, RS.M.ax, aMb);
   RS.ang[0] = Math.max(-sw.fore, Math.min(sw.fore, RS.ang[0]));
-  turn(s.forePivot, RS.F.ax, RS.ang[0], 0, RS);
-  turn(s.topPivot, RS.F.ax, s.topPivot.rotation.y, s.topPivot.rotation.z, RS);
+  turn(s.forePivot, RS.F.ax, RS.ang[0]);
+  turn(s.topPivot, RS.F.ax, s.topPivot.rotation.y);
   s.forePivot.setEnabled(!onDeck);
 
   /* which way each sail bellies: + local x (gaff sails), + local z (topsail) toward the wind's way */
@@ -192,7 +190,7 @@ export function stepSchoonerRig(s, dt, k) {
   if (!s.foreGaff || s.foreGaff.isDisposed?.()) s.foreGaff = s.forePivot.getChildren(n => /_fore_gaff$/.test(n.name), true)[0] || null;
   const gaffSail = (sail, fz, g, bo, h, bill, bvec, amt0, ph) => {
     gaffAt(g, g === RS.gM ? s.gaff : s.foreGaff, h, bo.Jw.y);
-    sail.mesh.setEnabled(!onDeck); if (onDeck) return;
+    if (sail.gone) return; sail.mesh.setEnabled(!onDeck); if (onDeck) return;
     const c = RS.c, bv = bvec.set(bill, 0, 0), tn = g.m.tn, yT = bo.Jw.y + .32;
     c[0].set(0, yT, -yT * tn - JAW - .1); c[1].set(0, bo.E.y + .2, bo.E.z + .45);                    // tack at the mast, clew near the boom end
     c[2].set(0, g.jw.y - .22, g.jw.z - .12); c[3].set(g.pk.x, g.pk.y - .25, g.pk.z + .3);             // throat and peak under the gaff
@@ -203,7 +201,7 @@ export function stepSchoonerRig(s, dt, k) {
   gaffSail(s.fore, RS.furlF, RS.gF, RS.bF, H[3], RS.bill[1], RS.e[1], 1.45, 4.1);
 
   /* the fore topsail: set, makeSail's cloth; clewed up and furled on its yard, rig.ts furlSail */
-  { const q = s.topsail, h = H[1], sail = q.sail, show = !onDeck && !s.yardGone; sail.mesh.setEnabled(show);
+  { const q = s.topsail, h = H[1], sail = q.sail, show = !onDeck && !sail.gone; if (!sail.gone) sail.mesh.setEnabled(show);
     if (show) { const c = q.c, b = RS.bill[2], bv = RS.e[2].set(0, 0, b), amt = 1.45 * press * Math.pow(h, .7) * (b < 0 ? .35 : 1);
       let done = false;
       if (h < SET) { c[0].set(-q.fw, q.foot, q.zf); c[1].set(q.fw, q.foot, q.zf); c[2].set(-q.hw, q.y, q.z); c[3].set(q.hw, q.y, q.z);
@@ -215,7 +213,7 @@ export function stepSchoonerRig(s, dt, k) {
 
   /* headsails: hoisted up their stays, sheeted to leeward (further out as she bears away), bellying away from the wind */
   { const sheet = Math.min(3, boom * 2.2), h = H[2];
-    for (const [hs, out, ph] of [[s.hsStay, [.35, .7], 2.2], [s.hsJib, [.95, 1.1], 2.9]]) { const sail = hs.sail, show = !onDeck && h > .03;
+    for (const [hs, out, ph] of [[s.hsStay, [.35, .7], 2.2], [s.hsJib, [.95, 1.1], 2.9]]) { const sail = hs.sail, show = !onDeck && h > .03; if (sail.gone) continue;
       sail.mesh.setEnabled(show);
       if (!show) { hs.cl.copyFrom(hs.T); hs.sheetTo.copyFrom(hs.T); continue; }
       const c = hs.c; c[0].copyFrom(hs.T); V3.LerpToRef(hs.T, hs.Hd, h, c[2]);
@@ -235,7 +233,7 @@ export function stepSchoonerRig(s, dt, k) {
     const nodes = [s.forePivot, s.mainPivot, s.topPivot], Mx = RS.mats;
     for (let i = 0; i < 3; i++) B.Matrix.ComposeToRef(RS.one, nodes[i].rotationQuaternion, nodes[i].position, Mx[i]);
     const P = RS.runPos, tv = RS.tv, tv2 = RS.tv2;
-    for (let i = 0; i < RS.run.length; i++) { const r = RS.run[i];
+    for (let i = 0; i < RS.run.length; i++) { const r = RS.run[i]; if (r.off) { P.fill(0, i * 6, i * 6 + 6); continue; }
       if (r.ga) V3.LerpToRef(r.ga[0].jw, r.ga[0].pk, r.ga[1], r.a);
       if (r.cl) r.b.copyFrom(r.cl[0].clew[r.cl[1]]);
       if (r.pa >= 0) V3.TransformCoordinatesToRef(r.a, Mx[r.pa], tv); else tv.copyFrom(r.a);

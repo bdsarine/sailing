@@ -2,6 +2,7 @@
 // so ships float on exactly the swell that is drawn.
 import { SKY_GLSL, SKY_DOME_GLSL } from './sky';
 import { LACE_GLSL, HULL_GLSL, FROTH_V_GLSL, frothGLSL } from './hullWater';
+import { RIPPLES_GLSL } from './ripples';
 export function registerShaders(B: any): void {
 // the water's own colour in the troughs and in the crests
 const WATER = (baked: boolean) => baked ? 'vec3 deep=deepC.rgb*1.05, shal=deepC.rgb*vec3(4.,3.,2.1)*(.35+.65*deepC.w);' : 'vec3 deep=vec3(.014,.1,.15)*look.y, shal=vec3(.05,.32,.36)*look.y;';
@@ -146,19 +147,15 @@ vec3 rainRings(vec2 q, float dist){
 
 ` + SKY_FN(true) + `
 // ships[i], shipK[i]: a hull for hullFoam (hullWater.ts), far away when unused
-` + LACE_GLSL + HULL_GLSL + `
+` + LACE_GLSL + HULL_GLSL + RIPPLES_GLSL + `
 void main(){ vec3 v=normalize(camPos-vPos); float dist=length(camPos-vPos);
   vec2 q=vPos.xz; vec2 mq=q; float t=time; vec2 gx=dFdx(mq), gy=dFdy(mq); float inside=0., hd=0., hf=0.; vec3 lc=vec3(0.);
   if(hullNear(ships[0],shipK[0],q)||hullNear(ships[1],shipK[1],q)||hullNear(ships[2],shipK[2],q)||hullNear(ships[3],shipK[3],q)){
     lc=laceAt(mq,t,gx,gy); for(int i=0;i<4;i++) hd+=hullFoam(ships[i],shipK[i],q,lc.z,inside);
     if(inside>.5) discard; // never draw the sea inside a hull
-    hf=laceFoam(lc,hd,dist); } vec2 r=vec2(0);
-  r+=vec2(.6,.8)*cos(dot(mq,vec2(.6,.8))*2.1-t*3.1);
-  r+=vec2(-.7,.7)*cos(dot(mq,vec2(-.7,.7))*3.3-t*3.9)*.7;
-  r+=vec2(.95,-.3)*cos(dot(mq,vec2(.95,-.3))*5.2-t*4.7)*.5;
-  r+=vec2(noise(mq*.9+t*.3)-.5,noise(mq*.9-t*.25+7.)-.5)*1.6; /*turn*/
+    hf=laceFoam(lc,hd,dist); } vec2 r=ripples(mq,t,dist); /*turn*/
   // (the swell runs in sets: higher here, lower there, so that far off it is not one long corduroy)
-  float sets=.55+.8*noise(mq*.021+vec2(t*.02,-t*.013)); vec3 n=normalize(vec3(vNrm.x*sets,vNrm.y,vNrm.z*sets)+vec3(r.x,0.,r.y)*.07*rough*(.25+.75*vSh.g)*exp(-dist*.006));vec3 rr=rainRings(q,dist); n=normalize(n+vec3(rr.x,0.,rr.y));
+  float sets=.55+.8*noise(mq*.021+vec2(t*.02,-t*.013)); vec3 n=normalize(vec3(vNrm.x*sets,vNrm.y,vNrm.z*sets)+vec3(r.x,0.,r.y)*.07*rough*(.25+.75*vSh.g));vec3 rr=rainRings(q,dist); n=normalize(n+vec3(rr.x,0.,rr.y));
   float ndv=max(dot(n,v),0.); float fres=.02+.98*pow(1.-ndv,5.);
   vec3 rd=reflect(-v,n); rd.y=abs(rd.y);
   vec3 sky=skyRefl(normalize(vec3(rd.x,max(rd.y,.02)+.02,rd.z)),4.6+2.*clamp(dist/500.,0.,1.));

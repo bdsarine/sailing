@@ -11,6 +11,8 @@ import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
 import { SLOOP, BRIGANTINE, MANOFWAR, SCHOONER, FRIGATE, SEVENTYFOUR } from './hulls';
 import { buildShipRig, stepShipRig, furlSail, SET, ropeLook } from './rig';
 import { buildSchoonerRig, stepSchoonerRig } from './schooner';
+import { mend, shotAway, sparName, tipped } from './falling';
+import { stumps } from './wreckage';
 import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, AIR, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals } from './world';
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './materials';
@@ -23,6 +25,7 @@ import { say, pct, updateHud, helpOn, setHelp } from './hud';
 import { ended, endAt, checkEnd, announce, boardTest, restart, randomizeWorld } from './game';
 import { keys, ammoKeys, setAmmo, tryFire, ORDER } from './input';
 import { W } from './weather';
+import { Battered } from './battered';
 /** How much faster ships move over the water than the speed they show (1 = true to the knots). */
 export const PACE = 1.12;
 
@@ -234,14 +237,14 @@ export function makeShip(o) {
       return L; })()
     : [[[0, 23.8, MAST_Z], [0, 3.7, 17.4]], [[0, 18, MAST_Z], [0, 3.2, 13]], [[0, 20, MAST_Z], [-2.9, 1.9, 1.2]], [[0, 20, MAST_Z], [2.9, 1.9, 1.2]],
       [[0, 20, MAST_Z], [-2.9, 1.9, 2.4]], [[0, 20, MAST_Z], [2.9, 1.9, 2.4]], [[0, 23, MAST_Z], [-2.6, 2.3, -3]], [[0, 23, MAST_Z], [2.6, 2.3, -3]]];
-  if (RIG.length) { const rig = ropeLook(B.MeshBuilder.CreateLineSystem(o.id + 'rig', { lines: RIG.map(l => l.map(p => new V3(...p))) }, scene), 'standing'); rig.parent = root; }
+  let ropes = null; if (RIG.length) { const lines = RIG.map(l => l.map(p => new V3(...p))), rig = ropeLook(B.MeshBuilder.CreateLineSystem(o.id + 'rig', { lines, updatable: true }, scene), 'standing'); rig.parent = root; ropes = [{ mesh: rig, lines }]; }   // (falling.ts takes out what parts with a mast)
   const dmgEm = new V3(), dmg = o.air ? null : stream(o.id + 'dmg', 1200, dmgEm);
   if (dmg) { Object.assign(dmg, { minSize: 3, maxSize: 6, minLifeTime: 5, maxLifeTime: 9, minEmitPower: .8, maxEmitPower: 1.6, emitRate: 0,
     color1: new B.Color4(.13, .12, .11, .7), color2: new B.Color4(.2, .19, .18, .6), colorDead: new B.Color4(.35, .34, .33, 0) });
     dmg.addSizeGradient(0, 2); dmg.addSizeGradient(1, 11); }
   if (!ownRig) proc.push(boom, gaff, ...yards);
-  // air: the clock and wind her sails and colours go by. A ship made for another scene brings her own (o.air)
-  const s = { o, C, root, air: o.air || AIR, guns, proc, mainPivot, topPivot, gaff, dmg, dmgEm, sm, holesM: [],
+  // air: the clock and wind her sails and colours go by. A ship made for another scene brings her own (o.air), and the wounds of the ship she is (o.wounds)
+  const s = { o, C, root, air: o.air || AIR, guns, proc, mainPivot, topPivot, gaff, ropes, dmg, dmgEm, sm, wounds: o.wounds || new Battered(C),
     main: ownRig ? null : makeSail(o.id + 'ms', mainPivot, sm, 24, false, CUTS.gaff), jib: ownRig ? null : makeSail(o.id + 'jb', root, sm, 24, false, CUTS.stay),
     flag: makeSail(o.id + 'fl', root, fm, 6, true), pending: [], inv: B.Matrix.Identity(), vel: V3.Zero() };
   if (schRig) buildSchoonerRig(s);   // schooner.ts: two gaff masts, fore topsail, staysail and jib
@@ -254,13 +257,13 @@ export function makeShip(o) {
 }
 /** Seconds a Spanish crew takes to run its guns out before a broadside (ai.ts): the player's warning. */
 export const RUN_OUT = 1.5;
-export function resetShip(s) { const o = s.o;
+export function resetShip(s) { const o = s.o; if (s.sinking > 26) syncShipPose(s);
   Object.assign(s, { x: o.x, z: o.z, hdg: o.hdg * D2R, spd: 3.5, sail: 2, hoist: [1, 1, 1, 1, 1], heel: 0, pitch: 0, roll: 0, y: 0, vy: 0, vp: 0, rudder: 0, steer: 0, bill: [1, 1, 1],
     hull: 100, rig: 100, crew: o.crew, crew0: o.crew, holes: 0, flood: 0, struck: false, sinking: 0, gone: false, flagY: 0,
     load: [1, 1], loaded: ['round', 'round'], ammo: 'round', elev: 1, train: 0, want: o.hdg * D2R, think: 0, pending: [],
-    steerF: 1, yardFall: 0, yardGone: false, armed: [null, null], tilt: [0, 0], tiltAvg: [0, 0], tiltRate: [0, 0], tiltInit: false, warnAt: 0, tgt: null, ramAt: 0, first: [true, true], boardAt: 0, runAt: null, intent: '', goal: null, quietT: 0, lastCall: '' });
-  s.topPivot.position.y = 0; s.topPivot.rotation.z = 0; s.sm.redraw();
-  s.holesM.forEach(m => m.dispose()); s.holesM.length = 0; s.booms = 0; s.boomMax = undefined; s.hitRun = 0; s.boomAt = undefined;
+    steerF: 1, armed: [null, null], tilt: [0, 0], tiltAvg: [0, 0], tiltRate: [0, 0], tiltInit: false, warnAt: 0, tgt: null, ramAt: 0, first: [true, true], boardAt: 0, runAt: null, intent: '', goal: null, quietT: 0, lastCall: '' });
+  mend(s); s.sm.redraw();
+  if (!o.wounds) s.wounds.mend(); s.booms = 0; s.boomMax = undefined; s.hitRun = 0; s.boomAt = undefined;
   s.root.setEnabled(true); }
 
 // your ship: ?ship=sloop|brigantine|manofwar in the address (or ?sloop, ?brig, ?mow), else the last choice made with the
@@ -299,11 +302,11 @@ export const P3 = as({ id: 'p3', x: -300, z: -120, hdg: 200, crew: 60, side: [.3
 export const P4 = as({ id: 'p4', x: -450, z: -180, hdg: 200, crew: 58, side: [.25, .22, .18], wale: [.6, .3, .2], canvas: '#e3dbc8',
   paint: { bands: [[.3, .95, '#2e2a26'], [.95, 1.5, '#7a2e22'], [1.5, 3, '#5a4c40']], lines: [[.95, '#b89c5c']] }, flag: jollyTex }, 'ours', 3);
 /** A Spanish ship's friezes are red where an English ship's are blue: the texture model.ts swaps in (o.tex) for a class
- *  with a painted frieze (public/textures/mow_frieze_red.png, frigate_frieze_red.png, seventyfour_frieze_red.png).
+ *  with a painted frieze (public/textures/mow_frieze_red.webp, frigate_frieze_red.webp, seventyfour_frieze_red.webp).
  *  window.<KIND>_FRIEZE_RED_URL (MOW_FRIEZE_RED_URL for the man-of-war) lets a host page supply it. If the file is
  *  missing she keeps the model's own frieze. */
 export function friezeRed(C) { const k = C.kind === 'manofwar' ? 'mow' : C.kind;
-  return (typeof window !== 'undefined' && window[k.toUpperCase() + '_FRIEZE_RED_URL']) || `./textures/${k}_frieze_red.png`; }
+  return (typeof window !== 'undefined' && window[k.toUpperCase() + '_FRIEZE_RED_URL']) || `./textures/${k}_frieze_red.webp`; }
 // the Spanish flagship: a great ship of war (her friezes red where an English ship's are blue: o.tex swaps the texture).
 // 'side' and 'paint' are unused by her model (her topsides carry their own texture); o.hullTint, if given, multiplies it.
 export const E3 = as({ id: 'e3', x: 920, z: 720, hdg: 228, crew: 300, cls: MANOFWAR, side: [.38, .2, .13], wale: [.12, .1, .09], canvas: '#f0ebde',
@@ -348,7 +351,7 @@ export const friendsOf = s => SHIPS.filter(o => o.team === s.team && o !== s);
  *  has to float light to keep it out of the ports. */
 const draught = C => C.rig !== 'ship' ? .18 : Math.max(.08, Math.min(.34, .34 - (2 - C.PORTS.sill) * .36));
 export function sailShip(s, dt, visualDt = dt) {
-  if (s.gone) return;
+  if (s.gone) { if (s.sinking) under(s, dt); return; }
   const C = s.C;
   const rel = wrap(wf - s.hdg), off = Math.abs(rel) / D2R, lee = rel > 0 ? -1 : 1, w = WINDS[windIdx];
   if (s.struck || s.sinking) s.sail = 0;
@@ -383,10 +386,10 @@ export function sailShip(s, dt, visualDt = dt) {
   const irons = off < C.irons, flut = (irons ? .35 : off < C.irons + 6 ? .12 : 0) + .08 * W.gust * W.gale, ragged = (100 - s.rig) / 100 * .25;
   if (visualDt !== null) updateRig(s, visualDt, C, off, lee, w, irons, flut, ragged);
   const onDeck = s === P && view === 1; // gunner's view: sails and swinging spars hidden for a clear line of sight
-  if (s.rig < 30 && !s.yardFall && !s.sinking) { s.yardFall = .001; say(s === P ? 'Our topsail yard comes crashing down!' : s === E ? 'Her topsail yard comes crashing down!' : `${s.Name}'s topsail yard comes down.`, s.team === 0); }
-  if (s.yardFall && !s.yardGone) { s.yardFall += dt; const d = Math.min(1, s.yardFall / 1.5);
-    s.topPivot.position.y = -d * d * 18; s.topPivot.rotation.z = d * .9 * (s.o.x > 0 ? 1 : -1); if (s.yardFall > 1.7) s.yardGone = true; }
-  s.mainPivot.setEnabled(!onDeck); s.topPivot.setEnabled(!onDeck && !s.yardGone); if (onDeck) { s.jib?.mesh.setEnabled(false); if (s.stay) s.stay.mesh.setEnabled(false); }
+  // what her cut rigging can no longer hold up (falling.ts)
+  const lost = shotAway(s, dt);
+  if (lost && (lost.told || s === P || s === E)) { const what = sparName(s, lost.id), low = /^\w+0$/.test(lost.id); say(`${s === P ? 'Our' : s === E ? 'Her' : s.Name + "'s"} ${what} ${low ? 'goes by the board' : s === P || s === E ? 'comes crashing down' : 'comes down'}${s === P || s === E ? '!' : '.'}`, s.team === 0); }
+  s.mainPivot.setEnabled(!onDeck); s.topPivot.setEnabled(!onDeck); if (onDeck) { if (s.jib && !s.jib.gone) s.jib.mesh.setEnabled(false); if (s.stay && !s.stay.gone) s.stay.mesh.setEnabled(false); }
   // a battered ship smokes: from below 70% hull, faint puffs of the painted powder smoke rise off her deck (not the old
   // flat dots), more the worse she is hurt and heavily as she sinks; born soft (past the gun-muzzle billow) and thin,
   // so they gather into a pale haze trailing downwind rather than separate blobs
@@ -407,14 +410,18 @@ export function sailShip(s, dt, visualDt = dt) {
   const inflow = s.holes * .32, pumps = (s.sinking ? 0 : 1) * .55 * Math.min(1, s.crew / (s.crew0 * .5));
   s.flood = Math.max(0, s.flood + (inflow - Math.min(inflow * .9, pumps)) * dt);
   if (!s.sinking && (s.flood >= 100 || s.hull <= 0)) { s.sinking = .01; s.struck = true; }
-  if (s.sinking) { s.sinking += dt; if (s.sinking > 26) { s.gone = true; s.root.setEnabled(false); } }
+  if (s.sinking) { s.sinking += dt; if (s.sinking > 26) s.gone = true; }
 }
+/** She is out of the fight and only to be looked at: down she goes, faster and faster, until the sea is over whatever of her still stood out of it. (Only what is drawn
+ *  moves: her own numbers stay as they were when she went, for the next battle begins from them.) */
+function under(s, dt) { if (!s.root.isEnabled(false)) return; s.sinking += dt; const T = s.sinking - 26, { y, pitch } = s; if (T < 8) { s.y -= T * (1.1 + T * .65); s.pitch -= .02 * T; } else s.root.setEnabled(false); syncShipPose(s); s.y = y; s.pitch = pitch; }
 
 /** Her colours at the masthead, streaming downwind. */
 function flyColours(s, w) {
   const C = s.C, { t, windTo } = s.air;
-  const fl = V3.TransformNormal(windTo, s.inv).normalize().scale(3.2), fy = C.flagY + s.flagY, fz = s.flagZ ?? C.MAST_Z, f0 = new V3(0, fy, fz), fly = f0.add(new V3(fl.x, 0, fl.z));
-  s.flag.set(f0, fly, new V3(0, fy + 2.2, fz), fly.add(new V3(0, 2.2, 0)), new V3(fl.z, 0, -fl.x).normalize(), 0, .55 * w.f, t * 1.7 + s.o.x);
+  const at = s.colours?.at;   // (they are at another masthead when their own is shot away: falling.ts)
+  const fl = V3.TransformNormal(windTo, s.inv).normalize().scale(3.2), fx = at ? at.x : 0, fy = (at ? at.y : C.flagY) + s.flagY, fz = at ? at.z : s.flagZ ?? C.MAST_Z, f0 = new V3(fx, fy, fz), fly = f0.add(new V3(fl.x, 0, fl.z));
+  s.flag.set(f0, fly, new V3(fx, fy + 2.2, fz), fly.add(new V3(0, 2.2, 0)), new V3(fl.z, 0, -fl.x).normalize(), 0, .55 * w.f, t * 1.7 + s.o.x);
 }
 /** Sails, spars, running rigging, colours and guns of a ship that something else sails (the raid's: land/raidship.ts), for
  *  this frame, in her own air. Her place is her root's; s.sail and s.load say what she shows. f: the wind's push (1 a trade wind). */
@@ -424,6 +431,7 @@ export function showShip(s, dt, f = 1) {
   const wl = V3.TransformNormal(windTo, s.inv), rel = wrap(Math.atan2(-wl.x, -wl.z)), off = Math.abs(rel) / D2R, lee = rel > 0 ? -1 : 1, irons = off < C.irons;
   updateRig(s, dt, C, off, lee, w, irons, irons ? .35 : off < C.irons + 6 ? .12 : 0, 0);
   flyColours(s, w);
+  const ends = stumps(s.root.getScene()); if (s.spars.stumps.length || ends.mesh.isVisible) ends.step();   // (once more after the last is gone)
   for (const g of s.guns) g.mesh.position.x = g.side * ((g.base ?? g.bx) - .9 * (1 - runOut(s.load[g.side < 0 ? 0 : 1])));
 }
 
@@ -446,6 +454,8 @@ const _fwd = new V3(0, 0, 1);
 /** A gaff lowered to the boom: it settles level along it, its jaws jy up the mast, its peak py up. a0: its rise when set. */
 function settleGaff(s, jy, py, reach, a0) { s.gaff.position.y = (jy + py) / 2 + .42; s.gaff.rotation.x = Math.atan2(py - jy, reach) - a0; }
 
+/** Show a sail or not, unless it is off her (falling.ts has it then). Whether there is any setting of it to do. */
+const shows = (sail, on) => { if (sail.gone) return false; sail.mesh.setEnabled(on); return true; };
 // Mesh updates are shared by all the physics steps for a single rendered frame.
 function updateRig(s, dt, C, off, lee, w, irons, flut, ragged) {
   const { t, windTo } = s.air;
@@ -464,37 +474,43 @@ function updateRig(s, dt, C, off, lee, w, irons, flut, ragged) {
     const want = [s.sail >= 1 ? (s.sail === 2 ? 1 : .72) : 0, s.sail >= 1 ? 1 : 0, s.sail >= 1 ? 1 : 0, s.sail === 2 ? 1 : 0, s.sail === 2 && s.rig > 35 ? 1 : 0];
     for (let i = 0; i < 5; i++) s.hoist[i] += (want[i] - s.hoist[i]) * Math.min(1, dt * 1.2);
     const h0 = s.hoist[0], Bm = C.BOOM, Gf = C.GAFF, lift = (Gf.y0 - Bm.y - .6) * h0, liftP = (Gf.y1 - Bm.y - .6) * h0;
-    s.gaff.position.y = (Gf.y0 + Gf.y1) / 2 + (h0 - 1) * (Gf.y0 - Bm.y - 1.2); s.gaff.setEnabled(s.stow || h0 > .05); s.main.mesh.setEnabled(s.stow || h0 > .03);
+    s.gaff.position.y = (Gf.y0 + Gf.y1) / 2 + (h0 - 1) * (Gf.y0 - Bm.y - 1.2); s.gaff.setEnabled(s.stow || h0 > .05); const main = shows(s.main, s.stow || h0 > .03);
     if (s.stow) settleGaff(s, Bm.y + .35 + lift, Bm.y + .35 + liftP, -Gf.z1 - .35, Math.atan2(Gf.y1 - Gf.y0, -Gf.z1 - .35));
-    if (s.stow && h0 < .15) stowGaff(s, Bm.y + .12, -.7, Bm.z1 + .7, h0);
+    if (!main) { /* gone by the board */ }
+    else if (s.stow && h0 < .15) stowGaff(s, Bm.y + .12, -.7, Bm.z1 + .7, h0);
     else if (h0 > .03) s.main.set(new V3(0, Bm.y + .35, -.7), new V3(0, Bm.y + .35, Bm.z1 + .7), new V3(0, Bm.y + .35 + lift, -.7), new V3(0, Bm.y + .35 + liftP, -.7 + (Gf.z1 + .7) * h0),
       new V3(s.bill[0], 0, 0), 1.6 * press * h0, flut + ragged, t);
-    C.SQUARES.forEach((q, i) => { const h = s.hoist[q.hoist], sq = s.squares[i]; sq.mesh.setEnabled(s.stow || h > .03);
+    C.SQUARES.forEach((q, i) => { const h = s.hoist[q.hoist], sq = s.squares[i]; if (!shows(sq, s.stow || h > .03)) return;
       if (s.stow && h < SET && stowSquare(s, i, sq, q.y - .1, q.hw - .3, q.foot, q.fw, .55, h, 1 + i)) return;
-      if (h > .03) { const fy = q.y - (q.y - q.foot) * h; sq.set(new V3(-q.fw, fy, .55), new V3(q.fw, fy, .55), new V3(-q.hw + .3, q.y - .1, .55), new V3(q.hw - .3, q.y - .1, .55),
+      if (h > .03) { const fy = q.y - (q.y - q.foot) * h, h0 = new V3(-q.hw + .3, q.y - .1, .55), h1 = new V3(q.hw - .3, q.y - .1, .55); if (sq.tip) { tipped(h0, sq.tip, q.y); tipped(h1, sq.tip, q.y); }   // (its yard cockbilled)
+        sq.set(new V3(-q.fw, fy, .55), new V3(q.fw, fy, .55), h0, h1,
         new V3(0, 0, s.bill[1]), (1.42 - i * .14) * press, flut * .6 + ragged, t + 1 + i); } });
-    const h2 = s.hoist[2]; s.jib.mesh.setEnabled(h2 > .03); s.stay.mesh.setEnabled(h2 > .03);
+    const h2 = s.hoist[2]; shows(s.jib, h2 > .03); shows(s.stay, h2 > .03);
     const sheet = Math.min(3, boom * 2.2);
     for (const [sl, spec, clew] of [[s.jib, C.JIB, new V3(lee * (.8 + sheet), 5.2, C.FORE_Z + 6.2)], [s.stay, C.STAY, new V3(lee * (.4 + sheet * .7), 4.4, C.FORE_Z + 1.6)]]) {
       const tack = new V3(...spec.tack), head = V3.Lerp(tack, new V3(0, spec.head, C.FORE_Z + .3), h2), n = V3.Cross(head.subtract(tack), clew.subtract(tack)).normalize();
       s.bill[2] += ((Math.sign(V3.Dot(V3.TransformNormal(n, s.root.getWorldMatrix()), windTo)) || 1) - s.bill[2]) * Math.min(1, dt * 1);
-      if (h2 > .03) sl.set(tack, clew, head, head, n.scale(s.bill[2]), press * h2, flut * .8 + ragged, t + 2); }
+      if (h2 > .03 && !sl.gone) sl.set(tack, clew, head, head, n.scale(s.bill[2]), press * h2, flut * .8 + ragged, t + 2); }
   } else {
     const want = [s.sail >= 1 ? (s.sail === 2 ? 1 : .72) : 0, s.sail === 2 && s.rig > 35 ? 1 : 0, s.sail >= 1 ? 1 : 0];
     for (let i = 0; i < 3; i++) s.hoist[i] += (want[i] - s.hoist[i]) * Math.min(1, dt * 1.2);
-    const h0 = s.hoist[0], gy = 4.4 + 9.9 * h0, py = 4.4 + 13.7 * h0, pz = -1 - 8.6 * h0;
-    s.gaff.position.y = 14.6 + (h0 - 1) * 11 + 2; s.gaff.setEnabled(s.stow || h0 > .05); s.main.mesh.setEnabled(s.stow || h0 > .03);
+    const h0 = s.hoist[0], down = s.peakDown * h0, gy = 4.4 + 9.9 * h0, py = 4.4 + 13.7 * h0 - 7.1 * down, pz = -1 - 8.6 * h0 - .4 * down;
+    s.gaff.position.y = 14.6 + (h0 - 1) * 11 + 2; s.gaff.setEnabled(s.stow || h0 > .05); const main = shows(s.main, s.stow || h0 > .03);
+    // her peak halyards went with the topmast: the gaff hangs down by its jaws, and the head of the mainsail in bags under it (falling.ts)
+    if (down > 0 || s.gaff.rotation.x) { s.gaff.rotation.x = -.72 * down; s.gaff.position.y -= 3.7 * down; }
     if (s.stow) settleGaff(s, gy, py, 9.9, .384);
-    if (s.stow && h0 < .15) stowGaff(s, 4.14, -.6, -14.6, h0);
+    if (!main) { /* gone by the board */ }
+    else if (s.stow && h0 < .15) stowGaff(s, 4.14, -.6, -14.6, h0);
     else if (h0 > .03) s.main.set(new V3(0, 4.4, -.6), new V3(0, 4.4, -14.6), new V3(0, gy, -.6), new V3(0, py, pz), new V3(s.bill[0], 0, 0), 1.6 * press * h0, flut + ragged, t);
-    const h1 = s.hoist[1]; s.top.mesh.setEnabled(s.stow || h1 > .03);
-    if (s.stow && h1 < SET && stowSquare(s, 't', s.top, 21.3, 5.2, 16.9, 6.2, .45, h1, 1)) { /* clewed up, or furled */ }
+    const h1 = s.hoist[1];
+    if (!shows(s.top, s.stow || h1 > .03)) { /* gone with its yard */ }
+    else if (s.stow && h1 < SET && stowSquare(s, 't', s.top, 21.3, 5.2, 16.9, 6.2, .45, h1, 1)) { /* clewed up, or furled */ }
     else if (h1 > .03) s.top.set(new V3(-6.2, 21.3 - 4.4 * h1, .45), new V3(6.2, 21.3 - 4.4 * h1, .45), new V3(-5.2, 21.3, .45), new V3(5.2, 21.3, .45), new V3(0, 0, s.bill[1]), 1.5 * press, flut * .6 + ragged, t + 1);
-    const h2 = s.hoist[2]; s.jib.mesh.setEnabled(h2 > .03);
+    const h2 = s.hoist[2]; shows(s.jib, h2 > .03);
     const clew = new V3(lee * (.6 + Math.min(3.2, boom * 2.4)), 2.7, 7.6), tack = new V3(0, 3.7, 17.3), head = V3.Lerp(tack, new V3(0, 18.4, MAST_Z + .3), h2);
     const jn = V3.Cross(head.subtract(tack), clew.subtract(tack)).normalize();
     s.bill[2] += ((Math.sign(V3.Dot(V3.TransformNormal(jn, s.root.getWorldMatrix()), windTo)) || 1) - s.bill[2]) * Math.min(1, dt * 2);
-    if (h2 > .03) s.jib.set(tack, clew, head, head, jn.scale(s.bill[2]), press * h2, flut * .8 + ragged, t + 2);
+    if (h2 > .03 && !s.jib.gone) s.jib.set(tack, clew, head, head, jn.scale(s.bill[2]), press * h2, flut * .8 + ragged, t + 2);
   }
 }
 
