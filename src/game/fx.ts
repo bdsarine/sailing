@@ -4,6 +4,7 @@ import { ASHORE } from './ashore';
 import { Emissions } from '../render/emissions';
 import { GLOW, SMOKE } from '../render/palette';
 import { paintSmoke } from './smokePaint';
+import { paintBurst, paintWater } from './hitPaint';
 import { laceData } from '../render/lace';
 import { powderSmoke, stir, CAP } from './gunSmoke';
 import * as BABYLON from '../babylon';
@@ -31,8 +32,10 @@ export function fx(name, cap, o, sc = scene) { const ps = new B.ParticleSystem(n
   ps.atSea = sc === scene; ps.emitRate = 0; ps.q = new Emissions(ps, () => ({ p: V3.Zero() }));
   bursts.add(ps.q);
   ps.onDisposeObservable.add(() => bursts.delete(ps.q));
-  ps.startPositionFunction = (wm, pos, p) => { const it = ps.q.take(); if (!it) { pos.set(0, -500, 0); return; } pos.copyFrom(it.p); p._qd = it.d; p._a = it.a ?? 1; p._age0 = it.age0 || 0; p._s = it.s; p._z = 0; p._gk = 0; p._wall = it.wall; p.direction.copyFrom(it.d); };
+  ps.startPositionFunction = (wm, pos, p) => { const it = ps.q.take(); if (!it) { pos.set(0, -500, 0); return; } pos.copyFrom(it.p); p._qd = it.d; p._k = it.k; p._a = it.a ?? 1; p._age0 = it.age0 || 0; p._s = it.s; p._z = 0; p._gk = 0; p._wall = it.wall; p.direction.copyFrom(it.d); };
   ps.startDirectionFunction = (wm, dir, p) => { if (p._qd) dir.copyFrom(p._qd); };
+  // (the engine fills a dead one's place with a copy of the last, which leaves out all that is ours on it: put the last itself there, or a splash takes on the shape and place of a chip)
+  ps.recycleParticle = p => { const all = ps._particles, last = all.pop(); if (last !== p) all[all.indexOf(p)] = last; p.metadata = null; ps._stockParticles.push(p); };
   Object.assign(ps, o); ps.start(); return ps; }
 /** The dice the effects throw. A shot's hit throws its own (impact.ts, inside own()), so that how a hit looks never changes how
  *  the battle goes: everything else here still throws the battle's. */
@@ -46,8 +49,9 @@ export const rnd = (a = 1) => (rand() * 2 - 1) * a;
 /** Emit n particles at pos (each a little jittered) going dirFn(i). a: their opacity (smoke and dust only), so a
  *  billow can be built from many faint puffs that merge instead of a few dense ones. age0: a fraction of its life the
  *  puff is born at (smoke and dust only): past the crisp, dense young billow of a gun's muzzle, already soft.
- *  size: how many times its usual size each is (hit dust, chips and water only: shotFx sized()). */
-export function burst(ps, pos, n, dirFn, a = 1, age0 = 0, size) {
+ *  size: how many times its usual size each is (hit dust, chips and water only: shotFx sized()). k: what else its kind needs to know
+ *  (what the dust of a struck side is of and how drawn out it is, the shape of a body of water). */
+export function burst(ps, pos, n, dirFn, a = 1, age0 = 0, size, k) {
   if (ASHORE.on && ps.atSea) return;   // (the battle is not being drawn: it would all go up at once when it is again)
   const jitter = ps.jit || 0;
   let last;
@@ -57,14 +61,14 @@ export function burst(ps, pos, n, dirFn, a = 1, age0 = 0, size) {
     const x = pos.x + rnd(jitter), y = pos.y + rnd(jitter)*.5, z = pos.z + rnd(jitter);
     const direction = dirFn(i), opacity = typeof a === 'function' ? a(i) : a;
     if (!slot) continue;
-    slot.p.set(x, y, z); slot.d = direction; slot.a = opacity; slot.age0 = age0; slot.s = typeof size === 'function' ? size(i) : size; slot.wall = ps.walled ? wall : null;
+    slot.p.set(x, y, z); slot.d = direction; slot.a = opacity; slot.age0 = age0; slot.s = typeof size === 'function' ? size(i) : size; slot.k = k; slot.wall = ps.walled ? wall : null;
     last = slot;
   }
   return last;
 }
 /** The wall that dust is thrown from, for every burst within f: a point on it and the way it faces (in the ship's own frame, if root is
  *  hers), and how high it stands. The dust slides along it and over it: it cannot blow through planks, and a puff that did
- *  would be cut off by them in a straight line. */
+ *  would be cut off by them in a straight line. vel: how she is going (m/s), which all that comes out of her has as well; open: only that, no wall. */
 let wall = null;
 export function against(w, f) { const was = wall; wall = w; try { return f(); } finally { wall = was; } }
 export const wallHere = () => wall;
@@ -111,7 +115,8 @@ function sheetOf(scene) { const sheetTex = new B.DynamicTexture('sheetT', 128, s
      sun      unit vector to the sun (Vector3)          wind(k, out)  the wind times k, m/s, into out
      sea(x,z) height of the water                       ground(x,z)   height of the land, or null at sea
      light    the powder smoke's colours (palette SMOKE)  glow        the tint of white water (palette GLOW)
-     hook     a gun's light on the smoke by night (smokeHook)   woodDust  the tint of a hull hit's dust, if not the sea's own */
+     hook     a gun's light on the smoke by night (smokeHook)   woodDust  the tint of a hull hit's dust, if not the sea's own
+     grade    what the scene's own grade asks of the light on a hit and its water: { full: how strong full daylight is here, lift: how much more of it, mute: how much of its colour } */
 export function shotFx(scene, env) {
 const systems = [], fx = (name, cap, o) => { const ps = makeFx(name, cap, o, scene); systems.push(ps); return ps; };
 /** Lets each particle be born its own size (burst's size): the engine works its size out afresh each frame, or, without a size
@@ -124,7 +129,7 @@ function smokeFx(name, cap, o, paint) { const ps = fx(name, cap, Object.assign({
 // the guns' powder smoke: gunSmoke.ts moves it, smokeLit.ts draws it. burst(smoke, ...) still works, for smaller smokes
 const smoke = fx('smoke', CAP, { updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD, jit: .4 });
 const { gunPuffs, blastPuffs } = powderSmoke(smoke, scene, env);
-// wood dust and a little smoke from a shot striking the hull: a small, brownish plume that drifts off and is gone in seconds
+// the dust of what a shot breaks ashore: a small plume that drifts off and is gone in seconds
 const dust = smokeFx('dust', 1500, { minSize: .5, maxSize: 1, minLifeTime: 3, maxLifeTime: 6, jit: .3 },
   { alpha: .7, thin: .4, paint: .3, edge: .16, haze: .6, disperse: [0, .4], edgeLate: .3, alphaLate: .35, tint: [.95, .84, .7] });
 dust.addSizeGradient(0, .9); dust.addSizeGradient(.05, 2.8); dust.addSizeGradient(.3, 5); dust.addSizeGradient(1, 8);
@@ -135,14 +140,27 @@ dust.vis = a => Math.min(1, a / .01) * (1 - .95 * Math.pow(a, .9));
 const hitDustOf = (name, cap, tint, o = {}) => { const hitDust = smokeFx(name, cap, { minSize: .7, maxSize: 1.2, minLifeTime: 3.2, maxLifeTime: 5.5, jit: .45 },
   { alpha: .9, thin: .4, paint: .1, edge: .48, haze: .7, disperse: [0, .4], edgeLate: .56, alphaLate: .6, tint, ...o });
 // (it holds together at first, so that a jet of it is seen as a jet, and only then swells and merges)
-const G = o.edge ? [1.1, 2.5, 3.8, 5.5] : o.plume ? [.7, 1.3, 2.4, 3.5] : [.7, 1.35, 3, 5.4]; hitDust.addSizeGradient(0, G[0]); hitDust.addSizeGradient(.05, G[1]); hitDust.addSizeGradient(.3, G[2]); hitDust.addSizeGradient(1, G[3]);
+const G = o.edge ? [1.1, 2.5, 3.8, 5.5] : [.7, 1.35, 3, 5.4]; hitDust.addSizeGradient(0, G[0]); hitDust.addSizeGradient(.05, G[1]); hitDust.addSizeGradient(.3, G[2]); hitDust.addSizeGradient(1, G[3]);
 const most = o.edge ? 1 : .5;   // (so soft an edge would reach out to the picture's own border: only its denser part is shown)
 hitDust.walled = true; hitDust.vis = a => most * Math.min(1, a / .035) * (1 - .97 * Math.pow(a, .7)); return sized(hitDust); };
-// (a ship is seen from close by: hers is a small plume, gone in two or three seconds, that must not hide her)
-const PLUME = { plume: 1, alpha: .8, alphaLate: .4 }, brief = ps => Object.assign(ps, { minLifeTime: 1.9, maxLifeTime: 3.6 });
-const hitDust = brief(hitDustOf('hitDust', 2000, env.woodDust || [.4, .29, .2], PLUME));
-// the powder of sound oak, paler than the tarred and weathered outside of the planking
-const oakDust = brief(hitDustOf('oakDust', 1400, (env.woodDust || [.4, .29, .2]).map((c, i) => c * [1.32, 1.4, 1.45][i]), PLUME));
+// what a shot blows out of a ship's side (hitPaint.ts): three or four of these make a whole burst, each a metre or two of soft dust with splinters
+// painted in it. It is flung out and stops in the air within a third of a second (SLOW: how fast it loses its way, per second), most of its size from the
+// first; then it hangs, sinks and goes off down the wind, in her lee at first, thinning as it swells
+const SLOW = 6.5, blow = fx('blow', 460, { updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD, minSize: 1, maxSize: 1, minLifeTime: 1.9, maxLifeTime: 2.8, jit: .1 });
+for (const [a, g] of [[0, .3], [.02, .74], [.06, .96], [.12, 1.06], [1, 1.62]]) blow.addSizeGradient(a, g);
+blow.walled = true; sized(blow); paintBurst(blow, env, (env.woodDust || [.4, .29, .2]).map((c, i) => c * [1.9, 1.8, 1.82][i]));
+{ const base = blow.updateFunction, R = new V3(), U = new V3(), toCam = new V3(), drift = new V3(), part = (n, f) => Math.round(n) + Math.min(.996, Math.max(.004, f)); let beat = 0;
+  blow.updateFunction = parts => { base(parts); const cam = scene.activeCamera; if (!parts.length || !cam) return; beat++;
+    cam.getDirectionToRef(V3.Right(), R); cam.getDirectionToRef(V3.Up(), U); env.wind(.45, drift);
+    const cp = cam.globalPosition, turn = (Math.atan2(-V3.Dot(env.sun, R), V3.Dot(env.sun, U)) / (2 * Math.PI) + 1) % 1, dt = blow._scaledUpdateSpeed, k = 1 - Math.exp(-SLOW * dt), glow = env.hook.active() ? env.hook.glow : null;
+    for (let i = 0; i < parts.length; i++) { const p = parts[i], age = p.age / p.lifeTime, w = p._wall, u = w?.vel, g = u ? Math.exp(-1.4 * p.age) : 0, self = p.id * .618034 % 1, a = self * 6.2832, d = p.direction, tone = p._k ? p._k[0] : 0, long = p._k ? p._k[1] : 1;
+      d.x += (drift.x * age + Math.cos(a) * .3 + (u ? u.x * g : 0) - d.x) * k; d.y += (-.2 - d.y) * k; d.z += (drift.z * age + Math.sin(a) * .3 + (u ? u.z * g : 0) - d.z) * k;   // (the air close alongside goes with her a while)
+      if (w && !w.open) keepOff(p, beat);
+      const low = p.size * .2 + .3; if (p.position.y < low) p.position.y += (low - p.position.y) * Math.min(1, dt * 1.5);
+      cp.subtractToRef(p.position, toCam); const near = Math.min(1, toCam.length() / p.size * .8), lz = V3.Dot(env.sun, toCam.normalize());   // (one right before your eyes is thinner: you see out of it)
+      // (drawn out along the way it was thrown, as far as that is seen from the side: long times as long as it is wide)
+      let lies = 0; if (long > 1) { const v = p._qd, x = V3.Dot(v, R), y = V3.Dot(v, U); lies = Math.atan(y / (Math.abs(x) + 1e-6)) * Math.sign(x || 1); p.scale.x = 1 + (long - 1) * Math.hypot(x, y) / (v.length() + 1e-6); } else p.scale.x = 1; p.angle = lies;
+      p.color.set(part((lz * .5 + .5) * 255, (turn - lies / 6.2832 + 1) % 1), part(self * 255, Math.abs(lies) > .5 ? 0 : .5 - (p.position.y - .3) / p.size), part(glow ? Math.min(250, glow(p.position) * 64) : 0, age), part(tone * 31, Math.min(1, age / .008) * Math.pow(1 - age, 1.2) * (p._a ?? 1) * near)); } }; }
 // each frame, after the particles move: turn every puff so its lit side faces the sun on screen, and pick the
 // lighting row from how far the sun is behind the viewer (front-lit) or behind the puff (back-lit, bright rim)
 { const toCam = new V3(), R = new V3(), U = new V3(), drift = new V3(), want = new V3();
@@ -181,7 +199,7 @@ const flash = fx('flash', 400, { updateSpeed: 1 / 60, minSize: .8, maxSize: 1.5,
 flash.billboardMode = B.ParticleSystem.BILLBOARDMODE_STRETCHED;
 const splash = fx('splash', 3000, { minSize: .5, maxSize: 1.4, minLifeTime: .9, maxLifeTime: 1.8, gravity: new V3(0, -9.8, 0), jit: .5,
   color1: new B.Color4(1, 1, 1, .8), color2: new B.Color4(.85, .93, .95, .6), colorDead: new B.Color4(1, 1, 1, 0) });
-// chips: a spray of small hard-edged flecks of wood and paint (the big pieces are 3D, in debris.ts)
+// a spray of small hard-edged flecks of wood and paint (the big pieces are 3D, in debris.ts)
 const chipTex = new B.DynamicTexture('chip', 64, scene, true);
 { const g = chipTex.getContext(); g.clearRect(0, 0, 64, 64); g.fillStyle = '#fff'; g.beginPath();
   [[10, 30], [24, 12], [40, 18], [56, 26], [50, 40], [30, 52], [14, 44]].forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill();
@@ -190,7 +208,7 @@ const splinter = fx('splinter', 1500, { minSize: .05, maxSize: .17, minLifeTime:
   minAngularSpeed: -12, maxAngularSpeed: 12, minInitialRotation: 0, maxInitialRotation: 6.3,
   color1: new B.Color4(.68, .52, .33, 1), color2: new B.Color4(.3, .21, .13, 1), colorDead: new B.Color4(.4, .3, .2, 1) });
 splinter.particleTexture = chipTex; sized(splinter);
-// the chips of a hull hit: thin dark slivers of plank and paint flung out in a fan, tumbling down into the sea
+// chips of whatever a shot breaks ashore: thin slivers flung out in a fan, tumbling down
 const sliverTex = new B.DynamicTexture('sliver', 64, scene, true);
 { const g = sliverTex.getContext(); g.clearRect(0, 0, 64, 64); g.fillStyle = '#fff'; g.beginPath();
   [[6, 34], [20, 27], [42, 25], [60, 29], [44, 35], [24, 39]].forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill();
@@ -198,7 +216,16 @@ const sliverTex = new B.DynamicTexture('sliver', 64, scene, true);
 const chipsOf = (name, cap, lit, dark, dead) => { const chips = fx(name, cap, { minSize: .1, maxSize: .3, minLifeTime: 1.2, maxLifeTime: 2.4, gravity: new V3(0, -9.8, 0), updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD,
   minAngularSpeed: -14, maxAngularSpeed: 14, minInitialRotation: 0, maxInitialRotation: 6.3,
   color1: new B.Color4(...lit, 1), color2: new B.Color4(...dark, 1), colorDead: new B.Color4(...dead, 1) }); chips.particleTexture = sliverTex; return sized(chips); };
-const chips = chipsOf('chips', 2200, [.34, .23, .14], [.15, .1, .06], [.22, .15, .09]);
+/** Light things in the air: the air stops them soon, and they turn over as they go, so that each is now long, now short to the eye. drag: how fast they slow, per second. */
+const flies = (ps, drag) => { const base = ps.updateFunction; ps.updateFunction = parts => { base(parts); const k = Math.exp(-drag * ps._scaledUpdateSpeed);
+  for (let i = 0; i < parts.length; i++) { const p = parts[i]; p.direction.scaleInPlace(k); p.scale.x = .28 + .72 * Math.abs(Math.cos(p.id * 2.4 + p.age * (4 + p.id % 7 * 2.2))); } }; return ps; };
+// the splinters of a struck side that are seen one by one (burst's size: how long, m): dark, as wood is against the sky or in pale dust, some browner where they are fresh broken
+const shardTex = new B.DynamicTexture('shard', 64, scene, true);
+{ const g = shardTex.getContext(); g.clearRect(0, 0, 64, 64); g.fillStyle = '#fff'; g.beginPath(); [[3, 34], [8, 29], [15, 30], [27, 27], [45, 29], [62, 32], [47, 33], [39, 36], [20, 37], [12, 35], [7, 37]].forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill(); shardTex.hasAlpha = true; shardTex.update(); }
+const shards = flies(chipsOf('shards', 1500, [.24, .165, .105], [.07, .047, .031], [.12, .083, .055]), 2.1); Object.assign(shards, { minSize: 1.15, maxSize: 1.15, minScaleY: .22, maxScaleY: .55, particleTexture: shardTex, minLifeTime: .9, maxLifeTime: 2 });
+// iron on iron: a gun struck, or a bolt
+const sparks = fx('sparks', 90, { updateSpeed: 1 / 60, minSize: .035, maxSize: .07, minScaleX: .5, maxScaleX: .8, minScaleY: 5, maxScaleY: 11, minLifeTime: .08, maxLifeTime: .38, gravity: new V3(0, -9.8, 0), blendMode: B.ParticleSystem.BLENDMODE_ADD,
+  color1: new B.Color4(1, .72, .36, 1), color2: new B.Color4(1, .5, .18, 1), colorDead: new B.Color4(.7, .18, .04, 0) }); sparks.billboardMode = B.ParticleSystem.BILLBOARDMODE_STRETCHED;
 /* ---- water (the shapes a shot throws it into are in impact.ts). Particles here run in real units (m, m/s, s). ---- */
 const wet = (name, cap, o) => fx(name, cap, Object.assign({ updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD, gravity: new V3(0, -9.8, 0) }, o));
 const WATER = (a, b = 1) => new B.Color4(.86 * b, .9 * b, .93 * b, a);
@@ -210,19 +237,33 @@ const sprayTex = new B.DynamicTexture('sprayT', { width: 64, height: 128 }, scen
   for (let i = 0; i < 260; i++) { const y = 8 + r() * 112, w = 22 * Math.sin(Math.PI * (y - 8) / 112), x = 32 + (r() * 2 - 1) * w, rad = .6 + r() * 2.2;
     g.fillStyle = `rgba(255,255,255,${.35 + r() * .6})`; g.beginPath(); g.ellipse(x, y, rad, rad * (1.5 + r() * 2), 0, 0, 7); g.fill(); }
   sprayTex.update(); sprayTex.hasAlpha = true; }
-// the body of a splash: gouts of torn white water, one over another, that swell and come apart as they rise and fall
+// torn water in gouts, one over another, that swell and come apart as they rise and fall: what goes into the sea beam-on throws them up (a mast: falling.ts)
 const sheetTex = sheetOf(scene);
-const gout = wet('gout', 3600, { minSize: 1, maxSize: 1, minLifeTime: .95, maxLifeTime: 1.75, minInitialRotation: 0, maxInitialRotation: 6.3, minAngularSpeed: -1.2, maxAngularSpeed: 1.2 });
+const gout = wet('gout', 1200, { minSize: 1, maxSize: 1, minLifeTime: .95, maxLifeTime: 1.75, minInitialRotation: 0, maxInitialRotation: 6.3, minAngularSpeed: -1.2, maxAngularSpeed: 1.2 });
 gout.particleTexture = sheetTex; gout.addColorGradient(0, WATER(.95)); gout.addColorGradient(.45, WATER(.8)); gout.addColorGradient(.8, WATER(.38, .97)); gout.addColorGradient(1, WATER(0));
 gout.addSizeGradient(0, .55); gout.addSizeGradient(.3, 1.25); gout.addSizeGradient(1, 1.9); sized(gout);
-const drops = wet('drops', 4000, { minSize: .1, maxSize: .25, minLifeTime: .8, maxLifeTime: 1.8, minScaleY: 1.5, maxScaleY: 3, color1: WATER(.9), color2: WATER(.75), colorDead: WATER(.2) });
+/* The body of a splash (hitPaint.ts): one sprite, standing in the sea, for a whole jet of it. */
+const jets = fx('jets', 260, { updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD, minSize: 1, maxSize: 1, minLifeTime: 3, maxLifeTime: 3 });
+jets.billboardMode = B.ParticleSystem.BILLBOARDMODE_Y; jets.startDirectionFunction = (wm, dir) => dir.setAll(0); paintWater(jets, env);
+/** Water thrown up from the sea at q. high: how far its highest finger would go (m); foot: how wide it is at the sea (m); flare: how much wider each metre on its way makes it;
+ *  lean: how far it goes along for each metre up (Vector3, level); a: how solid. Its sprite reaches as far as the water does while there is any to see (REACH times as far as it is high,
+ *  for each metre along or out), and lies to the side it leans to. */
+const REACH = 1.5;
+function jet(q, high, foot, flare, lean, a = 1) { const half = foot * .55 + (flare + Math.hypot(lean.x, lean.z) * .5) * high * REACH;
+  burst(jets, q, 1, () => lean, a, 0, 1, { high, half, foot: foot * .5 / half, flare: Math.min(1, flare * high / half), seed: Math.floor(rand() * 255), top: Math.sqrt(high / 4.9), dip: .12 + high * .02, x: q.x, z: q.z }); }
+{ const base = jets.updateFunction, R = new V3(), air = new V3(), part = (n, f) => Math.floor(n) + Math.min(.996, Math.max(.004, f));
+  jets.updateFunction = parts => { base(parts); if (!parts.length) return; const cam = scene.activeCamera; if (!cam) return; cam.getDirectionToRef(V3.Right(), R); env.wind(.1, air); const dt = jets._scaledUpdateSpeed;
+    for (let i = 0; i < parts.length; i++) { const p = parts[i], j = p._k; if (!j) continue; if (!p._z) { p._z = 1; p.lifeTime = j.top * 2.1; p.scale.set(j.half * 2, j.high * 1.06); }
+      const lean = (R.x * p._qd.x + R.z * p._qd.z) * j.high, off = lean * REACH * .5; j.x += air.x * dt; j.z += air.z * dt;
+      p.position.set(j.x + R.x * off, env.sea(j.x, j.z) + j.high * .53 - j.dip, j.z + R.z * off);   // (it stands on the swell)
+      p.color.set(part(j.seed, lean / j.half * .35 + .5), part(j.high * 8, p.age / j.top / 2.2), part(j.half * 8, j.foot), part(j.flare * 63, p._a ?? 1)); } }; }
+const drops = wet('drops', 1600, { minSize: .1, maxSize: .25, minLifeTime: .8, maxLifeTime: 1.8, minScaleY: 1.5, maxScaleY: 3, color1: WATER(.9), color2: WATER(.75), colorDead: WATER(.2) });
 drops.particleTexture = sprayTex; drops.billboardMode = B.ParticleSystem.BILLBOARDMODE_STRETCHED; sized(drops);
-// what a ball drives out of the hole ahead of the dust: a hard thin spray of powder and shreds, gone in a third of a second
+// what a ball drives out ahead of the dust: a hard thin spray of powder and shreds, gone in a third of a second
 const spallOf = (name, cap, lit, dark) => { const spall = wet(name, cap, { minSize: .28, maxSize: .7, minLifeTime: .07, maxLifeTime: .24, minScaleX: .2, maxScaleX: .4, minScaleY: 1.6, maxScaleY: 3.2,
   color1: new B.Color4(...lit, .42), color2: new B.Color4(...dark, .36), colorDead: new B.Color4(...lit, 0) }); spall.particleTexture = sprayTex; spall.billboardMode = B.ParticleSystem.BILLBOARDMODE_STRETCHED; return sized(spall); };
-const spall = spallOf('spall', 600, [.74, .6, .42], [.45, .33, .22]);
 // fine mist that hangs a few seconds and drifts off with the wind
-const mist = wet('mist', 1200, { minSize: 1.5, maxSize: 2.5, minLifeTime: 2.5, maxLifeTime: 4.5, gravity: new V3(0, -.3, 0), color1: WATER(.13), color2: WATER(.09), colorDead: WATER(0) });
+const mist = wet('mist', 300, { minSize: 1.5, maxSize: 2.5, minLifeTime: 2.5, maxLifeTime: 4.5, gravity: new V3(0, -.3, 0), color1: WATER(.13), color2: WATER(.09), colorDead: WATER(0) });
 mist.addSizeGradient(0, 1.2); mist.addSizeGradient(.3, 4); mist.addSizeGradient(1, 7);
 sized(mist); mist.addLimitVelocityGradient(0, 12); mist.addLimitVelocityGradient(.15, 2); mist.limitVelocityDamping = .85;
 // the foam ring: flat decals that ride the swell, spread and fade
@@ -232,37 +273,35 @@ const foamTex = new B.DynamicTexture('foamT', 256, scene, true);
   for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) { const dx = x - 128, dy = y - 128, d = Math.hypot(dx, dy) * (.82 + .42 * at(x >> 1, y >> 1, 2)), ring = Math.exp(-Math.pow((d - 78) / 24, 2)), mid = .55 * Math.exp(-d / 55), out = Math.min(1, Math.max(0, (122 - Math.hypot(dx, dy)) / 26));
     const den = Math.min(.8, (ring * .56 + mid * 1.05) * out), h = at(x * 2, y * 2, 0) * .74 + at(x * 3, y * 3, 1) * .26, k = Math.max(0, Math.min(1, (h - (1 - den)) / .3)), o = (y * 256 + x) * 4; im.data[o] = im.data[o + 1] = im.data[o + 2] = 255; im.data[o + 3] = 180 * k * Math.min(1, den * 1.7); }
   g.putImageData(im, 0, 0); foamTex.update(); foamTex.hasAlpha = true; }
-const foamBase = B.MeshBuilder.CreateGround('foam', { width: 1, height: 1 }, scene); foamBase.isVisible = false;
-const foams = [];
-function foamAt(p, r0, r1, life, a0) {
-  let f = foams.find(f => f.left <= 0);
-  if (!f) { if (foams.length >= 40) f = foams.reduce((a, b) => a.left < b.left ? a : b); else {
-    const m = foamBase.clone('foam'); const fm = new B.StandardMaterial('foamM', scene);
-    Object.assign(fm, { diffuseTexture: foamTex, useAlphaFromDiffuseTexture: true, emissiveColor: new C3(.55 * env.glow.r, .6 * env.glow.g, .62 * env.glow.b), specularColor: new C3(0, 0, 0), backFaceCulling: false });
-    fm.diffuseColor = new C3(.75, .8, .82); fm._em0 = [.55, .6, .62]; m.material = fm; m.isPickable = false; f = { m }; foams.push(f); } }
-  Object.assign(f, { x: p.x, z: p.z, r0, r1, life, left: life, a0, rot: rand() * 6.3 });
-  // (laid down as it will be drawn: for its first frame it used to lie at its old size and strength)
-  f.m.isVisible = true; f.m.rotation.y = f.rot; f.m.scaling.set(r0 * 2, 1, r0 * 2); f.m.position.set(p.x, env.sea(p.x, p.z) + .06, p.z); f.m.material.alpha = 0;
-}
-scene.onBeforeRenderObservable.add(() => { const dt = Math.min(.05, engine.getDeltaTime() / 1000);
-  for (const f of foams) { if (f.left <= 0) continue; f.left -= dt; const k = 1 - f.left / f.life;
-    if (f.left <= 0) { f.m.isVisible = false; continue; }
-    const r = f.r0 + (f.r1 - f.r0) * (1 - (1 - k) * (1 - k)); f.m.scaling.set(r * 2, 1, r * 2);
-    f.m.position.set(f.x, env.sea(f.x, f.z) + .06, f.z); f.m.material.alpha = f.a0 * (1 - k) * Math.min(1, k * 8); } });
+// (all of them are copies of one patch, drawn in one go, under everything that flies)
+const FOAMS = 40, foamMesh = B.MeshBuilder.CreateGround('foam', { width: 1, height: 1 }, scene), foamMats = new Float32Array(FOAMS * 16), foamCols = new Float32Array(FOAMS * 4).fill(1), foams = [];
+{ const fm = new B.StandardMaterial('foamM', scene);
+  Object.assign(fm, { diffuseTexture: foamTex, useAlphaFromDiffuseTexture: true, emissiveColor: new C3(.55 * env.glow.r, .6 * env.glow.g, .62 * env.glow.b), specularColor: new C3(0, 0, 0), backFaceCulling: false });
+  fm.diffuseColor = new C3(.75, .8, .82); fm._em0 = [.55, .6, .62]; Object.assign(foamMesh, { material: fm, isPickable: false, alphaIndex: 5, alwaysSelectAsActiveMesh: true, doNotSyncBoundingInfo: true, hasVertexAlpha: true });
+  // (one is always there, hidden while there is nothing to see: see debris.ts)
+  foamMesh.thinInstanceSetBuffer('matrix', foamMats, 16, false); foamMesh.thinInstanceSetBuffer('color', foamCols, 4, false); foamMesh.thinInstanceCount = 1; foamMesh.isVisible = false; }
+function foamAt(p, r0, r1, life, a0) { const f = foams.length < FOAMS ? {} : foams.reduce((a, b) => a.left < b.left ? a : b); if (foams.length < FOAMS) foams.push(f); Object.assign(f, { x: p.x, z: p.z, r0, r1, life, left: life, a0, rot: rand() * 6.3 }); }
+const clearFoam = () => { foams.length = 0; foamMesh.isVisible = false; };
+scene.onBeforeRenderObservable.add(() => { if (!foams.length) return; const dt = Math.min(.05, engine.getDeltaTime() / 1000); let n = 0;
+  for (let i = foams.length - 1; i >= 0; i--) if ((foams[i].left -= dt) <= 0) { foams[i] = foams[foams.length - 1]; foams.pop(); }
+  for (const f of foams) { const k = 1 - f.left / f.life, r = 2 * (f.r0 + (f.r1 - f.r0) * (1 - (1 - k) * (1 - k))), c = Math.cos(f.rot) * r, s = Math.sin(f.rot) * r, o = n * 16;
+    foamMats[o] = c; foamMats[o + 2] = -s; foamMats[o + 5] = 1; foamMats[o + 8] = s; foamMats[o + 10] = c; foamMats[o + 12] = f.x; foamMats[o + 13] = env.sea(f.x, f.z) + .06; foamMats[o + 14] = f.z; foamMats[o + 15] = 1;
+    foamCols[n++ * 4 + 3] = f.a0 * (1 - k) * Math.min(1, k * 8); }
+  foamMesh.isVisible = n > 0; foamMesh.thinInstanceCount = Math.max(1, n); foamMesh.thinInstanceBufferUpdated('matrix'); foamMesh.thinInstanceBufferUpdated('color'); });
 /* ---- a gun goes off (what its shot does where it strikes: impact.ts) ---- */
 /** The flash at the muzzle mz of a gun pointing along out (unit, level). */
 function gunFlame(mz, out) { burst(flash, mz.add(out.scale(.6)), 4, i => out.scale(3 + 9 * i).add(new V3(rnd(1), rnd(1), rnd(1)))); }
 /** Her powder smoke (gunSmoke.ts). guns: how many the ship carries, lb: the gun's shot, vel: the ship's velocity.
  *  It has random numbers of its own, but still takes its old share of combat's, so every shot after it flies as it did. */
 function gunSmoke(mz, out, guns, lb = 6, vel = STILL) { stir(guns > 32 ? 35 : 49); gunPuffs(mz, out, lb || 6, vel, guns); }
-return { systems, foams, blastPuffs, smoke, dust, hitDust, flash, splash, splinter, chips, drops, mist, wet, WATER, sprayTex, hitDustOf, chipsOf, spallOf, oakDust, spall, gout, sheetTex, foamAt, gunFlame, gunSmoke,
-  clearFoam: () => { for (const f of foams) { f.left = 0; f.m.isVisible = false; } } };
+return { systems, foams: [{ m: foamMesh }], blastPuffs, smoke, dust, flash, splash, splinter, drops, mist, wet, WATER, sprayTex, hitDustOf, chipsOf, spallOf, blow, SLOW, shards, sparks, jets, jet, gout, sheetTex, foamAt, clearFoam, gunFlame, gunSmoke };
 }
 /** The battle's. */
 export const seaEnv = { get sun() { return sunDir; }, wind: (k, out) => windTo.scaleToRef(WINDS[windIdx].ms * k, out), sea: (x, z) => waveHeight(x, z, t), ground: null, light: SMOKE, glow: GLOW, hook: smokeHook };
 export const SHOTFX = shotFx(scene, seaEnv);
-export const { smoke, dust, hitDust, flash, splash, splinter, chips, drops, mist, gunFlame, gunSmoke, blastPuffs, wet, WATER, sprayTex } = SHOTFX;
-for (const ps of [smoke, dust, hitDust, SHOTFX.oakDust, flash]) drawLate(ps);
+export const { smoke, dust, flash, splash, splinter, drops, mist, gunFlame, gunSmoke, blastPuffs, wet, WATER, sprayTex } = SHOTFX;
+// (a hit and its splash under the powder smoke: most of what they are seen through is the smoke of the guns that fired)
+for (const ps of [SHOTFX.jets, drops, SHOTFX.blow, SHOTFX.shards, smoke, dust, flash]) drawLate(ps);
 // the sea breaking against a hull (wash.ts): torn sheets of white water that burst, spread and fall back, and the
 // drops flung out of them
 export const hullSheet = wet('hullSheet', 700, { minSize: .85, maxSize: 1.25, minLifeTime: .55, maxLifeTime: 1.05, minInitialRotation: 0, maxInitialRotation: 6.3, minAngularSpeed: -1.4, maxAngularSpeed: 1.4 });

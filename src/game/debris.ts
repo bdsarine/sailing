@@ -10,10 +10,10 @@
 // nothing here changes how a battle goes.
 import { B, V3, scene } from './core';
 import { t } from './world';
-import { burst, own, rand, rnd, seaEnv } from './fx';
+import { own, rand, rnd, seaEnv } from './fx';
 
 /** At most this many of each kind. */
-const MAX = { splinter: 420, chunk: 320, plank: 160, spar: 40, scrap: 90, ball: 24 };
+const MAX = { splinter: 420, chunk: 320, plank: 160, spar: 40, scrap: 90, ball: 24, drum: 24, rope: 40 };
 const meshOf = (name, scene, P, I, C) => { const m = new B.Mesh(name, scene), vd = new B.VertexData(); vd.positions = P; vd.indices = I; const N = []; B.VertexData.ComputeNormals(P, I, N); vd.normals = N; if (C) vd.colors = C; vd.applyToMesh(m); return m; };
 /** Every mesh carries vertex colours, white unless it is darker somewhere, so that all of them share one material's program. */
 const white = m => { m.setVerticesData('color', new Float32Array(m.getTotalVertices() * 4).fill(1)); return m; };
@@ -62,12 +62,27 @@ function scrapMesh(scene) {
 }
 /** The shot itself, when it does not stay in what it struck. */
 const ballMesh = scene => { const m = B.MeshBuilder.CreateSphere('debrisBall', { diameter: 1, segments: 5 }, scene); return white(m); };
-const MESHES = { splinter: splinterMesh, chunk: chunkMesh, plank: plankMesh, spar: sparMesh, scrap: scrapMesh, ball: ballMesh };
+/** Round things about a ship: a cask, a bucket, a rolled hammock, a block of the rigging, as it is scaled and coloured. A little fuller in the middle, with two darker bands round it. */
+function drumMesh(scene) {
+  const P = [], I = [], C = [], n = 9, rows = [[-.5, .4, .7], [-.34, .46, .7], [-.33, .46, 1], [0, .5, 1], [.33, .46, 1], [.34, .46, .7], [.5, .4, .7]];
+  for (const [z, r, k] of rows) for (let i = 0; i <= n; i++) { const a = i / n * 6.2832; P.push(Math.cos(a) * r, Math.sin(a) * r, z); C.push(k, k, k, 1); }
+  for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i, b = a + n + 1; I.push(a, b + 1, a + 1, a, b, b + 1); }
+  for (const j of [0, rows.length - 1]) { const o = j * (n + 1), c = P.length / 3; P.push(0, 0, j ? .46 : -.46); C.push(.5, .5, .5, 1); for (let i = 0; i < n; i++) I.push(...(j ? [c, o + i + 1, o + i] : [c, o + i, o + i + 1])); }
+  return meshOf('debrisDrum', scene, P, I, C);
+}
+/** A cut end of rope, 1 m of it: three-sided, thrown into a slack curve. */
+function ropeMesh(scene) {
+  const P = [], I = [], n = 12, at = u => [.13 * Math.sin(u * 5.4) + .03 * Math.sin(u * 11), .1 * Math.sin(u * 4 + 1), u - .5];
+  for (let j = 0; j <= n; j++) { const [x, y, z] = at(j / n); for (let i = 0; i < 3; i++) { const a = i / 3 * 6.2832; P.push(x + Math.cos(a) * .017, y + Math.sin(a) * .017, z); } }
+  for (let j = 0; j < n; j++) for (let i = 0; i < 3; i++) { const a = j * 3 + i, b = j * 3 + (i + 1) % 3; I.push(a, b + 3, b, a, a + 3, b + 3); }
+  return white(meshOf('debrisRope', scene, P, I));
+}
+const MESHES = { splinter: splinterMesh, chunk: chunkMesh, plank: plankMesh, spar: sparMesh, scrap: scrapMesh, ball: ballMesh, drum: drumMesh, rope: ropeMesh };
 
 /** What is knocked out: fresh: the colours of its broken heart, old: of its outside, chunks: how much of it breaks off in blocks
- *  (the rest is long splinters), thick: how thick a block is for its length. Fresh-broken oak is pale; the outside of the planking is
+ *  (the rest is long splinters), thick: how thick a block is for its length. Fresh-broken oak is a pale grey-brown straw; the outside of the planking is
  *  weathered dark, or tarred. (The colours are linear light, as the ships' own.) */
-export const WOOD = { fresh: [[.50, .33, .17], [.58, .41, .23], [.43, .28, .14]], old: [[.10, .065, .038], [.14, .095, .055], [.07, .05, .034]], chunks: .22, thick: 0 };
+export const WOOD = { fresh: [[.32, .235, .15], [.38, .285, .185], [.25, .18, .115]], old: [[.10, .065, .038], [.14, .095, .055], [.07, .05, .034]], chunks: .22, thick: 0 };
 export const pick = a => a[Math.floor(rand() * a.length)];
 /** Many small pieces, a few big ones. */
 export const sizeRoll = (lo, hi) => lo + (hi - lo) * Math.pow(rand(), 2.4);
@@ -107,9 +122,9 @@ function shatter(hp, shotV, normal, through, ship, weight = 1, stuff = WOOD) { o
 
 const tmpM = B.Matrix.Identity(), tmpV = new V3(), tmpS = new V3(), tmpQ = new B.Quaternion(), invs = new Map(), wind = new V3();
 const flatQ = (yaw, tilt) => B.Quaternion.FromEulerAngles(tilt, yaw, rnd(.15));
-/** white: the particles for the splash of a piece that falls in the sea. */
-function stepDebris(dt, white) { let any = false; for (const K of all) any ||= K.list.length > 0 || K.mesh.isVisible; if (any) own(() => move(dt, white)); }
-function move(dt, white) {
+/** splash(p, k): what a piece that falls in the sea throws up, by its size. */
+function stepDebris(dt, splash) { let any = false; for (const K of all) any ||= K.list.length > 0 || K.mesh.isVisible; if (any) own(() => move(dt, splash)); }
+function move(dt, splash) {
   invs.clear(); env.wind(1, wind);
   for (const K of all) {
     const L = K.list, had = L.length; if (!had && !K.mesh.isVisible) continue;
@@ -135,8 +150,7 @@ function move(dt, white) {
           if (d.onSea) { d.onSea(new V3(d.pos.x, sea, d.pos.z), d.vel); L.splice(i, 1); continue; }
           d.state = 1; d.life = 4 + rand() * 11 + d.size * 4; d.yaw = rand() * 6.3; d.bob = rand() * 6.3;
           d.drift = new V3(rnd(.3), 0, rnd(.3)).add(wind.scale(.03));
-          if (d.size > .22 && white && d.kind !== 'scrap') { const k = Math.min(1.5, d.size), at = new V3(d.pos.x, sea - .1, d.pos.z);
-            burst(white, at, 2 + Math.round(4 * k), () => new V3(rnd(.35), .4 + rand() * 2.1 * k, rnd(.35)), 1, 0, () => (.12 + .2 * rand()) * (.6 + k)); } }
+          if (d.size > .3 && splash && d.kind !== 'scrap' && d.kind !== 'rope') splash(new V3(d.pos.x, sea, d.pos.z), Math.min(1.5, d.size)); }
         if (d.age > 14) L.splice(i, 1);
       } else if (d.state === 1) { // afloat, riding the swell, then going under
         d.life -= dt; d.pos.addInPlaceFromFloats(d.drift.x * dt, 0, d.drift.z * dt);

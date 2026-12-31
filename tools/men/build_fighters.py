@@ -2,7 +2,7 @@
 """The five fighters (B-Stylez, Bill, Chefry, Chaz and D-Pop, from the TKA Fightz and Street Brawl games) as pirates: five more looks
 in public/models/men.glb and men.json. Only how they look came over: they move, fight and die by the raid's own clips.
 
-  python tools/men/build_fighters.py          after build_men.py has made a new men.glb, and before tools/crew/build_hands.mjs
+  python tools/men/build_fighters.py          after build_men.py has made a new men.glb; then node tools/men/slim.mjs, then tools/crew/build_hands.mjs
                                               (needs numpy and scipy; run it again as often as you like: it takes its old figures out first)
 
 A figure is put together from two things:

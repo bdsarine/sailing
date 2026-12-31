@@ -10,19 +10,20 @@ import { townData } from '../../land/kit/townData';
 import { islandPlants } from '../../land/kit/plants';
 import { prepCoast } from './coastOpts';
 import { rockSpots } from './rockSpots';
+import { afar } from './afar';
 
 export const JOBS = {
   /** the back country's baked ground (kit/island.ts), first, for the page's own lookups (port.ts ground()); copies, since
    *  the jobs after read it here too */
   bake: () => { const b = bakeData(); return { BH: b.BH.slice(), BD: b.BD.slice() }; },
   /** ground.ts: the heightfield mesh's arrays */
-  grid: o => islandGrid(o.groundN),
+  grid: o => { const g = islandGrid(o.groundN); g.far = afar({ p: g.p, n: g.nm, i: g.indices }, .3, true); return g; },
   /** town.ts: the town's batches, in the kit's far version */
   town: o => townData(MAP, o.town),
   /** plants.ts: every plant's matrix and tint, by cell */
   plants: o => islandPlants(o.plants),
   /** coast.ts: the rock faces, shallows, sand, surf and river as arrays, and the coast textures' pixels */
-  coast: () => prepCoast(),
+  coast: () => { const c = prepCoast(); for (const k of ['RF', 'SH', 'SD', 'WS']) if (c.data[k]) c.data[k].far = afar(c.data[k], k === 'RF' ? .35 : .7); return c; },
   /** rocks.ts: where the boulders go */
   rocks: () => rockSpots(),
 };

@@ -111,13 +111,14 @@ export class Tears {
     this.strike(big, chain, at, dir, root);
     // her sails are to show how badly her rig is hurt, whatever hurt it: where they lag behind, something more gives way
     const due = this.worn * this.sails.length * 2.2; for (let i = 0; i < 2 && this.sails.reduce((a, s) => a + s.wounds.reduce((b, w) => b + (w.small ? .1 : WEIGHT[w.kind] + .5 * (w.grown || 0)), 0), 0) < due - 1; i++) this.strike(true); }
+  /** The sails that are set (all of them while they are hidden, from the gunner's place on deck). */
+  set() { const now = performance.now(), cut = this.sails.filter(s => s.c), out = cut.filter(s => now - s.seen < 1500 && s.mesh.isEnabled(false)); return out.length ? out : cut; }
+  /** The first of them on a shot's line (as hit()), and how far along it (m): { s, u, v, far }, or null. belly: not where it would be if it hung flat, but where the cloth is, full of wind. */
+  meets(at, dir, root, belly = false) { const wm = root.getWorldMatrix(), o = V3.TransformCoordinates(at, wm), d = V3.TransformNormal(dir, wm).normalize(); let best = null; for (const s of this.set()) { const h = cross(s, o, d); if (h && (!best || h.far < best.far)) best = h; }
+    if (best && belly && !globalThis.__HEADLESS) { const inv = best.s.mesh.getWorldMatrix().clone().invert(), q = best.s.mesh.intersects(new B.Ray(V3.TransformCoordinates(o, inv), V3.TransformNormal(d, inv), 60), false, undefined, false, undefined, true); if (q?.hit) best.far = q.distance; }
+    return best; }
   strike(big, chain = false, at = null, dir = null, root = null) {
-    const now = performance.now(), cut = this.sails.filter(s => s.c), out = cut.filter(s => now - s.seen < 1500 && s.mesh.isEnabled(false));
-    // the sails that are set (all of them while they are hidden, from the gunner's place on deck)
-    const set = out.length ? out : cut; if (!set.length) return;
-    let best = null;
-    if (at && root) { const wm = root.getWorldMatrix(), o = V3.TransformCoordinates(at, wm), d = V3.TransformNormal(dir, wm).normalize();
-      for (const s of set) { const h = cross(s, o, d); if (h && (!best || h.far < best.far)) best = h; } }
+    const set = this.set(); if (!set.length) return; let best = at && root ? this.meets(at, dir, root) : null;
     if (!best) { const area = s => { const m = size(s); return (m.foot + m.head) * m.high; }; let r = roll() * set.reduce((a, s) => a + area(s), 0), s = set[0]; for (const q of set) { s = q; if ((r -= area(q)) <= 0) break; }
       best = { s, u: between(.12, .88), v: between(.12, .85) }; }
     this.tear(best.s, best.u, best.v, big, chain); }

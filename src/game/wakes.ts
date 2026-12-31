@@ -38,7 +38,7 @@ const drive = new Float32Array(4), ships = new Float32Array(16), shipsK = new Fl
 export function updateWakes(dt) {
   // the sea shader has four ship slots (foam at the hull, no sea inside her): they go to the four ships nearest the
   // camera, the only ones close enough for it to show; every ship keeps her own trail
-  const cp = scene.activeCamera?.globalPosition, near = SHIPS.filter(s => !s.gone).sort((a, b) => cp ? Math.hypot(a.x - cp.x, a.z - cp.z) - Math.hypot(b.x - cp.x, b.z - cp.z) : 0).slice(0, 4);
+  const cp = scene.activeCamera?.globalPosition, near = SHIPS.filter(s => !s.gone && !(s.sinking && s.y < -.4 - s.C.deckAt((s.C.Z0 + s.C.Z1) / 2))).sort((a, b) => cp ? Math.hypot(a.x - cp.x, a.z - cp.z) - Math.hypot(b.x - cp.x, b.z - cp.z) : 0).slice(0, 4);
   updateWash(dt, near, drive);
   ships.fill(0); for (let i = 0; i < 4; i++) { const s = near[i]; ships.set(s ? [s.x, s.z, s.hdg, s.sinking ? 0 : s.spd] : [1e6, 1e6, 0, 0], i * 4); shipsK.set(s ? [...s.C.seaK, drive[i]] : [1, 1, .7, 0], i * 4); }
   SHIPS.forEach((s, i) => {

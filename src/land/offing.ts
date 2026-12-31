@@ -15,10 +15,10 @@ export function offing({ scene, sky, hemi, windTo, cam, her, guns, day, seaShip,
   /** A place or a way on the battle's sea, on this map. */
   const at = (p, o = v) => { const q = sea.toMap(p.x, p.z); return o.set(q.x, p.y, q.z); };
   const way = (u, o = d) => { const c = Math.cos(sea.turn), s = Math.sin(sea.turn); return o.set(u.x * c - u.z * s, u.y, u.x * s + u.z * c); };
-  function add(S) { const node = new B.TransformNode('l' + S.o.id + 'at', scene), o = { S, node, kind: S.C.kind, on: false, marks: [], pose: { y: 0, pitch: 0, roll: 0 }, casts: false };
+  function add(S) { const node = new B.TransformNode('l' + S.o.id + 'at', scene), o = { S, node, kind: S.C.kind, on: false, pose: { y: 0, pitch: 0, roll: 0 }, casts: false };
     o.R = raidShip({ scene, sky, hemi, node, windTo, flat: false, lit: her, of: () => S, day, caster: () => {} }); L.push(o); return o; }
   /** Ship S as a target for the raid's hits (game/impact.ts), or null if she is not in sight. */
-  const hulk = S => { if (S === P) { guns.her.C = P.C; return guns.her; } const o = L.find(q => q.S === S && q.on); return o && { C: S.C, root: o.node, holesM: o.marks }; };
+  const hulk = S => { if (S === P) { guns.her.C = P.C; return guns.her; } const o = L.find(q => q.S === S && q.on); return o && { C: S.C, root: o.node, wounds: S.wounds }; };
   const range = S => { const q = at(S); return Math.hypot(q.x - cam.globalPosition.x, q.z - cam.globalPosition.z); };
   return {
     /** A raid begins from the battle (o: game/port.ts sea), or from the chart (null). Ships already near are rigged now, behind the held picture. */
@@ -52,7 +52,6 @@ export function offing({ scene, sky, hemi, windTo, cam, her, guns, day, seaShip,
         o.node.rotation.set(o.pose.pitch + (S.sinking ? S.sinking * .012 : 0), po.hdg, o.pose.roll - S.heel * .8); o.node.computeWorldMatrix(true);
         const s = o.R.ship; if (!s) continue;
         s.sail = S.sail; s.rig = S.rig; s.flagY = S.flagY; s.runAt = S.runAt; s.load[0] = S.load[0]; s.load[1] = S.load[1];
-        s.topPivot.setEnabled(!S.yardGone);
         o.R.sail(dt, t);
         if (slot < 4) seaShip(slot++, q.x, q.z, po.hdg, S.spd, ...S.C.seaK, 0);
         // a battered ship smokes (game/ship.ts)

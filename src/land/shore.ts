@@ -5,6 +5,7 @@
 import { V3 } from '../game/core';
 import { hAt, inside, BOUNDS } from './terrain';
 import { strikeShot, raiseAlarm, W } from './sim';
+import { coverMark } from './escape';
 import { ASHORE } from '../game/ashore';
 import { shots, fire } from '../game/gunnery';
 import { say } from '../game/hud';
@@ -51,18 +52,20 @@ export function shore({ scene, cam, windTo, guns }) {
   /** You have fired: that is her target from now on (if the guns were laid on anything). */
   function fired(side) { const g = guides[side < 0 ? 0 : 1], t = g.vis < .3 ? null : g.ship ? { ship: g.ship } : g.fall ? { x: g.fall.x, z: g.fall.z, b: g.fall.wall } : null; if (t) { mark = t; laid = null; told = ''; } }
   function mate(dt, now) {
-    ASHORE.steer = null; if (!ASHORE.away || !mark || now * 1000 - ASHORE.hand < 5000 || P.sinking || P.struck || W.ship.sunk || W.result) return;
+    ASHORE.steer = null; if (!ASHORE.away || now * 1000 - ASHORE.hand < 5000 || P.sinking || P.struck || W.ship.sunk || W.result) return;
+    // with no mark of yours she covers the landing: the enemy coming down on the boats
+    if (!mark || mark.cover) { const u = coverMark(430); if (!u) { mark = null; return; } if (!mark) { W.events.push({ kind: 'cover', u }); laid = null; told = ''; } mark = { x: u.cx, z: u.cz, cover: true }; }
     const T = mark, b = T.b; if (T.ship ? !fighting(T.ship) : b && (b.silenced || b.burnt || (b.breach || 0) >= 1)) { mark = null; say(T.ship ? 'She is done for. Our guns fall silent.' : 'That is battered to ruin. Our guns fall silent.'); return; }
     const w = T.ship || sea.fromMap(T.x, T.z), d = Math.hypot(w.x - P.x, w.z - P.z); if (d > 700) return;
-    ASHORE.steer = 0; if (!T.ship && P.sail) { P.sail = 0; tell('hold', 'She heaves to and keeps up her fire.'); }
+    ASHORE.steer = 0; if (!T.ship && P.sail) { P.sail = 0; if (!T.cover) tell('hold', 'She heaves to and keeps up her fire.'); }
     // the side that takes the least turning
     const brg = Math.atan2(w.x - P.x, w.z - P.z), e = s => wrap(brg - P.hdg - s * Math.PI / 2), side = Math.abs(e(1)) < Math.abs(e(-1)) ? 1 : -1, err = e(side); if (Math.abs(err) > .012) ASHORE.steer = Math.max(-1, Math.min(1, err * 5));
     if ((look -= dt) > 0 || P.load[side < 0 ? 0 : 1] < 1 || Math.abs(err) > .05 || P.pending.length) return; look = .7;
     // never among your own men
-    if (!T.ship && W.units.some(u => !u.team && u.men.some(m => m.alive && !m.onShip && Math.hypot(m.x - T.x, m.z - T.z) < 32))) { tell('men', 'Our men are too near the mark. The ship holds her fire.', true); return; }
+    if (!T.ship && W.units.some(u => !u.team && u.men.some(m => m.alive && !m.onShip && Math.hypot(m.x - T.x, m.z - T.z) < 32))) { if (!T.cover) tell('men', 'Our men are too near the mark. The ship holds her fire.', true); return; }
     let best = null, bd = T.ship ? 25 : 22; const kind = P.loaded[side < 0 ? 0 : 1];
     for (let el = -1.5; el <= 9; el += .5) { const r = predict(P, side, kind, el, foesOf(P), 0, land), q = T.ship ? Math.hypot(r.sea.x - w.x, r.sea.z - w.z) - (r.ship === T.ship ? 20 : 0) : r.wall && r.wall === b ? 0 : Math.hypot(r.sea.x - w.x, r.sea.z - w.z); if (q < bd) { bd = q; best = el; } }
-    if (best === null) { tell('far', 'The mark is out of her reach from here.', true); return; }
+    if (best === null) { if (!T.cover) tell('far', 'The mark is out of her reach from here.', true); return; }
     P.elev = best; if (fire(P, side) && told !== 'hold') told = ''; }
   return {
     get mate() { return ASHORE.steer !== null; },

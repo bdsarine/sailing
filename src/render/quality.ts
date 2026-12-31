@@ -10,11 +10,13 @@ export const LEVELS = [
   { name: 'Medium', scale: 1.2, ssao: false, shadow: 1024, seaShadow: 2048, cascades: 2, ground: 520, lod: 1.4, cull: .8, spray: .75 },
   { name: 'High', scale: 1, ssao: true, shadow: 1024, seaShadow: 2048, cascades: 3, ground: 520, lod: 1, cull: 1, spray: 1 },
 ];
-// A phone's Low is lighter in everything but sharpness (it is held close to the eye), and gives way by half a step at the most: it went on
-// down until a ship was a few dozen blocks.
-if (PHONE) LEVELS[0].scale = 1.25;
-const STEPS = PHONE ? 2 : 3;
-const KEY = 'sailing.quality';
+// A phone's Low is lighter in everything but sharpness: it is held close to the eye.
+if (PHONE) LEVELS[0].scale = 1.1;
+/** Sharpness gives way first, a fifth at a time: on a screen with two dots to a pixel three steps of it can hardly be seen, and
+ *  each takes a quarter to a third of the dots off the graphics card. A screen with one shows it, so there it is a single step. */
+const STEP = .2, most = l => l === 0 ? 3 : (globalThis.devicePixelRatio || 1) >= 1.5 ? 3 : 1;
+const sharpness = (l, n) => +(LEVELS[l].scale * (1 + STEP * n)).toFixed(3);
+const KEY = 'sailing.quality', SHARP = 'sailing.sharp';
 const presets = new Set(), scales = new Set();
 let level = PHONE && !benchmark ? 0 : 2;
 try {
@@ -25,19 +27,22 @@ const requested = new URLSearchParams(location.search).get('quality')?.toLowerCa
 const index = LEVELS.findIndex(c => c.name.toLowerCase() === requested);
 if (index >= 0) level = index;
 
-// One ordered sequence: High, Medium, Low, then up to three extra reductions.
-// Preset changes never cancel an earlier resolution reduction during a slowdown.
+// What a slow game gives up, in this order: sharpness a step at a time, then High for Medium, then Low.
+// A preset change never brings back dots that were given up during a slowdown.
 let extra = 0;
-let ema = 16, warm = 0, slow = 0, fast = 0;
-// A frame of 33 ms is not a slow machine: it is a phone or a laptop saving its battery, which shows 30 frames a second whatever it is given to draw.
-const SLOW = 38;
-// What the last cut was made for, and whether it helped: if the frames came no faster it was not the picture that held them up, and it is put back.
+try { const [l, n] = (localStorage.getItem(SHARP) || '').split('.').map(Number); if (!locked && !benchmark && l === level && n > 0) extra = Math.min(most(level), n); } catch {}   // (what this screen was found to bear last time)
+let ema = 16, warm = 0, slow = 0, fast = 0, light = 0;
+/** Slower than this (ms a frame) and it gives up some sharpness; slower than the other, with none left to give, a preset. */
+const FULL = 20.5, SLOW = 25;
+// What the last cut was made for, and whether it helped. A phone or a laptop saving its battery shows 30 frames a second whatever it is
+// given to draw, and some of what a battle costs is not drawing at all: if the frames came no faster the cut is put back, and
+// nothing more is tried until they are a good deal slower still.
 let trial = null, vain = 0;
 // Each change of resolution remakes every picture the game draws into, a small hitch of its own. When the sharper
-// picture proves too much again, wait twice as long before the next try, so it doesn't swing to and fro all battle.
-const TRY_AFTER = 12; let patience = TRY_AFTER, tried = false;
+// picture proves too much again, wait three times as long before the next try, so it doesn't swing to and fro all battle.
+const TRY_AFTER = 15; let patience = TRY_AFTER, tried = false;
 export function resetWatch() {
-  ema = 16; warm = slow = fast = 0;
+  ema = 16; warm = slow = fast = light = 0;
 }
 /** Another scene is on: what a cut did for the last one says nothing of this one. */
 export function newScene() { resetWatch(); trial = null; vain = 0; }
@@ -49,6 +54,7 @@ function apply(next, steps) {
   if (next === level && steps === extra) return;
   const changed = next !== level;
   level = next; extra = steps;
+  if (!locked && !benchmark) try { localStorage.setItem(SHARP, level + '.' + extra); } catch {}
   notify(scales);
   if (changed) notify(presets);
 }
@@ -57,7 +63,7 @@ export const Q = {
   get level() { return level; },
   get cur() { return LEVELS[level]; },
   get name() { return LEVELS[level].name; },
-  get scale() { return LEVELS[level].scale + extra * .25; },
+  get scale() { return sharpness(level, extra); },
   set(next) {
     if (locked || !Number.isInteger(next) || !LEVELS[next]) return;
     patience = TRY_AFTER; tried = false; trial = null; vain = 0; apply(next, 0);
@@ -71,24 +77,31 @@ export const Q = {
 // recover the extra resolution steps automatically. The player chooses upgrades.
 export function watchFrame(ms) {
   if (locked) return;
-  if (document.hidden || !Number.isFinite(ms) || ms <= 0 || ms > 250) { resetWatch(); return; }
+  if (document.hidden || !Number.isFinite(ms) || ms <= 0 || ms > 2000) { resetWatch(); return; }
   const dt = ms / 1000;
-  ema += (ms - ema) * (1 - Math.exp(-dt / .5));
+  ema += (Math.min(ms, ema * 2) - ema) * (1 - Math.exp(-dt / .5));   // (a hitch says little of what an ordinary frame costs)
   warm += dt;
-  if (warm < 6) return;
-  if (trial) { const t = trial; trial = null; if (ema > t.ema * .92 && ema > SLOW * .9) { vain = ema; apply(t.level, t.extra); return; } }
-  slow = ema > (vain ? vain * 1.35 : SLOW) ? slow + dt : 0;
-  fast = ema < 18 ? fast + dt : 0;
-  if (slow >= 5) {
-    if (tried) { patience = Math.min(120, patience * 2); tried = false; }
-    const cut = { ema, level, extra };
-    if (level > 0) {
-      apply(level - 1, 0);
+  if (warm < 3) return;
+  if (trial) { const t = trial; trial = null; if (ema > t.ema * .94 && ema > FULL) { vain = ema; apply(t.level, t.extra); return; } }
+  if (vain) { light = ema < vain * .75 ? light + dt : 0; if (light > 3) vain = 0; }   // (it was something else that held it up, and that is over)
+  const bar = Math.max(vain * (tried ? 1.08 : 1.3), extra < most(level) ? FULL : SLOW);
+  slow = ema > bar ? slow + dt : 0;
+  fast = ema < 17.6 || vain && ema < vain * 1.03 ? fast + dt : 0;   // (as fast as they come here, whatever is drawn: then it may as well be sharp)
+  if (slow >= (extra < most(level) ? 2 : 4)) {
+    if (tried) { patience = Math.min(1200, patience * 3); tried = false; }
+    const was = { ema, level, extra };
+    if (extra < most(level)) apply(level, extra + 1);
+    else if (level > 0) { let n = 0; while (n < most(level - 1) && sharpness(level - 1, n) < Q.scale - .05) n++;
+      apply(level - 1, n);
       toast('Running slowly: graphics set to ' + Q.name + ' (settings menu to change)');
-    } else if (extra < STEPS) apply(0, extra + 1); else return;
-    trial = cut;
-  } else if (fast >= patience && extra > 0) { apply(0, extra - 1); tried = true; }
+    } else return;
+    trial = was;
+  } else if (fast >= patience && extra > 0) { apply(level, extra - 1); tried = true; }
 }
+
+/** Let go of the pictures these scenes are drawn into on their way to the screen (each makes its own again as it is next drawn). Babylon keeps
+ *  those of a size no longer drawn for a hundred frames, and those of a scene that isn't drawn at all for good: 60 MB a set on a phone. */
+export function letGoPictures(scenes) { for (const s of scenes) for (const p of new Set((s.cameras || []).flatMap(c => c._postProcesses || []))) p?._disposeTextures?.(); }
 
 /** Both scenes share this engine. Apply the scale only when it actually changes. */
 export function bindResolution(engine) {
@@ -97,9 +110,14 @@ export function bindResolution(engine) {
     const scale = Q.scale / ratio;
     if (engine.getHardwareScalingLevel() === scale) return false;
     engine.setHardwareScalingLevel(scale); // Babylon also resizes the canvas
+    letGoPictures(engine.scenes || []);
     return true;
   };
-  Q.onScale(update);
+  // A canvas is wiped as it changes size: done once a frame is drawn, that is what the screen shows until the next (a black flash). So
+  // it waits for the end of a frame, and asks there for the browser's next turn: before the engine does, so it comes just ahead of its drawing.
+  let asked = false;
+  Q.onScale(() => { if (!engine.onEndFrameObservable || typeof requestAnimationFrame === 'undefined') { update(); return; } if (asked) return; asked = true;
+    engine.onEndFrameObservable.addOnce(() => requestAnimationFrame(() => { asked = false; update(); })); });
   return update;
 }
 
