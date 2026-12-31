@@ -6,7 +6,7 @@ Math.random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 429
 await import('./env.mjs');
 const print = console.log;
 console.log = console.info = console.warn = () => {};
-const { game, boarding: b, ships: s, advanceWorld, CLASSES, sim, boats, vessel } = await import('./dist/main.js');
+const { game, boarding: b, ships: s, advanceWorld, CLASSES, sim, boats, vessel, nav, FORTS, PLAZA } = await import('./dist/main.js');
 const { P, E1, E2 } = s;
 const total = (men, team) => men.filter(m => m.team === team && m.st !== 'dead').reduce((a,m) => a + m.hands, 0);
 const close = (x, y) => assert.ok(Math.abs(x-y) < 1e-4, x + ' != ' + y);
@@ -181,5 +181,25 @@ group.men[4].alive = false;
 assert.ok(!sim.atBoats(group));
 sim.sailAway();
 assert.deepEqual([mixed.result.dead, mixed.result.left, mixed.result.men], [1,1,3]);
+
+// A squad keeps its own flow field however many others are ordered after it.
+const from = [{ x: sim.LANDING.x, z: sim.LANDING.z }];
+const field = i => nav.flowField(PLAZA.x + i * 6, PLAZA.z + 10, { from, sync: true });
+const held = field(0), left = held.distAt(from[0].x, from[0].z), toGo = held.dist.slice();
+assert.ok(Number.isFinite(left));
+for (let i = 1; i < 12; i++) assert.notEqual(field(i).dist.buffer, held.dist.buffer, 'flow field memory taken from a squad');
+assert.equal(held.distAt(from[0].x, from[0].z), left);
+assert.deepEqual(held.dist, toGo);
+
+// Making the raid ready ahead leaves the forts' loading alone; landing takes it over.
+for (const f of FORTS) f.seaLoad = .3;
+sim.setupRaid({ squads: 6, ahead: true });
+assert.ok(FORTS.every(f => f.load === .3 && f.seaLoad === .3));
+for (const f of FORTS) f.seaLoad = .4;
+sim.setupRaid({ squads: 6 });
+assert.ok(FORTS.every(f => f.load === .4 && f.seaLoad === undefined));
+sim.setupRaid({ squads: 6 });
+assert.ok(FORTS.every(f => f.load === 1));
+print('Flow field and fort checks passed');
 print('Boarding, contact and raid checks passed');
 process.exit(0);

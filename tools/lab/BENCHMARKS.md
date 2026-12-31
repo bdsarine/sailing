@@ -46,7 +46,7 @@ Only publish the regular `npm run build` output.
 - Input metrics end at the first engine frame completed after the event. They exclude
   presentation and display delay. The squad click targets the canvas at a projected
   soldier position to avoid HUD overlap. Pick time covers the selection handler.
-- The port test starts just inside the trigger radius and waits for the curtain to lift.
+- The port test starts inside the anchoring radius, presses N and waits for the held picture to dissolve.
   Entry time includes the scripted approach. Drift includes deliberate pauses,
   slow motion and the simulation delta cap. Compare steady cases separately.
 - After the first trip, both scenes normally stay cached. With at least four trips,

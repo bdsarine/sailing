@@ -5,7 +5,7 @@ import './env.mjs';
 const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false },
   optimizeDeps: { noDiscovery: true }, appType: 'custom' });
 try {
-  const { Q, bindResolution, bindShadows, watchFrame, resetWatch } =
+  const { Q, bindResolution, bindShadows, watchFrame, resetWatch, newScene } =
     await server.ssrLoadModule('/src/render/quality.ts');
   const changes = [];
   const engine = {
@@ -37,6 +37,9 @@ try {
     run(33.4, 60); assert.deepEqual(changes, [1.2, 1]); changes.length = 0;
     // a hitch now and then is no reason to cut
     Q.set(2); for (let i = 0; i < 60; i++) { run(16.7, 1); watchFrame(200); } assert.deepEqual(changes, []);
+    // a cut that was no help at sea does not stop one that is wanted ashore, but does within the same scene
+    Q.set(2); changes.length = 0; run(50, 30); assert.deepEqual(changes, [1.2, 1]); run(60, 30); assert.deepEqual(changes, [1.2, 1]);
+    newScene(); run(60, 6); assert.deepEqual(changes, [1.2, 1, 1.2]); Q.set(2); changes.length = 0;
     // a picture that is too much: every cut helps, and it goes on until the frames come fast enough, or there is no more to cut
     const melt = (start, k) => { const at = () => Q.name + engine.scale; let ms = start, last = at(); changes.length = 0; for (let t = 0; t < 90; t += ms / 1000) { watchFrame(ms); if (at() !== last) { last = at(); ms *= k; } } return ms; };
     Q.set(2); melt(120, .85); assert.deepEqual(changes, [1.2, 1.44, 1.5, 1.8, 2.1, 2.4]);

@@ -44,6 +44,8 @@ const TRY_AFTER = 15; let patience = TRY_AFTER, tried = false;
 export function resetWatch() {
   ema = 16; warm = slow = fast = light = 0;
 }
+/** Another scene is on: what a cut did for the last one says nothing of this one. */
+export function newScene() { resetWatch(); trial = null; vain = 0; }
 function notify(list) {
   for (const fn of list) try { fn(LEVELS[level]); } catch (e) { console.warn(e); }
 }

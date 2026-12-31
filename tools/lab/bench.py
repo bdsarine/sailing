@@ -19,7 +19,7 @@ CASES = {
     'broadside': 'ship=seventyfour&day#battle',
     'storm': 'sloop&storm&night#battle',
     'boarding': 'sloop&day#boarding',
-    'port': 'ship=brigantine&port&day#battle',
+    'port': 'ship=brigantine&port&classicraid&day#battle',  # (classic raids: H anchors her and L sends the boats)
     'land': 'sloop&day#land',
     'melee': 'sloop&day#land',
 }
@@ -37,6 +37,11 @@ def check(condition, message):
         raise RuntimeError(message)
 
 
+def landing_party(crew):
+    # vessel.ts landingSquads, five men to a squad
+    return min(crew // 5, 12, max(4, int(crew * .375 / 5 + .5))) * 5
+
+
 def handoff(page, cycle):
     if cycle:
         page.evaluate('() => { __game.resetSeed(); __game.restart() }')
@@ -46,39 +51,45 @@ def handoff(page, cycle):
       window.entry = performance.now();
       return {crew:g.P.crew, ship:g.P.C.kind};
     }""")
-    # Allow the real render loops to switch. Do not call sim() across the handoff.
+    # Give the word to anchor once the button offers it, then allow the real render loops to switch.
+    # Do not call sim() across the handoff. The held picture (passage.ts) is hidden once it has dissolved.
+    page.wait_for_function("() => document.getElementById('landing')?.hidden === false")
+    page.keyboard.press('n')
     page.wait_for_function("""() => __game.mode === 'land' && window.__land?.W.fromSea &&
-      __land.W.t > 0 && document.getElementById('seafade')?.style.opacity === '0'""")
+      __land.W.t > 0 && document.getElementById('held')?.style.display === 'none'""")
     ready = page.evaluate("""() => ({
       grid: performance.getEntriesByType("mark").find(m => m.name.startsWith("raid:grid:"))?.name,
-      entryMs: performance.now()-entry, ship:__land.SIM.SHIP.kind,
+      entryMs: performance.now()-entry, ship:__land.SIM.SHIP.kind, crew:__game.P.crew,
       men:__land.W.units.filter(u=>!u.team && u.onShip).reduce((n,u)=>n+u.n,0)
     })""")
-    expected = min(before["crew"] // 5, 12, max(4, int(before["crew"] * .375 / 5 + .5))) * 5
-    check(ready['ship'] == before['ship'] and ready['men'] == expected, f'Raid mismatch {before} {ready}')
+    # The forts and the Spaniards may hit her on the way in, before or after the party is told off.
+    check(ready['ship'] == before['ship'] and
+          landing_party(ready['crew']) <= ready['men'] <= landing_party(before['crew']), f'Raid mismatch {before} {ready}')
     page.keyboard.press('0')
     page.keyboard.press('h')
     check(page.evaluate('!__land.W.ship.goal'), 'Ship did not anchor')
     page.keyboard.press('l')
     page.wait_for_function("() => __land.W.skiffs.some(s => s.after || s.phase === 'man')")
-    return ready, before
+    return ready
 
 
-def return_to_sea(page, before):
+def return_to_sea(page):
     page.evaluate("""() => {
       const sail = document.getElementById('lsail');
       sail.click();
       if (!__land.W.result) sail.click(); // confirm leaving anyone ashore
     }""")
     page.wait_for_function('() => !!__land.W.result && !document.getElementById("lchart").closest("[hidden]")')
-    lost = page.evaluate("""() => {
+    left = page.evaluate("""() => {
       window.exitTime = performance.now();
+      const {dead, left} = __land.W.result, crew = __game.P.crew;
       document.getElementById('lchart').click();
-      return __land.W.result.dead + __land.W.result.left;
+      return Math.max(1, crew - dead - left);
     }""")
-    page.wait_for_function("() => __game.mode === 'battle' && __game.port.PORT.raided && !__game.port.PORT.lock")
+    # (nobody has landed yet on this short a visit, so the town does not count as raided)
+    page.wait_for_function("() => __game.mode === 'battle' && !__game.port.PORT.lock")
     page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
-    check(page.evaluate('__game.P.crew') == max(1, before['crew'] - lost), 'Return crew mismatch')
+    check(0 < page.evaluate('__game.P.crew') <= left, 'Return crew mismatch')   # (the battle goes on meanwhile)
     return page.evaluate('() => ({returnMs:performance.now()-exitTime, resources:__bench.resources()})')
 
 
@@ -149,11 +160,11 @@ def scenario(browser, base, case, args):
         transitions = []
         if case == 'port':
             for i in range(cycles):
-                ready, before = handoff(page, i)
+                ready = handoff(page, i)
                 page.wait_for_timeout(1000)
                 if args.screens and i == 0:
                     page.screenshot(path=args.screens / 'aboard.png')
-                transitions.append({**ready, **return_to_sea(page, before)})
+                transitions.append({**ready, **return_to_sea(page)})
         elif case == 'broadside':
             page.keyboard.press('j')
             check(page.evaluate("__game.P.C.kind === 'seventyfour' && __game.P.load[0] < 1"), 'Broadside failed')
