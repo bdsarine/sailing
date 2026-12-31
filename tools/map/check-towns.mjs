@@ -1,5 +1,5 @@
 // The towns built from kits (src/land/kit/towns/index.ts): every piece is drawn on its own and as the sample lays it out, near and far, and its
-// data checked: no bad numbers, normals of length 1; then struck by shot, so that the ruins (kit/ruin.ts) work on it too. In the sample nothing solid
+// data checked: no bad numbers, normals of length 1; then struck by shot, so that the ruins (kit/ruin.ts) work on it too (a palisade may go altogether). In the sample nothing solid
 // stands in anything else (a fence, a hedge or a wall may touch what stands by it, so long as no building's middle is in it), and nothing but boats and piers stands in the water. Prints what each piece costs.
 //   node tools/map/check-towns.mjs [english tortuga willemstad nassau] [--list]        (the English town's sample has a stricter list: check-english.mjs)
 import assert from 'node:assert/strict';
@@ -19,7 +19,7 @@ try {
     for (const [piece, q] of Object.entries(PIECES)) { try { assert.ok(BASIS[q.basis], piece + ' has no basis'); assert.ok(q.note?.length > 8, piece + ' has no note'); const door = q.group === 'house' || q.group === 'landmark', b = { id: 0, piece, kind: q.kind, x: 0, z: 0, w: q.w, d: q.d, h: q.h, dx: 0, dz: 1, loot: door ? 1 : 0 }, M = { BUILDINGS: [b], hAt: () => 0, FORTS: [] }, D = kit.data(M), near = check(D, piece), far = check(kit.data(M, { far: true }), piece + ' far');
       assert.ok(near > 0, piece + ' draws nothing'); if (door && !q.preset.open) assert.equal(D.entrances.length, 1, piece + ' has no door to break in');
       let ex = 0; for (const T of Object.values(D.batches)) for (let i = 0; i < T.p.length; i += 3) ex = Math.max(ex, Math.abs(T.p[i]) - q.w / 2, Math.abs(T.p[i + 2]) - q.d / 2);
-      let ruin = 0; if (door || q.kind === 'fort') { const hits = [0, .3, -.3].map(k => ({ x: k * q.w, y: Math.min(2, q.h * .6), z: q.d / 2, nx: 0, nz: 1 })), r = wreck({ ...b, breach: .8 }, D.batches, D.ranges[0], hits, .8, () => 0); ruin = Object.values(r.parts).reduce((s, p) => s + (p.count ?? p.p.length / 3) / 3, 0); assert.ok(ruin > 0 && Object.values(r.fell || {}).some(f => (f.length ?? f.count ?? f.p?.length) > 0), piece + ' does not break'); }
+      let ruin = 0; if (door || q.kind === 'fort') { const hits = [0, .3, -.3].map(k => ({ x: k * q.w, y: Math.min(2, q.h * .6), z: q.d / 2, nx: 0, nz: 1 })), r = wreck({ ...b, breach: .8 }, D.batches, D.ranges[0], hits, .8, () => 0); ruin = Object.values(r.parts).reduce((s, p) => s + (p.count ?? p.p.length / 3) / 3, 0); assert.ok((ruin > 0 || !door) && (r.lumps?.length || Object.values(r.fell || {}).some(f => (f.length ?? f.count ?? f.p?.length) > 0)), piece + ' does not break'); }
       rows.push([piece, near, far, ruin, +ex.toFixed(1)]); } catch (e) { wrong.push(e.message); } }
     if (LIST) { console.log('piece               near    far  ruined  past its plot (m)'); for (const [n, a, f, r, e] of rows) console.log(n.padEnd(16), String(Math.round(a)).padStart(7), String(Math.round(f)).padStart(6), String(r && Math.round(r)).padStart(7), String(e).padStart(8)); }
     const M = kit.sample();
