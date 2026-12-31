@@ -775,7 +775,7 @@ function ourGuns(f, dt) {
   f.load = 0; const a = Math.atan2(tg.cx - f.x, tg.cz - f.z), grape = td < 150, sd = grape ? .035 * td + 1.5 : .015 * td + 1, n = Math.max(1, Math.round(f.guns * (1 - (f.lost || 0)))), balls = [], all = [];
   const { times, dur, order } = ragged(Array.from({ length: n }, (_, g) => g), g => g / f.guns);
   order.forEach((g, i) => { const x0 = f.x + Math.sin(a) * (f.w / 2 + 1) + Math.cos(a) * (g - n / 2) * 3, z0 = f.z + Math.cos(a) * (f.d / 2 + 1) - Math.sin(a) * (g - n / 2) * 3, wait = Math.min(dur, times[i] + hangFire());
-    for (let k = 0; k < (grape ? 9 : 1); k++) { const b = { lead: !k, n: i, x0, z0, y0: hAt(f.x, f.z) + f.h, t: -wait, tf: 1e9, grape, atShip: false, from: f, tgt: tg, tx: tg.cx, tz: tg.cz, lb: FORT_LB, ox: gauss() * sd, oz: gauss() * sd }; all.push(b); if (!k) balls.push(b); } });
+    for (let k = 0; k < (grape ? 6 : 1); k++) { const b = { lead: !k, n: i, x0, z0, y0: hAt(f.x, f.z) + f.h, t: -wait, tf: 1e9, grape, atShip: false, from: f, tgt: tg, tx: tg.cx, tz: tg.cz, lb: FORT_LB, ox: gauss() * sd, oz: gauss() * sd }; all.push(b); if (!k) balls.push(b); } });
   W.ship.balls.push(...all); W.events.push({ kind: 'fortfire', f, ours: true, tg, balls, all, rx: Math.sin(a), rz: Math.cos(a) });
 }
 
