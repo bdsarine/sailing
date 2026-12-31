@@ -10,7 +10,7 @@ import { pathFor, walkable, clearance, corridorAhead, paceFor, lineClear } from 
 import { stepSquads, setDest, orderGroupMove, orderStop, initSquad, doorSpot, free, route, reach, onWay, sees, passed } from './squad';
 import { setupSkiffs, stepBoats } from './boats';
 import { sight, views, behind, rear, errand } from './street';
-import { stepEscape, resetEscape, boatParty, inSight, hitBoat, away } from './escape';
+import { stepEscape, resetEscape, boatParty, inSight, hitBoat, away, silenceBell } from './escape';
 import { coverAt, coastD, BOUNDS, BUILDINGS, COVE, PLAZA, QUAY, ROAD, LANE, LOOKOUT, FORTS, pushAshore, hAt, inside } from './terrain';
 /** Where the crews stand to load the boats: the sand at the head of the cove. */
 export const LANDING = { x: COVE.x, z: COVE.z + 14 };
@@ -246,7 +246,7 @@ function tasks(u, dt) {
     b.prog = (b.prog || 0) + dt * rate * share / (b.search * (1 - .5 * (b.breach || 0)));   // a wall stove in by the ship's guns is quicker work
     // breaking in is noisy: somebody may scream (about as likely per house however many break in), and the church bell will ring for certain
     if (!W.alarm && (b.kind === 'church' ? b.prog > .15 : Math.random() < dt * rate * share * (b.loot > 1000 ? .012 : .006))) raiseAlarm(b.kind === 'church' ? 'church' : 'scream');
-    if (b.prog >= 1) { b.taken = true; u.loot += b.loot; u.task = null; W.events.push({ kind: 'looted', u, b, value: b.loot }); if (b.pile) W.piles = W.piles.filter(p => p !== b); }
+    if (b.prog >= 1) { b.taken = true; silenceBell(b, 'taken'); u.loot += b.loot; u.task = null; W.events.push({ kind: 'looted', u, b, value: b.loot }); if (b.pile) W.piles = W.piles.filter(p => p !== b); }
   }
   if (k.kind === 'boats' && !u.goal) u.task = null;
 }
@@ -597,7 +597,7 @@ export function setupRaid(o: any = {}) {
     b.openedAt = null; b.nextEntry = b.nextExit = b.nextFolk = 0;
   }
   // (made ready ahead, the battle still going on: the forts go on loading at sea, and are asked again when you land)
-  for (const f of FORTS) { f.load = f.seaLoad ?? 1; if (!o.ahead) f.seaLoad = undefined; f.breach = 0; f.lost = 0; f.silenced = false; }
+  for (const f of FORTS) { f.manned = f.ourSaid = f.fireSaid = false; f.load = f.seaLoad ?? 1; if (!o.ahead) f.seaLoad = undefined; f.breach = 0; f.lost = 0; f.silenced = false; }
   // six boats' crews of SQUADS_PER_BOAT squads of five (the captain's, then his mate's); Long Tom's are buccaneers
   // (from the sea: as many squads as her crew spares, nSq; the captains' squads first, then the mates')
   for (let q = 0; q < nSq; q++) { const i = q % 6, h = Math.floor(q / 6), [boat, a, b, ty] = CREWS[i], nm = h ? b : a;
@@ -684,6 +684,7 @@ function leave(b) {
   const S = W.ship;
   if (b.boat) { const k = b.boat, v = (k.speed || 0) * Math.hypot(k.x - b.from.x, k.z - b.from.z) / 300; b.x1 = k.x + Math.sin(k.hdg) * v + b.ox; b.z1 = k.z + Math.cos(k.hdg) * v + b.oz; b.y1 = 0; }
   else if (b.atShip) { const d = Math.hypot(S.x - b.from.x, S.z - b.from.z); b.x1 = S.x + Math.sin(S.hdg) * S.spd * (d / 300) + b.ox; b.z1 = S.z + Math.cos(S.hdg) * S.spd * (d / 300) + b.oz; b.y1 = onHull(S, b.x1, b.z1) ? 1.5 : 0; }
+  else if (b.from) { const tp = targetPoint(b.tgt) || { x: b.tx, z: b.tz }; b.x1 = tp.x + b.ox; b.z1 = tp.z + b.oz; }   // a taken fort's guns, in your hands
   else { const fx = Math.sin(S.hdg), fz = Math.cos(S.hdg), g = b.gun, tp = targetPoint(b.tgt) || { x: b.tx, z: b.tz };
     b.x0 = S.x + fz * b.sg * g.x + fx * g.z; b.z0 = S.z - fx * b.sg * g.x + fz * g.z; b.y0 = g.y; b.x1 = tp.x + b.ox; b.z1 = tp.z + b.oz; }
   const wall = b.atShip ? null : inside(b.x1, b.z1, .4);
@@ -741,7 +742,7 @@ function struck(b, x, z) {
 let fireT = 0;
 function fires(dt) {
   for (const b of BUILDINGS) {
-    if (b.towerAt && b.towerAt > 0 && W.t >= b.towerAt) { b.towerAt = -1; W.events.push({ kind: 'towerfall', b }); const T = b.belfry;
+    if (b.towerAt && b.towerAt > 0 && W.t >= b.towerAt) { b.towerAt = -1; W.events.push({ kind: 'towerfall', b }); silenceBell(b, 'down'); const T = b.belfry;
       for (const u of W.units) for (const m of u.men) if (m.alive && !m.aboard && !m.indoors && Math.hypot(m.x - T.x, m.z - T.z) < T.r + 2.5) { m.blown = { x: m.x - T.x, z: m.z - T.z, k: .5 }; kill(m); } }
     if (!b.burning) continue;
     b.fire = b.burn < .85 ? Math.min(1, b.fire + dt / 28) : Math.max(.06, 1 - (b.burn - .85) / .15);
@@ -758,6 +759,26 @@ function fires(dt) {
       if (Math.random() < .011 * TINDER[o.kind] / .24 * (.4 + lee) * (1 - gap / 14)) ignite(o, clamp(b.x, o.x - o.w / 2, o.x + o.w / 2), clamp(b.z, o.z - o.d / 2, o.z + o.d / 2)); } }
 }
 
+/* ---------- a fort you have taken ----------
+ Three men or more by its gate, and not at blows with anybody, heave its guns round and serve them: at the nearest company in reach, never
+ one close to your own men. They leave it, and the guns are still. */
+const OWN_CLEAR = 28;
+function ourGuns(f, dt) {
+  if (!f.taken || f.breach >= 1 || !W.alarm) return;
+  let hands = 0; for (const u of W.units) if (!u.team && fighting(u) && !u.melee.size && !u.task) for (const m of u.men) if (m.alive && !m.passage && !m.aboard && !m.onShip && Math.hypot(m.x - f.doorX, m.z - f.doorZ) < 20) hands++;
+  const was = f.manned; f.manned = hands >= 3; if (!f.manned) return; if (!was) f.load = Math.min(f.load, .55);
+  f.load = Math.min(1, f.load + dt / FORT_RELOAD); if (f.load < 1) return;
+  let tg = null, td = f.range; for (const u of W.units) { if (!u.team || !fighting(u) || u.men.every(m => !m.alive || m.indoors)) continue; const d = Math.hypot(u.cx - f.x, u.cz - f.z); if (d >= td || d < 32) continue;
+    { const r = Math.max(f.w, f.d) * .75 / d; if (!sight(f.x + (u.cx - f.x) * r, f.z + (u.cz - f.z) * r, u.cx, u.cz)) continue; }   // (nor through the houses)
+    if (W.units.some(o => !o.team && live(o) && o.men.some(m => m.alive && !m.onShip && !m.indoors && Math.hypot(m.x - u.cx, m.z - u.cz) < OWN_CLEAR))) continue; td = d; tg = u; }
+  if (!tg) return;
+  f.load = 0; const a = Math.atan2(tg.cx - f.x, tg.cz - f.z), grape = td < 150, sd = grape ? .035 * td + 1.5 : .015 * td + 1, n = Math.max(1, Math.round(f.guns * (1 - (f.lost || 0)))), balls = [], all = [];
+  const { times, dur, order } = ragged(Array.from({ length: n }, (_, g) => g), g => g / f.guns);
+  order.forEach((g, i) => { const x0 = f.x + Math.sin(a) * (f.w / 2 + 1) + Math.cos(a) * (g - n / 2) * 3, z0 = f.z + Math.cos(a) * (f.d / 2 + 1) - Math.sin(a) * (g - n / 2) * 3, wait = Math.min(dur, times[i] + hangFire());
+    for (let k = 0; k < (grape ? 9 : 1); k++) { const b = { lead: !k, n: i, x0, z0, y0: hAt(f.x, f.z) + f.h, t: -wait, tf: 1e9, grape, atShip: false, from: f, tgt: tg, tx: tg.cx, tz: tg.cz, lb: FORT_LB, ox: gauss() * sd, oz: gauss() * sd }; all.push(b); if (!k) balls.push(b); } });
+  W.ship.balls.push(...all); W.events.push({ kind: 'fortfire', f, ours: true, tg, balls, all, rx: Math.sin(a), rz: Math.cos(a) });
+}
+
 /* ---------- the forts' guns ----------
  Each fort's guns look out over the water. Once the town is up they fire at the sloop whenever she is in reach (castle 320 m,
  Santiago 300, the battery 260), a few guns every half minute. Stove-in walls (her shot) or the gate forced and the fort
@@ -766,7 +787,7 @@ function forts(dt) {
   const S = W.ship;
   for (const f of FORTS) {
     if (!f.silenced && (f.taken || f.breach >= 1)) { f.silenced = true; W.events.push({ kind: 'silenced', f, how: f.taken ? 'taken' : 'breached' }); }
-    if (f.silenced) continue;
+    if (f.silenced) { ourGuns(f, dt); continue; }
     f.load = Math.min(1, f.load + dt / FORT_RELOAD);
     if (!S || !W.alarm && !S.black) continue;
     let d = S.sunk ? 1e9 : Math.hypot(S.x - f.x, S.z - f.z), T = S; const ship = d <= f.range * (S.black ? FLAG_REACH : 1);

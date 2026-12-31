@@ -93,7 +93,7 @@ export function mount(hooks) {
     <div id="lrow" role="group" aria-label="Your ship, your parties and your allies"${helm ? '' : ' hidden'}></div>
     <div id="llog" aria-live="polite"></div>
     <div id="lcards" role="group" aria-label="Your squads"></div>
-    <div id="lhelp"><b>Dawn.</b> Your boats are in a hidden cove down the coast. The trail through the hills comes out by the town. Break into the houses and get the plunder back to the boats and out to your ship: it counts only once it is on her deck. <b>To the ship</b> sends everyone; the boats load, row out and climb aboard by themselves. Soldiers keep coming, more each time, and one company in each lot goes for your boats.<br><b>In the streets</b>: walls stop shot, and men taken from behind break sooner, so go round. Some of them hold the rich doors, and some will try to get between you and the boats.<br>
+    <div id="lhelp"><b>Dawn.</b> Your boats are in a hidden cove down the coast. The trail through the hills comes out by the town. Break into the houses and get the plunder back to the boats and out to your ship: it counts only once it is on her deck. <b>To the ship</b> sends everyone; the boats load, row out and climb aboard by themselves. Soldiers keep coming, more each time, and one company in each lot goes for your boats.<br><b>In the streets</b>: walls stop shot, and men taken from behind break sooner, so go round. Some of them hold the rich doors, and some will try to get between you and the boats. Take the great church (or bring down its tower) and the bell is silent: the soldiers are longer coming. Take a fort and keep a crew at its gate, and its guns fire on them.<br>
       The castle at the bay mouth and the two forts by the town will fire on the ${SN()} once the town is awake; stove in their walls or storm their gates to silence them. A lookout on the hill watches the sea.<br>
       <b>Left-click</b> a squad, a boat or the ${SN()} to select · drag a box for several · <kbd>Shift</kbd> adds · double-click a squad for all of its kind in view · <kbd>Ctrl</kbd><kbd>A</kbd> all · <kbd>Esc</kbd> or click open ground to let go<br>
       <b>Right-click</b> to order: the ground to go there · an enemy to attack · a building (it lights up gold) to break in · a boat to get in · the landing to get into the boats and row for the ship<br>
@@ -514,7 +514,7 @@ const HELM_HELP = () => `<b>Your ship</b>, while she is picked (gold ring): <kbd
   <b>Landing</b>: stand in close to a beach and lower the boats (<kbd>N</kbd>), or pick a party and click the beach it is to land on<br>
   <b>Your parties</b>: click an icon in the row below, or the men themselves, then click where to go, an enemy to attack or a house to break into · <kbd>Esc</kbd> lets go<br>
   <b>Getting away</b>: the plunder counts only once it is on your deck. <b>To the ship</b> brings everyone off, or click your ship with a party picked; the boats load, row out and climb aboard by themselves. Soldiers keep coming, and one company in each lot goes for your boats<br>
-  <b>In the streets</b>: walls stop shot, and men taken from behind break sooner. Some of them hold the rich doors, and some try to get between you and the boats<br>
+  <b>In the streets</b>: walls stop shot, and men taken from behind break sooner. Some of them hold the rich doors, and some try to get between you and the boats. Take the great church, or bring down its tower, and the soldiers are longer coming. Take a fort and keep a crew at its gate, and its guns fire on them<br>
   <b>The view</b> is free: push the mouse against the edge of the screen (or arrow keys; <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> too while your ship is not picked, <kbd>Q</kbd><kbd>E</kbd> to turn) · hold the button down and drag to swivel on the spot · scroll to close in or draw back · double-click an icon, or any spot, to jump there · <b>Town</b> to watch your shot come in · <kbd>V</kbd> between your ship and the town · <kbd>Space</kbd> pause`;
 /** Where a thing is now (null: nowhere to be seen). helm.her: your ship is the thing picked, and the keys are hers; helm.on: the view goes along with her ('her') or lies free (null); helm.fly: what it is on its way to. */
 function whereIs(o) { if (o?.place) return o; if (o === 'her') return W.ship.sunk ? null : { x: W.ship.x, z: W.ship.z, ship: true }; if (o?.us) return partyAt(o); if (!o || o.gone) return null; const q = fromSea.toMap(o.x, o.z); return { x: q.x, z: q.z, ship: true }; }
@@ -701,7 +701,7 @@ export function frame(dt) {
   // the town, the plunder, the men
   const tw = $('ltown');
   if (!W.alarm) tw.innerHTML = V.day.morning || V.day.night ? `<span class="quiet">The town sleeps</span> · full light in ${mmss(DAWN - W.t)}` : `<span class="quiet">The town has not seen you</span> · it will in ${mmss(DAWN - W.t)}`;
-  else if (W.t < W.soldiersAt) tw.innerHTML = `${svg('bell')}<span class="loud">The bell is ringing</span> · soldiers on the royal road in <b>${mmss(W.soldiersAt - W.t)}</b>`;
+  else if (W.t < W.soldiersAt) tw.innerHTML = `${svg('bell')}<span class="loud">${W.bell === false ? 'The bell is silent' : 'The bell is ringing'}</span> · soldiers on the royal road in <b>${mmss(W.soldiersAt - W.t)}</b>`;
   else tw.innerHTML = `${svg('bell')}` + (W.nextWave && W.t < W.nextWave ? `<span class="loud">More soldiers</span> in <b class="${W.nextWave - W.t < 15 ? 'soon' : ''}">${mmss(W.nextWave - W.t)}</b>` : `<span class="loud">Soldiers in the town</span>`);
   $('lbank').textContent = fmt(W.banked);
   const carry = W.units.reduce((a, u) => a + (u.team ? 0 : u.loot), 0); $('lcarry').textContent = carry ? `+ ${fmt(carry)} carried` : '';
@@ -712,10 +712,12 @@ export function frame(dt) {
     if (e.kind === 'alarm') say({ sentry: 'A sentry shouts: the alarm is raised!', shot: 'The shot wakes the town!', church: 'The church bell is ringing!', scream: 'A scream from the house: the town is waking!', dawn: V.day.morning || V.day.night ? 'Full daylight: the town is awake.' : 'They have made out your ship: the town is up in arms.',
       ship: `The lookout has seen the ${SN()}: a gun from the castle, and the bell!`, flag: 'They have seen the black flag! The forts open fire, and the bell is ringing.', guns: 'Our guns wake the town!' }[e.why] || 'The alarm is raised!', true);
     else if (e.kind === 'spotted') say(e.ship ? `${nm} have seen the ${SN()}. They will give the alarm!` : `${nm} have seen something. Quick, before they shout!`, true);
+    else if (e.kind === 'fortfire' && e.ours) { if (!e.f.ourSaid) { e.f.ourSaid = true; say(`Our men turn the guns of ${e.f.name} on ${e.tg.name}!`); } }
+    else if (e.kind === 'bellout') say(`${e.how === 'down' ? 'The bell is down with its tower' : 'We have the church, and the bell is silent'}: the soldiers will be longer coming.`);
     else if (e.kind === 'fortfire' && !e.f.fireSaid) { e.f.fireSaid = true; say(`${e.f.name} opens fire on the ${e.boat ? 'boats' : SN()}!`, true); }
     else if (e.kind === 'shiphit' && W.t - (W.hitSaid || -99) > 8) { W.hitSaid = W.t; say(`The ${SN()} is hit! Hull ${Math.round(W.ship.hull)}%.`, true); }
     else if (e.kind === 'sunk') say(`The ${SN()} is going down! The boats will have to carry everyone out.`, true);
-    else if (e.kind === 'silenced') say(`${e.f.name} is silenced: ${e.how === 'taken' ? 'its gate forced and its gunners fled' : 'its walls stove in'}.`);
+    else if (e.kind === 'silenced') say(`${e.f.name} is silenced: ${e.how === 'taken' ? 'its gate forced and its gunners fled. Keep a crew at the gate and its guns are ours' : 'its walls stove in'}.`);
     else if (e.kind === 'looted') say(`${nm} come out with ${e.b.what}: ${fmt(e.value)} pieces of eight.`);
     else if (e.kind === 'fire' && W.t - (W.fireSaid || -99) > 12) { W.fireSaid = W.t; say(`${e.b.name === 'Casa' ? 'A house' : e.b.name} is on fire${e.b.loot ? ': what is in it will burn' : ''}!`, true); }
     else if (e.kind === 'burnt' && e.b.loot0 >= 300) say(`${e.b.name === 'Casa' ? 'A house' : e.b.name} is burnt out, and ${e.b.what || 'its plunder'} with it.`, true);
