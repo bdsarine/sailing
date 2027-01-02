@@ -115,7 +115,7 @@ body.is-touch .touch{display:grid}#tfp,#tfs{opacity:.45}#tfp.ready,#tfs.ready{op
 /* ================= campaign chart ================= */
 #chart{position:fixed;inset:0;z-index:20;display:grid;grid-template-columns:1fr 340px;background:#2a1f12}
 #chart[hidden]{display:none}
-body.on-chart .hud,body.on-chart #tags,body.on-chart .top,body.on-chart #log,body.on-chart .title,body.on-chart #help,body.on-chart .touch,body.on-chart #end{display:none!important}
+body.on-chart .hud,body.on-chart #perfhud,body.on-chart #tags,body.on-chart .top,body.on-chart #log,body.on-chart .title,body.on-chart #help,body.on-chart .touch,body.on-chart #end{display:none!important}
 #chart .sea{position:relative;overflow:hidden;display:grid;place-items:center;background:radial-gradient(circle at 50% 45%,#5b452a,#241a0e)}
 #chartSvg{width:100%;height:100%;overflow:hidden;filter:drop-shadow(0 8px 24px rgba(0,0,0,.5))}
 #chartSvg .grat line{stroke:#7a6238;stroke-width:.5;opacity:.45}

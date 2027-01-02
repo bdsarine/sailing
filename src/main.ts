@@ -19,7 +19,7 @@ import { seaHear, gunSmoke } from './game/fx';
 import './errors';
 import { AMMO, RELOAD } from './sim/ballistics';
 import { wrap } from './sim/sailing';
-import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './game/core';
+import { $, load, B, V3, C3, D2R, canvas, engine, scene, useGPU } from './game/core';
 import { SUN_AZ, SUN_EL, sunDir, WINDS, windIdx, waveScale, wf, WIND_FROM, sky, skyMat, SEA, CELLS, sea, seaMat, POINT_WORDS, pointName, windSub, sailable, t, windTo, advanceWorld, randomizeWind, cycleWind, updateWorldVisuals } from './game/world';
 import { hemi, sun, camTarget, cam, gunCam, lookYaw, lookPitch, gunDir, pipe, VIEWS, view, setView, drag, shake, kick, updateCamera } from './game/camera';
 import { dynTex, mat, deckMat, canvasMat, sparMat, blackMat, jollyTex, burgundyTex } from './game/materials';
@@ -51,6 +51,7 @@ import { Q, watchFrame, resetWatch, newScene, bindResolution, bindClock, letGoPi
 import { perfHud } from './render/perfhud';
 import { onlyShown } from './render/shown';
 import { PHONE } from './render/device';
+import { TRIAL } from './render/trial';
 
 onlyShown(scene);
 let paused = false, last = performance.now(), hud = 0;
@@ -61,12 +62,13 @@ const applyQuality = bindResolution(engine); bindClock(engine);
 Q.onChange(() => { $('gfxb').textContent = 'Graphics: ' + Q.name; });
 let previousMode = mode;
 engine.onEndFrameObservable.add(() => {
+  if (useGPU && isMade) TRIAL.stage(mode === 'land' ? 'the raid' : mode === 'chart' ? 'the menu' : 'a battle');
   if (previousMode !== mode) { previousMode = mode; if (PHONE && mode !== 'chart') letGoPictures(engine.scenes.filter(s => s !== currentScene())); newScene(mode === 'land'); last = performance.now(); return; }
   if (mode !== 'chart' && !paused) watchFrame(engine.getDeltaTime());
 });
 $('gfxb').textContent = 'Graphics: ' + Q.name; $('gfxb').addEventListener('click', () => Q.set((Q.level + 2) % 3));
 $('speedb').addEventListener('click', () => { if (mode !== 'battle' || !isMade || paused) return; $('drawer').hidden = true; $('moreb').setAttribute('aria-expanded', 'false');
-  import('./render/speedtest').then(m => m.showSpeedTest({ engine, scene, Q, pipe, ships: SHIPS.map(s => s.root), sea: scene.meshes.filter(m => m.name === 'sea' || m.name === 'foam'), hold: on => { paused = on || document.hidden; last = performance.now(); },
+  import('./render/speedtest').then(m => m.showSpeedTest({ engine, scene, Q, pipe, ships: SHIPS.map(s => s.root), sea: scene.meshes.filter(m => m.name === 'sea' || m.name === 'foam' || m.name === 'fftSea'), hold: on => { paused = on || document.hidden; last = performance.now(); },
     volley: () => { for (const s of SHIPS) if (!s.gone && !s.benched && !s.sinking) { const wm = s.root.getWorldMatrix(); for (const g of s.guns) gunSmoke(V3.TransformCoordinates(g.muzzle, wm), V3.TransformNormal(new V3(g.side, 0, 0), wm).normalize(), s.guns.length, g.lb, s.vel); } } })); });
 const currentScene = () => mode === 'land' ? window.__land.V.scene : scene;
 perfHud(engine, currentScene);

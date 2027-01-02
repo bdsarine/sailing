@@ -94,6 +94,12 @@ export const Q = {
 let clock = false, asked = 0, best = 0, t0 = 0, then = null;
 const TIMED = 4, IN_TIME = 17.5, TO_SPARE = 13.5;   // frames; ms: no slower than the screen can show them, and with room for the next level up
 export function bindClock(engine) {
+  if (engine.isWebGPU && PHONE && !locked) {   // (the trial of the Mac's sea: a frame begun with nothing left to do, to when the card says it is done)
+    let busy = false; clock = true;
+    engine.onBeginFrameObservable.add(() => { t0 = asked && !busy ? performance.now() : 0; });
+    engine.onEndFrameObservable.add(() => { if (!asked) return; const from = t0; busy = true;
+      engine._device.queue.onSubmittedWorkDone().then(() => { busy = false; if (!from || !asked) return; best = Math.min(best, performance.now() - from); if (!--asked) { const fn = then; then = null; fn(best); } }); });
+    return; }
   const gl = !engine.isWebGPU && engine._gl; if (!gl?.readPixels || locked) return;
   const dot = new Uint8Array(4), finish = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot);
   clock = true;
