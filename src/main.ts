@@ -39,7 +39,7 @@ import { chartHooks } from './campaign/map';
 import { primeGround } from './land/kit/ground';
 import { prepareRaid } from './land/prepare';
 import { ahead, AHEAD } from './land/ahead';
-import { ISLE_PREP } from './game/isle/prepare';
+import { ISLE_PREP, whenLand } from './game/isle/prepare';
 import { start as startLand } from './land/land';
 import { ASHORE } from './game/ashore';
 import { stepPort, portHooks } from './game/port';
@@ -144,7 +144,7 @@ function standingIn() { const d = PORTM.harbourDist(); if (d > (PHONE ? 900 : 13
   const b = Math.atan2(PORTM.PORT.hx - P.x, PORTM.PORT.hz - P.z); return P.spd > 1 && Math.abs(wrap(b - P.hdg)) < .9; }
 engine.runRenderLoop(() => { if (mode !== 'battle' && isMade || !dressed) return; try { getAhead(); scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
 useSloopModel(SHIPS.filter(s => !s.benched)).finally(() => { dressed = true; setupLighting(SHIPS); prepareHands();   // (the crews: the battle does not wait for them)
-  scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); try { rehearseFalls(SHIPS); } catch (e) { console.warn('rehearse:', e); } isMade = true; document.body.classList.remove('making'); if (straightIn) veil(); made();
+  scene.executeWhenReady(async () => { if (PORTM.PORT.on) await new Promise(r => whenLand(r)); await rehearse().catch(e => console.warn('rehearse:', e)); try { rehearseFalls(SHIPS); } catch (e) { console.warn('rehearse:', e); } isMade = true; document.body.classList.remove('making'); if (straightIn) veil(); made();
   const land = () => startLand();
   portHooks({ land: o => startLand(o), tick, letGo: () => { keys.left = keys.right = false; }, ahead: () => AHEAD.ready || AHEAD.stage === 'off' });
   if (!PHONE) aheadOfRaid();
