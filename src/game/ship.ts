@@ -9,7 +9,11 @@ import { POLAR, polar, SAILS, wrap, ptName, COMPASS } from '../sim/sailing';
 import { AMMO, RHO, G, RELOAD, cdSphere, dragK, RANGE, rangeFor, elevFor } from '../sim/ballistics';
 import { $, load, B, V3, C3, D2R, canvas, engine, scene } from './core';
 import { SLOOP, BRIGANTINE, MANOFWAR, SCHOONER, FRIGATE, SEVENTYFOUR } from './hulls';
-import { buildShipRig, stepShipRig, furlSail, SET, ropeLook } from './rig';
+import { buildShipRig, stepShipRig, furlSail, SET } from './rig';
+import { makeSail, wear } from './cloth';
+export { makeSail };
+import { Ropes } from './ropes';
+import { berth, unberth } from './fleet';
 import { buildSchoonerRig, stepSchoonerRig } from './schooner';
 import { mend, shotAway, sparName, tipped } from './falling';
 import { stumps } from './wreckage';
@@ -46,132 +50,6 @@ export const RIG_BOX = [new V3(-7.5, 3.2, -15.5), new V3(7.5, 26, 17.5)];
  *  its corners (0 made fast, 1 held at the corners only). A square sail hangs from its yard by the head and by its clews, so
  *  all three bag out and the foot arches; a gaff sail is laced to its mast; a headsail runs on its stay. */
 export const CUTS = { square: [1, 1, 1], gaff: [0, .75, .22], stay: [0, .7, .5], lateen: [.35, .7, .5] };
-/** How far out the wind bags the cloth at u across, v up (1 at its deepest, a third of the way up). */
-export function bellyAt(u, v, cut = CUTS.square) {
-  const span = Math.sin(Math.PI*Math.max(0, Math.min(1, u))), w = Math.max(0, Math.min(1, v));
-  const free = cut[0]*(1 - u) + cut[1]*u, edge = free*.3*Math.pow(Math.sin(Math.PI*w), .8), across = edge + (1 - edge)*Math.pow(span, .72);
-  const deep = w < .36 ? 1 - (1 - .62*cut[2])*Math.pow(1 - w/.36, 2) : Math.pow(Math.cos(Math.PI/2*(w - .36)/.64), .72);
-  return across*deep;
-}
-/** Cloth that bags out draws its edges in: how far a point moves toward the middle (of u) and up (of v), full of wind. */
-export const drawnIn = (u, v, cut) => (u - .5)*-.085*(u < .5 ? cut[0] : cut[1])*Math.pow(Math.sin(Math.PI*Math.max(0, Math.min(1, v))), .8);
-export const arched = (u, v, cut) => .075*cut[2]*Math.pow(Math.sin(Math.PI*u), .8)*Math.pow(1 - Math.max(0, Math.min(1, v)), 3);
-
-// All sails of the same resolution and cut share their immutable spatial coefficients.
-// sin(space + time) = sin(space) cos(time) + cos(space) sin(time).
-const patterns = new Map();
-function clothPattern(N, cut) {
-  const key = N + ':' + cut; if (patterns.has(key)) return patterns.get(key);
-  const M = N + 1, field = () => new Float64Array(M * M);
-  const belly = field(), inward = field(), upward = field(), slack = field(), head = field();
-  const gust = field(), gustCos = field(), gust2 = field(), gust2Cos = field(), gust3 = field(), gust3Cos = field();
-  const left = field(), leftCos = field(), right = field(), rightCos = field();
-  const ripple = field(), rippleCos = field(), flutter = field(), flutterCos = field(), swell = field(), swellCos = field();
-  const clew = (u, v) => Math.exp(-(u*u + v*v) / .09);
-  const hold = new Float32Array(M * M);
-  for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) { const u = i / N, v = j / N;
-    const q = i*M+j, span = Math.sin(Math.PI*u);
-    function wave(a, b, angle, weight = 1) {
-      a[q] = Math.sin(angle)*weight;
-      b[q] = Math.cos(angle)*weight;
-    }
-    wave(gust, gustCos, 6.283*(u*1.2 + v*.35));
-    wave(gust2, gust2Cos, 6.283*(u*2.6 - v*.8));
-    wave(gust3, gust3Cos, 6.283*(u*4.5 + v*2.1));
-    wave(left, leftCos, (u-v)*22, clew(u,v));
-    wave(right, rightCos, (1-u-v)*22, clew(1-u,v));
-    wave(ripple, rippleCos, v*11 + u*5, Math.pow(Math.abs(2*u-1),4)*(1-.4*v));
-    wave(flutter, flutterCos, u*9 + v*4);
-    belly[q] = bellyAt(u, v, cut); inward[q] = drawnIn(u, v, cut); upward[q] = arched(u, v, cut);
-    // the fullest part of the sail wanders: a broad swell from side to side and up and down in it
-    wave(swell, swellCos, 3.6*(u - .5) + 2.2*(v - .4), belly[q]*span);
-    slack[q] = Math.pow(v,1.2)*Math.pow(span,.6)*.22;
-    head[q] = Math.sin(u*Math.PI*22)*Math.max(0,v-.88)*.4*span;
-    hold[q] = Math.min(1, (1 - v) / .12) * (1 - Math.exp(-(u * u + v * v) / .02)) * (1 - Math.exp(-((1 - u) * (1 - u) + v * v) / .02)) * (1 - Math.exp(-((1 - u) * (1 - u) + (1 - v) * (1 - v)) / .015)) * (1 - Math.exp(-(u * u + (1 - v) * (1 - v)) / .015))
-      * Math.min(1, cut[0] + u*8) * Math.min(1, cut[1] + (1 - u)*8) * Math.min(1, cut[2] + v*8); }
-  const pattern = { belly, inward, upward, slack, head, hold, gust, gustCos, gust2, gust2Cos, gust3, gust3Cos,
-    left, leftCos, right, rightCos, ripple, rippleCos, flutter, flutterCos, swell, swellCos };
-  patterns.set(key, pattern);
-  return pattern;
-}
-
-export function makeSail(name, parent, m, N = 24, flag = false, cut = CUTS.square) {
-  const FULL = flag ? 1 : 2.4, M = N + 1, pattern = clothPattern(N, cut);
-  const { belly, inward, upward, slack, head, hold, gust, gustCos, gust2, gust2Cos, gust3, gust3Cos,
-    left, leftCos, right, rightCos, ripple, rippleCos, flutter, flutterCos, swell, swellCos } = pattern;
-  const seed = [...name].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) % 1000 / 159;
-  // The canvas as a membrane: every grid point moves along the sail's normal, pulled toward the wind's pressure, tied to
-  // its neighbours (so a push travels across the cloth as a wave and comes back off the edges) and damped by the air.
-  // It is held along the head and at the corners, and free in between, so the loose edges move most.
-  const D = new Float32Array(M * M), DV = new Float32Array(M * M), stage = scene;
-  function membrane(dt, t, amt, flut) {
-    const sub = 3, h = dt / sub, k = 9, kc = 520, damp = 2.6 + 3 / (1 + flut * 6);
-    // gust fronts sweeping across the sail, and a ragged, flogging push when she is up in the wind
-    const amp = .34 + .15 * Math.min(amt, 2.4) + .9 * flut, g = .55 + .45 * Math.sin(t * .8 + seed * 1.7);
-    for (let s_ = 0; s_ < sub; s_++) { const tt = t + s_ * h;
-      const a = seed - tt*2.6, b = seed*3 - tt*4.4, c = seed*5 - tt*9;
-      const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cc = Math.cos(c), sc = Math.sin(c);
-      for (let i = 1; i < N; i++) for (let j = 1; j < N; j++) {
-        const q = i * M + j;
-        const lap = D[q - M] + D[q + M] + D[q - 1] + D[q + 1] - 4 * D[q];
-        const p = amp*g*((gust[q]*ca + gustCos[q]*sa)*.55 + (gust2[q]*cb + gust2Cos[q]*sb)*.3
-          + (gust3[q]*cc + gust3Cos[q]*sc)*.15*(1 + flut*4));
-        DV[q] += (lap * kc + (p - D[q]) * k - DV[q] * damp) * h; }
-      for (let q = 0; q < M * M; q++) { D[q] = (D[q] + DV[q] * h) * hold[q]; if (hold[q] === 0) DV[q] = 0; }
-      // the free edges go with the cloth beside them
-      for (let i = 1; i < N; i++) { D[i*M] = D[i*M + 1]*hold[i*M]; D[i] = D[M + i]*hold[i]; D[N*M + i] = D[(N - 1)*M + i]*hold[N*M + i]; } }
-  }
-  // Refill the same ribbon paths. Flags use the transposed UV orientation.
-  const paths = Array.from({ length: M }, () => Array.from({ length: M }, () => V3.Zero()));
-  const a = V3.Zero(), b = V3.Zero();
-  // what the shot damage goes by (tears.ts): its grid, its corners as last set, when, and how loose the cloth hangs at each point
-  const rec = { N, mesh: null, c: null, seen: -1e9, loose: null };
-  function grid(p00, p10, p01, p11, bill, amt, flut, t) {
-    const drift = Math.sin(t*.23 + seed)*.5, drift2 = Math.cos(t*.17 + seed*2)*.6;
-    const cl = Math.cos(drift), sl = Math.sin(drift), cr = Math.cos(drift2), sr = Math.sin(drift2);
-    const cf = Math.cos(t*13), sf = Math.sin(t*13), ce = Math.cos(t*8.5), se = Math.sin(t*8.5);
-    const roll = seed*2.1 + Math.sin(t*.41 + seed)*1.5 + t*.35, cw = Math.cos(roll)*.13, sw = Math.sin(roll)*.13, loose = rec.loose, full = flag ? 0 : Math.min(1, Math.abs(amt)/1.6);
-    const cx = (p10.x - p00.x + p11.x - p01.x)/2, cy = (p10.y - p00.y + p11.y - p01.y)/2, cz = (p10.z - p00.z + p11.z - p01.z)/2;
-    for (let i = 0; i <= N; i++) {
-      const u = i/N, width = (flag ? u : Math.sin(Math.PI*u))*flut*.5;
-      const folds = (Math.sin(u*Math.PI*5 + 1.3 + drift)*.7 + Math.sin(u*Math.PI*3 + .4 + drift2)*.3)
-        * (1.5 - Math.min(1, amt/2.5));
-      V3.LerpToRef(p00, p10, u, a);
-      V3.LerpToRef(p01, p11, u, b);
-      for (let j = 0; j <= N; j++) {
-        const q = i*M+j, p = flag ? paths[j][i] : paths[i][j];
-        if (flag) V3.LerpToRef(a, b, j/N, p);
-        else { const f = j/N + upward[q]*full, g = inward[q]*full; p.x = a.x + (b.x - a.x)*f + cx*g; p.y = a.y + (b.y - a.y)*f + cy*g; p.z = a.z + (b.z - a.z)*f + cz*g; }
-        let offset = amt*(belly[q] + swell[q]*cw + swellCos[q]*sw)*FULL + width*(flutter[q]*cf + flutterCos[q]*sf);
-        if (!flag) {
-          const crease = (left[q]*cl + leftCos[q]*sl + right[q]*cr + rightCos[q]*sr)*.16 + head[q] + folds*slack[q];
-          offset += (ripple[q]*ce - rippleCos[q]*se)*(.04 + flut*.3) + crease*Math.min(1,.35 + amt) + D[q];
-          if (loose && loose[q]) offset += loose[q]*(.5*(flutter[q]*cf + flutterCos[q]*sf) + .25*(ripple[q]*ce - rippleCos[q]*se) + .35*Math.sin(t*5.3 + u*7) - .22*amt*belly[q]);
-        }
-        p.x += bill.x*offset; p.y += bill.y*offset; p.z += bill.z*offset;
-      }
-    }
-    return paths;
-  }
-  const z = V3.Zero(), mesh = B.MeshBuilder.CreateRibbon(name, { pathArray: grid(z, new V3(0, 0, -1), new V3(0, 1, 0), new V3(0, 1, -1), z, 0, 0, 0), updatable: true }, scene);
-  mesh.material = m; mesh.parent = parent; rec.mesh = mesh; if (!flag) m.torn?.add(rec);
-  // the cloth has weight: its belly follows the wind like a damped spring, lagging, then filling with a little
-  // overshoot (the 'pop' of a sail filling), and breathing with the gusts
-  let A = 0, AV = 0, last = 0, frame = Math.floor(Math.random() * 6), lastBuilt = 0;
-  return { mesh, cut, set(p00, p10, p01, p11, bill, amt, flut, t) {
-    const dt = last ? Math.min(.05, Math.max(0, t - last)) : 0; last = t;
-    if (!flag) { const c = rec.c ||= [new V3(), new V3(), new V3(), new V3()]; c[0].copyFrom(p00); c[1].copyFrom(p10); c[2].copyFrom(p01); c[3].copyFrom(p11); rec.seen = performance.now(); }
-    // detail by distance: near sails get the full cloth; beyond 300 m no membrane and a new shape every third frame,
-    // beyond 700 m every sixth (it is a few pixels across by then)
-    const cam = stage.activeCamera, wp = parent?.getAbsolutePosition?.(), dist = cam && wp ? V3.Distance(cam.globalPosition, wp) : 0;
-    const every = flag ? (dist > 400 ? 4 : 1) : dist > 700 ? 6 : dist > 300 ? 3 : 1;
-    const gust = 1 + .12 * Math.sin(t * .63 + seed) + .07 * Math.sin(t * 1.7 + seed * 2.3) + .035 * Math.sin(t * 3.1 + seed);
-    const target = amt * (flag ? 1 : gust);
-    if (!dt) A = target; else { AV += ((target - A) * 26 - AV * 4.2) * dt; A += AV * dt; }
-    if (!flag && dt && dist < 300) membrane(dt, t, A, flut);
-    if (++frame % every && lastBuilt && t - lastBuilt < .5) return; lastBuilt = t;
-    B.MeshBuilder.CreateRibbon(name, { pathArray: grid(p00, p10, p01, p11, bill, flag ? amt : A, flut, t), instance: mesh }); } };
-}
 export function spar(name, a, b, d0, d1, parent) { const len = V3.Distance(a, b);
   const m = B.MeshBuilder.CreateCylinder(name, { height: len, diameterTop: d1, diameterBottom: d0, tessellation: 10 }, scene);
   m.position = V3.Center(a, b); const dir = b.subtract(a).normalize(), axis = V3.Cross(V3.Up(), dir);
@@ -237,22 +115,23 @@ export function makeShip(o) {
       return L; })()
     : [[[0, 23.8, MAST_Z], [0, 3.7, 17.4]], [[0, 18, MAST_Z], [0, 3.2, 13]], [[0, 20, MAST_Z], [-2.9, 1.9, 1.2]], [[0, 20, MAST_Z], [2.9, 1.9, 1.2]],
       [[0, 20, MAST_Z], [-2.9, 1.9, 2.4]], [[0, 20, MAST_Z], [2.9, 1.9, 2.4]], [[0, 23, MAST_Z], [-2.6, 2.3, -3]], [[0, 23, MAST_Z], [2.6, 2.3, -3]]];
-  let ropes = null; if (RIG.length) { const lines = RIG.map(l => l.map(p => new V3(...p))), rig = ropeLook(B.MeshBuilder.CreateLineSystem(o.id + 'rig', { lines, updatable: true }, scene), 'standing'); rig.parent = root; ropes = [{ mesh: rig, lines }]; }   // (falling.ts takes out what parts with a mast)
   const dmgEm = new V3(), dmg = o.air ? null : stream(o.id + 'dmg', 1200, dmgEm);
   if (dmg) { Object.assign(dmg, { minSize: 3, maxSize: 6, minLifeTime: 5, maxLifeTime: 9, minEmitPower: .8, maxEmitPower: 1.6, emitRate: 0,
     color1: new B.Color4(.13, .12, .11, .7), color2: new B.Color4(.2, .19, .18, .6), colorDead: new B.Color4(.35, .34, .33, 0) });
     dmg.addSizeGradient(0, 2); dmg.addSizeGradient(1, 11); }
   if (!ownRig) proc.push(boom, gaff, ...yards);
   // air: the clock and wind her sails and colours go by. A ship made for another scene brings her own (o.air), and the wounds of the ship she is (o.wounds)
-  const s = { o, C, root, air: o.air || AIR, guns, proc, mainPivot, topPivot, gaff, ropes, dmg, dmgEm, sm, wounds: o.wounds || new Battered(C),
+  const row = berth(); root.onDisposeObservable.add(() => unberth(row));
+  const s = { o, C, root, row, air: o.air || AIR, fm, guns, proc, mainPivot, topPivot, gaff, dmg, dmgEm, sm, wounds: o.wounds || new Battered(C),
     main: ownRig ? null : makeSail(o.id + 'ms', mainPivot, sm, 24, false, CUTS.gaff), jib: ownRig ? null : makeSail(o.id + 'jb', root, sm, 24, false, CUTS.stay),
     flag: makeSail(o.id + 'fl', root, fm, 6, true), pending: [], inv: B.Matrix.Identity(), vel: V3.Zero() };
+  if (RIG.length) { const rigging = s.rigging = new Ropes(s); s.ropes = [rigging.stand(RIG.map(l => l.map(p => new V3(...p))), 'standing')]; rigging.rig(0); }   // (falling.ts takes out what parts with a mast)
   if (schRig) buildSchoonerRig(s);   // schooner.ts: two gaff masts, fore topsail, staysail and jib
   else if (shipRig) buildShipRig(s);   // rig.ts: masts and yards (placeholders until the model loads), sails, rigging
   // cloth (materials.ts canvasMat): topsails wear the reef bands, the rest the plain cloth
   else if (brig) { s.squares = C.SQUARES.map((q, i) => makeSail(o.id + 'sq' + i, topPivot, q.name === 'topsail' ? sm.reef : sm)); s.stay = makeSail(o.id + 'st', root, sm, 24, false, CUTS.stay); }
   else s.top = makeSail(o.id + 'ts', topPivot, sm.reef);
-  sm.torn.lay();   // (tears.ts: every sail made, each gets its own part of the picture of the damage)
+  sm.torn.lay(); wear(s, sm.torn.sails, [s.flag, s.ensign, s.jack, s.pennant].filter(Boolean));   // (tears.ts: every sail made, each gets its own part of the picture of the damage)
   resetShip(s); return s;
 }
 /** Seconds a Spanish crew takes to run its guns out before a broadside (ai.ts): the player's warning. */
@@ -389,7 +268,7 @@ export function sailShip(s, dt, visualDt = dt) {
   // what her cut rigging can no longer hold up (falling.ts)
   const lost = shotAway(s, dt);
   if (lost && (lost.told || s === P || s === E)) { const what = sparName(s, lost.id), low = /^\w+0$/.test(lost.id); say(`${s === P ? 'Our' : s === E ? 'Her' : s.Name + "'s"} ${what} ${low ? 'goes by the board' : s === P || s === E ? 'comes crashing down' : 'comes down'}${s === P || s === E ? '!' : '.'}`, s.team === 0); }
-  s.mainPivot.setEnabled(!onDeck); s.topPivot.setEnabled(!onDeck); if (onDeck) { if (s.jib && !s.jib.gone) s.jib.mesh.setEnabled(false); if (s.stay && !s.stay.gone) s.stay.mesh.setEnabled(false); }
+  s.mainPivot.setEnabled(!onDeck); s.topPivot.setEnabled(!onDeck); if (onDeck) { if (s.jib && !s.jib.gone) s.jib.show(false); if (s.stay && !s.stay.gone) s.stay.show(false); }
   // a battered ship smokes: from below 70% hull, faint puffs of the painted powder smoke rise off her deck (not the old
   // flat dots), more the worse she is hurt and heavily as she sinks; born soft (past the gun-muzzle billow) and thin,
   // so they gather into a pale haze trailing downwind rather than separate blobs
@@ -455,7 +334,7 @@ const _fwd = new V3(0, 0, 1);
 function settleGaff(s, jy, py, reach, a0) { s.gaff.position.y = (jy + py) / 2 + .42; s.gaff.rotation.x = Math.atan2(py - jy, reach) - a0; }
 
 /** Show a sail or not, unless it is off her (falling.ts has it then). Whether there is any setting of it to do. */
-const shows = (sail, on) => { if (sail.gone) return false; sail.mesh.setEnabled(on); return true; };
+const shows = (sail, on) => { if (sail.gone) return false; sail.show(on); return true; };
 // Mesh updates are shared by all the physics steps for a single rendered frame.
 function updateRig(s, dt, C, off, lee, w, irons, flut, ragged) {
   const { t, windTo } = s.air;
@@ -464,7 +343,7 @@ function updateRig(s, dt, C, off, lee, w, irons, flut, ragged) {
   const boom = Math.max(4, Math.min(C.rig === 'schooner' ? 65 : 80, (off - 38) * .62)) * D2R;
   s.mainPivot.rotation.y += (-lee * boom - s.mainPivot.rotation.y) * Math.min(1, dt * 1.5);
   s.topPivot.rotation.y += (lee * Math.max(0, Math.min(38, (180 - off) * .42)) * D2R - s.topPivot.rotation.y) * Math.min(1, dt * 1.2);
-  const bsign = (node, local) => Math.sign(V3.Dot(V3.TransformNormal(local, node.getWorldMatrix()).normalize(), windTo)) || 1;
+  const bsign = (node, local) => Math.sign(V3.Dot(V3.TransformNormal(local, node.computeWorldMatrix(true)).normalize(), windTo)) || 1;
   const press = (irons ? .25 : 1) * w.f;
   s.bill[0] += (bsign(s.mainPivot, new V3(1, 0, 0)) - s.bill[0]) * Math.min(1, dt * 2);
   s.bill[1] += (bsign(s.topPivot, new V3(0, 0, 1)) - s.bill[1]) * Math.min(1, dt * 2);
