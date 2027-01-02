@@ -5,11 +5,13 @@
 // If a file is missing or fails to load, that class keeps its procedural placeholder ship (no crash, no hung loading).
 import { painted } from './materials';
 import { PHONE } from '../render/device';
-import { FINE, addShadow } from './lighting';
+import { joins } from './lighting';
+import { buildBody, dressBody } from './body';
+import { Posed } from './fleet';
 import '../render/meshopt';
 import { B, V3, C3, scene } from './core';
-import { isMast, cutMasts, cutYards } from './spars';
-import { lines, wornAs, woundable } from './battered';
+import { cutYards } from './spars';
+import { lines, wornAs, woundable, roleOf } from './battered';
 
 /* ================= the part-name map (adjust here if a model names a part differently) =================
  * Every glb part is a node of that name (multi-material parts arrive as <name>_primitiveN under it).
@@ -24,7 +26,6 @@ import { lines, wornAs, woundable } from './battered';
  *      use s.boom, s.gaff, s.foreBoom, s.foreGaff): the model's part replaces the placeholder spar there, with its origin
  *      where the modeller put it (build_sloop.py: the spar's middle), so the rig code must place it the same way.
  *  - KNOWN: the parts each scheme expects; anything else is still shown (fixed to the hull) but warned about once.
- *  - STATIC (ship rig): parts merged per material into one set of meshes (never move, never shot at by ray).
  *  - guns: guns_S / guns_P (a side's guns merged, origin at the ship's origin; the man-of-war, frigate, 74) or gun_S1..,
  *      gun_P1.. (the sloop's scheme; merged per side here). The whole battery runs in and out together. */
 const PIVOT = {
@@ -39,7 +40,6 @@ const KNOWN = {
   schooner: ['hull', 'wales', 'stern', 'keel', 'rudder', 'tiller', 'deck_fittings', 'foremast', 'mainmast', 'bowsprit', 'jibboom', 'boom', 'gaff', 'fore_boom', 'fore_gaff', 'yard_fore', 'topsail_yard', 'swivels', 'guns_S', 'guns_P'],
   sloop: ['hull', 'wales', 'keel', 'rudder', 'tiller', 'deck_fittings', 'mast', 'foremast', 'mainmast', 'bowsprit', 'boom', 'gaff', 'topsail_yard', 'guns_S', 'guns_P'],
 };
-const STATIC = new Set(['wales', 'upperworks', 'stern', 'decor', 'deck_fittings', 'rudder', 'masts']);
 const scheme = C => C?.rig === 'ship' ? 'ship' : C?.rig === 'schooner' ? 'schooner' : 'sloop';
 const pivotOf = (name, C) => { const sc = scheme(C), p = PIVOT[sc][name]; if (p) return p;
   return sc !== 'ship' && name.startsWith('yard_') ? 'topPivot' : null; };
@@ -122,35 +122,20 @@ async function loadParts(url, C) {
   if (!out.hull) console.warn(`${C?.model}: the model has no 'hull' part (shot finds the planking by it)`);
   return out;
 }
-/** Merge parts per material into fewer meshes, once per model, after loading: every ship then draws a handful of
- *  meshes where it drew dozens. Into '_static' go the parts that never move (all but the hull, which stays apart because
- *  a shot hole is seen into there and nowhere else, and the parts on sail pivots); into 'guns_S' / 'guns_P' go a side's guns
- *  (the sloop's and brigantine's gun_S1.. parts; the man-of-war's come merged already), all of which run in and out
- *  together anyway. Every merged part has its origin at the ship's origin. Meshes whose vertex layouts differ (one has
- *  UVs, another not) cannot share a buffer, so they are grouped by layout too; anything that fails to merge is kept as
- *  it was. The result looks exactly the same. */
-function mergeParts(parts, kind, C) {
-  const shipRig = C?.rig === 'ship', into = name => name === 'hull' || pivotOf(name, C) ? null
-    : /^gun_S/.test(name) ? 'guns_S' : /^gun_P/.test(name) ? 'guns_P' : /^guns_/.test(name) ? null : shipRig && !STATIC.has(name) ? null : '_static';
-  const groups = new Map();
-  for (const [name, part] of Object.entries(parts)) { const dst = into(name); if (!dst) continue;
-    for (const m of part.meshes) { const key = dst + '|' + (m.material?.name || '') + '|' + m.getVerticesDataKinds().sort().join(',');
-      (groups.get(key) || groups.set(key, []).get(key)).push({ m, origin: part.origin, mast: isMast(name) ? 1 : 0 }); } }
-  if (!groups.size) return parts;
-  const out = {}, used = new Set();
-  for (const [key, list] of groups) { const [dst, matName] = key.split('|'), masts = list.sort((a, b) => a.mast - b.mast).reduce((n, q) => n + (q.mast && q.m.getTotalIndices()), 0);   // (the masts last: spars.ts)
-    try {
-      const copies = list.map(({ m, origin }) => { const c = m.clone(m.name + '_mc', null); c.makeGeometryUnique(); c.bakeTransformIntoVertices(B.Matrix.Translation(origin.x, origin.y, origin.z)); return c; });
-      const mm = copies.length > 1 ? B.Mesh.MergeMeshes(copies, true, true) : copies[0];
-      if (!mm) { copies.forEach(c => c.dispose()); continue; }
-      if (masts) cutMasts(mm, masts, C);
-      mm.name = (dst === '_static' ? 'static_' : dst + '_') + matName; mm.material = list[0].m.material; mm.setEnabled(false); mm.isPickable = false;
-      (out[dst] ||= { origin: V3.Zero(), meshes: [] }).meshes.push(mm); list.forEach(({ m }) => used.add(m));
-    } catch (e) { console.warn(`${kind}: could not merge`, key, e); }
-  }
-  for (const [name, part] of Object.entries(parts)) { const rest = part.meshes.filter(m => !used.has(m)); if (rest.length) out[name] = { origin: part.origin, meshes: rest }; }
-  return out;
-}
+/** Materials that are more than a colour and a shine: each stays a material of its own. All others that wear the same pictures are one. */
+const ALONE = new Set(['hull_side', 'gilt', 'frieze', 'netting']);
+/** What a mesh of the model is made of where it stands: a look (its colour, its shine, how shot breaks it) in one of her materials (group). */
+function lookOf(pbr, part) { const key = pbr?.name || 'wood', how = wornAs(key, part), tx = pbr?.albedoTexture, bump = pbr?.bumpTexture;
+  return { id: key + ' ' + (how || ''), key, how, pbr, two: !!LOOK[key]?.two, group: ALONE.has(key) ? key : `${tx?.url || tx?.name || ''}|${bump?.url || bump?.name || ''}` }; }
+/** Put a loaded model's parts together as her class's body (body.ts), and keep of the rest only what the game asks the planking: the shape of her hull and
+ *  of her decks. staffs: the flagstaffs her rig makes for her (rig.ts). */
+function assemble(parts, C, staffs) {
+  cutYards(parts, C); const raw = ms => ms.map(m => { const p = m.getVerticesData('position'), n = m.getVerticesData('normal'), ix = m.getIndices(), name = m.material?.name; return { material: { name }, getVerticesData: k => k === 'position' ? p : k === 'normal' ? n : null, getIndices: () => ix }; });
+  const names = ['topPivot', 'mainPivot', 'forePivot', 'mizPivot', 'mizTopPivot'], z = { topPivot: C.FORE_Z, mainPivot: C.MAST_Z, mizPivot: C.MIZ_Z, mizTopPivot: C.MIZ_Z, forePivot: C.FORE_Z };
+  const body = buildBody(parts, C, { lookOf, staffs, pivotOf: n => pivotOf(n, C), pivotAt: n => z[pivotOf(n, C)] ?? 0 }), out = { body, origin: {}, hull: parts.hull && { origin: parts.hull.origin, meshes: raw(parts.hull.meshes) } };
+  out.decks = Object.entries(parts).filter(([n]) => n !== 'hull' && !pivotOf(n, C) && !isGun(n)).flatMap(([, p]) => p.meshes.filter(m => m.material?.name === 'deck').map(m => ({ origin: p.origin, pos: m.getVerticesData('position'), ix: m.getIndices() })));
+  for (const [n, p] of Object.entries(parts)) { if (pivotOf(n, C)) out.origin[n] = p.origin; for (const m of p.meshes) m.dispose(); }
+  out.guns = ['guns_S', 'guns_P'].filter(n => body.index[n] !== undefined); return out; }
 
 /** A hull's paint, laid over the weathered planks the way it wears at sea: the grain shows through, the edges are
  *  ragged, and thin mouldings in gold or ochre run between the bands. bands: [from, to (m above the waterline), colour];
@@ -174,93 +159,64 @@ function paintedHull(id, scheme) {
   return tx;
 }
 
+/** A look's own colour (linear), on this ship. */
+function colourOf(s, key, pbr) { const o = s.o, look = LOOK[key] || LOOK.wood, fin = finalFor(s.C);
+  // the painted textures (textures_mow.py, textures_1760.py) carry their final colour: no tint over them
+  if (fin && pbr?.albedoTexture && fin.has(key)) return new C3(1, 1, 1);
+  const col = look.tint ? (o[look.tint] || look.def || [.45, .14, .09]).map(v => Math.min(1, v * look.k)) : look.color; return new C3(...col).toLinearSpace(); }
+/** Her own materials, one for each group of her body (body.ts): what they have in common. Colour and shine are the looks' (lookFor). */
 function materialsFor(s) {
-  const o = s.o, cache = {};
-  return (pbr, part) => {
-    const key = pbr?.name || 'wood', how = wornAs(key, part), id = key + (how || '');   // (the same wood once more where shot does otherwise with it: battered.ts)
-    if (cache[id]) return cache[id];
-    const look = LOOK[key] || LOOK.wood, m = new B.PBRMaterial(o.id + '_' + key, scene);
-    const col = look.tint ? (o[look.tint] || look.def || [.45, .14, .09]).map(v => Math.min(1, v * look.k)) : look.color;
-    m.albedoColor = new C3(...col).toLinearSpace(); m.metallic = look.metal || 0; m.roughness = look.rough;
+  const o = s.o;
+  return g => {
+    const qs = [...g.looks], { key, pbr } = qs[0], alone = qs.every(q => q.key === key), m = new B.PBRMaterial(o.id + '_' + (alone ? key : 'timber' + (pbr?.albedoTexture ? '_' + pbr.albedoTexture.name.replace(/\W.*/, '') : '')), scene), look = LOOK[key] || LOOK.wood;
+    m.albedoColor = new C3(1, 1, 1); m.metallic = look.metal || 0; m.roughness = look.rough;
     m.directIntensity = 1.6; // the planking reads in the sun (strake highlights, paint, weather) without relighting the scene
     // the man-of-war's topsides are painted in the model's own texture (varnished wood, friezes, wreaths): no bands
     // laid over them, only an optional per-ship multiply tint. Her tint takes the copper out of the 1660 texture; the
     // c.1760 ships' textures already carry their final colour, so theirs is neutral (white) unless o.hullTint says otherwise
-    const fin = finalFor(s.C), era = s.C.era === 1760, sideTint = () => new C3(...(o.hullTint || (era ? [1, 1, 1] : MOW_SIDE.tint))).toLinearSpace();
-    if (key === 'hull_side' && s.C.rig === 'ship') { m.albedoTexture = pbr?.albedoTexture || null; m.albedoColor = sideTint(); }
-    else if (key === 'hull_side' && o.paint && !fin?.has(key)) { m.albedoTexture = paintedHull(o.id, o.paint); m.albedoColor = new C3(1, 1, 1); }
-    else if (pbr?.albedoTexture) m.albedoTexture = pbr.albedoTexture;
-    // the painted textures (textures_mow.py, textures_1760.py) carry their final colour: no tint over them
-    if (fin && pbr?.albedoTexture && fin.has(key)) m.albedoColor = key === 'hull_side' ? sideTint() : new C3(1, 1, 1);
-    if (s.C.rig === 'ship' && key === 'hull_side') { m.roughness = MOW_SIDE.rough; m.environmentIntensity = MOW_SIDE.env; m.specularIntensity = MOW_SIDE.spec;
+    const fin = finalFor(s.C);
+    if (key === 'hull_side' && o.paint && s.C.rig !== 'ship' && !fin?.has(key)) m.albedoTexture = paintedHull(o.id, o.paint);
+    else m.albedoTexture = pbr?.albedoTexture || null;
+    if (s.C.rig === 'ship' && key === 'hull_side') { m.environmentIntensity = MOW_SIDE.env; m.specularIntensity = MOW_SIDE.spec;
       if (m.albedoTexture) { m.emissiveTexture = m.albedoTexture; m.emissiveColor = new C3(...MOW_SIDE.fill); m._fill0 = m.emissiveColor.clone(); } }
-    if (look.env !== undefined) m.environmentIntensity = look.env;
-    if (look.spec !== undefined) m.specularIntensity = look.spec;
     // a ship may swap a texture for her own dress: the Spaniard's friezes are red (o.tex: { frieze: url })
     // (swapped in once it has loaded; if it is missing she keeps the model's own)
     if (o.tex?.[key]) { const tx = new B.Texture(o.tex[key], scene, false, false, B.Texture.TRILINEAR_SAMPLINGMODE, () => {
         if (pbr?.albedoTexture) { tx.coordinatesIndex = pbr.albedoTexture.coordinatesIndex; tx.wrapU = pbr.albedoTexture.wrapU; tx.wrapV = pbr.albedoTexture.wrapV; }
-        m.albedoTexture = tx; m.albedoColor = new C3(1, 1, 1); }, () => { console.warn(`${o.id}: ${o.tex[key]} not found, keeping the model's ${key}`); tx.dispose(); }); }
+        m.albedoTexture = tx; }, () => { console.warn(`${o.id}: ${o.tex[key]} not found, keeping the model's ${key}`); tx.dispose(); }); }
     // worn gold leaf: a glTF metallic-roughness map (G roughness, B metal), so the rubbed bole and grime are not metal
-    if (pbr?.metallicTexture && (key === 'gilt' || key === 'glass')) { m.metallicTexture = pbr.metallicTexture; m.metallic = 1; m.roughness = 1;
+    let map = false; if (pbr?.metallicTexture && key === 'gilt') { map = true; m.metallicTexture = pbr.metallicTexture; m.roughness = 1;
       m.useRoughnessFromMetallicTextureAlpha = false; m.useRoughnessFromMetallicTextureGreen = true; m.useMetallnessFromMetallicTextureBlue = true;
       // leaf worn thin over bole: never full metal, and less of the bright sky in it, or under the sun it goes chrome
-      if (key === 'gilt') { m.metallic = .72; m.environmentIntensity = .8; m.directIntensity = 1.3; } }
+      m.metallic = .72; m.environmentIntensity = .8; m.directIntensity = 1.3; }
     if (pbr?.bumpTexture) { m.bumpTexture = pbr.bumpTexture; m.bumpTexture.level = .6; m.invertNormalMapX = true; }
-    if (look.two) { m.backFaceCulling = false; m.twoSidedLighting = true; }
-    if (how) woundable(m, how, s.wounds, () => s.root);
-    return (cache[id] = m);
+    if (g.two) { m.backFaceCulling = false; m.twoSidedLighting = true; }
+    m.posed = new Posed(m, map); if (qs.some(q => roleOf(q.how) >= 0)) woundable(m, s.wounds);
+    return m;
   };
 }
+/** The numbers of look q on ship s. */
+function lookFor(s, { key, how, pbr }) { const look = LOOK[key] || LOOK.wood, side = key === 'hull_side', ship = s.C.rig === 'ship'; let c = colourOf(s, key, pbr), rough = look.rough;
+  if (side && ship) { c = new C3(...(s.o.hullTint || (s.C.era === 1760 ? [1, 1, 1] : MOW_SIDE.tint))).toLinearSpace(); rough = MOW_SIDE.rough; }
+  else if (side && s.o.paint && !finalFor(s.C)?.has(key)) c = new C3(1, 1, 1);
+  else if (s.o.tex?.[key]) c = new C3(1, 1, 1);
+  return { c, rough, metal: look.metal || 0, env: look.env, spec: look.spec, role: roleOf(how) }; }
 
-/** A copy of a loaded part's mesh in the scene being built for: the same geometry on the graphics card, whichever scene. */
-function copyOf(m, name, parent) {
-  if (m.getScene() === scene) return m.clone(name, parent);
-  const c = new B.Mesh(name, scene); m.geometry.applyToMesh(c); c.sideOrientation = m.sideOrientation; c.parent = parent; return c;
-}
-function holder(s, name, part, parentNode) {
-  const h = new B.TransformNode(s.o.id + '_' + name, scene), matFor = s._matFor;
-  h.parent = parentNode;
-  for (const m of part.meshes) {
-    const c = copyOf(m, s.o.id + '_' + m.name, h); c.setEnabled(true); c.material = matFor(m.material, name); c.isPickable = false; c.metadata = { part: name };
-  }
-  return h;
-}
-
-/** Replace a ship's placeholder parts with clones of the loaded model. */
-function dress(s, parts) {
-  if (!globalThis.__HEADLESS && parts.hull) lines(s.C, parts.hull);
-  s._matFor = materialsFor(s);
-  const shipRig = s.C.rig === 'ship';
+/** Put a ship in her class's body: her own materials on it, and a node for each part of it that moves. */
+function dress(s, model) {
+  const { body, origin } = model, C = s.C, nodes = {}; if (!globalThis.__HEADLESS && model.hull) lines(C, model.hull);
   // an older model with the mizzen topsail yard and crossjack merged into yard_mizzen: let them all follow the lateen
-  if (shipRig && parts.yard_mizzen && !parts.yard_miztop) s.mizTopFollow = true;
-  // the rig's flag staffs stay unless the model brings its own; on the c.1760 ships the rig's staffs are the only ones
-  // (the ensign is placed on them), so a 'staffs' part in their model is left out rather than shown as a second staff
-  const ownStaffs = shipRig && parts.staffs && s.C.era !== 1760;
-  if (ownStaffs && s.staffs) { s.staffs.dispose(); s.staffs = null; }
-  for (const [name, part] of Object.entries(parts)) {
-    if (isGun(name) || (name === 'staffs' && shipRig && !ownStaffs)) continue;
-    const pv = pivotOf(name, s.C), pivot = pv ? s[pv] : null;
-    if (pv && !pivot) console.warn(`${s.o.id}: no ${pv} for ${name}; it stays fixed to the hull`);
-    const h = holder(s, name, part, pivot || s.root);
-    h.position.copyFrom(part.origin); if (pivot) h.position.z -= pivot.position.z;   // the pivot stands at its mast (z), on the waterline
+  if (C.rig === 'ship' && origin.yard_mizzen && !origin.yard_miztop) s.mizTopFollow = true;
+  if (s.staffs) { s.staffs.dispose(); s.staffs = null; }   // (they are in the body)
+  for (const [name, at] of Object.entries(origin)) { const pv = pivotOf(name, C), pivot = s[pv]; if (!pivot) console.warn(`${s.o.id}: no ${pv} for ${name}; it stays fixed to the hull`);
+    const h = nodes[name] = new B.TransformNode(s.o.id + '_' + name, scene); h.parent = pivot || s.root; h.position.copyFrom(at); if (pivot) h.position.z -= pivot.position.z;   // the pivot stands at its mast (z), on the waterline
     // the rig code moves these by name: the model's spar takes the placeholder's place
-    if (name === 'gaff' || (scheme(s.C) === 'schooner' && REF[name])) s[REF[name]] = h;
-    (s.dressed ||= {})[name] = h;
-  }
-  // the guns: every gun of a side is one merged part with its origin at the ship's origin, so the whole
+    if (name === 'gaff' || (scheme(C) === 'schooner' && REF[name])) s[REF[name]] = h; }
+  // the guns: every gun of a side is one part with its origin at the ship's origin, so the whole
   // battery runs in and out together (ship.ts: position.x = side * (base - recoil), with base 0)
-  for (const [key, side] of [['guns_S', 1], ['guns_P', -1]]) { if (!parts[key]) continue;
-    const h = holder(s, key, parts[key], s.root); h.position.copyFrom(parts[key].origin);
-    for (const g of s.guns) if (g.side === side) { g.mesh = h; g.base = 0; } }
-  // guns: match by side (sign of x) and fore-aft position, keep the game's recoil code working
-  for (const g of s.guns) {
-    if (g.base === 0) continue;   // already on a merged battery
-    const key = Object.keys(parts).find(k => k.startsWith('gun_') && Math.sign(parts[k].origin.x) === g.side && Math.abs(parts[k].origin.z - g.z) < .3);
-    if (!key) continue;
-    const h = holder(s, key, parts[key], s.root); h.position.copyFrom(parts[key].origin);
-    g.mesh = h;
-  }
+  for (const [key, side] of [['guns_S', 1], ['guns_P', -1]]) { if (!model.guns.includes(key)) continue;
+    const h = nodes[key] = new B.TransformNode(s.o.id + '_' + key, scene); h.parent = s.root; for (const g of s.guns) if (g.side === side) { g.mesh = h; g.base = 0; } }
+  s.dressed = nodes; dressBody(s, body, materialsFor(s), q => lookFor(s, q), nodes); const parts = { ...origin };
   // the placeholders go; but on the schooner a spar the model lacks keeps its placeholder (the rig code still moves it),
   // and so do the placeholder spars on a pivot the model brings nothing for (e.g. the fore yards, if yard_fore is missing)
   const keep = new Set();
@@ -278,24 +234,28 @@ export async function loadModel(cls) {
   const kind = cls.model, K = kind.toUpperCase();
   if (PARTS[kind]) return PARTS[kind];
   const url = await (window[K + '_LOAD'] ? window[K + '_LOAD']() : window[K + '_URL'] || await early(kind) || `./models/${kind}.glb`);   // _LOAD: the packaged game picks a copy
-  return PARTS[kind] ||= await loadParts(url, cls).then(p => cutYards(mergeParts(p, kind, cls), cls));
+  return PARTS[kind] ||= { raw: await loadParts(url, cls) };
 }
 /** Put the class's model on a ship of another scene (inside core.ts onStage). False if it has not been loaded. */
-export function dressFrom(s) { const parts = PARTS[s.C.model]; if (parts) dress(s, parts); return !!parts; }
+export function dressFrom(s) { const kind = s.C.model; if (!PARTS[kind]) return false; fitting(s); dress(s, PARTS[kind]); return true; }
+/** The class's body, put together for the first ship of it that is dressed (she has the staffs her rig gave her). It stays on the card for good, whichever scene that is. */
+function fitting(s) { const kind = s.C.model; if (PARTS[kind].raw) PARTS[kind] = assemble(PARTS[kind].raw, s.C, s.staffs); }
+/** The decks of a class's model other than her hull's own: { origin, pos, ix }. */
+export const decksOf = C => PARTS[C.model]?.decks || [];
 /** The planking of a class's model (its 'hull' part): meshes about the ship's own origin, and that origin. */
-export const hullOf = C => PARTS[C.model]?.hull;
+export const hullOf = C => { const p = PARTS[C.model]; return p && (p.raw ? p.raw.hull : p.hull); };
 // window.<KIND>_URL lets a host page supply a model another way (e.g. a data: URL in an artifact): SLOOP_URL,
 // BRIGANTINE_URL, MANOFWAR_URL, SCHOONER_URL, FRIGATE_URL, SEVENTYFOUR_URL
 /** Load the models and dress every ship. Resolves to true when every model is in use; a class whose model is missing
  *  or broken keeps its placeholders (and the loading screen still goes: main.ts waits on this with finally). */
 /** On a phone the ships that sit out are not fitted out (their models and pictures take what a phone has not got) until a fight calls them in. */
 export function fitOut(ships) { const todo = ships.filter(s => !s.benched && !s.dressed && !s.fitting); if (!todo.length) return; todo.forEach(s => { s.fitting = true; });
-  useSloopModel(todo).then(() => { for (const s of todo) { s.fitting = false; for (const m of s.root.getChildMeshes(false)) { m._ship = s; m._fine = FINE.test(m.name); addShadow(m); } } }); }
+  useSloopModel(todo).then(() => { for (const s of todo) { s.fitting = false; for (const m of s.root.getChildMeshes(false)) joins(s, m); } }); }
 export async function useSloopModel(ships) {
   let ok = true; const kinds = [...new Set(ships.map(s => s.C.model))], of = kind => ships.find(s => s.C.model === kind).C;
   const coming = kinds.map(kind => { const p = loadModel(of(kind)); p.catch(() => {}); return p; });   // (all sent for at once; the ships are dressed in turn)
   for (const [i, kind] of kinds.entries()) {
-    try { await coming[i]; ships.filter(s => s.C.model === kind).forEach(s => dress(s, PARTS[kind])); }
+    try { await coming[i]; ships.filter(s => s.C.model === kind).forEach(dressFrom); }
     catch (e) { console.warn(`${kind} model not loaded, keeping placeholder ships:`, e); ok = false; }
   }
   return ok;

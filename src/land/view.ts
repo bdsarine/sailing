@@ -32,6 +32,7 @@ import { cliffPlants } from './kit/cliffPlants';
 import { W, live, SHIP, SWING, ashore, setLandWind } from './sim';
 import { loadMen, FIGHTERS } from './men';
 import { LandShadows } from './shadows';
+import { castsPosed } from '../game/fleet';
 import { onlyShown } from '../render/shown';
 import { Anim, gaitTable, oneGait, manner } from './anim';
 import { newBody, pinBody, stepBody, footing, calmBody } from './motion';
@@ -622,7 +623,7 @@ function* create() {
 
   yield;
   /* ---------- shadows ---------- */
-  const sg = new LandShadows(QL.cur.shadow, sun);
+  const sg = castsPosed(new LandShadows(QL.cur.shadow, sun));
   // Include casters beyond the camera slice (low sun, tall walls), with a
   // small depth bias now that each slice spans the island toward the sun. (Under .001 the
   // low sun, nearly in line with the town's north walls, striped them with their own shadow.)

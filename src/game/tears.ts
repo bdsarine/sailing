@@ -91,17 +91,17 @@ export class Tears {
     const t = this.tex = B.RawTexture.CreateRGBATexture(this.now, SIZE, SIZE, scene, true, false, B.Texture.TRILINEAR_SAMPLINGMODE);
     t.name = name + 'Torn'; t.gammaSpace = false; t.hasAlpha = true; t.coordinatesIndex = 1; t.wrapU = t.wrapV = B.Texture.CLAMP_ADDRESSMODE; }
   clear() { new Uint32Array(this.now.buffer).fill(0xff008080); }   // (whole cloth: no tear in reach, no fold, no pucker)
-  /** A sail that wears this ship's cloth. sail: ship.ts makeSail's own record { N, mesh, c (its corners), seen, loose }. */
+  /** A sail that wears this ship's cloth: one of cloth.ts. */
   add(sail) { this.sails.push(sail); }
   /** All her sails are made: give each its tile. Nine tiles, or sixteen for a ship with more sails than that. */
   lay() {
     const n = this.grid = Math.max(3, Math.ceil(Math.sqrt(this.sails.length))), T = this.T = Math.floor(SIZE / n);
     this.sails.forEach((s, k) => { const M = s.N + 1, uv = new Float32Array(M * M * 2), x0 = (k % n) * T + 1.5, y0 = Math.floor(k / n) * T + 1.5, q = T - 3; s.tile = [(k % n) * T, Math.floor(k / n) * T];
       for (let i = 0, o = 0; i < M; i++) for (let j = 0; j < M; j++) { uv[o++] = (x0 + j / s.N * q) / SIZE; uv[o++] = (y0 + i / s.N * q) / SIZE; }
-      s.mesh.setVerticesData(B.VertexBuffer.UV2Kind, uv, false, 2);
+      s.tile2 = uv;   // (its second set of coordinates: cloth.ts sews them on)
       s.wounds = []; if (this.from) s.loose = this.from.sails[k]?.loose || null; }); }
   /** Whole again, for the next battle. */
-  mend() { if (this.from) return; for (const s of this.sails) { s.wounds = []; s.loose = null; } if (!this.hurt) return; this.hurt = false; this.dirty = null; for (let i = todo.length; i--;) if (todo[i].t === this) todo.splice(i, 1); this.clear(); this.send(0, 0, SIZE, SIZE); }
+  mend() { if (this.from) return; for (const s of this.sails) { s.wounds = []; s.loose = null; s.slack?.(); } if (!this.hurt) return; this.hurt = false; this.dirty = null; for (let i = todo.length; i--;) if (todo[i].t === this) todo.splice(i, 1); this.clear(); this.send(0, 0, SIZE, SIZE); }
 
   /** A shot through her sails. big: a ball (else a grape shot); chain: chain shot; at, dir: where it was and the way it flew, in
    *  her own frame (root: her node); rig: what is left of her rig (100 to 0), for the worse off she is the further cloth runs.
@@ -112,10 +112,10 @@ export class Tears {
     // her sails are to show how badly her rig is hurt, whatever hurt it: where they lag behind, something more gives way
     const due = this.worn * this.sails.length * 2.2; for (let i = 0; i < 2 && this.sails.reduce((a, s) => a + s.wounds.reduce((b, w) => b + (w.small ? .1 : WEIGHT[w.kind] + .5 * (w.grown || 0)), 0), 0) < due - 1; i++) this.strike(true); }
   /** The sails that are set (all of them while they are hidden, from the gunner's place on deck). */
-  set() { const now = performance.now(), cut = this.sails.filter(s => s.c), out = cut.filter(s => now - s.seen < 1500 && s.mesh.isEnabled(false)); return out.length ? out : cut; }
+  set() { const now = performance.now(), cut = this.sails.filter(s => s.c), out = cut.filter(s => now - s.seen < 1500 && s.shown); return out.length ? out : cut; }
   /** The first of them on a shot's line (as hit()), and how far along it (m): { s, u, v, far }, or null. belly: not where it would be if it hung flat, but where the cloth is, full of wind. */
   meets(at, dir, root, belly = false) { const wm = root.getWorldMatrix(), o = V3.TransformCoordinates(at, wm), d = V3.TransformNormal(dir, wm).normalize(); let best = null; for (const s of this.set()) { const h = cross(s, o, d); if (h && (!best || h.far < best.far)) best = h; }
-    if (best && belly && !globalThis.__HEADLESS) { const inv = best.s.mesh.getWorldMatrix().clone().invert(), q = best.s.mesh.intersects(new B.Ray(V3.TransformCoordinates(o, inv), V3.TransformNormal(d, inv), 60), false, undefined, false, undefined, true); if (q?.hit) best.far = q.distance; }
+    if (best && belly && !globalThis.__HEADLESS) { const p = V3.TransformCoordinates(best.s.at(best.u, best.v, new V3()), wm); best.far = Math.max(0, V3.Dot(p.subtract(o), d)); }
     return best; }
   strike(big, chain = false, at = null, dir = null, root = null) {
     const set = this.set(); if (!set.length) return; let best = at && root ? this.meets(at, dir, root) : null;
@@ -174,11 +174,11 @@ export class Tears {
         if (p) d[o] = Math.max(0, Math.min(255, d[o] + p * 46)); } }
     if (job.lo <= job.hi) this.mark(tx + job.i0, ty + job.lo, tx + job.i1 + 1, ty + job.hi + 1);
     return true; }
-  /** The cloth round a big tear has lost its hold: it flogs (ship.ts makeSail adds loose to its shape, point by point). */
+  /** The cloth round a big tear has lost its hold: it flogs (cloth.ts adds loose to its shape, point by point). */
   slacken(s, w, m) { const g = w.kind === 'burst' ? 1 : w.kind === 'wing' ? .55 : w.kind === 'rip' ? Math.min(.6, w.gape * 1.6) : 0; if (!g) return;
     const N = s.N, M = N + 1, F = s.loose ||= new Float32Array(M * M), mid = w.kind === 'burst' ? (w.up - w.down) / 2 : 0, half = w.kind === 'burst' ? (w.up + w.down) / 2 : (w.up || w.drop) * .8;
     for (let i = 0; i <= N; i++) for (let j = 0; j < N; j++) { const v = j / N, W = m.foot + (m.head - m.foot) * v, dx = Math.max(0, Math.abs((i / N - .5) * W - w.x) - (w.gape || w.wide * .5)), dy = Math.max(0, Math.abs(v * m.high - w.y - mid) - half);
-      const c = g * Math.exp(-(dx * dx + dy * dy) / 1.1) * Math.min(1, (1 - v) / .2) * Math.min(1, 2 * Math.hypot(Math.min(i, N - i) / N, v)); if (c > F[i * M + j]) F[i * M + j] = c; } }
+      const c = g * Math.exp(-(dx * dx + dy * dy) / 1.1) * Math.min(1, (1 - v) / .2) * Math.min(1, 2 * Math.hypot(Math.min(i, N - i) / N, v)); if (c > F[i * M + j]) F[i * M + j] = c; } s.slack?.(); }
 
   mark(x0, y0, x1, y1) { const q = this.dirty; if (!q) { this.dirty = [x0, y0, x1, y1]; waiting.add(this); }
     else { q[0] = Math.min(q[0], x0); q[1] = Math.min(q[1], y0); q[2] = Math.max(q[2], x1); q[3] = Math.max(q[3], y1); } }
@@ -200,7 +200,7 @@ scene.onBeforeRenderObservable.add(() => { if (!todo.length && !waiting.size) re
 function size(s) { const [a, b, c, d] = s.c, high = Math.hypot(a.x + b.x - c.x - d.x, a.y + b.y - c.y - d.y, a.z + b.z - c.z - d.z) / 2; return { foot: V3.Distance(a, b), head: V3.Distance(c, d), high }; }
 /** Where a line (world: from o along d) goes through sail s, taken flat between its corners: { s, u, v, far }, or null. */
 function cross(s, o, d) {
-  const inv = s.mesh.getWorldMatrix().clone().invert(), p = V3.TransformCoordinates(o, inv), q = V3.TransformNormal(d, inv), [a, b, c, e] = s.c;
+  const inv = s.parent.getWorldMatrix().clone().invert(), p = V3.TransformCoordinates(o, inv), q = V3.TransformNormal(d, inv), [a, b, c, e] = s.c;
   const foot = b.subtract(a), rise = c.add(e).subtract(a).subtract(b).scale(.5), n = V3.Cross(foot, rise).normalize(), k = V3.Dot(q, n); if (Math.abs(k) < 1e-4) return null;
   const far = V3.Dot(a.subtract(p), n) / k; if (far < -5 || far > 60) return null;
   const at = p.add(q.scale(far)), up = V3.Cross(n, foot).normalize(), v = V3.Dot(at.subtract(a), up) / V3.Dot(rise, up); if (!(v > .03 && v < .96)) return null;

@@ -15,13 +15,16 @@ import { t, windTo, WINDS, windIdx, ocean, sunDir } from './world';
 import { SHIPS } from './ship';
 import { W } from './weather';
 import { hullSheet, hullDrops, burst, sprayTint } from './fx';
-import { frothMaterial } from '../render/hullWater';
+import { frothMaterial, WAKE } from '../render/hullWater';
+import { TRAIL_GLSL, TRAIL_WGSL } from '../render/trail';
 import { FROTH_WGSL } from '../render/oceanGPU';
 import { applySky, PAL } from '../render/palette';
 import { SKY } from '../render/sky';
 import { Q } from '../render/quality';
 
-export const froth = frothMaterial('froth', scene, ocean ? FROTH_WGSL : undefined);
+export const froth = frothMaterial('froth', scene, ocean ? FROTH_WGSL : undefined), frothy = [froth];
+/** The same foam, for the trails astern (render/trail.ts). */
+export function trailFroth() { const m = frothMaterial('trail', scene, ocean ? FROTH_WGSL : undefined, ocean ? TRAIL_WGSL(WAKE) : TRAIL_GLSL(WAKE), { attributes: ['position'], uniforms: ['now', ...(ocean ? ['L0'] : ['swell', 'swellT'])], samplers: ['trails', ...(ocean ? ['disp0'] : [])] }); frothy.push(m); return m; }
 
 const SLOTS = 4;              // ships with water along their sides: the same four the sea shader has slots for
 const NEAR = 380, SPRAY = 320;   // metres from the camera (times her size) that the raised water and the spray are drawn to
@@ -135,6 +138,6 @@ export function updateWash(dt, near, drive) {
     else if (i < used) pos.fill(-50, i * 2 * J * R * 3, (i + 1) * 2 * J * R * 3); }
   mesh.setEnabled(n > 0 || used > 0); used = n;
   if (mesh.isEnabled()) { mesh.updateVerticesData(B.VertexBuffer.PositionKind, pos, false, false); mesh.updateVerticesData(B.VertexBuffer.UVKind, uvs); mesh.updateVerticesData(B.VertexBuffer.ColorKind, col); }
-  froth.setVector3('camPos', cp); froth.setVector3('sunDir', sunDir); froth.setFloat('time', t); froth.setFloat('focus', Math.max(0, (cam.radius || 0) - 150)); applySky(froth); froth.setTexture('skyAir', SKY.air); froth.setTexture('skyCl', SKY.clouds);
+  for (const m of frothy) { m.setVector3('camPos', cp); m.setVector3('sunDir', sunDir); m.setFloat('time', t); m.setFloat('focus', Math.max(0, (cam.radius || 0) - 150)); applySky(m); m.setTexture('skyAir', SKY.air); m.setTexture('skyCl', SKY.clouds); }
   sprayTint(PAL.foamC, (1.06 + .3 * PAL.nite.x) * (1 - .3 * PAL.storm.x) * (1 + .5 * PAL.storm.z));
 }
