@@ -13,7 +13,7 @@ async function finished(engine) {
   const gl = engine._gl; gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }
 
 /** How often the screen takes a picture, n times over, ms. Some show 30 a second and no more: a phone saving its battery, a page inside another app. */
-async function pace(n) { const a = []; let last = await turn(); for (let i = 0; i < n; i++) { const t = await turn(); a.push(t - last); last = t; } return median(a); }
+async function pace(n, each = null) { const a = []; let last = await turn(); for (let i = 0; i < n; i++) { const t = await turn(); each?.(); a.push(t - last); last = t; } return median(a); }
 
 /** o: engine, scene, Q, hold(on): stop or go on with the battle; pipe (the finishing of the picture); ships, sea (meshes; the battle's only);
  *  volley(): every gun's smoke (the same). */
@@ -28,13 +28,15 @@ export async function speedTest(o, tell) {
       await finished(engine); whole.push((performance.now() - a) / FRAMES); script.push(js / FRAMES); await turn(); }
     return { ms: median(whole), js: median(script) }; };
   const row = async (name, off, on) => { tell(name); off?.();
-    try { await turn(); await turn(); const r = { name, ...await time(), w: engine.getRenderWidth(), h: engine.getRenderHeight() }; rows.push(r); return r; } finally { on?.(); } };
+    try { draw(); await turn(); await turn();   // (a change of sharpness is made at a frame's end: quality.ts)
+      const r = { name, ...await time(), w: engine.getRenderWidth(), h: engine.getRenderHeight() }; rows.push(r); return r; } finally { on?.(); } };
   const shown = list => list.filter(m => m.isEnabled(false)), put = (list, v) => { for (const m of list) m.setEnabled(v); };
   const ships = shown(o.ships), sea = shown(o.sea), samples = pipe.samples;
-  const told = {};
+  const told = {}; let loops = [];
   try {
     tell('as it is played'); told.played = await pace(90); o.hold(true);
-    tell('the screen'); { const loops = [...engine.activeRenderLoops]; engine.stopRenderLoop(); try { told.screen = await pace(40); } finally { for (const f of loops) engine.runRenderLoop(f); } }
+    loops = [...engine.activeRenderLoops]; engine.stopRenderLoop();   // (from here on only the test draws: on WebGPU the game would go on ordering frames while one is waited for)
+    await finished(engine); tell('the screen'); told.screen = await pace(40);
     await row('Low', () => Q.test(0)); await row('Medium', () => Q.test(1)); await row('High', () => Q.test(2));
     const sharp = engine.getHardwareScalingLevel();
     await row('no shadows drawn', () => { scene.renderTargetsEnabled = false; }, () => { scene.renderTargetsEnabled = true; });
@@ -45,8 +47,8 @@ export async function speedTest(o, tell) {
     await row('a quarter of the dots', () => engine.setHardwareScalingLevel(sharp * 2), () => engine.setHardwareScalingLevel(sharp));
     await row('High again');   // (slower than the first time: the machine is getting hot, and slows itself)
     o.hold(false); await row('High, going on');
-    if (o.volley) { o.volley(); await pace(50); await row('High, every gun fired'); }
-  } finally { Q.test(null); o.hold(false); }
+    if (o.volley) { o.volley(); await pace(50, draw); await row('High, every gun fired'); }
+  } finally { Q.test(null); o.hold(false); if (!engine.activeRenderLoops.length) for (const f of loops) engine.runRenderLoop(f); }
   return Object.assign(rows, told);
 }
 
