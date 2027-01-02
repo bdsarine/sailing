@@ -37,7 +37,7 @@ const FULL = 20.5, SLOW = 25;
 // What the last cut was made for, and whether it helped. A phone or a laptop saving its battery shows 30 frames a second whatever it is
 // given to draw, and some of what a battle costs is not drawing at all: if the frames came no faster the cut is put back, and
 // nothing more is tried until they are a good deal slower still.
-let trial = null, vain = 0;
+let trial = null, vain = 0, held = null;
 // Each change of resolution remakes every picture the game draws into, a small hitch of its own. When the sharper
 // picture proves too much again, wait three times as long before the next try, so it doesn't swing to and fro all battle.
 const TRY_AFTER = 15; let patience = TRY_AFTER, tried = false;
@@ -54,7 +54,7 @@ function apply(next, steps) {
   if (next === level && steps === extra) return;
   const changed = next !== level;
   level = next; extra = steps;
-  if (!locked && !benchmark) try { localStorage.setItem(SHARP, level + '.' + extra); } catch {}
+  if (!locked && !benchmark && !held) try { localStorage.setItem(SHARP, level + '.' + extra); } catch {}
   notify(scales);
   if (changed) notify(presets);
 }
@@ -69,6 +69,9 @@ export const Q = {
     patience = TRY_AFTER; tried = false; trial = null; vain = 0; apply(next, 0);
     if (!benchmark) try { localStorage.setItem(KEY, String(next)); } catch {}
   },
+  /** For the speed test: a level at its full sharpness, not remembered and not watched. null: back to what it was. */
+  test(next) { if (next == null) { if (held) { const h = held; apply(h.level, h.extra); held = null; } return; }
+    held ??= { level, extra }; apply(next, 0); },
   onChange(fn) { presets.add(fn); return () => presets.delete(fn); },
   onScale(fn) { scales.add(fn); return () => scales.delete(fn); },
 };
@@ -76,7 +79,7 @@ export const Q = {
 // Wait for sustained pressure, with a settling period after any change. Only
 // recover the extra resolution steps automatically. The player chooses upgrades.
 export function watchFrame(ms) {
-  if (locked) return;
+  if (locked || held) return;
   if (document.hidden || !Number.isFinite(ms) || ms <= 0 || ms > 2000) { resetWatch(); return; }
   const dt = ms / 1000;
   ema += (Math.min(ms, ema * 2) - ema) * (1 - Math.exp(-dt / .5));   // (a hitch says little of what an ordinary frame costs)
