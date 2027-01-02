@@ -12,6 +12,8 @@ async function finished(engine) {
   if (engine.isWebGPU) { await engine._device.queue.onSubmittedWorkDone(); return; }
   const gl = engine._gl; gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }
 
+import { STUTTER, stutters } from './stutter';
+
 /** How often the screen takes a picture, n times over, ms. Some show 30 a second and no more: a phone saving its battery, a page inside another app. */
 async function pace(n, each = null) { const a = []; let last = await turn(); for (let i = 0; i < n; i++) { const t = await turn(); each?.(); a.push(t - last); last = t; } return median(a); }
 
@@ -49,7 +51,7 @@ export async function speedTest(o, tell) {
     await row('High again');   // (slower than the first time: the machine is getting hot, and slows itself)
     o.hold(false); await row('High, going on');
     if (o.volley) { o.volley(); await pace(50, draw); await row('High, every gun fired'); }
-  } finally { Q.test(null); o.hold(false); if (!engine.activeRenderLoops.length) for (const f of loops) engine.runRenderLoop(f); }
+  } finally { STUTTER.rest?.(); Q.test(null); o.hold(false); if (!engine.activeRenderLoops.length) for (const f of loops) engine.runRenderLoop(f); }
   return Object.assign(rows, told);
 }
 
@@ -59,12 +61,12 @@ export async function showSpeedTest(o) {
   if (document.getElementById('speed')) return;
   const el = document.createElement('div'); el.id = 'speed'; el.style.cssText = CSS; el.setAttribute('role', 'status'); document.body.appendChild(el);
   const say = t => { el.textContent = t; };
-  say('Speed test…');
+  const S = STUTTER.on ? stutters() : null; say('Speed test…');
   try {
     const rows = await speedTest(o, n => say('Speed test: ' + n + '…')), high = rows.find(r => r.name === 'High');
     const line = (a, b, c) => `<tr><td>${a}</td><td align="right">${b}</td><td align="right">${c}</td></tr>`;
     el.innerHTML = `<b>Speed test</b> · ${o.engine.isWebGPU ? 'WebGPU' : 'WebGL'} · ${o.ships.length ? o.ships.filter(s => s.isEnabled(false)).length + ' ships' : 'raid'} · ${high.w}×${high.h} · was on ${o.Q.name}
-      <table style="width:100%;clear:both;border-spacing:0;font-variant-numeric:tabular-nums;margin:6px 0">${line('<i>ms a frame (16.7 is smooth)</i>', '<i>whole</i>', '<i>script</i>')}${line('<i>as it was played</i>', '<i>' + rows.played.toFixed(1) + '</i>', '')}${line('<i>the screen, with nothing to draw</i>', '<i>' + rows.screen.toFixed(1) + '</i>', '')}${rows.map(r => line(r.name, r.ms.toFixed(1), r.js.toFixed(1))).join('')}</table>`;
+      <table style="width:100%;clear:both;border-spacing:0;font-variant-numeric:tabular-nums;margin:6px 0">${line('<i>ms a frame (16.7 is smooth)</i>', '<i>whole</i>', '<i>script</i>')}${line('<i>as it was played</i>', '<i>' + rows.played.toFixed(1) + '</i>', '')}${line('<i>the screen, with nothing to draw</i>', '<i>' + rows.screen.toFixed(1) + '</i>', '')}${rows.map(r => line(r.name, r.ms.toFixed(1), r.js.toFixed(1))).join('')}</table>${S ? `<b>${S.n} late frames in ${S.secs} s of play</b>${S.by.map(q => `<br>${q.n} × up to ${q.worst} ms: ${q.eg}`).join('')}` : ''}`;
     const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Close'; b.style.cssText = 'float:right;padding:3px 12px'; b.addEventListener('click', () => el.remove()); el.prepend(b);
     return rows;
   } catch (e) { console.warn('speed test:', e); say('The speed test failed: ' + (e?.message || e)); setTimeout(() => el.remove(), 8000); }

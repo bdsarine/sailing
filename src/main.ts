@@ -49,6 +49,7 @@ import { stepForts } from './game/fortguns';
 import * as PORTM from './game/port';
 import { Q, watchFrame, resetWatch, newScene, bindResolution, bindClock, letGoPictures } from './render/quality';
 import { perfHud } from './render/perfhud';
+import { STUTTER, recordStutter } from './render/stutter';
 import { onlyShown } from './render/shown';
 import { PHONE } from './render/device';
 
@@ -57,11 +58,12 @@ let paused = false, last = performance.now(), hud = 0;
 document.addEventListener('visibilitychange', () => { paused = document.hidden; resetWatch(); last = performance.now(); });
 /* ================= loop ================= */
 let isMade = false;   // (the battle is ready to be fought: whenReady, below)
-const applyQuality = bindResolution(engine); bindClock(engine);
+const applyQuality = bindResolution(engine); bindClock(engine); recordStutter(engine, () => smoke.getActiveCount?.() ?? 0);
 Q.onChange(() => { $('gfxb').textContent = 'Graphics: ' + Q.name; });
 let previousMode = mode;
 engine.onEndFrameObservable.add(() => {
-  if (previousMode !== mode) { previousMode = mode; if (PHONE && mode !== 'chart') letGoPictures(engine.scenes.filter(s => s !== currentScene())); newScene(mode === 'land'); last = performance.now(); return; }
+  if (previousMode !== mode) { previousMode = mode; STUTTER.rest?.(); if (PHONE && mode !== 'chart') letGoPictures(engine.scenes.filter(s => s !== currentScene())); newScene(mode === 'land'); last = performance.now(); return; }
+  if (mode !== 'chart' && !paused && isMade) STUTTER.step?.(engine.getDeltaTime()); else STUTTER.rest?.();
   if (mode !== 'chart' && !paused) watchFrame(engine.getDeltaTime());
 });
 $('gfxb').textContent = 'Graphics: ' + Q.name; $('gfxb').addEventListener('click', () => Q.set((Q.level + 2) % 3));
