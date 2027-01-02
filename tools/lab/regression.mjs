@@ -6,7 +6,7 @@ Math.random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 429
 await import('./env.mjs');
 const print = console.log;
 console.log = console.info = console.warn = () => {};
-const { game, boarding: b, ships: s, advanceWorld, CLASSES, sim, boats, vessel, nav, FORTS, PLAZA } = await import('./dist/main.js');
+const { game, boarding: b, ships: s, advanceWorld, CLASSES, sim, boats, vessel, nav, street, escape, FORTS, PLAZA } = await import('./dist/main.js');
 const { P, E1, E2 } = s;
 const total = (men, team) => men.filter(m => m.team === team && m.st !== 'dead').reduce((a,m) => a + m.hands, 0);
 const close = (x, y) => assert.ok(Math.abs(x-y) < 1e-4, x + ' != ' + y);
@@ -201,5 +201,25 @@ assert.ok(FORTS.every(f => f.load === .4 && f.seaLoad === undefined));
 sim.setupRaid({ squads: 6 });
 assert.ok(FORTS.every(f => f.load === 1));
 print('Flow field and fort checks passed');
+// Raids: a wall stops a ball; the defenders have tasks of their own; the bell; a taken fort's guns.
+const place = (u, x, z, yaw = 0) => { u.x = u.cx = x; u.z = u.cz = z; u.face = yaw; u.goal = null; u.way = []; u.men.forEach((m, i) => { m.x = x + (i % 3) * .8 - .8; m.z = z + (i >> 1) * .8 - .8; m.yaw = yaw; m.vx = m.vz = 0; }); if (u.anchor) { u.anchor.x = x; u.anchor.z = z; } };
+{ const w = sim.setupRaid({ squads: 6 }), c = w.buildings.find(b => b.kind === 'church');
+  assert.ok(!street.sight(c.x - c.w, c.z, c.x + c.w, c.z) && street.sight(c.x - c.w, c.z - c.d, c.x + c.w, c.z - c.d) === street.sight(c.x + c.w, c.z - c.d, c.x - c.w, c.z - c.d));
+  assert.ok(street.behind({ x: 0, z: 0, yaw: 0 }, 0, -5) && !street.behind({ x: 0, z: 0, yaw: 0 }, 0, 5) && !street.behind({ x: 0, z: 0, yaw: 0 }, 5, 0));
+  // every shot in a whole fight has a clear way to somebody
+  sim.raiseAlarm('shot'); let shots = 0;
+  for (const u of w.units) if (!u.team) sim.orderRaid(u, w.buildings.find(b => b.loot >= 1000 && b.kind !== 'fort' && !b.taken));
+  for (let i = 0; i < 30 * 240 && !w.result; i++) { sim.step(1 / 30); for (const e of w.events) if (e.kind === 'shot') { shots++; const t = e.u.fireTgt; assert.ok(t.men.some(v => street.sight(e.m.x, e.m.z, v.x, v.z)) || e.u.cx !== e.u.cx); } w.events.length = 0; }
+  assert.ok(shots > 10, 'shots ' + shots); assert.ok(w.units.some(u => u.keep), 'nobody holds a door'); assert.ok(w.units.some(u => u.role === 'cut'), 'nobody goes round'); }
+{ const w = sim.setupRaid({ squads: 6 }), c = w.buildings.find(b => b.kind === 'church'), other = w.buildings.filter(b => b.kind === 'church')[1];
+  sim.raiseAlarm('shot'); w.inTown = true; sim.step(1 / 30); const due = w.nextWave; escape.silenceBell(other, 'taken'); assert.equal(w.nextWave, due); escape.silenceBell(c, 'taken'); assert.equal(w.nextWave, due + 60); escape.silenceBell(c, 'down'); assert.equal(w.nextWave, due + 60); }
+{ const w = sim.setupRaid({ squads: 6 }), f = FORTS[2], us = w.units.find(u => !u.team), foe = sim.makeUnit(1, 'soldiers', 'Prueba', 12, 0, 0, 0);
+  w.units = [us, foe]; w.alarm = true; w.soldiersAt = 1e9; f.taken = true; place(us, f.doorX + f.dx * 5, f.doorZ + f.dz * 5); let a = null; for (let r = 60; r < 200 && !a; r += 10) for (let q = 0; q < 24 && !a; q++) { const x = f.x + Math.sin(q * Math.PI / 12) * r, z = f.z + Math.cos(q * Math.PI / 12) * r, k = Math.max(f.w, f.d) * .75 / r; if (nav.walkable(x, z) && street.sight(f.x + (x - f.x) * k, f.z + (z - f.z) * k, x, z)) a = { x, z }; }
+  let fired = 0;
+  const hold = () => { place(foe, a.x, a.z); foe.think = 9; foe.men.forEach(m => { m.load = 0; }); us.think = 9; us.stance = 'hold'; };
+  for (let i = 0; i < 30 * 60; i++) { if (sim.live(foe)) hold(); sim.step(1 / 30); for (const e of w.events) if (e.kind === 'fortfire') { assert.ok(e.ours); fired++; } w.events.length = 0; if (w.result) break; }
+  assert.ok(fired >= 1, 'the taken guns are silent'); assert.ok(foe.n < foe.n0, 'and hit nobody'); assert.equal(us.men.filter(m => !m.alive).length, 0);
+  f.taken = false; }
+print('Street, bell and captured gun checks passed');
 print('Boarding, contact and raid checks passed');
 process.exit(0);
