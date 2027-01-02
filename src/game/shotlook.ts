@@ -2,13 +2,13 @@
 // A shot in flight, for any scene: the ball, the streak behind it and its thread of powder smoke. The naval battle makes
 // one of these (gunnery.ts) and the raid ashore another (land/gunfire.ts), so a ball looks the same in both.
 import { B, V3, C3 } from './core';
-import { fx, burst } from './fx';
+import { flung, burst } from './fx';
 
 export function shotLook(scene) {
 // balls are drawn about twice true size and leave a faint powder trail, so the eye can follow them
 const ballMat = new B.StandardMaterial('ballM', scene); ballMat.diffuseColor = new C3(.05, .05, .05); ballMat.specularColor = new C3(.3, .3, .3); ballMat.emissiveColor = new C3(.1, .08, .06);
 const ballBase = B.MeshBuilder.CreateSphere('ball', { diameter: .55, segments: 8 }, scene); ballBase.material = ballMat; ballBase.position.y = -2000;
-const trail = fx('trail', 6000, { minSize: .4, maxSize: .7, minLifeTime: 1.6, maxLifeTime: 2.8, updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD,
+const trail = flung('trail', 6000, { minSize: .4, maxSize: .7, minLifeTime: 1.6, maxLifeTime: 2.8, updateSpeed: 1 / 60, blendMode: B.ParticleSystem.BLENDMODE_STANDARD,
   color1: new B.Color4(.95, .94, .92, .2), color2: new B.Color4(.9, .9, .9, .15), colorDead: new B.Color4(.9, .9, .9, 0) }, scene);
 trail.addSizeGradient(0, .35); trail.addSizeGradient(.3, 1.3); trail.addSizeGradient(1, 2.8);
 // streak: a short, faint, tapered sliver behind each ball, about 0.06 s of flight long (so ~25 m at the muzzle,

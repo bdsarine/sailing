@@ -16,6 +16,8 @@ export function setHeightProvider(f: ((x: number, z: number) => number) | null):
 // Off a port the sea is lower in the lee of the land, and flat in the cove (world.ts shelterSea).
 let shelter: ((x: number, z: number) => number) | null = null;
 export function setShelter(f: ((x: number, z: number) => number) | null): void { shelter = f; }
+/** How much of the open sea's height there is at a place: 1 away from the land. */
+export const openness = (x: number, z: number): number => shelter ? shelter(x, z) : 1;
 export function waveHeight(x: number, z: number, t: number): number { const k = shelter ? shelter(x, z) : 1; return k < .01 ? 0 : k * openHeight(x, z, t); }
 // (asked for some hundreds of times a frame: the sums of displaced(), with nothing made and thrown away)
 const K = new Float64Array(5), W_ = new Float64Array(5), A_ = new Float64Array(5);

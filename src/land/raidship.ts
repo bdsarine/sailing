@@ -8,7 +8,7 @@
 // trims her sails to, and that at anchor her canvas is furled along her yards and booms (s.stow) instead of gone.
 import { B, V3, C3, D2R, onStage } from '../game/core';
 import { P, makeShip, showShip } from '../game/ship';
-import { dressFrom, loadModel, hullOf } from '../game/model';
+import { dressFrom, loadModel, hullOf, decksOf } from '../game/model';
 import { SHIP as HERS } from './sim';
 import { matchSpars } from '../game/falling';
 
@@ -16,8 +16,6 @@ import { matchSpars } from '../game/falling';
 export const SET_DOWN = .1;
 /** The sky's light on her from all round, and the sun's against the battle's own (the raid's sun is weaker, its picture brighter). */
 const FILL = .32, SUN_K = 1.25, SAIL_K = .72;
-/** Parts too small, or too close against the planking, for their own shadow to be seen from the raid's camera. */
-const FINE = /_(iron|dark|glass|gilt|frieze|blue|port_red|hull_(bottom|black|inner))$/;
 
 const PIVOTS = ['mainPivot', 'topPivot', 'forePivot', 'mizPivot', 'mizTopPivot'];
 /** What a rig remembers from frame to frame, in short rows of numbers (how far each sail is up, how it bellies, how the yards are braced), from a to b, a ship of the same class. */
@@ -74,10 +72,8 @@ export function raidShip({ scene, sky, hemi, node, windTo, flat, caster, of = ()
    *  and how high it lies, metre by metre. Men at her side stand on them, not under them. */
   function measureWalks(C) {
     walkX = new Float32Array(deck.length).fill(99); walkY = new Float32Array(deck.length);
-    const inv = s.root.computeWorldMatrix(true).clone().invert(), v = new V3();
-    for (const m of s.root.getChildMeshes(false)) { if (!/_static_deck$/.test(m.name)) continue;
-      const p = m.getVerticesData('position'), ix = m.getIndices(), M = m.computeWorldMatrix(true).multiply(inv), q = new Float32Array(p.length);
-      for (let i = 0; i < p.length; i += 3) { V3.TransformCoordinatesFromFloatsToRef(p[i], p[i + 1], p[i + 2], M, v); q[i] = v.x; q[i + 1] = v.y; q[i + 2] = v.z; }
+    for (const { pos: p, ix, origin: o } of decksOf(C)) { const q = new Float32Array(p.length);
+      for (let i = 0; i < p.length; i += 3) { q[i] = p[i] + o.x; q[i + 1] = p[i + 1] + o.y; q[i + 2] = p[i + 2] + o.z; }
       for (let i = 0; i < ix.length; i += 3) { const a = ix[i] * 3, b = ix[i + 1] * 3, c = ix[i + 2] * 3;
         const x0 = Math.min(q[a], q[b], q[c]), x1 = Math.max(q[a], q[b], q[c]), y = Math.max(q[a + 1], q[b + 1], q[c + 1]);
         if (x0 < 1.5 || x1 - x0 < .35 || y - Math.min(q[a + 1], q[b + 1], q[c + 1]) > .12) continue;
@@ -100,18 +96,19 @@ export function raidShip({ scene, sky, hemi, node, windTo, flat, caster, of = ()
     s.root.parent = node; s.stow = own; under = false; set = 0;
     s.hoist.fill(0); if (s.R) s.R.H.fill(0); s.sail = 0;
     const done = new Set(); sunlit = []; lampK = 1;
-    for (const m of s.root.getChildMeshes(false)) { m.isPickable = false; const pbr = m.material instanceof B.PBRMaterial;
-      if (pbr) { hemi.excludedMeshes.push(m); fill.includedOnlyMeshes.push(m);
-        if (!done.has(m.material)) { done.add(m.material); m.material.reflectionTexture = probe.cubeTexture; sunlit.push([m.material, m.material.directIntensity * (m.material.sailWrap ? SAIL_K : SUN_K)]); m.material.directIntensity = sunlit[sunlit.length - 1][1]; if (m.material.sailWrap) m.material.environmentIntensity *= SAIL_K; } }
-      if (m.getTotalVertices() && !(m instanceof B.LinesMesh)) { m.receiveShadows = true; if (!m.metadata?.noShadow && !FINE.test(m.material?.name) && !/_guns_/.test(m.name)) casts.push(m); } }
+    for (const m of s.root.getChildMeshes(false)) { m.isPickable = false; const mats = (m.material?.subMaterials || [m.material]).filter(q => q instanceof B.PBRMaterial);
+      if (mats.length) { hemi.excludedMeshes.push(m); fill.includedOnlyMeshes.push(m); }
+      for (const q of mats) if (!done.has(q)) { done.add(q); q.reflectionTexture = probe.cubeTexture; sunlit.push([q, q.directIntensity * (q.sailWrap ? SAIL_K : SUN_K)]); q.directIntensity = sunlit[sunlit.length - 1][1]; if (q.sailWrap) q.environmentIntensity *= SAIL_K; }
+      // (her timber throws its shadow as one piece, without what is too small for its own to be seen from the raid's camera: body.ts)
+      if (m.getTotalVertices() && !(m instanceof B.LinesMesh)) { m.receiveShadows = true; if (!m.metadata?.noShadow && (!m._posed || m === s.body?.coarse)) casts.push(m); } }
     cast(true);
     // where the sea is a flat clear sheet (WebGL) her pale bottom would shine up through it
     if (flat) for (const m of done) if (/_hull_bottom$/.test(m.name)) m.albedoColor = new C3(.03, .12, .15).toLinearSpace();
     showShip(s, .1);   // (furled, before she is seen)
     // everything she is drawn with, built behind the curtain
     // (a material at a time, with a breath between: all at once they stop the game for a quarter of a second, and you may be sailing in)
-    { const seen = new Set(), L = s.root.getChildMeshes(false).filter(m => m.material && m.getTotalVertices() && !seen.has(m.material) && seen.add(m.material)), me = s;
-      const next = () => { const m = L.shift(); if (!m || s !== me) return; if (!m.isDisposed()) m.material.forceCompilationAsync(m).catch(() => {}); setTimeout(next, 45); }; next(); }
+    { const seen = new Set(), L = s.root.getChildMeshes(false).filter(m => m.material && m.getTotalVertices()).flatMap(m => (m.material.subMaterials || [m.material]).map(q => [m, q])).filter(([, q]) => !seen.has(q) && seen.add(q)), me = s;
+      const next = () => { const [m, q] = L.shift() || []; if (!m || s !== me) return; if (!m.isDisposed()) q.forceCompilationAsync(m).catch(() => {}); setTimeout(next, 45); }; next(); }
   }
   return {
     get ship() { return s; }, node, probe, fill, clear,

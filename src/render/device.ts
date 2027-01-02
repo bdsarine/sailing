@@ -1,6 +1,6 @@
 // What kind of machine this is, for the choices made before anything is drawn.
 // A phone gives a web page a small share of its memory, and its graphics process is stopped when the page takes more: the
-// game then stood at the loading screen for good. So a phone begins on Low (the player's own choice still counts), smooths
+// game then stood at the loading screen for good. So a phone builds the small islands and begins its raids on Low (quality.ts), smooths
 // the raid's edges with 2 samples instead of 4 (the battle's thin ropes need the 4: main.ts lets go of its pictures while the raid is on), and does not
 // get the raid ready ahead of time.
 const nav: any = typeof navigator === 'undefined' ? {} : navigator, big = typeof screen === 'undefined' ? 9999 : Math.min(screen.width, screen.height);

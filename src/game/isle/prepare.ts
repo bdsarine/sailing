@@ -12,7 +12,7 @@ import { groundN } from './ground';
 import { TOWN_OPT } from './town';
 
 /** The options the jobs take (jobs.ts): what each part would otherwise work out for itself at the quality level. */
-export const isleOpts = () => ({ groundN: groundN(), town: TOWN_OPT, plants: { density: [.6, .8, 1][Q.level] ?? 1 } });
+export const isleOpts = () => ({ groundN: groundN(), town: TOWN_OPT, plants: { density: [.6, .8, 1][Q.madeLevel] ?? 1 } });
 /** Timings: ms per job in the worker, the worker's whole run, and the main thread's share (copying the fields over). */
 export const ISLE_PREP = { state: 'idle', jobs: {}, workerMs: 0, mainMs: 0, wallMs: 0, errors: [] };
 const got = {}, waiters = [];
