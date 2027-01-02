@@ -18,6 +18,7 @@
 import { B, V3, engine, scene } from './core';
 import { PHONE } from '../render/device';
 import { benchmark } from '../render/benchmark';
+import { wgsl } from '../render/wgsl';
 
 const W = PHONE ? 512 : 1024, SIDE = Math.round(W * .86), TAIL = SIDE + 2, TW = W - TAIL;
 /** How far (m) from a broken edge its distance is told in alpha: .5 is the edge, 1 this far inside the hole, 0 this far off it. */
@@ -216,15 +217,15 @@ const HOW = { plank: 0, trim: 1, frame: 2, glass: 3 };
  *  hull itself (her stem, the linings of the ports), gone above her deck, dark below it, for nothing closes her behind it; 'glass'; 'gun': the same wood, on a gun: whole.
  *  null: not touched by any of this. (They all have one shader, and only what it is told differs.) */
 export const wornAs = (key, part) => BREAKS[key] === undefined ? null : /^guns?_/.test(part) ? 'gun' : key === 'glass' ? 'glass' : part !== 'hull' ? 'trim' : BREAKS[key] ? 'frame' : 'plank';
+/** That, as the shader has it, by the look a corner wears (fleet.ts): -1: shot does nothing to it. */
+export const roleOf = how => how && how !== 'gun' ? HOW[how] ?? 1 : -1;
 /** Give material m (a ship's own, model.ts) the ship's wounds. root(): the ship's node. */
-export const woundable = (m, how, wounds, root) => new Wounds(m, how === 'gun' ? null : wounds, HOW[how] ?? 1, root);
+export const woundable = (m, wounds) => new Wounds(m, wounds);
 
 let sound = null; const blank = () => sound ||= new B.RawTexture(new Uint8Array(4), 1, 1, B.Constants.TEXTUREFORMAT_RGBA, scene, false, false, B.Texture.BILINEAR_SAMPLINGMODE);
-/** Each ship's place in her own scene, turned about: worked out once a frame. */
-const backs = new WeakMap(), backOf = (node, id) => { let q = backs.get(node); if (!q) backs.set(node, q = { m: new B.Matrix(), id: -1 }); if (q.id !== id) { q.id = id; node.getWorldMatrix().invertToRef(q.m); } return q.m; };
 
 const f1 = v => { const s = String(+v.toFixed(5)); return /[.e]/.test(s) ? s : s + '.'; };
-/** The sums, written once in GLSL's words with nothing in them that WGSL lacks; wgsl() turns the words. */
+/** The sums, written once in GLSL's words with nothing in them that WGSL lacks (render/wgsl.ts). */
 const TOOLS = `
 float hH(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
 float hN(vec2 p){ vec2 i=floor(p); vec2 f=p-i; f=f*f*(3.-2.*f); return mix(mix(hH(i),hH(i+vec2(1.,0.)),f.x),mix(hH(i+vec2(0.,1.)),hH(i+vec2(1.,1.)),f.x),f.y); }
@@ -237,8 +238,8 @@ vec3 hOak(vec2 q,float k){ float s=hN(vec2(q.x*2.3,q.y*46.)); float n=hN(vec2(q.
 `;
 /** (Her rudder hangs before the middle of the stern, and is never shot away: she steers by it.) */
 const LOOK = `
-if(@C.x>.5){
-vec3 hP=(@M*vec4(@POS,1.)).xyz; vec3 hV=-(@M*vec4(viewDirectionW,0.)).xyz; vec3 hW=fwidth(hP);
+if(look1.w>-.5){ hLay=hT(0.); hTail=hT(1.); hWide=hT(2.);
+vec3 hP=hAtP(@POS); vec3 hV=-hTo(viewDirectionW); vec3 hW=fwidth(hP);
 float hPx=hW.y+max(hW.x,hW.z)*.35; hFine=clamp(1.7-hPx*19.,0.,1.); hFiner=clamp(1.7-hPx*55.,0.,1.); hPort=step(hP.x,0.); hEnd=0.;
 vec4 hD=hAt(hP.zy); float hIn=hD.b*@C.z-abs(hP.x); hD=hD*step(-1.9,hIn)*step(hIn,@D.z+.14);
 if(hP.z<@B.z+6.){ hEnd=1.; vec4 hS=hAt(hP.xy); float hI=hP.z-@B.z-hS.b*${f1(AFT)}; hS=hS*step(-2.7,hI)*step(hI,@D.z+.2); hS=hS*(1.-step(hI,-.2)*step(abs(hP.x),.36)*step(hP.y,3.8)); if(hS.a>hD.a){ hIn=hI; }else{ hEnd=0.; } hD=max(hD,hS); }
@@ -246,7 +247,7 @@ if(hD.a+hD.r+hD.g>.03){
 vec2 hQ=mix(hP.zy,hP.xy,hEnd); float hd=(hD.a-.5)*${f1(2 * REACH)}; if(hd>-.3){ hd=hd+hRag(hQ); }
 if(hd>0.){
  float open=step(hDeck(hQ)+.02,hP.y);
- if(@C.y>.5){ if(open>.5||(hIn<-.03&&abs(@C.y-2.)>.5)){ discard; } surfaceAlbedo=vec3(.006,.005,.004); hGone=1.; }
+ if(look1.w>.5){ if(open>.5||(hIn<-.03&&abs(look1.w-2.)>.5)){ discard; } surfaceAlbedo=vec3(.006,.005,.004); hGone=1.; }
  else{
   float into=mix(-hV.x*(1.-2.*hPort),hV.z,hEnd); vec2 go=mix(hV.zy,hV.xy,hEnd)/max(abs(into),.14); float T=@D.z; float t=T*.5;
   vec2 q=hQ+go*t; vec3 c=vec3(0.);
@@ -288,35 +289,29 @@ else{
  /* a scar is cut into the wood: under its upper edge a shadow, its lower edge light, dark grooves where the grain tore */
  float cut=0.; if(hD.r>.04){ cut=hD.r-hAt(hQ+vec2(0.,.045)).r; }
  float torn=smoothstep(.45,.7,hN(vec2(hQ.x*1.9+3.,hQ.y*62.)))*hFiner;
- vec3 oak=hOak(hQ,.3+.65*m)*(1.-.5*torn)*(1.-.65*clamp(cut*1.8,0.,1.))*(1.+.3*clamp(-cut*1.5,0.,1.)); if(@C.y>2.5){ oak=vec3(.012,.013,.014); hBare=step(hH(floor(hQ*vec2(5.5,4.2))),smoothstep(-.42,-.05,hd)*.9+hD.r); hGone=hBare; }
+ vec3 oak=hOak(hQ,.3+.65*m)*(1.-.5*torn)*(1.-.65*clamp(cut*1.8,0.,1.))*(1.+.3*clamp(-cut*1.5,0.,1.)); if(look1.w>2.5){ oak=vec3(.012,.013,.014); hBare=step(hH(floor(hQ*vec2(5.5,4.2))),smoothstep(-.42,-.05,hd)*.9+hD.r); hGone=hBare; }
  surfaceAlbedo=mix(surfaceAlbedo,oak,hBare*.9)*(1.-.65*crack);
  hSoot=clamp(hD.g*(.75+.5*n),0.,.8); surfaceAlbedo=mix(surfaceAlbedo,surfaceAlbedo*vec3(.2,.19,.18)+vec3(.0025),hSoot);
  hWet=smoothstep(1.3,.4,hP.y)*smoothstep(.05,.3,hD.g); surfaceAlbedo=surfaceAlbedo*(1.-.35*hWet);
 } } }
 `;
-const wgsl = s => { const T = { float: 'f32', vec2: 'vec2f', vec3: 'vec3f', vec4: 'vec4f' };
-  return s.replace(/\b(float|vec[234]) (\w+)\(([^)]*)\)\{/g, (_, t, n, a) => `fn ${n}(${a.split(',').map(q => { const [ty, nm] = q.trim().split(' '); return nm + '_: ' + T[ty]; }).join(',')})->${T[t]}{${a.split(',').map(q => { const nm = q.trim().split(' ')[1]; return `var ${nm}=${nm}_;`; }).join('')}`)
-    .replace(/\b(float|vec[234]) (\w+)=/g, (_, t, n) => `var ${n}: ${T[t]}=`).replace(/\b(vec[234])\(/g, '$1f('); };
-const NAMES = { M: 'hurtTo', A: 'hurtLay', B: 'hurtTail', C: 'hurtIs', D: 'hurtSide' };
-const named = (s, web) => { const u = web ? 'uniforms.' : ''; return s.replace(/@POS/g, web ? 'fragmentInputs.vPositionW' : 'vPositionW').replace(/@([ABCDM])/g, (_, k) => u + NAMES[k]); };
+const NAMES = { A: 'hLay', B: 'hTail', D: 'hWide' };
+const named = (s, web) => s.replace(/@POS/g, web ? 'fragmentInputs.vPositionW' : 'vPositionW').replace(/@C\.z/g, 'hTail.w').replace(/@([ABD])/g, (_, k) => NAMES[k]);
+/** What a ship's picture is laid over, as the shader wants it (fleet.ts setHurt): three times four numbers. */
+export const layOf = w => { const L = w.L; return [L.z0, 1 / L.dz / W, L.y0, 1 / L.dy / L.H, 1 / L.dx / W, L.xb, L.zs, L.wide, 1 / (L.z1 - L.z0), 0, L.thick, L.thick > .2 ? .82 : .62]; };
 
 class Wounds extends B.MaterialPluginBase {
-  constructor(m, wounds, role, root) { super(m, 'Wounds', 320, { WOUNDS: false }); this.wounds = wounds; this.role = role; this.root = root; this._enable(true); }
+  constructor(m, wounds) { super(m, 'Wounds', 320, { WOUNDS: false }); this.wounds = wounds; this._enable(true); }
   prepareDefines(defines) { defines.WOUNDS = true; }
   getClassName() { return 'Wounds'; }
   isCompatible() { return true; }
   getSamplers(list) { list.push('hurtSampler'); }
   hasTexture(t) { return !!this.wounds?.tex && t === this.wounds.tex; }
-  getUniforms(lang) { const ubo = [['hurtTo', 16, 'mat4'], ['hurtLay', 4, 'vec4'], ['hurtTail', 4, 'vec4'], ['hurtIs', 4, 'vec4'], ['hurtSide', 4, 'vec4']].map(([name, size, type]) => ({ name, size, type }));
-    return { ubo, fragment: lang === B.ShaderLanguage.WGSL ? '' : ubo.map(u => `uniform ${u.type} ${u.name};`).join('\n') }; }
-  bindForSubMesh(ubo, sc) { const w = this.wounds, on = !!w?.on;
-    ubo.setTexture('hurtSampler', on ? w.tex : blank()); ubo.updateFloat4('hurtIs', on ? 1 : 0, this.role, on ? w.L.wide : 1, 0); if (!on) return; const L = w.L;
-    ubo.updateMatrix('hurtTo', backOf(this.root(), sc.getFrameId())); ubo.updateFloat4('hurtLay', L.z0, 1 / L.dz / W, L.y0, 1 / L.dy / L.H);
-    ubo.updateFloat4('hurtTail', 1 / L.dx / W, L.xb, L.zs, 0); ubo.updateFloat4('hurtSide', 1 / (L.z1 - L.z0), 0, L.thick, L.thick > .2 ? .82 : .62); }
+  bindForSubMesh(ubo) { const w = this.wounds; ubo.setTexture('hurtSampler', w?.on ? w.tex : blank()); }
   getCustomCode(type, lang) { if (type !== 'fragment') return null; const web = lang === B.ShaderLanguage.WGSL, tr = web ? wgsl : s => s;
     const vars = ['hGone', 'hBare', 'hSoot', 'hWet', 'hPort', 'hEnd', 'hFine', 'hFiner'].map(n => web ? `var<private> ${n}: f32=0.;` : `float ${n}=0.;`).join('');
     return {
-      CUSTOM_FRAGMENT_DEFINITIONS: (web ? 'var hurtSamplerSampler: sampler;var hurtSampler: texture_2d<f32>;\nfn hTex(uv: vec2f)->vec4f{ return textureSampleLevel(hurtSampler,hurtSamplerSampler,uv,0.); }\n' : 'uniform sampler2D hurtSampler;\nvec4 hTex(vec2 uv){ return textureLod(hurtSampler,uv,0.); }\n') + vars + named(tr(TOOLS), web),
+      CUSTOM_FRAGMENT_DEFINITIONS: (web ? 'var hurtSamplerSampler: sampler;var hurtSampler: texture_2d<f32>;\nfn hTex(uv: vec2f)->vec4f{ return textureSampleLevel(hurtSampler,hurtSamplerSampler,uv,0.); }\n' : 'uniform sampler2D hurtSampler;\nvec4 hTex(vec2 uv){ return textureLod(hurtSampler,uv,0.); }\n') + (web ? 'var<private> hLay: vec4f;var<private> hTail: vec4f;var<private> hWide: vec4f;\n' : 'vec4 hLay;vec4 hTail;vec4 hWide;\n') + vars + named(tr(TOOLS), web),
       CUSTOM_FRAGMENT_UPDATE_ALPHA: named(tr(LOOK), web),
       // broken wood has no varnish and no gold on it; where dirty water runs it shines
       CUSTOM_FRAGMENT_UPDATE_METALLICROUGHNESS: `{${web ? 'let' : 'float'} dry=max(hBare,max(hGone,hSoot*.8));metallicRoughness.r*=1.-dry;metallicRoughness.g=mix(mix(metallicRoughness.g,.94,dry),.3,hWet*.6);}`,

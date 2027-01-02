@@ -1,11 +1,10 @@
 // @ts-nocheck
 // Where a ship's masts can break, and how one is taken off her without building anything at that moment.
 //
-// A ship's masts are part of a few merged meshes that every ship of her class shares (model.ts mergeParts), and so are the yards of
-// one mast. As the model is loaded, the triangles of each mast are put at the end of the mesh's index list, mast by mast and from
-// the lowest break upward, and those that cross a break are cut in two there. So long as she is whole the list is drawn as one
-// piece, as it always was; when a mast goes, the ship leaves that stretch of the list out, and what falls (falling.ts) is the same
-// stretch drawn once more. No vertex is touched, and no shader.
+// A ship's masts and yards are in the one mesh that is her timber (body.ts), which every ship of her class draws from. As the model is
+// loaded, the triangles of each mast are sorted mast by mast and from the lowest break upward, and those that cross a break are cut in
+// two there; what stands above each break is a part of its own. When a mast goes, the ship no longer shows those parts, and what
+// falls (falling.ts) is the same triangles drawn once more.
 import { B, V3, D2R } from './core';
 
 /** How a class's masts stand: z(y) their middle at a height, reach: how far what belongs to them stands out from it, cuts: the
@@ -74,15 +73,3 @@ export function cutYards(parts, C) {
 }
 /** The last n indices of mesh m are a flagstaff at the head of a mast: it goes with the uppermost piece of it. */
 export function cutStaff(m, n, mast, level) { const total = m.getTotalIndices(), from = total - n; CUT.set(m.geometry, { rest: from, list: [{ mast, level, from, count: n, ...box(Array.from(m.getIndices()).slice(from), m.getVerticesData('position')) }] }); }
-
-/** Draw of mesh m only what gone(section) does not take. */
-export function leaveOut(m, gone) {
-  const S = cutsOf(m); if (!S) return; const runs = S.rest ? [[0, S.rest]] : [];
-  for (const q of S.list) { if (gone(q)) continue; const r = runs[runs.length - 1]; if (r && r[0] + r[1] === q.from) r[1] += q.count; else runs.push([q.from, q.count]); }
-  m.setEnabled(runs.length > 0); if (runs.length) draw(m, runs); }
-/** Draw these stretches of m's list ([from, count]). */
-function draw(m, runs) { const n = m.getTotalVertices(), old = m.subMeshes;
-  runs.forEach(([from, count], i) => { const s = old[i] || new B.SubMesh(0, 0, n, from, count, m, m, false); s.indexStart = from; s.indexCount = count; s.setBoundingInfo(m.getBoundingInfo()); }); old.length = runs.length; }
-/** A mesh that draws only section q of mesh src: the same triangles on the graphics card, material and all. */
-export function pieceOf(src, q, name) { const m = new B.Mesh(name, src.getScene()); src.geometry.applyToMesh(m); m.material = src.material; m.sideOrientation = src.sideOrientation; m.receiveShadows = src.receiveShadows; m.isPickable = false;
-  if (q) { m.setBoundingInfo(new B.BoundingInfo(q.lo, q.hi)); draw(m, [[q.from, q.count]]); } return m; }

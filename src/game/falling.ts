@@ -10,16 +10,18 @@
 // yards swinging, and what it does when it meets her rail and the water depends on where it fell. The canvas is a net of points hung from its
 // yard. For a while the wreck hangs alongside by its shrouds, towed and washing about; then the men cut it away and it is left astern.
 //
-// The triangles that fall are the ship's own (spars.ts), and the sails the ship's own meshes, taken off their yards and given back at the next
-// battle, so a fall adds a few draw calls (the spars, once more) while it lasts and builds no geometry.
+// The triangles that fall are the ship's own (body.ts), and a sail that falls begins as it stood (cloth.ts cutLoose), so a fall adds a few draw calls (the spars, once more) while it lasts and builds no geometry.
 import { B, V3, scene } from './core';
 import { SHOTFX, burst, own, rand, rnd, seaEnv, sound } from './fx';
 import { DEBRIS, WOOD, pick, sizeRoll } from './debris';
 import { IMPACT } from './impact';
 import { ASHORE } from './ashore';
-import { mastsOf, cutsOf, leaveOut, pieceOf } from './spars';
+import { mastsOf } from './spars';
+import { loose, cornersOf } from './body';
 import { WRECK, stumps } from './wreckage';
-import { ropeLook } from './rig';
+import { STRANDS, KNOTS } from './ropes';
+import { cutLoose } from './cloth';
+import { addShadow, shadows } from './lighting';
 
 const SEA = scene, between = (a, b) => a + (b - a) * rand();
 const headless = () => !!globalThis.__HEADLESS;
@@ -51,10 +53,8 @@ function sailsOf(s) { if (s._sails) return s._sails; const L = s._sails = [], C 
   else if (C.kind === 'brigantine') { s.squares.forEach((q, i) => put(q, 'fore', i, 'fore' + i, i ? 'fore' + (i - 1) : null)); put(s.main, 'main', 0, 'gaff', 'boom'); put(s.jib, 'fore', 1, null, null); put(s.stay, 'fore', 0, null, null); }
   else { put(s.top, 'main', 1, 'main1', null); put(s.main, 'main', 0, 'gaff', 'boom'); put(s.jib, 'main', 1, null, null); }
   return L; }
-/** The meshes a yard is drawn with, and which stretch of each is it. */
-const meshesOf = (s, y) => (y.own ? y.own.meshes : s.dressed?.[y.part]?.getChildMeshes() || []).map(m => ({ m, q: y.sec === null ? null : cutsOf(m)?.list.find(q => q.yard === y.sec) || null })).filter(e => y.sec === null || e.q);
-/** What stands on her with masts in it: the merged meshes, and her flagstaffs. */
-const statics = s => [...(s.dressed?._static?.getChildMeshes() || []), ...(s.staffs && !s.staffs.isDisposed?.() ? [s.staffs] : [])].filter(m => cutsOf(m)?.list[0]?.mast);
+/** Which part of her body (body.ts) a yard is, or undefined. */
+const partOf = (s, y) => s.body?.body.index[y.sec === null ? y.part : y.part + ':' + y.sec];
 const ropesOf = s => s.R?.run || s.RS?.run || [];
 
 /* ================= taking it off her ================= */
@@ -64,21 +64,20 @@ export function mend(s) {
   const S = s.spars; if (S && (S.lost.length || S.cock || S.loose)) {
     for (const q of sailsOf(s)) { giveBack(q.sail); q.sail.tip = null; if (q.q) q.q.tip = null; } for (const r of ropesOf(s)) r.tip = null;
     for (const y of yardsOf(s)) { y.gone = false; y.own?.node.dispose(); y.own = null; } for (const e of S.stumps) e.of.take(e);
-    S.cut = {}; S.stumps = []; asLeft(s); S.loose?.mesh.dispose(false, true);
-    if (s.R?.pennant0) { s.R.penBase.copyFrom(s.R.pennant0); s.pennant.mesh.setEnabled(true); } s.flag.mesh.setEnabled(true); }
+    S.cut = {}; S.stumps = []; asLeft(s); s.rigging.loose(null, 0);
+    if (s.R?.pennant0) { s.R.penBase.copyFrom(s.R.pennant0); s.pennant.show(true); } s.flag.show(true); }
   if (s.root.getScene() === SEA && !PIECES.length) WRECK.clear();
   own(() => { s.spars = { cut: {}, lost: [], stumps: [], loose: null, cock: null, wait: 0, fresh: true, founder: null, spilt: 0, cockAt: rand() < .6 ? between(40, 54) : -1,
     due: STEPS[s.C.rig === 'ship' ? 'ship' : s.C.kind].filter(q => rand() < (q[2] ?? 1)).map(([at, of]) => ({ at: at === 30 ? 30 : at + rnd(at > 20 ? 4 : at / 4), of, told: at === 30 })) }; });
   s.rigHit = null; s.colours = null; s.bare = null; s.peakDown = 0; }
 /** A sail back on its yard. */
-function giveBack(sail) { if (!sail.gone) return; sail.gone = sail.falls = false; const m = sail.mesh; m.parent = sail.home; m.position.setAll(0); m.rotationQuaternion = null; m.rotation.setAll(0); m.setEnabled(true); }
+function giveBack(sail) { if (sail.gone) { sail.take(false); sail.show(true); } }
 /** Draw her as she is now: spars, ropes, men. */
 function asLeft(s) { const cut = s.spars.cut, Y = yardsOf(s), lost = q => (cut[q.mast] ?? 99) <= q.level;
-  for (const m of statics(s)) leaveOut(m, lost);
-  for (const part of new Set(Y.map(y => y.part))) for (const m of s.dressed?.[part]?.getChildMeshes() || []) { const L = Y.filter(y => y.part === part); if (L[0].sec === null) m.setEnabled(!L[0].gone && !L[0].own); else leaveOut(m, q => L.some(y => y.sec === q.yard && (y.gone || y.own))); }
+  const b = s.body; if (b) { b.body.parts.forEach((p, k) => { if (p.mast) b.on[k] = lost(p) ? 0 : 1; }); for (const y of Y) { const k = partOf(s, y); if (k === undefined) continue; b.on[k] = y.gone ? 0 : 1; b.at[k] = y.own ? y.own.hung : s.dressed[y.part]; } }
   // a rope goes when what either of its ends was made fast to has gone (it is put away inside her hull, all in one place: even a line of no length is a dot on the screen)
   for (const r of s.ropes || []) { if (!r.pos) { r.pos = new Float32Array(r.lines.reduce((n, l) => n + l.length * 3, 0)); let o = 0; for (const l of r.lines) for (const p of l) { r.pos[o++] = p.x; r.pos[o++] = p.y; r.pos[o++] = p.z; } }
-    const now = r.pos.slice(); let o = 0; for (const l of r.lines) { if (l.some(p => bare(s, p)) || l.mast && lost(l)) for (let i = 0; i < l.length * 3; i++) now[o + i] = i % 3 === 1 ? -1 : 0; o += l.length * 3; } r.mesh.updateVerticesData('position', now); }
+    const now = r.pos.slice(); let o = 0; for (const l of r.lines) { if (l.some(p => bare(s, p)) || l.mast && lost(l)) for (let i = 0; i < l.length * 3; i++) now[o + i] = i % 3 === 1 ? -1 : 0; o += l.length * 3; } s.rigging.redo(r, now); }
   for (const r of ropesOf(s)) r.off = !!(r.mast && lost(r)) || !!r.sail?.gone || r.pb < 0 && !r.sail && bare(s, r.b) || r.pa < 0 && !r.sail && bare(s, r.a);
   s.bare = Object.keys(cut).filter(k => cut[k] === 0).map(k => mastsOf(s.C)[k].z(5)); }
 /** Was what is at p (her own frame) made fast to a mast that is gone there? */
@@ -87,7 +86,7 @@ function bare(s, p) { const M = mastsOf(s.C), cut = s.spars.cut; for (const k in
 /** The spar id is gone: off her masts, with all that hung on it. */
 function strip(s, id) { const S = s.spars, mast = mastOf(id), level = levelOf(id), at = mastsOf(s.C)[mast].at[level]; S.lost.push(id);
   for (const y of yardsOf(s)) if (y.mast === mast && y.level >= level && !y.gone) { y.gone = true; if (y.own) { y.own.node.dispose(); y.own = null; S.cock = null; } }
-  for (const q of sailsOf(s)) if (q.mast === mast && q.level >= level && !q.sail.gone && (id !== 'yard' || q.head)) { q.sail.gone = true; if (!q.sail.falls) { q.sail.home = q.sail.mesh.parent; q.sail.mesh.setEnabled(false); } }
+  for (const q of sailsOf(s)) if (q.mast === mast && q.level >= level && !q.sail.gone && (id !== 'yard' || q.head)) q.sail.take(true);
   if (id !== 'yard') { S.cut[mast] = level; for (const e of S.stumps.filter(e => e.mast === mast)) { e.of.take(e); S.stumps.splice(S.stumps.indexOf(e), 1); }
     if (at && s.dressed) { const of = stumps(s.root.getScene()); S.stumps.push(Object.assign(of.put({ node: s.root, x: at.x, y: at.y, z: at.z, r: at.r, turn: level * 2 + at.z }), { of, mast })); } }
   asLeft(s); }
@@ -98,7 +97,7 @@ function masthead(s) { const M = mastsOf(s.C), cut = s.spars.cut; let best = nul
 export function matchSpars(to, s) { if (!s?.spars || !to?.spars || to.C !== s.C) return; const a = to.spars.lost, b = s.spars.lost; if (a.length === b.length && a.every((v, i) => v === b[i])) return; mend(to); for (const id of b) strip(to, id); to.peakDown = to.C.kind === 'sloop' && to.spars.cut.main === 1 ? 1 : 0; colours(to); }
 /** Her colours at the highest masthead she has left. */
 function colours(s) { const at = masthead(s); s.colours = s.spars.lost.length ? { at: at || new V3(), on: !!at } : null; if (s.colours) flags(s); }
-function flags(s) { const c = s.colours; s.flag.mesh.setEnabled(c.on); if (s.pennant) { const R = s.R; R.pennant0 ||= R.penBase.clone(); R.penBase.copyFrom(c.at); R.penBase.y -= .35; s.pennant.mesh.setEnabled(c.on); } }
+function flags(s) { const c = s.colours; s.flag.show(c.on); if (s.pennant) { const R = s.R; R.pennant0 ||= R.penBase.clone(); R.penBase.copyFrom(c.at); R.penBase.y -= .35; s.pennant.show(c.on); } }
 
 /* ================= when ================= */
 /** Every step of the battle for a ship under way (ship.ts sailShip): what her rigging can no longer hold up comes down. Returns { id, told } when there is something to tell. */
@@ -123,10 +122,10 @@ function topMast(s) { const at = s.colours?.at || new V3(0, 0, s.C.MAST_Z), M = 
 
 /** One of the yards that are left hangs by one lift: its other end drops, and its sail with it. */
 function cockbill(s) { if (headless() || !s.dressed || s.C.rig !== 'ship' && s.C.kind !== 'brigantine') return; const S = s.spars, L = yardsOf(s).filter(y => !y.gone && !y.along && y.key !== 'crossjack' && !(y.level === 0 && rand() < .6)); if (!L.length) return;
-  const y = pick(L), src = meshesOf(s, y), q = sailsOf(s).find(o => o.head === y.key); if (!src.length || !q) return;
-  const h = src[0].m.parent, node = new B.TransformNode(s.o.id + '_cock', s.root.getScene()); node.parent = h.parent; node.position.set(0, s.C.rig === 'ship' ? s.C.J.MASTS[y.mast].yards[y.mast === 'mizzen' ? 0 : y.sec].y : s.C.SQUARES[y.level].y, .55);
-  const meshes = src.map(({ m, q }) => { const c = pieceOf(m, q, m.name + '_cock'); c.parent = node; c.position.copyFrom(h.position).addInPlace(m.position).subtractInPlace(node.position); return c; });
-  y.own = { node, meshes }; S.cock = { a: 0, to: (rand() < .5 ? -1 : 1) * between(.24, .46), v: 0, node }; for (const r of ropesOf(s)) if (r.yard === y.key) r.tip = S.cock; if (q.q) q.q.tip = S.cock; else q.sail.tip = S.cock; asLeft(s); }
+  const y = pick(L), q = sailsOf(s).find(o => o.head === y.key); if (partOf(s, y) === undefined || !q) return;
+  const h = s.dressed[y.part], node = new B.TransformNode(s.o.id + '_cock', s.root.getScene()); node.parent = h.parent; node.position.set(0, s.C.rig === 'ship' ? s.C.J.MASTS[y.mast].yards[y.mast === 'mizzen' ? 0 : y.sec].y : s.C.SQUARES[y.level].y, .55);
+  const hung = new B.TransformNode(s.o.id + '_hung', s.root.getScene()); hung.parent = node; h.position.subtractToRef(node.position, hung.position);   // (the yard, its middle where it hangs)
+  y.own = { node, hung }; S.cock = { a: 0, to: (rand() < .5 ? -1 : 1) * between(.24, .46), v: 0, node }; for (const r of ropesOf(s)) if (r.yard === y.key) r.tip = S.cock; if (q.q) q.q.tip = S.cock; else q.sail.tip = S.cock; asLeft(s); }
 /** The end of a cockbilled yard, or what hangs from it: p turned about its middle (at height y). */
 export function tipped(p, c, y) { const x = p.x, h = p.y - y, k = Math.cos(c.a), n = Math.sin(c.a); p.x = x * k - h * n; p.y = y + x * n + h * k; return p; }
 
@@ -146,10 +145,10 @@ function rod(pc, a, b, w, r) { const node = new B.TransformNode('fell', pc.s.roo
 /** Hang mesh m, which is at M in the world now, on a rod. */
 function hang(d, m, M) { const q = new B.Quaternion(); M.decompose(undefined, q, _a); m.parent = d.node; m.position.copyFrom(_a); m.rotationQuaternion = q; }
 const EXT = new Map();
-/** The two ends of a yard (or, along, of a gaff or boom: its jaws and its peak) in its mesh's own frame, worked out once. */
-function endsOf(m, q, along) { const key = m.geometry.uniqueId + ':' + (q?.from ?? '') + along; let e = EXT.get(key); if (e) return e; const P = m.getVerticesData('position'), ix = m.getIndices(), c = along ? 2 : 0, from = q?.from || 0, n = q?.count ?? ix.length; let lo = 1e9, hi = -1e9;
-  for (let i = from; i < from + n; i++) { const v = P[ix[i] * 3 + c]; if (v < lo) lo = v; if (v > hi) hi = v; }
-  const at = w => { const s = new V3(); let k = 0; for (let i = from; i < from + n; i++) { const o = ix[i] * 3; if (Math.abs(P[o + c] - w) < .12) { s.addInPlaceFromFloats(P[o], P[o + 1], P[o + 2]); k++; } } return s.scaleInPlace(1 / k); };
+/** The two ends of a yard (or, along, of a gaff or boom: its jaws and its peak) in its own frame, worked out once. */
+function endsOf(body, part, along) { const key = body.C.kind + ':' + part + along; let e = EXT.get(key); if (e) return e; const P = body.pos, c = along ? 2 : 0; let lo = 1e9, hi = -1e9;
+  for (const o of cornersOf(body, part)) { const v = P[o + c]; if (v < lo) lo = v; if (v > hi) hi = v; }
+  const at = w => { const s = new V3(); let k = 0; for (const o of cornersOf(body, part)) { if (Math.abs(P[o + c] - w) < .12) { s.addInPlaceFromFloats(P[o], P[o + 1], P[o + 2]); k++; } } return s.scaleInPlace(1 / k); };
   EXT.set(key, e = along ? [at(hi), at(lo)] : [at(lo), at(hi)]); return e; }
 
 /** The spar id, with everything on it, leaves her and begins to fall. False: it cannot be shown. */
@@ -161,23 +160,22 @@ function fall(s, id) { const S = s.spars, C = s.C, mast = mastOf(id), level = le
   const foot = V3.TransformCoordinates(new V3(at.x, at.y, at.z), M), head = V3.TransformCoordinates(new V3(at.x, top, Q.z(top) + at.z - Q.z(at.y)), M);
   let main = null; const rods = {};
   if (!lone) { main = pc.main = rod(pc, foot, head, 1, at.r);
-    for (const m of statics(s)) { const L = cutsOf(m).list.filter(q => q.mast === mast && q.level >= level && q.level < was); if (!L.length) continue;
-      const c = pieceOf(m, { from: L[0].from, count: L.reduce((n, o) => n + o.count, 0), lo: L.reduce((v, o) => V3.Minimize(v, o.lo), L[0].lo), hi: L.reduce((v, o) => V3.Maximize(v, o.hi), L[0].hi) }, m.name + '_fell'); hang(main, c, fresh(m)); main.meshes.push(c); }
+    const ks = []; s.body.body.parts.forEach((p, k) => { if (p.mast === mast && p.level >= level && p.level < was) ks.push(k); }); const c = loose(s.body, ks, s.o.id + '_fell'); if (c) { hang(main, c, fresh(s.root)); main.meshes.push(c); }
     // (the splinters of its lower end, turned to the spar's own line)
     const of = stumps(s.root.getScene()), e = Object.assign(of.put({ node: main.node, x: 0, y: 0, z: 0, r: at.r }), { of }), r = at.r * .95; B.Quaternion.FromUnitVectorsToRef(UP, main.u, _q); e.local = B.Matrix.Compose(new V3(r, r, r), _q.multiply(B.Quaternion.RotationYawPitchRoll(rnd(3), Math.PI, 0)), foot); pc.stumps.push(e); }
-  for (const y of yardsOf(s)) { if (y.gone || y.mast !== mast || y.level < level) continue; const L = meshesOf(s, y); if (!L.length) continue;
-    const size = e => e.q?.count ?? e.m.getTotalIndices(), big = L.reduce((a, b) => size(b) > size(a) ? b : a), W = fresh(big.m), ends = endsOf(big.m, big.q, y.along).map(e => V3.TransformCoordinates(e, W)), d = rods[y.key] = rod(pc, ends[0], ends[1], y.along ? 1.7 : 2, .16);
-    for (const { m, q } of L) { const c = pieceOf(m, q, m.name + '_fell'); hang(d, c, fresh(m)); d.meshes.push(c); }
+  for (const y of yardsOf(s)) { if (y.gone || y.mast !== mast || y.level < level) continue; const k0 = partOf(s, y); if (k0 === undefined) continue;
+    const W = fresh(s.body.at[k0]), ends = endsOf(s.body.body, k0, y.along).map(e => V3.TransformCoordinates(e, W)), d = rods[y.key] = rod(pc, ends[0], ends[1], y.along ? 1.7 : 2, .16);
+    { const c = loose(s.body, [k0], s.o.id + '_fell'); hang(d, c, W); d.meshes.push(c); }
     if (lone) { pc.main = d; continue; }
     // its parrel or its jaws hold it to the mast, and a lift from higher up each end of it: one of them parts as she goes, or soon after
     const kc = y.key === 'lateen' ? .42 : y.along ? 0 : .5, mid = V3.Lerp(ends[0], ends[1], kc), up = k => V3.Lerp(foot, head, k), k = Math.max(.02, Math.min(.98, V3.Dot(mid.subtract(foot), main.u) / main.L)), hi = /oom$/.test(y.key) ? .75 : Math.min(1, k + (y.along ? .22 : .3)), first = rand() < .5 ? 0 : 1;
     pc.links.push({ a: main, ka: k, b: d, kb: kc, len: V3.Distance(mid, up(k)) + .3, until: rand() < .35 ? between(1.5, 5) : 1e9 });
     for (const e of y.along ? [1] : [0, 1]) pc.links.push({ a: main, ka: hi, b: d, kb: e, len: V3.Distance(ends[e], up(hi)) * 1.03, until: e === first && !y.along ? between(.4, 2.2) : between(4, 40) }); }
   if (!pc.main) return false;
-  for (const q of sailsOf(s)) { const m = q.sail.mesh; if (q.mast !== mast || q.level < level || q.sail.gone || lone && !q.head || !m.isEnabled() || !m.getTotalVertices()) continue; const hold = q.head ? rods[q.head] : main; if (!hold) continue;
-    const M0 = fresh(m).clone(); q.sail.home = m.parent; q.sail.falls = true;
-    if (q.q?.fz && q.q.fz.h >= 0 && q.q.fz.h < .6) { hang(hold, m, M0); pc.nets.push({ mesh: m, furled: true, sail: q.sail, rips: 0 }); }   // (rolled up on its yard, it goes as part of it)
-    else pc.nets.push(net(pc, q, m, M0, hold, rods)); }
+  for (const q of sailsOf(s)) { if (q.mast !== mast || q.level < level || q.sail.gone || lone && !q.head || !q.sail.shown) continue; const hold = q.head ? rods[q.head] : main; if (!hold) continue;
+    const m = cutLoose(s, q.sail); addShadow(m); m._ship = s;
+    if (q.sail.T[15] < .6) { hang(hold, m, B.Matrix.IdentityReadOnly); pc.nets.push({ mesh: m, furled: true, sail: q.sail, rips: 0 }); }   // (rolled up on its yard, it goes as part of it)
+    else pc.nets.push(net(pc, q, m, hold, rods)); }
   if (lone) { // a yard on its own: it hangs by the one lift that is left, and swings, till that goes as well
     const y0 = new V3(0, Q.top - .9, at.z), w0 = V3.TransformCoordinates(y0, M), e = rand() < .5 ? 0 : 1, far = k => V3.Distance(w0, k ? pc.main.b0 : pc.main.a0) * 1.05; pc.ties.push(tie(y0, pc.main, e, far(e), between(2.2, 5.5)), tie(y0, pc.main, 1 - e, far(1 - e), .12)); pc.free = true; pc.until = pc.ties[0].until + between(.1, 9); }
   else { // light spars as often as not are held up by their own rigging and hang head down from the break; the rest go over the side
@@ -197,8 +195,7 @@ function plunge(p, v, k) { IMPACT.water(p, v, 'plop', 8 + 46 * k); if (k > .5) {
 
 /* ---------- canvas ---------- */
 /** A sail as a net of points: held along its head, for a moment at its lower corners, and by nothing in between. */
-function net(pc, q, mesh, M0, hold, rods) { const n = mesh.getTotalVertices(), M = Math.round(Math.sqrt(n)), N = M - 1, P = mesh.getVerticesData('position'), X = new Float32Array(n * 3), rest = new Float32Array(n * 2), drop = new Float32Array(n), pins = [];
-  for (let i = 0; i < n; i++) { V3.TransformCoordinatesFromFloatsToRef(P[i * 3], P[i * 3 + 1], P[i * 3 + 2], M0, _a); X[i * 3] = _a.x; X[i * 3 + 1] = _a.y; X[i * 3 + 2] = _a.z; }
+function net(pc, q, mesh, hold, rods) { const n = mesh.getTotalVertices(), M = Math.round(Math.sqrt(n)), N = M - 1, X = Float32Array.from(mesh.getVerticesData('position')), rest = new Float32Array(n * 2), drop = new Float32Array(n), pins = [];
   const at = a => new V3(X[a * 3], X[a * 3 + 1], X[a * 3 + 2]), far = (a, b) => Math.hypot(X[a * 3] - X[b * 3], X[a * 3 + 1] - X[b * 3 + 1], X[a * 3 + 2] - X[b * 3 + 2]);
   for (let i = 0; i <= N; i++) for (let j = N; j >= 0; j--) { const a = i * M + j; if (i < N) rest[a * 2] = far(a, a + M); if (j < N) { rest[a * 2 + 1] = far(a, a + 1); drop[a] = drop[a + 1] + rest[a * 2 + 1]; } }
   /** Make point a fast to rod d where it lies now, or (no rod) to the ship. */
@@ -210,11 +207,10 @@ function net(pc, q, mesh, M0, hold, rods) { const n = mesh.getTotalVertices(), M
     if (q.foot === 'boom' || q.foot === 'foreBoom') for (let j = 1; j < N; j += 2) pin(j, pc.main, between(3, 30)); }
   // no two parts of it are alike: some catch the wind more, some gather into folds, some hang in the water where others are borne up; the edges go under first
   const p = rnd(3), q_ = rnd(3), fold = new Float32Array(n), dip = new Float32Array(n); for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) { const a = i * M + j, e = Math.min(i, N - i, j, N - j); fold[a] = .5 + .5 * Math.sin(i * 1.25 + p + j * .3) * Math.sin(j * 1.05 + q_ - i * .4); dip[a] = Math.max(0, .03 + .34 * Math.sin(i * .8 + q_ * 2 + j * .5) * Math.sin(j * .7 + p * 2) + (e < 2 ? .1 - e * .04 : 0) + (rand() - .5) * .16); }
-  mesh.parent = null; mesh.position.setAll(0); mesh.rotationQuaternion = null; mesh.rotation.setAll(0);
   return { mesh, fold, dip, soak: 0, rips: Math.round(between(3, 6)), sail: q.sail, N, X, O: X.slice(), rest, drop, pins, fixed: new Uint8Array(n), ix: mesh.getIndices(), nor: new Float32Array(n * 3), tack: q.tack, lag: 0, turn: 0, h: 0 }; }
 /** What the fall does to the cloth itself (tears.ts keeps the picture of it): a tear at a time as it goes, and once it is in the sea it darkens, in blotches, as the wet
  *  gets into it. A little is done each frame. */
-function spoil(c, pc) { const T = pc.s.sm.torn, r = c.cloth ||= T.sails.find(o => o.mesh === c.mesh); if (!r?.tile) return;
+function spoil(c, pc) { const T = pc.s.sm.torn, r = c.sail; if (!r?.tile) return;
   if (c.rips > 0 && r.c) { c.rips--; own(() => T.tear(r, between(.1, .9), between(.08, .85))); return; }
   if (c.dyed === T.T || (c.furled ? pc.wet === undefined : !c.soak)) return; const n = T.T, W = Math.sqrt(T.now.length / 4), [x0, y0] = r.tile, p = c.blot ??= own(() => rnd(9)), from = c.dyed || 0, to = c.dyed = Math.min(n, from + Math.ceil(n / 14)), d = T.now;
   for (let j = from; j < to; j++) { const v = j / n * 6.283; for (let i = 0; i < n; i++) { const u = i / n * 6.283, k = .5 + .5 * Math.sin(u * 1.3 + p + 1.7 * Math.sin(v * 1.1 + p)) * Math.sin(v * 1.9 - p + Math.sin(u * 2.3)), o = ((y0 + j) * W + x0 + i) * 4, wet = 95 + 160 * k; if (d[o + 2] < wet) d[o + 2] = wet; d[o] = Math.min(d[o], 96 - 70 * k); } }
@@ -283,11 +279,10 @@ function fend(pc, d, u, C, h, it, vx, vz) { const s = pc.s; on(d, u, _a); local(
   if (!d.hit && pc.age > .5 && fell > 2.2) { d.hit = true; const q = on(d, u, new V3()), k = Math.min(1.6, fell / 9) * (d === pc.main ? 1 : .6); own(() => chop(q, new V3(pc.dir.x * .3, .8, pc.dir.z * .3), k * (pc.level ? 1 : 1.7), s)); sound('crack', q, Math.min(1, k)); } }   // (the first blow breaks timber)
 
 /* ---------- loose ends: shrouds and stays that have parted ---------- */
-const STRANDS = 12, KNOTS = 9;
-function looseOf(s) { const S = s.spars; if (S.loose) return S.loose; const lines = Array.from({ length: STRANDS }, () => Array.from({ length: KNOTS }, () => new V3())), mesh = ropeLook(B.MeshBuilder.CreateLineSystem(s.o.id + 'loose', { lines, updatable: true }, s.root.getScene()), 'standing'); mesh.parent = s.root; mesh.alwaysSelectAsActiveMesh = true; return S.loose = { mesh, list: [], pos: new Float32Array(STRANDS * KNOTS * 3) }; }
+const looseOf = s => s.spars.loose ||= { list: [], pos: new Float32Array(STRANDS * KNOTS * 3) };
 /** A rope's end hanging from her at v (her own frame), len long, lying at first along the way to `to`. o: { d, k, pc }: its other end is still fast to a rod. */
 function strand(s, v, to, len, o = {}) { const L = looseOf(s), P = [], a = world(s, v, new V3()), b = world(s, to, new V3()); if (L.list.length >= STRANDS) L.list.shift(); for (let i = 0; i < KNOTS; i++) P.push(point(V3.Lerp(a, b, i / (KNOTS - 1)), 1)); L.list.push({ v, P, seg: len / (KNOTS - 1), left: between(45, 160), ...o }); }
-function sway(s, dt, wind) { const L = s.spars.loose; if (!L) return; L.mesh.setEnabled(L.list.length > 0); if (!L.list.length) return; const h = Math.min(dt, .034), m = s.inv.m, P = L.pos; let o = 0;
+function sway(s, dt, wind) { const L = s.spars.loose; if (!L?.list.length) return; const h = Math.min(dt, .034), m = s.inv.m, P = L.pos; let o = 0;
   for (let i = L.list.length; i--;) if ((L.list[i].left -= dt) < 0) L.list.splice(i, 1);
   for (const r of L.list) { const e = r.P[KNOTS - 1], sea = seaEnv.sea(e.x, e.z), a = r.P[0]; if (r.d && (r.pc.cut || r.pc.gone)) { r.d = null; r.left = Math.min(r.left, between(14, 40)); }
     for (const p of r.P) { const wet = p.y < sea, f = Math.exp((wet ? -4 : -.9) * h), x = (p.x - p.px) * f, y = (p.y - p.py) * f, z = (p.z - p.pz) * f; p.px = p.x; p.py = p.y; p.pz = p.z; p.x += x + (wet ? 0 : wind.x * .35 * h * h); p.y += y + (wet ? (sea - p.y) * .1 : -G * h * h); p.z += z + (wet ? 0 : wind.z * .35 * h * h); }
@@ -295,7 +290,7 @@ function sway(s, dt, wind) { const L = s.spars.loose; if (!L) return; L.mesh.set
     for (let it = 0; it < 5; it++) { a.x = _a.x; a.y = _a.y; a.z = _a.z; if (r.d) { e.x = _b.x; e.y = _b.y; e.z = _b.z; }
       for (let i = 0; i < KNOTS - 1; i++) { const p = r.P[i], q = r.P[i + 1], x = q.x - p.x, y = q.y - p.y, z = q.z - p.z, d = Math.hypot(x, y, z); if (d <= r.seg) continue; const f = 1 - r.seg / d, k = i === 0 ? 0 : r.d && i === KNOTS - 2 ? 1 : .5; p.x += x * f * k; p.y += y * f * k; p.z += z * f * k; q.x -= x * f * (1 - k); q.y -= y * f * (1 - k); q.z -= z * f * (1 - k); } }
     for (const p of r.P) { P[o++] = p.x * m[0] + p.y * m[4] + p.z * m[8] + m[12]; P[o++] = p.x * m[1] + p.y * m[5] + p.z * m[9] + m[13]; P[o++] = p.x * m[2] + p.y * m[6] + p.z * m[10] + m[14]; } }
-  P.fill(0, o); L.mesh.updateVerticesData('position', P); }
+  s.rigging.loose(P, L.list.length); }
 /** What the fall leaves hanging: the ropes that held the spar, cut through. Some still have hold of it, and keep it alongside. */
 function ruin(s, pc) { const C = s.C, M = mastsOf(C)[pc.mast], y0 = M.cuts[pc.level], hit = [], its = p => p.y > y0 - .3 && Math.abs(p.x) < 3 && Math.abs(p.z - M.z(p.y)) < 3, off = p => Math.abs(p.z - pc.z);
   for (const r of s.ropes || []) for (const l of r.lines) if (l.length === 2 && !bare(s, l[0]) && !bare(s, l[1]) && its(l[0]) !== its(l[1])) hit.push(its(l[0]) ? [l[1], l[0]] : [l[0], l[1]]);
@@ -328,7 +323,7 @@ function run(pc, i, dt) { const s = pc.s, m = pc.main; pc.age += dt; seaEnv.wind
   if (pc.down > 4 || pc.adrift > 12 && far > 900) leave(pc, i); }
 /** The sea has it: what is left of it is wreckage like the rest. */
 function leave(pc, i) { on(pc.main, .5, _s); if (pc.hoist) colours(pc.s); if (pc.down < 1 && !pc.cut) WRECK.clump(_s.x, _s.z, 1, { rise: 1.5 }); dismiss(pc, i); }
-function dismiss(pc, i) { PIECES.splice(i, 1); for (const c of pc.nets) { c.mesh.parent = c.sail.home; c.mesh.setEnabled(false); } for (const d of pc.rods) d.node.dispose(); for (const e of pc.stumps) e.of.take(e); }
+function dismiss(pc, i) { PIECES.splice(i, 1); for (const c of pc.nets) { shadows?.removeShadowCaster(c.mesh, false); c.mesh.dispose(); } for (const d of pc.rods) d.node.dispose(); for (const e of pc.stumps) e.of.take(e); }
 
 /* ================= going down ================= */
 /** She is sinking (ship.ts: 26 s of it, and some seconds more until the sea has covered her): one after another her masts go as she lists; at the last the

@@ -157,10 +157,10 @@ export function laceTexture(scene: any): any {
 }
 /** Water and foam for a mesh built in world space, drawn just over the sea. wgsl: its fragment shader (oceanGPU.ts
  *  FROTH_WGSL) on WebGPU; left out, the GLSL one registered in shaders.ts. */
-export function frothMaterial(name: string, scene: any, wgsl?: string): any {
-  const o = { attributes: ['position', 'uv', 'color'], uniforms: ['viewProjection', 'camPos', 'sunDir', 'time', 'focus', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: ['lace', ...SKY_SAMPLERS], needAlphaBlending: true };
-  const m = wgsl ? new B.ShaderMaterial(name, scene, { vertexSource: FROTH_V_WGSL, fragmentSource: wgsl }, { ...o, shaderLanguage: B.ShaderLanguage.WGSL })
-    : new B.ShaderMaterial(name, scene, { vertex: 'froth', fragment: 'froth' }, o);
+export function frothMaterial(name: string, scene: any, wgsl?: string, vertex?: string, more: any = {}): any {
+  const o = { attributes: more.attributes || ['position', 'uv', 'color'], uniforms: [...(more.uniforms || []), 'viewProjection', 'camPos', 'sunDir', 'time', 'focus', ...PAL_UNIFORMS, ...SKY_UNIFORMS], samplers: [...(more.samplers || []), 'lace', ...SKY_SAMPLERS], needAlphaBlending: true };
+  const m = wgsl ? new B.ShaderMaterial(name, scene, { vertexSource: vertex || FROTH_V_WGSL, fragmentSource: wgsl }, { ...o, shaderLanguage: B.ShaderLanguage.WGSL })
+    : new B.ShaderMaterial(name, scene, vertex ? { vertexSource: vertex, fragment: 'froth' } : { vertex: 'froth', fragment: 'froth' }, o);
   m.setTexture('lace', laceTexture(scene)); m.backFaceCulling = false; m.zOffset = -2; m.disableDepthWrite = true;
   return m;
 }

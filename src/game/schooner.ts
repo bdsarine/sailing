@@ -11,8 +11,10 @@
 // 1 fore topsail, 2 headsails (staysail and jib), 3 foresail, 4 spare. Sail states: 0 none, 1 fighting sail (foresail,
 // reefed main, topsail, staysail, jib), 2 all plain sail.
 import { B, V3, D2R, scene } from './core';
-import { makeSail, spar, CUTS } from './ship';
-import { ropeLook, furlSail, SET } from './rig';
+import { spar, CUTS } from './ship';
+import { makeSail } from './cloth';
+import { furlSail, SET } from './rig';
+import { Ropes } from './ropes';
 
 const WANT = [[0, 0, 0, 0, 0], [.78, 1, 1, 1, 0], [1, 1, 1, 1, 1]];
 const YZ = .5;            // the fore yards hang this far forward of the mast
@@ -111,8 +113,7 @@ export function buildSchoonerRig(s) {
   const stem = new V3(0, 1.1, C.Z1 - .35);
   lines.push([bsAt(.62).add(new V3(0, -.15, 0)), stem], [bsAt(.4).add(new V3(0, -.15, 0)), stem.add(new V3(0, .5, -.25))]);
   for (const sd of [-1, 1]) { const zb = C.Z1 - 1.4; lines.push([bsAt(.55), new V3(sd * (sideAt(zb) + .05), railAt(zb) - .2, zb)]); }
-  const rig = ropeLook(B.MeshBuilder.CreateLineSystem(id + 'srig', { lines, updatable: true }, scene), 'standing'); rig.parent = root;
-  s.ropes = [{ mesh: rig, lines }];   // (falling.ts takes out what parts with a mast)
+  const rigging = s.rigging = new Ropes(s); s.ropes = [rigging.stand(lines, 'standing')];   // (falling.ts takes out what parts with a mast)
 
   /* running rigging (moves with the spars): endpoints in a pivot's space (pa/pb: 0 fore, 1 main, 2 top, -1 root), or on a
      gaff (ga: [gaff, u]) or a clew (cl: [sail, i]); recomputed in ship space each frame. mast, level: what it goes with (falling.ts) */
@@ -130,10 +131,9 @@ export function buildSchoonerRig(s) {
     run.push({ pa: P2, a: ta, pb: -1, b: M.at(M.head + .6).add(new V3(sd * .2, 0, .15)), ...onTop });                     // topsail braces
     run.push({ pa: P2, a: fa.add(new V3(-sd * .25, 0, 0)), pb: P2, cl: [s.topsail, sd < 0 ? 0 : 1], b: new V3(), ...onTop }); } // topsail sheets
   for (const hs of [s.hsStay, s.hsJib]) run.push({ pa: -1, a: hs.cl, pb: -1, b: hs.sheetTo, sail: hs.sail });                   // headsail sheets
-  const runM = B.MeshBuilder.CreateLineSystem(id + 'run', { lines: run.map(() => [V3.Zero(), new V3(0, 1, 0)]), updatable: true }, scene);
-  ropeLook(runM, 'running'); runM.parent = root; runM.alwaysSelectAsActiveMesh = true;
+  rigging.rig(run.length);
 
-  s.RS = { F, M, gM, gF, bM, bF, run, runM, runPos: new Float32Array(run.length * 6), mats: [B.Matrix.Identity(), B.Matrix.Identity(), B.Matrix.Identity()],
+  s.RS = { F, M, gM, gF, bM, bF, run, runPos: new Float32Array(run.length * 6), mats: [B.Matrix.Identity(), B.Matrix.Identity(), B.Matrix.Identity()],
     ang: [0, 0, 0], one: new V3(1, 1, 1), wl: new V3(), tv: new V3(), tv2: new V3(), fwd: new V3(0, 0, 1), up: new V3(0, 1, 0), e: [new V3(), new V3(), new V3()],
     bill: [1, 1, 1], frame: 0, ms: 0, msN: 0, swing, c: [new V3(), new V3(), new V3(), new V3()],
     furlM: { sail: s.main, N: 16, clew: [new V3(), new V3()] }, furlF: { sail: s.fore, N: 14, clew: [new V3(), new V3()] } };
@@ -183,38 +183,35 @@ export function stepSchoonerRig(s, dt, k) {
   RS.bill[1] += (sgn(Math.cos(aF) * wl.x - Math.sin(aF) * wl.z) - RS.bill[1]) * kb;
   RS.bill[2] += (sgn(Math.sin(aT) * wl.x + Math.cos(aT) * wl.z) - RS.bill[2]) * kb;
 
-  RS.frame++;
-  const cam = s.root.getScene().activeCamera, far = cam ? V3.DistanceSquared(cam.globalPosition, s.root.getAbsolutePosition()) : 0, lod = far > 90000 ? 3 : 1;
 
   /* gaff sails: set between boom and gaff; struck, the gaff comes down onto the boom and the canvas is stowed along it */
   if (!s.foreGaff || s.foreGaff.isDisposed?.()) s.foreGaff = s.forePivot.getChildren(n => /_fore_gaff$/.test(n.name), true)[0] || null;
   const gaffSail = (sail, fz, g, bo, h, bill, bvec, amt0, ph) => {
     gaffAt(g, g === RS.gM ? s.gaff : s.foreGaff, h, bo.Jw.y);
-    if (sail.gone) return; sail.mesh.setEnabled(!onDeck); if (onDeck) return;
+    if (sail.gone) return; sail.show(!onDeck); if (onDeck) return;
     const c = RS.c, bv = bvec.set(bill, 0, 0), tn = g.m.tn, yT = bo.Jw.y + .32;
     c[0].set(0, yT, -yT * tn - JAW - .1); c[1].set(0, bo.E.y + .2, bo.E.z + .45);                    // tack at the mast, clew near the boom end
     c[2].set(0, g.jw.y - .22, g.jw.z - .12); c[3].set(g.pk.x, g.pk.y - .25, g.pk.z + .3);             // throat and peak under the gaff
-    if (h < .15) { furlSail(fz, c[2], c[3], c[0], c[1], bv, bv, 0, h / .15, ph, lod); return; }
-    fz.fz && (fz.fz.h = -1);
+    if (h < .15) { furlSail(fz, c[2], c[3], c[0], c[1], bv, bv, 0, h / .15, ph); return; }
     sail.set(c[0], c[1], c[2], c[3], bv, amt0 * press * Math.pow(Math.min(1, h), .8), flut + ragged, t + ph); };
   gaffSail(s.main, RS.furlM, RS.gM, RS.bM, H[0], RS.bill[0], RS.e[0], 1.6, 0);
   gaffSail(s.fore, RS.furlF, RS.gF, RS.bF, H[3], RS.bill[1], RS.e[1], 1.45, 4.1);
 
   /* the fore topsail: set, makeSail's cloth; clewed up and furled on its yard, rig.ts furlSail */
-  { const q = s.topsail, h = H[1], sail = q.sail, show = !onDeck && !sail.gone; if (!sail.gone) sail.mesh.setEnabled(show);
+  { const q = s.topsail, h = H[1], sail = q.sail, show = !onDeck && !sail.gone; if (!sail.gone) sail.show(show);
     if (show) { const c = q.c, b = RS.bill[2], bv = RS.e[2].set(0, 0, b), amt = 1.45 * press * Math.pow(h, .7) * (b < 0 ? .35 : 1);
       let done = false;
       if (h < SET) { c[0].set(-q.fw, q.foot, q.zf); c[1].set(q.fw, q.foot, q.zf); c[2].set(-q.hw, q.y, q.z); c[3].set(q.hw, q.y, q.z);
-        done = furlSail(q, c[0], c[1], c[2], c[3], RS.fwd, bv, amt, h, q.ph, lod); }
+        done = furlSail(q, c[0], c[1], c[2], c[3], RS.fwd, bv, amt, h, q.ph); }
       if (!done) { const fy = q.y - (q.y - q.foot) * h, fw = q.hw + (q.fw - q.hw) * h, zf = q.z + (q.zf - q.z) * h;
         c[0].set(-fw, fy, zf); c[1].set(fw, fy, zf); c[2].set(-q.hw, q.y, q.z); c[3].set(q.hw, q.y, q.z);
-        q.clew[0].copyFrom(c[0]); q.clew[1].copyFrom(c[1]); q.fz && (q.fz.h = -1);
+        q.clew[0].copyFrom(c[0]); q.clew[1].copyFrom(c[1]);
         sail.set(c[0], c[1], c[2], c[3], bv, amt, flut * .6 + ragged, t + q.ph); } } }
 
   /* headsails: hoisted up their stays, sheeted to leeward (further out as she bears away), bellying away from the wind */
   { const sheet = Math.min(3, boom * 2.2), h = H[2];
     for (const [hs, out, ph] of [[s.hsStay, [.35, .7], 2.2], [s.hsJib, [.95, 1.1], 2.9]]) { const sail = hs.sail, show = !onDeck && h > .03; if (sail.gone) continue;
-      sail.mesh.setEnabled(show);
+      sail.show(show);
       if (!show) { hs.cl.copyFrom(hs.T); hs.sheetTo.copyFrom(hs.T); continue; }
       const c = hs.c; c[0].copyFrom(hs.T); V3.LerpToRef(hs.T, hs.Hd, h, c[2]);
       V3.LerpToRef(hs.T, hs.Hd, .1, RS.tv); RS.tv2.set(lee * (out[0] + sheet * out[1]), hs.K.y, hs.K.z);
@@ -227,19 +224,17 @@ export function stepSchoonerRig(s, dt, k) {
       hs.sheetTo.set(sgn(c[1].x) * (C.halfW(C.sAt(zs)) - .1), C.topY(C.sAt(zs)) + .1, zs); } }
 
   /* running rigging */
-  const runEvery = far > 640000 ? 6 : far > 90000 ? 2 : 1;
-  RS.runM.setEnabled(!onDeck);
-  if (!onDeck && RS.frame % runEvery === 0) {
+  if (onDeck) s.rigging.ends(null); else {
     const nodes = [s.forePivot, s.mainPivot, s.topPivot], Mx = RS.mats;
     for (let i = 0; i < 3; i++) B.Matrix.ComposeToRef(RS.one, nodes[i].rotationQuaternion, nodes[i].position, Mx[i]);
     const P = RS.runPos, tv = RS.tv, tv2 = RS.tv2;
-    for (let i = 0; i < RS.run.length; i++) { const r = RS.run[i]; if (r.off) { P.fill(0, i * 6, i * 6 + 6); continue; }
+    for (let i = 0; i < RS.run.length; i++) { const r = RS.run[i]; if (r.off) continue;
       if (r.ga) V3.LerpToRef(r.ga[0].jw, r.ga[0].pk, r.ga[1], r.a);
       if (r.cl) r.b.copyFrom(r.cl[0].clew[r.cl[1]]);
       if (r.pa >= 0) V3.TransformCoordinatesToRef(r.a, Mx[r.pa], tv); else tv.copyFrom(r.a);
       if (r.pb >= 0) V3.TransformCoordinatesToRef(r.b, Mx[r.pb], tv2); else tv2.copyFrom(r.b);
       const o = i * 6; P[o] = tv.x; P[o + 1] = tv.y; P[o + 2] = tv.z; P[o + 3] = tv2.x; P[o + 4] = tv2.y; P[o + 5] = tv2.z; }
-    RS.runM.updateVerticesData(B.VertexBuffer.PositionKind, P); }
+    s.rigging.ends(P, i => RS.run[i].off); }
 
   RS.ms += performance.now() - T0; RS.msN++;
 }

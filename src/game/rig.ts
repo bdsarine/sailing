@@ -10,7 +10,9 @@
 // the ensign and the jack are ours and stay. Yards hang on pivots about each mast (s.topPivot = fore, s.mainPivot =
 // main, s.mizPivot = the lateen, s.mizTopPivot = the mizzen topsail and crossjack) so the model's yards follow.
 import { B, V3, C3, D2R, scene } from './core';
-import { makeSail, spar, CUTS, bellyAt, drawnIn, arched } from './ship';
+import { spar, CUTS } from './ship';
+import { makeSail, makeStreamer } from './cloth';
+import { Ropes, ropeLight } from './ropes';
 import { mat, burgundyTex } from './materials';
 import { cutStaff } from './spars';
 import { tipped } from './falling';
@@ -21,38 +23,6 @@ import { tipped } from './falling';
 const GROUPS = ['courses', 'topsails', 'tgallants', 'mizzen', 'sprit'], SPRIT_YARDS = 5;
 const G = name => GROUPS.indexOf(name);
 const YZ = .6; // yards hang this far forward of their mast
-// rope as a painter sees it: standing rigging tarred hemp (dark warm brown-grey, not black), running rigging untarred
-// (a lighter buff-brown), ratlines thin and light. Lines are 1 px whatever the distance, so they fade with it: at 150 m
-// and beyond the rig is a soft web, as in the paintings, not a hard black net. a: alpha up close; ropeLook below.
-// (the battle draws into a linear picture, so these are linear light: as painted colours they came out as pale string)
-const ROPE = { standing: { c: new C3(.034, .024, .015), a: .92 }, running: { c: new C3(.13, .09, .05), a: .85 }, ratline: { c: new C3(.05, .036, .024), a: .5 } };
-/** Colour a rope line system and fade it with the camera's distance (per frame, only while it is drawn). Also used by
- *  ship.ts for the brigantine's and the sloop's rigging. */
-export function ropeLook(m, kind = 'standing') {
-  const L = ROPE[kind]; m.color = L.c.clone(); m.alpha = L.a; m.isPickable = false; m.metadata = { ...(m.metadata || {}), rope: kind, noShadow: true };
-  // a line system made without useVertexAlpha draws with blending off, so its alpha (and so every fade below) did nothing
-  // and the rig always drew at full strength: a material alpha under 1 turns blending on (the shader uses the line's alpha)
-  if (m.material) m.material.alpha = .999;
-  const stage = scene;
-  m.onBeforeRenderObservable.add(() => { const cam = stage.activeCamera; if (!cam) return; const k = ropeLight(stage);
-    m.color.set(L.c.r * k.r, L.c.g * k.g, L.c.b * k.b);
-    // a line is a pixel wide at any distance, so a far rig would read as a web far heavier than rope: fade it out by ~450 m
-    const d = V3.Distance(cam.globalPosition, m.getAbsolutePosition()), f = Math.max(0, Math.min(1, 1.2 - d / 350));
-    m.alpha = L.a * Math.pow(f, 1.4); });
-  return m;
-}
-/* Lines take no light, so a rope keeps its colour however dark it is. Light it as a thin cord lit from all round: half the
-   sun plus the sky, relative to the day (so by day the ropes are as they were; at dusk, by night, in a storm, they darken
-   with the ships instead of glowing; a lightning flash lights them with everything else). Worked out once a frame. */
-const DAY_ROPE = { r: 1 * 2.1 * .5 + .75 * .18, g: .86 * 2.1 * .5 + .85 * .18, b: .66 * 2.1 * .5 + 1 * .18 };
-const LIGHT = new Map();   // (a scene's: the battle's, the raid's, whose lights on her are lsun and lshipfill)
-function ropeLight(stage) { let RL = LIGHT.get(stage); if (!RL) LIGHT.set(stage, RL = { r: 1, g: 1, b: 1, frame: -1 });
-  const f = stage.getFrameId(); if (RL.frame === f) return RL; RL.frame = f;
-  const s = RL.sun ||= stage.getLightByName('sun') || stage.getLightByName('lsun'), h = RL.hemi ||= stage.getLightByName('hemi') || stage.getLightByName('lshipfill');
-  if (!s || !h) return RL; const si = s.isEnabled() ? s.intensity * .5 : 0, hi = h.isEnabled() ? h.intensity : 0;
-  RL.r = Math.min(1.3, (s.diffuse.r * si + h.diffuse.r * hi) / DAY_ROPE.r); RL.g = Math.min(1.3, (s.diffuse.g * si + h.diffuse.g * hi) / DAY_ROPE.g);
-  RL.b = Math.min(1.3, (s.diffuse.b * si + h.diffuse.b * hi) / DAY_ROPE.b); return RL; }
-
 /* ---------- shared materials (made once) ---------- */
 const pennantMats = {};
 function getPennantMat(spanish) {
@@ -71,47 +41,17 @@ function getPennantMat(spanish) {
   // bunting is thin: lit from behind it glows with its own colour instead of going black (as the flags in ship.ts). A new
   // texture drawn from the pennant's canvas (a cloned DynamicTexture would never be ready)
   const gt = new B.DynamicTexture('pennantG' + k, { width: 512, height: 32 }, scene, true);
-  gt.getContext().drawImage(g.canvas, 0, 0); gt.update(); gt.level = .32; gt.wrapU = gt.wrapV = B.Texture.CLAMP_ADDRESSMODE;
+  gt.getContext().drawImage(g.canvas, 0, 0); gt.update(); gt.wrapU = gt.wrapV = B.Texture.CLAMP_ADDRESSMODE;
   const m = mat('pennant' + k, .85, .85, .85, 0, true); m.diffuseTexture = tx; m.emissiveTexture = gt; m.emissiveColor = new C3(0, 0, 0);
   return (pennantMats[k] = m);
 }
 
-/** A long tapering streamer (the masthead pennant): our own light ribbon, a wave running down it to the fly. */
-function makeStreamer(name, parent, len, w0, w1, n, spanish = false) {
-  const M = (n + 1) * 2, pos = new Float32Array(M * 3), nor = new Float32Array(M * 3), uv = new Float32Array(M * 2), idx = [];
-  for (let i = 0; i <= n; i++) { uv[i * 4] = i / n; uv[i * 4 + 1] = 1; uv[i * 4 + 2] = i / n; uv[i * 4 + 3] = 0;
-    if (i < n) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
-  const mesh = new B.Mesh(name, scene), vd = new B.VertexData();
-  vd.positions = pos; vd.normals = nor; vd.uvs = uv; vd.indices = idx; vd.applyToMesh(mesh, true);
-  mesh.material = getPennantMat(spanish); mesh.parent = parent; mesh.isPickable = false; mesh.alwaysSelectAsActiveMesh = true; mesh.metadata = { noShadow: true };
-  // the glow is the sun coming through the bunting: strong only when we look toward the sun past it, a trace otherwise
-  // (set just before this pennant is drawn: the material is shared, and its uniforms are bound per mesh)
-  const stage = scene;
-  mesh.onBeforeRenderObservable.add(() => { const cam = stage.activeCamera, lit = ropeLight(stage), sun = lit.sun, gt = mesh.material.emissiveTexture;
-    if (!cam || !sun || !gt) return; const p = parent.getAbsolutePosition(), c = cam.globalPosition;
-    const vx = p.x - c.x, vy = p.y + 40 - c.y, vz = p.z - c.z, l = Math.hypot(vx, vy, vz) || 1, d = sun.direction;
-    const k = Math.max(0, Math.min(1, (-(vx * d.x + vy * d.y + vz * d.z) / l + .15) / .85));
-    gt.level = (.32 + .85 * k * k * (3 - 2 * k)) * Math.min(1, .05 + 1.1 * (lit.r + lit.g + lit.b) / 3); });   // (and no more than the light there is)
-  let frame = 0;
-  return { mesh, set(base, dir, wind, droop, tt, every) {
-    if (++frame % every) return;
-    // dir: unit horizontal, downwind (parent space). side: across it; the ribbon twists and waves as it streams
-    const sx = -dir.z, sz = dir.x;
-    let px = base.x, py = base.y, pz = base.z;
-    for (let i = 0; i <= n; i++) { const u = i / n, ds = len / n;
-      if (i) { const ph = u * len * .45 - tt * 6.5, amp = (.05 + .9 * u) * (.55 + .45 * wind);
-        // slope of the wave and the sag give the direction of the next piece
-        const lat = Math.cos(ph) * amp * .55 + Math.cos(ph * 1.9 + 1.3) * amp * .2, sag = droop * (.4 + 1.6 * u) + Math.sin(ph * .7) * .08 * u;
-        const l = 1 / Math.hypot(1, lat, sag);
-        px += (dir.x + sx * lat) * ds * l; pz += (dir.z + sz * lat) * ds * l; py -= sag * ds * l; }
-      const w = (w0 + (w1 - w0) * u) * .5, tw = Math.sin(u * len * .3 - tt * 5) * .5 * u;
-      const ux = sx * Math.sin(tw) * w, uy = Math.cos(tw) * w, uz = sz * Math.sin(tw) * w, k = i * 6;
-      pos[k] = px + ux; pos[k + 1] = py + uy; pos[k + 2] = pz + uz; pos[k + 3] = px - ux; pos[k + 4] = py - uy; pos[k + 5] = pz - uz;
-      // normal: across the ribbon (perpendicular to its width and its run)
-      const nx = sx * Math.cos(tw), ny = -Math.sin(tw), nz = sz * Math.cos(tw);
-      nor[k] = nor[k + 3] = nx; nor[k + 1] = nor[k + 4] = ny; nor[k + 2] = nor[k + 5] = nz; }
-    mesh.updateVerticesData(B.VertexBuffer.PositionKind, pos); mesh.updateVerticesData(B.VertexBuffer.NormalKind, nor); } };
-}
+/** The pennant's glow is the sun coming through the bunting: strong only when we look toward the sun past it, a trace otherwise, and no more than the light there is. */
+function pennantGlow(s) { const stage = s.root.getScene(), cam = stage.activeCamera, lit = ropeLight(stage), sun = lit.sun; if (!cam || !sun) return .32; const p = s.root.getAbsolutePosition(), c = cam.globalPosition;
+  const vx = p.x - c.x, vy = p.y + 40 - c.y, vz = p.z - c.z, l = Math.hypot(vx, vy, vz) || 1, d = sun.direction, k = Math.max(0, Math.min(1, (-(vx * d.x + vy * d.y + vz * d.z) / l + .15) / .85));
+  return (.32 + .85 * k * k * (3 - 2 * k)) * Math.min(1, .05 + 1.1 * (lit.r + lit.g + lit.b) / 3); }
+/** The masthead pennant: how long, and how broad at the hoist and at the fly (m). */
+const PENNANT = [19, 1, .1];
 
 /* ---------- build ---------- */
 export function buildShipRig(s) {
@@ -213,11 +153,9 @@ export function buildShipRig(s) {
   s.sails = [...sq.map(q => q.sail), s.lateen.sail, ...s.heads.map(h => h.sail)];
 
   /* colours: ensign at the taffrail and jack on the sprit topmast (the ship's flag), the long pennant at the main */
-  const fm = s.flag.mesh.material;
+  const fm = s.fm;
   s.ensign = makeSail(id + 'ens', root, fm, 8, true); s.jack = makeSail(id + 'jack', root, fm, 5, true);
-  s.pennant = makeStreamer(id + 'pen', root, 19, 1.0, .1, 26, s.o.flag === burgundyTex);
-  // colours cast no shadow (lighting.ts): a flapping flag's shadow only flickers over the sails
-  for (const f of [s.ensign, s.jack, s.flag]) f.mesh.metadata = { ...(f.mesh.metadata || {}), noShadow: true };
+  s.pennant = makeStreamer(id + 'pen', root, getPennantMat(s.o.flag === burgundyTex), 26);
   s.R = { E0, eTop, jackTop: st ? v(st.truck).add(new V3(0, 1.75, .1)) : jsT.add(new V3(0, -.05, 0)), penBase: new V3(0, MS.main.truck - .35, C.MAST_Z + .15),
     bill: [1, 1, 1, 1, 1], rot: [0, 0, 0, 0], wl: new V3(), tv: new V3(), tv2: new V3(), q: new B.Quaternion(), m: B.Matrix.Identity(), one: new V3(1, 1, 1),
     e: [new V3(), new V3(), new V3(), new V3(), new V3()], frame: 0, ms: 0, msN: 0,
@@ -303,9 +241,7 @@ export function buildShipRig(s) {
   // spritsail braces and the sprit yard lifts (the yards are fixed)
   for (const sd of [-1, 1]) { lines.push([new V3(sd * SP.hw, SP.y, SP.z), new V3(sd * 2.4, C.deckAt(F.z + 1.5) + 1.3, F.z + 1.5)]);
     lines.push([new V3(sd * SP.hw, SP.y, SP.z), bsAt(BS.end[2] - 1.2, .2)]); if (ST) lines.push([new V3(sd * ST.hw, stYardY, stYardZ), st ? stH : v(JB.end)]); }
-  const rig = ropeLook(B.MeshBuilder.CreateLineSystem(id + 'srig', { lines, updatable: true }, scene), 'standing'); rig.parent = root;
-  const ratM = ropeLook(B.MeshBuilder.CreateLineSystem(id + 'rat', { lines: rat, updatable: true }, scene), 'ratline'); ratM.parent = root;
-  s.ropes = [{ mesh: rig, lines }, { mesh: ratM, lines: rat }];   // (falling.ts takes out what parts with a mast)
+  const rigging = s.rigging = new Ropes(s); s.ropes = [rigging.stand(lines, 'standing'), rigging.stand(rat, 'ratline')];   // (falling.ts takes out what parts with a mast)
 
   /* running rigging that moves with the yards: lifts, braces, sheets (endpoints recomputed every frame in root space) */
   // { pa: pivot index (-1 = root), a: V3, pb, b: V3 }   pivots: 0 fore, 1 main, 2 lateen, 3 miz topsail. mast, level, yard: what it goes with (falling.ts)
@@ -340,66 +276,17 @@ export function buildShipRig(s) {
   if (L.throat) { const latX = .3 + .02 * V3.Distance(lf, lp); Object.assign(s.R, { latRun, ylat, sx: 0, latX, latO: latX - .1 }); }
   // headsail sheets: clew to the lee bow (both ends moved by stepShipRig)
   for (const hs of s.heads) run.push({ pa: -1, a: hs.cl, pb: -1, b: hs.sheetTo, sail: hs.sail });
-  const runPos = new Float32Array(run.length * 6), runLines = run.map(() => [V3.Zero(), new V3(0, 1, 0)]);
-  const runM = B.MeshBuilder.CreateLineSystem(id + 'run', { lines: runLines, updatable: true }, scene);
-  ropeLook(runM, 'running'); runM.parent = root; runM.alwaysSelectAsActiveMesh = true;
-  s.R.run = run; s.R.runPos = runPos; s.R.runM = runM; s.R.runMats = [B.Matrix.Identity(), B.Matrix.Identity(), B.Matrix.Identity(), B.Matrix.Identity()];
+  rigging.rig(run.length); s.R.run = run; s.R.runPos = new Float32Array(run.length * 6); s.R.runMats = [B.Matrix.Identity(), B.Matrix.Identity(), B.Matrix.Identity(), B.Matrix.Identity()];
 }
 
 /* ---------- clewing up and furling ---------- */
 // Taking in a square sail: the clew lines haul its lower corners up to the yard and the buntlines, leading down its
 // fore side, haul the foot up in front of it, so the canvas hangs from the yard in a bag that shrinks as it comes up,
 // the clews first, in loose bights between the buntlines; then the men on the yard gather it and pass the gaskets: a slim
-// roll along the yard. The cross-section of each column of the cloth (yard down the after layer, round the bottom of
-// the bag, back up the fore layer to the foot) is laid out here, with the wind's belly fading as it comes in.
-export const SET = .985;   // at or above this hoist the sail is set and makeSail shapes it
-const _mn = new V3(), _mx = new V3();
-/** Shape sail q (makeSail grid, N+1 paths across of N+1 points foot to head) for hoist h < SET. f0/f1 foot and h0/h1 head
- *  corners as when set, nF the side the bunt gathers on, bv/amt the wind's belly. false: cannot (the caller sets it). */
-export function furlSail(q, f0, f1, h0, h1, nF, bv, amt, h, ph, lod) {
-  const mesh = q.sail.mesh, N = q.N, M = N + 1;
-  let F = q.fz;
-  if (!F) { if (!N || mesh.getTotalVertices() !== M * M) return false;
-    F = q.fz = { pos: new Float32Array(M * M * 3), nor: new Float32Array(M * M * 3), idx: mesh.getIndices(), h: -1, k: 0, n: 0 }; }
-  if (!q.clew) q.clew = [new V3(), new V3()];
-  // reshape only while it moves: a furled sail at rest is left as it is
-  const key = Math.round(nF.x * 20) * 3 + nF.z + Math.round(Math.min(amt, 3) * h * h * 20) * 7;
-  if (F.h >= 0 && (++F.n % lod || (Math.abs(h - F.h) < .003 && key === F.k))) return true;
-  F.h = h; F.k = key;
-  const f = 1 - h, G = Math.pow(h, .8), fp = Math.pow(h, 1.5), sf = Math.sqrt(f), r0 = .42, rr = (.04 + .2 * Math.pow(f, .6)) * (q.fat || 1), bel = amt * h * h;
-  // (the same belly as the set sail's, ship.ts, so that nothing jumps as it is sheeted home)
-  const cut = q.sail.cut || CUTS.square, full = Math.min(1, Math.abs(amt) / 1.6) * Math.pow(h, 6), wx = (f1.x - f0.x + h1.x - h0.x) / 2, wy = (f1.y - f0.y + h1.y - h0.y) / 2, wz = (f1.z - f0.z + h1.z - h0.z) / 2;
-  const pos = F.pos; _mn.setAll(1e9); _mx.setAll(-1e9);
-  for (let i = 0; i <= N; i++) { const u = i / N, su = Math.sin(Math.PI * u);
-    const hx = h0.x + (h1.x - h0.x) * u, hy = h0.y + (h1.y - h0.y) * u, hz = h0.z + (h1.z - h0.z) * u;
-    let dx = f0.x + (f1.x - f0.x) * u - hx, dy = f0.y + (f1.y - f0.y) * u - hy, dz = f0.z + (f1.z - f0.z) * u - hz;
-    const Lc = Math.max(.01, Math.hypot(dx, dy, dz)); dx /= Lc; dy /= Lc; dz /= Lc;
-    // the clews come up first; bights hang between the buntlines; the roll tapers toward the yardarms
-    const edge = Math.pow(su, .35);
-    let Db = r0 + (Lc - r0) * G * (1 - sf * (1 - edge));
-    Db *= (1 - .12 * Math.sin(Math.PI * f) * (.5 + .5 * Math.cos(6 * Math.PI * u))) * (1 - f * .45 * (1 - edge));
-    const rU = rr * (.45 + .55 * edge), fd = Db * fp, L1 = Math.max(0, Db - rU), x = (fd - L1) / rU;
-    const aEnd = x <= 0 ? Math.PI : Math.PI - Math.asin(Math.min(1, x)), L2 = rU * aEnd, L3 = x <= 0 ? L1 - fd : 0, Lt = L1 + L2 + L3;
-    // gathered canvas lies in folds
-    const pleat = f * (.09 * Math.sin(u * 47 + ph) + .05 * Math.sin(u * 113 + ph * 2.3));
-    for (let j = 0; j <= N; j++) { const sA = (1 - j / N) * Lt; let dep, w;
-      if (sA <= L1) { dep = sA; w = 0; }
-      else if (sA <= L1 + L2) { const a = (sA - L1) / rU; dep = L1 + rU * Math.sin(a); w = rU * (1 - Math.cos(a)); }
-      else { dep = L1 - (sA - L1 - L2); w = 2 * rU; }
-      let bulge = 0, side = 0, lift = 0;
-      if (bel > .002) { const vs = Math.max(0, Math.min(1, 1 - dep / Lc));
-        bulge = bellyAt(u, vs, cut) * 2.4 * bel; if (full > .02) { side = drawnIn(u, vs, cut) * full; lift = arched(u, vs, cut) * full * Lc; } }
-      const off = w + pleat * Math.min(1, dep / .35), o = (i * M + j) * 3, dp = dep - lift;
-      const px = hx + dx * dp + wx * side + nF.x * off + bv.x * bulge, py = hy + dy * dp + wy * side + nF.y * off + bv.y * bulge, pz = hz + dz * dp + wz * side + nF.z * off + bv.z * bulge;
-      pos[o] = px; pos[o + 1] = py; pos[o + 2] = pz;
-      if (px < _mn.x) _mn.x = px; if (py < _mn.y) _mn.y = py; if (pz < _mn.z) _mn.z = pz;
-      if (px > _mx.x) _mx.x = px; if (py > _mx.y) _mx.y = py; if (pz > _mx.z) _mx.z = pz;
-      if (j === 0 && (i === 0 || i === N)) q.clew[i ? 1 : 0].set(px, py, pz); } }
-  B.VertexData.ComputeNormals(pos, F.idx, F.nor);
-  mesh.updateVerticesData(B.VertexBuffer.PositionKind, pos); mesh.updateVerticesData(B.VertexBuffer.NormalKind, F.nor);
-  mesh.getBoundingInfo().reConstruct(_mn, _mx, mesh.getWorldMatrix());
-  return true;
-}
+// roll along the yard. (The shape of it: cloth.ts cFurled.)
+export const SET = .985;   // at or above this hoist the sail is set
+/** Shape sail q.sail for hoist h < SET. f0/f1 foot and h0/h1 head corners as when set, nF the side the bunt gathers on, bv/amt the wind's belly. */
+export function furlSail(q, f0, f1, h0, h1, nF, bv, amt, h, ph) { q.clew ||= [new V3(), new V3()]; q.sail.furl(f0, f1, h0, h1, nF, bv, amt, h, ph, q.clew, q.fat || 1); return true; }
 
 /* ---------- every frame ---------- */
 const sgn = x => x < 0 ? -1 : 1;
@@ -431,30 +318,26 @@ export function stepShipRig(s, dt, ctx) {
   R.bill[4] += (sgn(wl.z) - R.bill[4]) * kbill;
   { const a = R.rot[2]; R.bill[3] += (sgn(Math.cos(a) * wl.x - Math.sin(a) * wl.z) - R.bill[3]) * kbill; }
 
-  R.frame++;
-  const far = (() => { const cam = s.root.getScene().activeCamera; return cam ? V3.DistanceSquared(cam.globalPosition, s.root.getAbsolutePosition()) : 0; })();
-  const lod = far > 90000 ? 3 : 1;
-
   /* square sails (fore, main, mizzen topsail, spritsail, sprit topsail): set, makeSail's cloth; being clewed up or
      furled, our own shape (furlSail) */
   const hideSq = onDeck, fwd = R.fwd || (R.fwd = new V3(0, 0, 1));
   for (let i = 0; i < s.sq.length; i++) { const q = s.sq[i], h = H[q.grp], sail = q.sail, show = !hideSq; if (sail.gone) continue;
-    sail.mesh.setEnabled(show); if (!show) continue;
+    sail.show(show); if (!show) continue;
     const c = q.c, b = R.bill[q.bi], bv = R.e[q.bi]; bv.set(0, 0, b);
     // taken aback the canvas lies flat against the mast instead of bagging through it
     const amt = q.amt * press * Math.pow(h, .7) * (b < 0 ? .35 : 1);
     if (h < SET) { c[0].set(-q.fw, q.foot, q.zf); c[1].set(q.fw, q.foot, q.zf); c[2].set(-q.hw, q.y, q.z); c[3].set(q.hw, q.y, q.z);
       if (q.tip) { tipped(c[2], q.tip, q.y); tipped(c[3], q.tip, q.y); if (h < .5) { tipped(c[0], q.tip, q.y); tipped(c[1], q.tip, q.y); } }   // (its yard cockbilled)
-      if (furlSail(q, c[0], c[1], c[2], c[3], fwd, bv, amt, h, q.ph, lod)) continue; }
+      if (furlSail(q, c[0], c[1], c[2], c[3], fwd, bv, amt, h, q.ph)) continue; }
     const fy = q.y - (q.y - q.foot) * h, fw = q.hw + (q.fw - q.hw) * h, zf = q.z + (q.zf - q.z) * h;
     c[0].set(-fw, fy, zf); c[1].set(fw, fy, zf); c[2].set(-q.hw, q.y, q.z); c[3].set(q.hw, q.y, q.z);
     if (q.tip) { tipped(c[2], q.tip, q.y); tipped(c[3], q.tip, q.y); }
-    q.clew[0].copyFrom(c[0]); q.clew[1].copyFrom(c[1]); q.fz && (q.fz.h = -1);
+    q.clew[0].copyFrom(c[0]); q.clew[1].copyFrom(c[1]);
     sail.set(c[0], c[1], c[2], c[3], bv, amt, flut * .6 + ragged, t + q.ph); }
 
   /* the lateen: hung from the yard on the leeward side of the mast (clear of it), brailed up to the yard to furl. Cut off
      at the mast (1760, Lt.TH): its head runs from the throat (on the yard at the mast) to the peak, its luff down the mast */
-  { const Lt = s.lateen, h = H[Lt.grp], show = !onDeck, Fh = Lt.TH || Lt.F; if (!Lt.sail.gone) Lt.sail.mesh.setEnabled(show);
+  { const Lt = s.lateen, h = H[Lt.grp], show = !onDeck, Fh = Lt.TH || Lt.F; if (!Lt.sail.gone) Lt.sail.show(show);
     if (show && !Lt.sail.gone) { const b = R.bill[3], ox = (R.latO || .42) * b, c = Lt.c, bv = R.e[3]; bv.set(b, 0, 0);
       if (R.latRun) { const sx = R.latX * b, yh = !s.mizTopFollow && s.dressed && s.dressed.yard_mizzen;
         if (yh && yh !== R.yh) { R.yh = yh; R.yhx = yh.position.x; }
@@ -463,10 +346,10 @@ export function stepShipRig(s, dt, ctx) {
       const amt = 1.55 * press * Math.pow(h, .7);
       c[2].set(ox, Fh.y - .2, Fh.z - .1); c[3].set(ox, Lt.P.y - .35, Lt.P.z + .3);
       let done = false;
-      if (h < SET) { c[0].set(ox, Lt.T.y, Lt.T.z); c[1].set(ox, Lt.K.y, Lt.K.z); done = furlSail(Lt, c[0], c[1], c[2], c[3], bv, bv, amt, h, 7.7, lod); }
+      if (h < SET) { c[0].set(ox, Lt.T.y, Lt.T.z); c[1].set(ox, Lt.K.y, Lt.K.z); done = furlSail(Lt, c[0], c[1], c[2], c[3], bv, bv, amt, h, 7.7); }
       if (!done) { const kc = (Lt.K.z - Fh.z) / (Lt.P.z - Fh.z), yK = Fh.y + (Lt.P.y - Fh.y) * kc;   // the yard above the clew
         c[0].set(ox, Fh.y - .2 + (Lt.T.y - Fh.y + .2) * h, Fh.z + (Lt.T.z - Fh.z) * h);
-        c[1].set(ox, yK - .25 + (Lt.K.y - yK + .25) * h, Lt.K.z); Lt.fz && (Lt.fz.h = -1);
+        c[1].set(ox, yK - .25 + (Lt.K.y - yK + .25) * h, Lt.K.z);
         Lt.sail.set(c[0], c[1], c[2], c[3], bv, amt, flut + ragged, t + 7.7); } } }
   s.mizPivot.setEnabled(!onDeck); s.mizTopPivot.setEnabled(!onDeck); s.spritNode.setEnabled(!onDeck);
 
@@ -474,7 +357,7 @@ export function stepShipRig(s, dt, ctx) {
      the clew sheeted to leeward (further out as she bears away) and hauled in to the stay as the sail comes down; the
      cloth bellies away from the wind */
   if (s.heads.length) { const sheet = Math.min(3, boom * 2.2), sc = Math.max(1, C.BEAM / 5.3), kh = Math.min(1, dt * 1.5);
-    for (const hs of s.heads) { const h = H[hs.grp], show = !onDeck && h > .03, sail = hs.sail; if (sail.gone) continue; sail.mesh.setEnabled(show);
+    for (const hs of s.heads) { const h = H[hs.grp], show = !onDeck && h > .03, sail = hs.sail; if (sail.gone) continue; sail.show(show);
       if (!show) { hs.cl.copyFrom(hs.T); hs.sheetTo.copyFrom(hs.T); continue; }
       const c = hs.c; c[0].copyFrom(hs.T); V3.LerpToRef(hs.T, hs.Hd, h, c[2]);
       V3.LerpToRef(hs.T, hs.Hd, .1, R.tv); R.tv2.set(lee * (hs.out[0] + sheet * hs.out[1]) * sc, hs.K.y, hs.K.z);
@@ -490,25 +373,23 @@ export function stepShipRig(s, dt, ctx) {
       hs.sheetTo.set(sgn(c[1].x) * (C.railHW(C.sAt(zs)) - .15), C.topY(C.sAt(zs)) + .3, zs); } }
 
   /* running rigging: transform the endpoints on the pivots into ship space */
-  const runEvery = far > 640000 ? 6 : far > 90000 ? 2 : 1;
-  R.runM.setEnabled(!onDeck);
-  if (!onDeck && R.frame % runEvery === 0) {
+  if (onDeck) s.rigging.ends(null); else {
     const nodes = [s.topPivot, s.mainPivot, s.mizPivot, s.mizTopPivot], M = R.runMats;
     for (let i = 0; i < 4; i++) { const n = nodes[i]; B.Quaternion.RotationYawPitchRollToRef(n.rotation.y, n.rotation.x, n.rotation.z, R.q); B.Matrix.ComposeToRef(R.one, R.q, n.position, M[i]); }
     const P = R.runPos, tv = R.tv, tv2 = R.tv2;
-    for (let i = 0; i < R.run.length; i++) { const r = R.run[i], cl = r.clew; if (r.off) { P.fill(0, i * 6, i * 6 + 6); continue; }
+    for (let i = 0; i < R.run.length; i++) { const r = R.run[i], cl = r.clew; if (r.off) continue;
       if (cl) r.b.copyFrom(cl.q.clew[cl.i]);   // the sheet follows the clew, set or clewed up (furl below)
       if (r.tip) V3.TransformCoordinatesToRef(tipped(tv.copyFrom(r.a), r.tip, r.a.y), M[r.pa], tv); else if (r.pa >= 0) V3.TransformCoordinatesToRef(r.a, M[r.pa], tv); else tv.copyFrom(r.a);
       if (r.pb >= 0) V3.TransformCoordinatesToRef(r.b, M[r.pb], tv2); else tv2.copyFrom(r.b);
       const o = i * 6; P[o] = tv.x; P[o + 1] = tv.y; P[o + 2] = tv.z; P[o + 3] = tv2.x; P[o + 4] = tv2.y; P[o + 5] = tv2.z; }
-    R.runM.updateVerticesData(B.VertexBuffer.PositionKind, P); }
+    s.rigging.ends(P, i => R.run[i].off); }
 
   /* colours: they stream downwind; struck, they come down (s.flagY falls to -20, as for the brigantine's flag) */
   const strike = Math.min(1, -s.flagY / 12), wf_ = .55 * w.f;
   { // the ensign: hoisted to the head of its staff; kept to windward of the lateen when that is set (it lies against
     // the sail rather than blowing through it)
     const E0 = R.E0, Hh = 2.9, Lf = 4.4, top = R.eTop.y - .15 - strike * (R.eTop.y - E0.y - .6), yb = top - Hh;
-    s.ensign.mesh.setEnabled(strike < .95);
+    s.ensign.show(strike < .95);
     if (strike < .95) { let dx = wl.x, dz = wl.z; const zH = R.eTop.z;
       if (H[s.lateen.grp] > .3) { const a = R.rot[2], nx = Math.cos(a), nz = -Math.sin(a), MZ = C.MIZ_Z, ox = (R.latO || .42) * R.bill[3];
         const dH = nz * (zH - MZ) - ox, sw = dH >= 0 ? 1 : -1, dn = nx * dx + nz * dz, need = (sw * .9 - dH) / Lf;
@@ -518,11 +399,11 @@ export function stepShipRig(s, dt, ctx) {
       const c = R.e[4]; c.set(dz, 0, -dx);
       const f0 = R.tv.set(0, yb, zH), fly = R.tv2.set(dx * Lf, yb, zH + dz * Lf);
       s.ensign.set(f0, fly, new V3(0, top, zH), new V3(fly.x, top, fly.z), c, 0, wf_, t * 1.7 + s.o.x + 3); } }
-  { const jt = R.jackTop, Hh = 1.5, Lf = 2.2, top = jt.y - strike * 2, show = strike < .95 && !onDeck; s.jack.mesh.setEnabled(show);
+  { const jt = R.jackTop, Hh = 1.5, Lf = 2.2, top = jt.y - strike * 2, show = strike < .95 && !onDeck; s.jack.show(show);
     if (show) { const f0 = new V3(jt.x, top - Hh, jt.z), fly = new V3(jt.x + wl.x * Lf, top - Hh, jt.z + wl.z * Lf);
       s.jack.set(f0, fly, new V3(jt.x, top, jt.z), new V3(fly.x, top, fly.z), new V3(wl.z, 0, -wl.x), 0, wf_, t * 1.9 + s.o.x + 5); } }
   { const droop = Math.max(.06, .36 - .24 * Math.min(1, (w.f - .5) / .6));
-    s.pennant.set(R.penBase, wl, w.f, droop, t + s.o.x * .01, far > 360000 ? 4 : 1); }
+    s.pennant.glow = pennantGlow(s); s.pennant.stream(R.penBase, wl, w.f, droop, t + s.o.x * .01, PENNANT); }
 
   const dtMs = performance.now() - T0; R.ms += dtMs; R.msN++;
 }

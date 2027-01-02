@@ -65,6 +65,8 @@ engine.onEndFrameObservable.add(() => {
   if (mode !== 'chart' && !paused) watchFrame(engine.getDeltaTime());
 });
 $('gfxb').textContent = 'Graphics: ' + Q.name; $('gfxb').addEventListener('click', () => Q.set((Q.level + 2) % 3));
+$('speedb').addEventListener('click', () => { if (mode !== 'battle' || !isMade || paused) return; $('drawer').hidden = true; $('moreb').setAttribute('aria-expanded', 'false');
+  import('./render/speedtest').then(m => m.showSpeedTest({ engine, scene, Q, pipe, ships: SHIPS.map(s => s.root), sea: scene.meshes.filter(m => m.name === 'sea' || m.name === 'foam'), hold: on => { paused = on || document.hidden; last = performance.now(); } })); });
 const currentScene = () => mode === 'land' ? window.__land.V.scene : scene;
 perfHud(engine, currentScene);
 const metrics = import.meta.env.DEV && benchmark ? instrument(engine, currentScene) : null;
