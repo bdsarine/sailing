@@ -12,16 +12,20 @@ import { groundN } from './ground';
 import { TOWN_OPT } from './town';
 
 /** The options the jobs take (jobs.ts): what each part would otherwise work out for itself at the quality level. */
-export const isleOpts = () => ({ groundN: groundN(), town: TOWN_OPT, plants: { density: [.6, .8, 1][Q.level] ?? 1 } });
+export const isleOpts = () => ({ groundN: groundN(), town: TOWN_OPT, plants: { density: [.6, .8, 1][Q.madeLevel] ?? 1 } });
 /** Timings: ms per job in the worker, the worker's whole run, and the main thread's share (copying the fields over). */
 export const ISLE_PREP = { state: 'idle', jobs: {}, workerMs: 0, mainMs: 0, wallMs: 0, errors: [] };
-const got = {}, waiters = [];
+const got = {}, waiters = [], forLand = [];
+/** cb() once the raid map's ground is here (the worker sends it first), or there will be none from the worker. Until then, asking terrain.ts for it builds
+ *  it on the page's own thread: seconds in which nothing else happens. */
+export function whenLand(cb) { if (globalThis.__HEADLESS || haveTerrain() || ISLE_PREP.state === 'off') cb(); else forLand.push(cb); }
+const landed = () => { for (const cb of forLand.splice(0)) try { cb(); } catch (e) { console.warn(e); } };
 let worker = null, timer = 0, t0 = 0;
 function finish(ok) {
   if (ISLE_PREP.state === 'done' || ISLE_PREP.state === 'off') return;
   ISLE_PREP.state = ok ? 'done' : 'off'; ISLE_PREP.wallMs = Math.round(performance.now() - t0);
   clearTimeout(timer); try { worker?.terminate(); } catch (e) { /* gone already */ } worker = null;
-  const pre = ok ? got : null; for (const cb of waiters.splice(0)) cb(pre);
+  landed(); const pre = ok ? got : null; for (const cb of waiters.splice(0)) cb(pre);
 }
 /** The island stands: what the worker sent for it (some 40 MB) is let go. */
 export const freeIsle = () => { for (const k in got) delete got[k]; };
@@ -36,7 +40,7 @@ export function prepareIsle() {
       if (w !== worker) return;
       if (data.error) ISLE_PREP.errors.push((data.name || '') + ' ' + String(data.error).slice(0, 300));
       if (data.name) ISLE_PREP.jobs[data.name] = data.ms;
-      if (data.name === 'land') adoptTerrain(data.out);   // the raid map's ground: seconds of erosion this thread is spared
+      if (data.name === 'land') { adoptTerrain(data.out); landed(); }   // the raid map's ground: seconds of erosion this thread is spared
       else if (data.name === 'bake' && data.out) adoptBake(data.out);   // the page's own lookups (port.ts ground()) need no bake now
       else if (data.name && data.out) got[data.name] = data.out;
       if (data.done) { ISLE_PREP.workerMs = data.ms || 0; if (ISLE_PREP.errors.length) console.warn('port island worker: ' + ISLE_PREP.errors.join(' | ')); finish(!/^load/.test(data.error || '')); }

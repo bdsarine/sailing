@@ -9,9 +9,9 @@ import { shade } from './shade';
 import { farther } from './farther';
 
 /** The island ground's grid size for the quality level (the raid's own ground is finer: it is seen from a few metres). */
-export const groundN = () => [200, 300, 360][Q.level] || 300;
+export const groundN = () => [200, 300, 360][Q.madeLevel] || 300;
 export function drawGround(ctx) {
-  const { mesh, mat } = buildGround(scene, { prepared: ctx.prepared?.grid || islandGrid(groundN()), lite: Q.level === 0 });
+  const { mesh, mat } = buildGround(scene, { prepared: ctx.prepared?.grid || islandGrid(groundN()), lite: Q.madeLevel === 0 });
   farther(mesh, ctx.prepared?.grid?.far);
   return { meshes: [mesh], update: shade([mat], { top: 1.9, k: 1.1 }) };
 }

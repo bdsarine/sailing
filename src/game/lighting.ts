@@ -9,6 +9,7 @@ import { B, V3, C3, scene } from './core';
 import { sky } from './world';
 import { hemi, sun, cam, gunCam } from './camera';
 import { reapplyLight } from './light';
+import { castsPosed } from './fleet';
 
 export let shadows = null, probe = null;
 let shipList = [], everyone = false;
@@ -65,11 +66,13 @@ class FleetShadows extends B.CascadedShadowGenerator {
     const used = shipList.some(s => s._cast.on && deep(s) + s._cast.r > from && deep(s) - s._cast.r < to);
     for (const s of shipList) { const q = s._cast; q.in = used && q.on && (far || (Math.abs(q.c[0] - x) < b.x + q.r && Math.abs(q.c[1] - y) < b.y + q.r && q.c[2] - z < b.x + q.r)); }
     const out = (this.lists ??= [])[i] ??= []; out.length = 0;
-    for (let k = 0; k < n; k++) { const m = list[k], s = m._ship; if ((!s || s._cast.in) && !(far && m._fine)) out.push(m); }
+    for (let k = 0; k < n; k++) { const m = list[k], s = m._ship; if ((!s || s._cast.in) && !(far ? m._fine : m._far)) out.push(m); }
     return out; }
 }
-/** Parts of a ship (model.ts, by the names in her model) whose shadows are lost in the last cascade's texels. */
-export const FINE = /_(guns_|static_(gilt|iron|netting|frieze|blue|glass)\b)/;
+/** A ship's timber throws its shadow as one piece (body.ts): this for the near cascades, its other (_far) for the last, without what would be lost in that one's texels. */
+export const FINE = /_shade$/;
+/** Tell the shadows whose mesh m is, and have it throw one and take them. */
+export function joins(s, m) { m._ship = s; m._fine = FINE.test(m.name); m._far = /_shadeFar$/.test(m.name); addShadow(m); }
 /** From the middle of a ship to the farthest of her (bowsprit, truck, a yard swung out), m. */
 const reach = C => C._reach ??= Math.hypot((C.Z1 - C.Z0) * .5 + C.L * .25, C.flagY * .5) + 4;
 
@@ -87,18 +90,18 @@ export function setupLighting(ships) {
 
   // sun shadows: sharp cascades near the camera, and the last one round every ship in the fight (FleetShadows)
   sun.position = sun.direction.scale(-400);
-  const sg = new FleetShadows(Q.cur.seaShadow, sun);
-  Object.assign(sg, { numCascades: Q.cur.cascades, stabilizeCascades: true, autoCalcDepthBounds: false,
+  const sg = new FleetShadows(Q.sea.seaShadow, sun);
+  Object.assign(sg, { numCascades: Q.sea.cascades, stabilizeCascades: true, autoCalcDepthBounds: false,
     usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_MEDIUM, bias: .004, normalBias: .02, darkness: .25 });
   bindShadows(scene, sg, { cascades: false, size: 'seaShadow' });   // map size live; the cascade count at the next battle's start (battleShadows)
-  sg.cascadeBlendPercentage = .1; shadows = sg;
+  sg.cascadeBlendPercentage = .1; shadows = castsPosed(sg);
   // The list of what casts must never be empty: Babylon compiles every material without shadows while it is, and marks
   // every mesh in the scene to be worked out again when the first caster arrives or the last one leaves, which stops the
   // game. One speck that is never drawn keeps it.
   const keep = new B.Mesh('shadowKeep', scene), vd = new B.VertexData();
   vd.positions = [0, 0, 0, 0, .01, 0, .01, 0, 0]; vd.indices = [0, 1, 2]; vd.normals = [0, 0, 1, 0, 0, 1, 0, 0, 1]; vd.applyToMesh(keep);
   keep.parent = ships[0].root; keep.isPickable = keep.isVisible = false; sg.getShadowMap().renderList.push(keep);
-  for (const s of ships) for (const m of s.root.getChildMeshes(false)) if (m !== keep) { m._ship = s; m._fine = FINE.test(m.name); addShadow(m); }
+  for (const s of ships) for (const m of s.root.getChildMeshes(false)) if (m !== keep) joins(s, m);
   shipList = ships;
 }
 /** While on, every ship is drawn into every cascade (rehearse.ts: the first time a ship casts, more has to be built). */
@@ -106,13 +109,13 @@ export function allCast(on) { everyone = on; }
 /** At the start of a battle (game.ts): take the quality level's number of cascades, if it has changed since the last. Every
  *  shadowed material needs new shaders for it, which stopped the game when it was done the moment quality dropped. */
 export function battleShadows() {
-  if (!shadows || shadows.numCascades === Q.cur.cascades) return;
-  shadows.numCascades = Q.cur.cascades;
+  if (!shadows || shadows.numCascades === Q.sea.cascades) return;
+  shadows.numCascades = Q.sea.cascades;
   warm(shipList.filter(s => !s.gone).flatMap(s => s.root.getChildMeshes(false)).filter(m => m.isEnabled(false) && m.getTotalVertices()));
 }
 /** What may cast the sun's shadow: not ropes (a line system's 1-px lines drawn into a 1024 shadow map come out as
  *  fat soft bars that lay a lattice over the sails), nor what is marked metadata.noShadow (pennant, ensign, jack). */
-const casts = m => m.name !== 'shadowKeep' && !!m.getTotalVertices?.() && !(m instanceof B.LinesMesh) && !m.metadata?.noShadow;
+const casts = m => m.name !== 'shadowKeep' && !!m.getTotalVertices?.() && !(m instanceof B.LinesMesh) && !m.metadata?.noShadow && (!m._posed || !!m.metadata?.shade);
 
 /** Cast and receive the sun's shadow (for meshes made after setup, e.g. sails rebuilt). */
 export function addShadow(m) {

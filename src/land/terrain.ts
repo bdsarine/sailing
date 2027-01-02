@@ -369,6 +369,10 @@ function sample(A, x, z) { const fx = Math.max(0, Math.min(GNX - 1.001, (x - GX0
   const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * GNX + i;
   return (A[k] * (1 - u) + A[k + 1] * u) * (1 - v) + (A[k + GNX] * (1 - u) + A[k + GNX + 1] * u) * v; }
 export const hAt = (x, z) => { if (!HG) build(); return sample(HG, x, z); };
+/** coastD as it will be once the ground is built, near the shore (it is worked out exactly there), without building it: for what is laid out
+ *  as the page loads. Asked of coastD, it built the whole ground, seconds of it, before the menu could show. */
+function shoreD(x, z) { if (HG) return sample(DG, x, z); const fx = Math.max(0, Math.min(GNX - 1.001, (x - GX0) / G)), fz = Math.max(0, Math.min(GNZ - 1.001, (z - GZ0) / G)), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
+  const at = (i, j) => Math.fround(coastExact(GX0 + i * G, GZ0 + j * G)); return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v; }
 /** Signed distance to the shore, + on land. */
 export const coastD = (x, z) => { if (!HG) build(); return sample(DG, x, z); };
 export function kindAt(x, z) { if (!HG) build(); const i = Math.max(0, Math.min(GNX - 1, Math.round((x - GX0) / G))), j = Math.max(0, Math.min(GNZ - 1, Math.round((z - GZ0) / G))); return KG[j * GNX + i]; }
@@ -405,7 +409,7 @@ add({ name: 'La Taberna', kind: 'house', x: 0, z: P - 4, w: 12, d: 10, h: 5, doo
   for (let bj = -1; bj <= 2; bj++) for (let bi = -3; bi <= 3; bi++) { if (!bi && !bj) continue; // the plaza
     const cx = bi * P, cz = bj * P, outer = Math.abs(bi) === 3 || bj === 2;
     for (const [ox, oz] of [[-7, -7], [7, -7], [-7, 7], [7, 7]]) { const x = cx + ox, z = cz + oz, s = r();
-      if (BUILDINGS.some(b => Math.abs(b.x - x) < b.w / 2 + 6 && Math.abs(b.z - z) < b.d / 2 + 6) || coastD(x, z) < 10 || s < (outer ? .55 : .22)) continue;
+      if (BUILDINGS.some(b => Math.abs(b.x - x) < b.w / 2 + 6 && Math.abs(b.z - z) < b.d / 2 + 6) || shoreD(x, z) < 10 || s < (outer ? .55 : .22)) continue;
       add({ name: 'Casa', kind: 'house', x, z, w: 9, d: 10, h: 4.5, door: s < .6 ? (oz > 0 ? 's' : 'n') : (ox > 0 ? 'e' : 'w'), loot: [0, 120, 220, 300, 450, 160, 90][Math.floor(r() * 7)], search: 16, what: 'what the household had' }); } }
   // thatched huts at the edge of town, along the road and the trail
   // (the old town's edge has filled in: the huts stand out beyond the newer blocks, along the lanes, the road and the trail)
@@ -427,7 +431,7 @@ add({ name: 'Batería de San Jerónimo', kind: 'fort', x: 38, z: -50, w: 20, d: 
     const hw = b.kind === 'governor' || b.kind === 'customs' ? (o[0] ? b.d : b.w) / 2 + .5 : 2.6, reach = b.kind === 'governor' || b.kind === 'customs' ? 12 : 9; // the lane to its door (the arcade's width for the grand ones)
     const lx0 = o[0] ? Math.min(fx, fx + o[0] * reach) : b.x - hw, lx1 = o[0] ? Math.max(fx, fx + o[0] * reach) : b.x + hw, lz0 = o[1] ? Math.min(fz, fz + o[1] * reach) : b.z - hw, lz1 = o[1] ? Math.max(fz, fz + o[1] * reach) : b.z + hw;
     return x1 > lx0 && x0 < lx1 && z1 > lz0 && z0 < lz1; });
-  const dry = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x0, z1], [x1, z1]].every(([x, z]) => coastD(x, z) > 5);
+  const dry = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x0, z1], [x1, z1]].every(([x, z]) => shoreD(x, z) > 5);
   // the old core (|bi| <= 2, bj <= 1) is built up all round; the newer blocks at its edge only along a side or two, the rest
   // still garden plots and yards (solares), so the town frays into the country instead of stopping at a line
   for (let bj = -1; bj <= 2; bj++) for (let bi = -3; bi <= 3; bi++) { if (!bi && !bj) continue; const cx = bi * P, cz = bj * P, outer = Math.abs(bi) === 3 || bj === 2;

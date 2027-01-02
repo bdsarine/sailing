@@ -15,7 +15,7 @@ import { stormLight } from './game/light';
 import { stepNight } from './game/night';
 import { stepFalls, rehearseFalls } from './game/falling';
 import { rehearse, rehearsing } from './game/rehearse';
-import { seaHear } from './game/fx';
+import { seaHear, gunSmoke } from './game/fx';
 import './errors';
 import { AMMO, RELOAD } from './sim/ballistics';
 import { wrap } from './sim/sailing';
@@ -39,7 +39,7 @@ import { chartHooks } from './campaign/map';
 import { primeGround } from './land/kit/ground';
 import { prepareRaid } from './land/prepare';
 import { ahead, AHEAD } from './land/ahead';
-import { ISLE_PREP } from './game/isle/prepare';
+import { ISLE_PREP, whenLand } from './game/isle/prepare';
 import { start as startLand } from './land/land';
 import { ASHORE } from './game/ashore';
 import { stepPort, portHooks } from './game/port';
@@ -47,8 +47,9 @@ import { camp } from './campaign/state';
 import { PLAN, sailWith } from './game/plan';
 import { stepForts } from './game/fortguns';
 import * as PORTM from './game/port';
-import { Q, watchFrame, resetWatch, newScene, bindResolution, letGoPictures } from './render/quality';
+import { Q, watchFrame, resetWatch, newScene, bindResolution, bindClock, letGoPictures } from './render/quality';
 import { perfHud } from './render/perfhud';
+import { STUTTER, recordStutter } from './render/stutter';
 import { onlyShown } from './render/shown';
 import { PHONE } from './render/device';
 
@@ -57,14 +58,18 @@ let paused = false, last = performance.now(), hud = 0;
 document.addEventListener('visibilitychange', () => { paused = document.hidden; resetWatch(); last = performance.now(); });
 /* ================= loop ================= */
 let isMade = false;   // (the battle is ready to be fought: whenReady, below)
-const applyQuality = bindResolution(engine);
+const applyQuality = bindResolution(engine); bindClock(engine); recordStutter(engine, () => smoke.getActiveCount?.() ?? 0);
 Q.onChange(() => { $('gfxb').textContent = 'Graphics: ' + Q.name; });
 let previousMode = mode;
 engine.onEndFrameObservable.add(() => {
-  if (previousMode !== mode) { previousMode = mode; if (PHONE && mode !== 'chart') letGoPictures(engine.scenes.filter(s => s !== currentScene())); newScene(); last = performance.now(); return; }
+  if (previousMode !== mode) { previousMode = mode; STUTTER.rest?.(); if (PHONE && mode !== 'chart') letGoPictures(engine.scenes.filter(s => s !== currentScene())); newScene(mode === 'land'); last = performance.now(); return; }
+  if (mode !== 'chart' && !paused && isMade) STUTTER.step?.(engine.getDeltaTime()); else STUTTER.rest?.();
   if (mode !== 'chart' && !paused) watchFrame(engine.getDeltaTime());
 });
 $('gfxb').textContent = 'Graphics: ' + Q.name; $('gfxb').addEventListener('click', () => Q.set((Q.level + 2) % 3));
+$('speedb').addEventListener('click', () => { if (mode !== 'battle' || !isMade || paused) return; $('drawer').hidden = true; $('moreb').setAttribute('aria-expanded', 'false');
+  import('./render/speedtest').then(m => m.showSpeedTest({ engine, scene, Q, pipe, ships: SHIPS.map(s => s.root), sea: scene.meshes.filter(m => m.name === 'sea' || m.name === 'foam'), hold: on => { paused = on || document.hidden; last = performance.now(); },
+    volley: () => { for (const s of SHIPS) if (!s.gone && !s.benched && !s.sinking) { const wm = s.root.getWorldMatrix(); for (const g of s.guns) gunSmoke(V3.TransformCoordinates(g.muzzle, wm), V3.TransformNormal(new V3(g.side, 0, 0), wm).normalize(), s.guns.length, g.lb, s.vel); } } })); });
 const currentScene = () => mode === 'land' ? window.__land.V.scene : scene;
 perfHud(engine, currentScene);
 const metrics = import.meta.env.DEV && benchmark ? instrument(engine, currentScene) : null;
@@ -103,7 +108,7 @@ function tick(dt, visualDt = dt) {
   TP('storm', () => { stepRain(dt); stepLightning(dt); stormLight(dt); stepNight(dt); });
   TP('worldvis', () => updateWorldVisuals(seaAt.x, seaAt.z));
   if (!globalThis.__HEADLESS && PORTM.PORT.on && !PORTM.PORT.raided && PORTM.harbourDist() < 1250) {
-    prepareRaid(Q.cur.ground);
+    prepareRaid(Q.made.ground);
     primeGround();
   }
   TP('forts', () => stepForts(dt, ended || !!board));   // the town's forts, at a black flag
@@ -139,7 +144,7 @@ function standingIn() { const d = PORTM.harbourDist(); if (d > (PHONE ? 900 : 13
   const b = Math.atan2(PORTM.PORT.hx - P.x, PORTM.PORT.hz - P.z); return P.spd > 1 && Math.abs(wrap(b - P.hdg)) < .9; }
 engine.runRenderLoop(() => { if (mode !== 'battle' && isMade || !dressed) return; try { getAhead(); scene.render(); } catch (e) { if (frameErrs++ < 3) window.__err('Render', e); } });
 useSloopModel(SHIPS.filter(s => !s.benched)).finally(() => { dressed = true; setupLighting(SHIPS); prepareHands();   // (the crews: the battle does not wait for them)
-  scene.executeWhenReady(async () => { await rehearse().catch(e => console.warn('rehearse:', e)); try { rehearseFalls(SHIPS); } catch (e) { console.warn('rehearse:', e); } isMade = true; document.body.classList.remove('making'); if (straightIn) veil(); made();
+  scene.executeWhenReady(async () => { if (PORTM.PORT.on) await new Promise(r => whenLand(r)); await rehearse().catch(e => console.warn('rehearse:', e)); try { rehearseFalls(SHIPS); } catch (e) { console.warn('rehearse:', e); } isMade = true; document.body.classList.remove('making'); if (straightIn) veil(); made();
   const land = () => startLand();
   portHooks({ land: o => startLand(o), tick, letGo: () => { keys.left = keys.right = false; }, ahead: () => AHEAD.ready || AHEAD.stage === 'off' });
   if (!PHONE) aheadOfRaid();
@@ -147,7 +152,7 @@ useSloopModel(SHIPS.filter(s => !s.benched)).finally(() => { dressed = true; set
   if (location.hash === '#boarding') boardTest(); else if (location.hash === '#battle') restart(); else if (location.hash === '#fight' && camp.voyage && !PLAN) { history.replaceState(null, '', location.pathname + location.search); campaignBattle(); } else if (location.hash === '#land') land(); else if (mode !== 'chart') setMode('chart'); }); });
 // The raid's island (its ground, town and cliffs) is worked out by a worker as soon as the page is free for it, so that a raid opened
 // from the chart, too, finds it ready and does not stand still for it. (A battle that comes near the port asks for it anyway: tick().)
-function aheadOfRaid() { setTimeout(() => { if (mode === 'chart' && ISLE_PREP.state === 'busy') return aheadOfRaid(); if (mode !== 'land') prepareRaid(Q.cur.ground); }, 2500); }
+function aheadOfRaid() { setTimeout(() => { if (mode === 'chart' && ISLE_PREP.state === 'busy') return aheadOfRaid(); if (mode !== 'land') prepareRaid(Q.made.ground); }, 2500); }
 // the captains' debug overlay, only when asked for (?aidebug): their plans, goal points and your gun arcs
 if (/[?&]aidebug\b/.test(location.search)) import('./game/aidebug').then(m => m.start());
 // dev-only handle for poking at the scene from the console or test scripts

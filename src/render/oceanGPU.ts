@@ -410,6 +410,8 @@ export class OceanGPU {
     if (!this.baked) { applyPal(mat, this.pal); applyPal(this.skyMat, this.pal); return; }
     for (const m of [mat, this.skyMat]) { applySky(m, this.pal); m.setTexture('skyAir', SKY.air); m.setTexture('skyCl', SKY.clouds); }
   }
+  /** The picture of the long waves, as they stand in this frame (x, z: how far the water is carried along, y: up), and how much sea it covers (L[0], m). */
+  get swellMap() { return this.gen.getCascade(0).displacement; }
   /** Water height at (x, z) from the read-back of the largest cascade (horizontal displacement undone by iteration).
    *  Called a few thousand times a frame (ten ships, their wakes and the water along their sides), so it makes no garbage. */
   heightAt(x, z) {

@@ -72,7 +72,7 @@ function muster(s) {
   const own = s === P ? POSTS.map(r => plan.findIndex(st => st.role === r.find(k => plan.some(o => o.role === k)))) : [];
   const team = s.team === 0 ? 0 : 1, H = { men: [], side: s.team === 0 ? 1 : -1, sideAt: -9, load: [1, 1], hitZ: 0, hitAt: -9, sail: s.sail, sailAt: -9, crew: s.crew, foes: 0 }; let nth = SHIPS.indexOf(s) * 3;
   // on a slow machine a part of the watch stays below: the lookers-on first
-  const idlers = m => m.role === 'watch' || m.role === 'marine' || m.role === 'top', few = Q.level === 0;
+  const idlers = m => m.role === 'watch' || m.role === 'marine' || m.role === 'top', few = Q.madeLevel === 0;
   plan.forEach((st, i) => { if (few && (idlers(st) || st.role === 'heave' && i % 2)) return;
     const lead = st.role === 'captain_' || st.role === 'officer', marine = st.role === 'marine' && MARINES[team], fighter = FIGHTERS[own.indexOf(i)];
     const look0 = st.role === 'captain_' || lead && team ? LEADS[team] : marine ? marine[i % 2] : SAILORS[team][nth++ % SAILORS[team].length], k = i % 3;

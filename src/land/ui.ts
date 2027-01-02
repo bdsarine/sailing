@@ -51,7 +51,7 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
 let root, sel = [], skSel = [], shipSel = false, hover = null, hoverB = null, hoverSk = null, ghost = null, paused = false, slow = false, ended = false, logT = 0, sailWarn = 0;
 /** Control groups 1-9: { us: squads, sk: skiffs, ship }. A squad is in one group at a time, as in the old games. */
 let groups = [], lastGroup = { n: 0, t: 0 };
-export const ui = { paused: () => paused, speed: () => (slow ? .5 : 1) };
+export const ui = { paused: () => paused, pause: on => setPause(on), speed: () => (slow ? .5 : 1) };
 /** The orders the controls give, through one object so a test can watch them (and a stub can stand in). */
 export const ord = { groupMove: orderGroupMove, stop: orderStop, hold: orderHold, preview: previewMove, embark: orderEmbark, land: orderLandFromShip, skiffMove: (s, ...a) => { s.fetch = false; for (const q of s.seats) if (q.man) q.man.unit.recall = false; return orderSkiffMove(s, ...a); }, boardShip: orderBoardShip, attack: orderAttack, raid: orderRaid, boats: orderBoats, sail: orderSail, bombard: orderBombard };
 /** For tests and the dev console: what is selected, and the groups. */
@@ -83,7 +83,8 @@ export function mount(hooks) {
       <button id="lmore" type="button" aria-expanded="false" aria-controls="ldrawer" title="Settings">${MENU}<span class="sr">Settings</span></button>
       <div id="ldrawer" class="panel" hidden>
         <button id="lslow" type="button" title="Slow motion · T" aria-pressed="false">Half speed <kbd>T</kbd></button>
-        <button id="lgfx" type="button" title="Graphics quality: lower it if the raid runs slowly">Graphics: ${Q.name}</button>
+        <button id="lgfx" type="button" title="Graphics quality: lower it if the raid runs slowly">Graphics: ${Q.land.name}</button>
+        <button id="lspeed" type="button" title="Times a frame of the raid, and each part of it, on this machine">Speed test</button>
         <button id="lhelpb" type="button" title="Controls" aria-pressed="true">Controls</button>
         <button id="lexit" type="button" title="Leave the raid">To the chart</button></div></div>
     <button id="lland" type="button" title="Every squad still on her deck goes down into the boats and rows for the nearest beach (she heaves to first if she is under way) · L" hidden>${svg('boat')}<span>Lower the boats</span> <kbd>${helm ? 'N' : 'L'}</kbd></button>
@@ -107,7 +108,8 @@ export function mount(hooks) {
       <b>Camera</b>: arrow keys or the screen edge to scroll · <b>middle-drag</b> (or right-drag with nothing selected) to drag the map · <kbd>Q</kbd><kbd>E</kbd>, <kbd>Alt</kbd>+drag or a sideways two-finger swipe to turn all the way round (<kbd>Alt</kbd>+drag up and down tilts a little) · wheel zoom · <kbd>F</kbd> follow · <kbd>V</kbd> fight camera</div>
     <div id="lend" class="panel" hidden><h2></h2><p></p><dl></dl><button id="lagain" type="button" class="primary">Raid again</button> <button id="lchart" type="button" class="quiet">To the chart</button></div>`;
   $('lpause').onclick = () => setPause(!paused); $('lslow').onclick = () => setSlow(!slow);
-  $('lgfx').onclick = () => Q.set((Q.level + 2) % 3); if (!gfxSub) gfxSub = Q.onChange(c => { if ($('lgfx')) $('lgfx').textContent = 'Graphics: ' + c.name; });
+  $('lgfx').onclick = () => Q.set((Q.level + 2) % 3); if (!gfxSub) gfxSub = Q.onChange(() => { if ($('lgfx')) $('lgfx').textContent = 'Graphics: ' + Q.land.name; });
+  $('lspeed').onclick = () => { $('ldrawer').hidden = true; $('lmore').setAttribute('aria-expanded', 'false'); hooks.speed?.(ui); };
   $('lmore').onclick = () => { const d = $('ldrawer'); d.hidden = !d.hidden; $('lmore').setAttribute('aria-expanded', !d.hidden); };
   $('lhelpb').onclick = () => { const h = $('lhelp'); h.hidden = !h.hidden; $('lhelpb').setAttribute('aria-pressed', !h.hidden); };
   $('lexit').onclick = () => { if (fromSea && !leaveWarn('Stand out')) return; onExit(); }; $('lagain').onclick = () => onAgain(); $('lchart').onclick = () => onExit(); $('lsail').onclick = trySail;
