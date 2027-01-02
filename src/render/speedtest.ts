@@ -42,8 +42,9 @@ export async function speedTest(o, tell) {
     await row('no shadows drawn', () => { scene.renderTargetsEnabled = false; }, () => { scene.renderTargetsEnabled = true; });
     if (ships.length) await row('no ships', () => put(ships, false), () => put(ships, true));
     if (sea.length) await row('no sea', () => put(sea, false), () => put(sea, true));
-    await row('no edge smoothing', () => { pipe.samples = 1; }, () => { pipe.samples = samples; });
-    await row('no finishing', () => { scene.postProcessesEnabled = false; }, () => { scene.postProcessesEnabled = true; });
+    if (!engine.isWebGPU) {   // (Babylon can't change these two between frames on WebGPU: the graphics device is lost)
+      await row('no edge smoothing', () => { pipe.samples = 1; }, () => { pipe.samples = samples; });
+      await row('no finishing', () => { scene.postProcessesEnabled = false; }, () => { scene.postProcessesEnabled = true; }); }
     await row('a quarter of the dots', () => engine.setHardwareScalingLevel(sharp * 2), () => engine.setHardwareScalingLevel(sharp));
     await row('High again');   // (slower than the first time: the machine is getting hot, and slows itself)
     o.hold(false); await row('High, going on');
