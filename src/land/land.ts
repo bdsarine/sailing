@@ -18,7 +18,7 @@ import { setRaidShip, landingSquads, RS } from './vessel';
 import { waitForRaid } from './ready';
 import { navWarm } from './nav';
 import { initView, RAID_CAM, HELM_CAM, V as V_ } from './view';
-import { resetWatch } from '../render/quality';
+import { Q, resetWatch } from '../render/quality';
 import { mount, unmount, frame, ui, landSay } from './ui';
 import { hold } from '../game/passage';
 import { AHEAD, madeAlready } from './ahead';
@@ -40,7 +40,8 @@ export function start(o = {}) {
   setupRaid(sea ? { squads: landingSquads(sea.crew) } : {}); if (sea) startAboard({ ...sea.at, helm: sea.helm }); navWarm(); build(); resetWatch(); mark('build');
   if (sea) { W.ship.black = !!sea.black; if (sea.hull != null) W.ship.hull = sea.hull; if (sea.load) W.ship.load = [...sea.load]; }
   document.body.classList.add('on-land'); document.body.classList.toggle('from-sea', !!sea); setMode('land');
-  mount({ exit, again: () => start(opts), sea }); mark('mount');
+  mount({ exit, again: () => start(opts), sea, speed: ui => { if (held || leaving) return;
+    import('../render/speedtest').then(m => m.showSpeedTest({ engine, scene, Q, pipe: V.pipe, ships: [], sea: [], hold: on => ui.pause(on) })); } }); mark('mount');
   if (sea?.at?.roll) V.rideFrom(sea.at.roll);
   V.off.begin(sea); if (sea?.helm) V.gunnery.begin(sea);  sea?.say?.(landSay); mark('off');
   madeAlready(); active = true; held = !!sea; V.shot = null; V.room = sea ? BOUNDS.z0 - 420 : null;   // (how far out over the sea the camera may go)

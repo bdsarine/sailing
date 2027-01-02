@@ -90,8 +90,8 @@ export function setupLighting(ships) {
 
   // sun shadows: sharp cascades near the camera, and the last one round every ship in the fight (FleetShadows)
   sun.position = sun.direction.scale(-400);
-  const sg = new FleetShadows(Q.cur.seaShadow, sun);
-  Object.assign(sg, { numCascades: Q.cur.cascades, stabilizeCascades: true, autoCalcDepthBounds: false,
+  const sg = new FleetShadows(Q.sea.seaShadow, sun);
+  Object.assign(sg, { numCascades: Q.sea.cascades, stabilizeCascades: true, autoCalcDepthBounds: false,
     usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_MEDIUM, bias: .004, normalBias: .02, darkness: .25 });
   bindShadows(scene, sg, { cascades: false, size: 'seaShadow' });   // map size live; the cascade count at the next battle's start (battleShadows)
   sg.cascadeBlendPercentage = .1; shadows = castsPosed(sg);
@@ -109,8 +109,8 @@ export function allCast(on) { everyone = on; }
 /** At the start of a battle (game.ts): take the quality level's number of cascades, if it has changed since the last. Every
  *  shadowed material needs new shaders for it, which stopped the game when it was done the moment quality dropped. */
 export function battleShadows() {
-  if (!shadows || shadows.numCascades === Q.cur.cascades) return;
-  shadows.numCascades = Q.cur.cascades;
+  if (!shadows || shadows.numCascades === Q.sea.cascades) return;
+  shadows.numCascades = Q.sea.cascades;
   warm(shipList.filter(s => !s.gone).flatMap(s => s.root.getChildMeshes(false)).filter(m => m.isEnabled(false) && m.getTotalVertices()));
 }
 /** What may cast the sun's shadow: not ropes (a line system's 1-px lines drawn into a 1024 shadow map come out as

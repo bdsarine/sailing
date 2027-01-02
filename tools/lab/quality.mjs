@@ -66,6 +66,24 @@ try {
     assert.equal(update(), false);
     Q.set(1); assert.equal(localStorage.getItem('sailing.quality'), '1');
   }
+  // where a frame can be timed: late frames alone are no reason to cut, and what was given up comes back
+  if (!Q.locked) {
+    Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'iPhone', platform: 'iPhone', maxTouchPoints: 5 }, configurable: true });
+    localStorage.removeItem('sailing.quality'); localStorage.removeItem('sailing.sharp'); devicePixelRatio = 3; server.moduleGraph.invalidateAll();
+    const M = await server.ssrLoadModule('/src/render/quality.ts'), q = M.Q, begin = [], end = [], real = performance.now; let now = 0, cost = 12, comes = 33.4;
+    performance.now = () => now;
+    try {
+      M.bindClock({ _gl: { readPixels() {} }, onBeginFrameObservable: { add: f => begin.push(f) }, onEndFrameObservable: { add: f => end.push(f) } });
+      const play = s => { for (let t = 0; t < s; t += comes / 1000) { for (const f of begin) f(); now += cost; for (const f of end) f(); M.watchFrame(comes); } };
+      assert.equal(q.name, 'High'); assert.equal(q.land.name, 'Low'); assert.equal(q.made.name, 'Low');
+      play(120); comes = 50; play(60); assert.equal(q.name + q.scale, 'High1');   // late, but not for want of speed
+      const heavy = () => 30 + 8 * q.level + 60 / q.scale ** 2; for (let i = 0; i < 400; i++) { comes = cost = heavy(); play(.5); } assert.equal(q.name, 'Low');   // too much for it, and each cut helps
+      comes = 16.7; cost = 8; play(400); assert.equal(q.name + q.scale, 'High1');  // and over
+      M.newScene(true); assert.equal(q.name + q.scale, 'Low1.1'); assert.equal(q.sea.name, 'High');   // the raid has its own
+      q.set(1); assert.equal(localStorage.getItem('sailing.quality.land'), '1'); assert.equal(localStorage.getItem('sailing.quality'), null);
+      M.newScene(); assert.equal(q.name, 'High');
+    } finally { performance.now = real; }
+  }
   console.log(Q.locked ? 'Locked benchmark passed' : 'Adaptive quality passed', changes);
 } finally {
   await server.close();

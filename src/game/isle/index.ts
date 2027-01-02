@@ -61,7 +61,7 @@ function tune(meshes) {
 function farCull(meshes) {
   for (const m of meshes) { const d = m.metadata?.isleFar ?? FAR[m.name]; if (!d || m.hasThinInstances || m.alwaysSelectAsActiveMesh) continue;
     for (const L of m.getLODLevels().slice()) m.removeLODLevel(L.mesh);
-    m.addLODLevel(d / (Q.cur.lod || 1), null); }
+    m.addLODLevel(d / (Q.sea.lod || 1), null); }
 }
 /** Build the island under root, all at once. prepared: data worked out ahead (a worker), or null to work it out here. */
 export function drawIsland(root, prepared = null) {
