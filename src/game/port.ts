@@ -31,7 +31,7 @@ import { ISLE, baked } from '../land/kit/island';
 import { drawIslandSliced } from './isle';
 import { warm } from '../render/warm';
 import { outerOf } from './isle/outer';
-import { whenIsle, freeIsle, ISLE_PREP } from './isle/prepare';
+import { whenIsle, whenLand, freeIsle, ISLE_PREP } from './isle/prepare';
 
 /** Within this many metres of the harbour mouth, you may anchor and raid the town. */
 export const RAID_RANGE = 560;
@@ -140,7 +140,7 @@ function compile(meshes, done) {
 function place() {
   const root = node; root.setEnabled(PORT.on && !!PORT.root);
   root.position.set(TX, 0, TZ); root.rotation.set(0, TH, 0);
-  if (PORT.on) shelterSea({ rect: SHORE, px: shoreMap, at: swellAt }, TH, TX, TZ);
+  if (PORT.on) { shelterSea(null); whenLand(() => { if (PORT.on) shelterSea({ rect: SHORE, px: shoreMap, at: swellAt }, TH, TX, TZ); }); }   // (open sea until the ground is here: no battle starts before, main.ts)
   root.computeWorldMatrix(true);
   // (children hung under other children too: anything a part parents to its own meshes)
   for (const m of root.getChildMeshes(false)) { m.unfreezeWorldMatrix(); m.computeWorldMatrix(true); m.freezeWorldMatrix(); }
