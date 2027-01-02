@@ -23,7 +23,7 @@ const BATCH = 6;
 /** One piece of the work: true if there is more of the same to do at once. */
 function piece(others) {
   switch (AHEAD.stage) {
-    case 'idle': if (!asked) asked = performance.now(); prepareRaid(Q.cur.ground);
+    case 'idle': if (!asked) asked = performance.now(); prepareRaid(Q.made.ground);
       if (!raidReady() && performance.now() - asked < 45000) return false; setRaidShip(P.C.kind); kind = P.C.kind; AHEAD.stage = 'scene'; return true;
     case 'scene': if (makeSome()) AHEAD.stage = 'her'; return true;
     case 'her': setRaidShip(P.C.kind); kind = P.C.kind; { const f = portFrame(); V.day.adapt = 0; V.day.begin(f.turn, f.origin); } V.loadShip(); AHEAD.stage = 'men'; return false;

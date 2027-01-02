@@ -12,7 +12,11 @@ async function finished(engine) {
   if (engine.isWebGPU) { await engine._device.queue.onSubmittedWorkDone(); return; }
   const gl = engine._gl; gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }
 
-/** o: engine, scene, Q, hold(on): stop or go on with the battle; ships, sea (meshes), pipe (the finishing of the picture). */
+/** How often the screen takes a picture, n times over, ms. Some show 30 a second and no more: a phone saving its battery, a page inside another app. */
+async function pace(n) { const a = []; let last = await turn(); for (let i = 0; i < n; i++) { const t = await turn(); a.push(t - last); last = t; } return median(a); }
+
+/** o: engine, scene, Q, hold(on): stop or go on with the battle; pipe (the finishing of the picture); ships, sea (meshes; the battle's only);
+ *  volley(): every gun's smoke (the same). */
 export async function speedTest(o, tell) {
   const { engine, scene, Q, pipe } = o, rows = [];
   const draw = () => { engine.beginFrame(); scene.render(); engine.endFrame(); };
@@ -27,20 +31,23 @@ export async function speedTest(o, tell) {
     try { await turn(); await turn(); const r = { name, ...await time(), w: engine.getRenderWidth(), h: engine.getRenderHeight() }; rows.push(r); return r; } finally { on?.(); } };
   const shown = list => list.filter(m => m.isEnabled(false)), put = (list, v) => { for (const m of list) m.setEnabled(v); };
   const ships = shown(o.ships), sea = shown(o.sea), samples = pipe.samples;
-  o.hold(true);
+  const told = {};
   try {
+    tell('as it is played'); told.played = await pace(90); o.hold(true);
+    tell('the screen'); { const loops = [...engine.activeRenderLoops]; engine.stopRenderLoop(); try { told.screen = await pace(40); } finally { for (const f of loops) engine.runRenderLoop(f); } }
     await row('Low', () => Q.test(0)); await row('Medium', () => Q.test(1)); await row('High', () => Q.test(2));
     const sharp = engine.getHardwareScalingLevel();
     await row('no shadows drawn', () => { scene.renderTargetsEnabled = false; }, () => { scene.renderTargetsEnabled = true; });
-    await row('no ships', () => put(ships, false), () => put(ships, true));
-    await row('no sea', () => put(sea, false), () => put(sea, true));
+    if (ships.length) await row('no ships', () => put(ships, false), () => put(ships, true));
+    if (sea.length) await row('no sea', () => put(sea, false), () => put(sea, true));
     await row('no edge smoothing', () => { pipe.samples = 1; }, () => { pipe.samples = samples; });
     await row('no finishing', () => { scene.postProcessesEnabled = false; }, () => { scene.postProcessesEnabled = true; });
     await row('a quarter of the dots', () => engine.setHardwareScalingLevel(sharp * 2), () => engine.setHardwareScalingLevel(sharp));
     await row('High again');   // (slower than the first time: the machine is getting hot, and slows itself)
-    o.hold(false); await row('High, battle going on');
+    o.hold(false); await row('High, going on');
+    if (o.volley) { o.volley(); await pace(50); await row('High, every gun fired'); }
   } finally { Q.test(null); o.hold(false); }
-  return rows;
+  return Object.assign(rows, told);
 }
 
 const CSS = 'position:fixed;inset:0;margin:auto;width:min(340px,92vw);height:max-content;max-height:92vh;overflow:auto;z-index:99;background:rgba(8,18,28,.94);color:#f3ead6;border-radius:10px;padding:8px 12px;font:12px/1.3 system-ui,sans-serif';
@@ -53,8 +60,8 @@ export async function showSpeedTest(o) {
   try {
     const rows = await speedTest(o, n => say('Speed test: ' + n + '…')), high = rows.find(r => r.name === 'High');
     const line = (a, b, c) => `<tr><td>${a}</td><td align="right">${b}</td><td align="right">${c}</td></tr>`;
-    el.innerHTML = `<b>Speed test</b> · ${o.engine.isWebGPU ? 'WebGPU' : 'WebGL'} · ${o.ships.filter(s => s.isEnabled(false)).length} ships · ${high.w}×${high.h} · was on ${o.Q.name}
-      <table style="width:100%;clear:both;border-spacing:0;font-variant-numeric:tabular-nums;margin:6px 0">${line('<i>ms a frame (16.7 is smooth)</i>', '<i>whole</i>', '<i>script</i>')}${rows.map(r => line(r.name, r.ms.toFixed(1), r.js.toFixed(1))).join('')}</table>`;
+    el.innerHTML = `<b>Speed test</b> · ${o.engine.isWebGPU ? 'WebGPU' : 'WebGL'} · ${o.ships.length ? o.ships.filter(s => s.isEnabled(false)).length + ' ships' : 'raid'} · ${high.w}×${high.h} · was on ${o.Q.name}
+      <table style="width:100%;clear:both;border-spacing:0;font-variant-numeric:tabular-nums;margin:6px 0">${line('<i>ms a frame (16.7 is smooth)</i>', '<i>whole</i>', '<i>script</i>')}${line('<i>as it was played</i>', '<i>' + rows.played.toFixed(1) + '</i>', '')}${line('<i>the screen, with nothing to draw</i>', '<i>' + rows.screen.toFixed(1) + '</i>', '')}${rows.map(r => line(r.name, r.ms.toFixed(1), r.js.toFixed(1))).join('')}</table>`;
     const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Close'; b.style.cssText = 'float:right;padding:3px 12px'; b.addEventListener('click', () => el.remove()); el.prepend(b);
     return rows;
   } catch (e) { console.warn('speed test:', e); say('The speed test failed: ' + (e?.message || e)); setTimeout(() => el.remove(), 8000); }

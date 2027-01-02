@@ -25,10 +25,10 @@ const DRAWS = {
 export const PLACED = { P: null };
 export function drawPlants(ctx) {
   const t0 = performance.now();
-  const P = ctx.prepared?.plants || islandPlants({ density: [.6, .8, 1][Q.level] ?? 1 });
+  const P = ctx.prepared?.plants || islandPlants({ density: [.6, .8, 1][Q.madeLevel] ?? 1 });
   const tP = performance.now(); PLACED.P = P;
   // the kit's middle and far levels only, its far crowns of fewer, bigger leaf cards (half the triangles, the same crown)
-  const TK = treeKit(scene, { low: Q.level === 0, levels: [1, 2], kinds: ['broad', 'palm', 'bush', 'mangrove'], crown: .5 });
+  const TK = treeKit(scene, { low: Q.madeLevel === 0, levels: [1, 2], kinds: ['broad', 'palm', 'bush', 'mangrove'], crown: .5 });
   const tT = performance.now(), used = new Set(), draws = [];
   for (const key in P.sets) { const st = P.sets[key]; if (!st.n) continue; const [kind, v] = PLANT_SETS[key];
     for (const [lv, part, from, to] of DRAWS[kind]) { const lvs = TK[kind][v], L = lvs[Math.min(lv, lvs.length - 1)], m0 = L && L[part]; if (!m0) continue;

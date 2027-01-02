@@ -122,9 +122,9 @@ function* create() {
         Object.assign(ao, { radius: 1.6, totalStrength: 1.1, base: .12, samples: 12, maxZ: 260, minZAspect: .3, expensiveBlur: false }); }
       else if (on) PM.attachCamerasToRenderPipeline('lssao', cam); else if (ao) PM.detachCamerasFromRenderPipeline('lssao', cam); } catch (e) { console.warn('No ambient occlusion:', e); } };
   yield;
-  if (!/nossao/.test(location.search)) aoOn(QL.cur.ssao);
+  if (!/nossao/.test(location.search)) aoOn(QL.land.ssao);
   yield;
-  { const off = QL.onChange(c => { if (!/nossao/.test(location.search)) aoOn(c.ssao); lodUpdate(true); }); scene.onDisposeObservable.add(off); }
+  { const off = QL.onChange(() => { if (!/nossao/.test(location.search)) aoOn(QL.land.ssao); lodUpdate(true); }); scene.onDisposeObservable.add(off); }
 
   yield;
   /* ---------- sky and sea ---------- */
@@ -185,9 +185,9 @@ function* create() {
   /* ---------- the land ---------- */
   const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
   yield;
-  const { grid, town, coast: rockAndShore, pixels } = takeGrid(QL.cur.ground);
+  const { grid, town, coast: rockAndShore, pixels } = takeGrid(QL.made.ground);
   yield;
-  const { mesh: ground } = buildGround(scene, { prepared: grid, lite: QL.level === 0, tiles: 110 });
+  const { mesh: ground } = buildGround(scene, { prepared: grid, lite: QL.madeLevel === 0, tiles: 110 });
   yield;
   /* ---------- the coast: cliffs, caves, crags, shallows, surf, swash, the river (kit/coast.ts) ---------- */
   const KM = kitMaterials(scene);
@@ -210,7 +210,7 @@ function* create() {
     mesh.thinInstanceSetBuffer('matrix', m, 16, true); if (c) mesh.thinInstanceSetBuffer('color', c, 4, true); mesh.isPickable = false; return mesh; }
   /* distance levels for the plants (thousands of them): each set is split again whenever the camera moves, into the
      detailed model near the camera, simpler ones further off, none past o.far or outside the view. Near ones out of view
-     are kept only if they cast a shadow into it. The quality level stretches the distances (QL.cur.lod) and pulls in o.far. */
+     are kept only if they cast a shadow into it. The quality level stretches the distances (QL.land.lod) and pulls in o.far. */
   const LODS = []; let lodK = 0; const lodAt = new V3(1e9, 0, 0), lodFw = new V3();
   function lodSet(levels, list, colors, o = {}) { levels = levels.filter(L => L.m); const n = list.length; if (!n) { levels.forEach(L => L.m.setEnabled(false)); return; }
     const mats = new Float32Array(n * 16), cols = colors ? new Float32Array(n * 4) : null; list.forEach((M, i) => { M.copyToArray(mats, i * 16); if (cols) cols.set(colors[i], i * 4); });
@@ -224,7 +224,7 @@ function* create() {
   const NOLOD = /[?&]nolod\b/.test(location.search);   // (a test switch: the first split only)
   function lodUpdate(force = false) { if (!LODS.length || (NOLOD && !force)) return; const cp = cam.globalPosition, fw = cam.getDirection(B.Axis.Z);
     if (!force && ((++lodK & 1) || (B.Vector3.DistanceSquared(cp, lodAt) < .3 && B.Vector3.Dot(fw, lodFw) > .9999))) return;
-    lodAt.copyFrom(cp); lodFw.copyFrom(fw); const cur = QL.cur;
+    lodAt.copyFrom(cp); lodFw.copyFrom(fw); const cur = QL.land;
     // the camera's own view (scene.frustumPlanes is left at whichever shadow cascade rendered last)
     const planes = B.Frustum.GetPlanes(cam.getTransformationMatrix(true));
     for (const S of LODS) { const { levels, mats, cols, P, n, o } = S, cnt = levels.map(() => 0), far = (o.far || 1e9) * cur.cull;
@@ -345,9 +345,9 @@ function* create() {
     for (const p of CLIFFTOP.stones) rc.push(p.col), rl.push(B.Matrix.Compose(new V3(p.sx, p.sy, p.sz), B.Quaternion.FromEulerAngles(.3, p.ry, 0), new V3(p.x, p.y, p.z)));
     instances(rock, rl, rc); }
   yield;
-  const TK = treeKit(scene, { low: QL.level === 0 }), PLANT_CASTERS = [];
+  const TK = treeKit(scene, { low: QL.madeLevel === 0 }), PLANT_CASTERS = [];
   yield;
-  const ISLEP = PLACED.P || islandPlants({ density: [.6, .8, 1][QL.level] ?? 1 }), LEAF = .85;   // LEAF: the battle's leaves are tinted for its own dimmer light
+  const ISLEP = PLACED.P || islandPlants({ density: [.6, .8, 1][QL.madeLevel] ?? 1 }), LEAF = .85;   // LEAF: the battle's leaves are tinted for its own dimmer light
   yield;
   { let s2 = 99; const q = () => (s2 = (s2 * 16807) % 2147483647) / 2147483647;
     const edge = (x, z, k, d = 9) => [[d, 0], [-d, 0], [0, d], [0, -d]].some(([a, b]) => kindAt(x + a, z + b) !== k);
@@ -625,12 +625,12 @@ function* create() {
 
   yield;
   /* ---------- shadows ---------- */
-  const sg = castsPosed(new LandShadows(QL.cur.shadow, sun));
+  const sg = castsPosed(new LandShadows(QL.land.shadow, sun));
   // Include casters beyond the camera slice (low sun, tall walls), with a
   // small depth bias now that each slice spans the island toward the sun. (Under .001 the
   // low sun, nearly in line with the town's north walls, striped them with their own shadow.)
   yield;
-  Object.assign(sg, { depthClamp: false, numCascades: QL.cur.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .0012, normalBias: .07, darkness: .13 });
+  Object.assign(sg, { depthClamp: false, numCascades: QL.land.cascades, lambda: .8, shadowMaxZ: 500, stabilizeCascades: true, usePercentageCloserFiltering: true, filteringQuality: B.ShadowGenerator.QUALITY_LOW, bias: .0012, normalBias: .07, darkness: .13 });
   yield;
   bindShadows(scene, sg, { cascades: false });   // map size live; the cascade count at the next raid's start (build)
   yield;
@@ -901,7 +901,7 @@ function* create() {
   /* ---------- per raid ---------- */
   let flags = [], chests = new Map();
   function build() { loadShip();
-    if (sg.numCascades !== QL.cur.cascades) sg.numCascades = QL.cur.cascades;   // (a quality change takes its cascades here, behind the fade: see bindShadows)
+    if (sg.numCascades !== QL.land.cascades) sg.numCascades = QL.land.cascades;   // (a quality change takes its cascades here, behind the fade: see bindShadows)
     for (const f of flags) f.dispose(); flags = []; for (const c of chests.values()) c.dispose(); chests.clear();
     for (const F of [MEN, BLADES, FOLK]) { F.n = 0; F.coat.thinInstanceCount = F.kit.thinInstanceCount = 0; if (F.arm) F.arm.thinInstanceCount = F.blade.thinInstanceCount = 0; }
     for (const ps of [smoke, flash, dust, spray, sparks]) ps.q.clear(); bellT = -1; GUNS.clear();
